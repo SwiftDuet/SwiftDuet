@@ -56,6 +56,10 @@ final class WebView2 {
     /// Whether the user was told that there can be no webviews.
     private static var hasFailed = false
 
+    /// WebView2's `COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED`: the page's process ended, and the browser's
+    /// goes on, so the page can load again.
+    private static let renderProcessExited = 1
+
     /// The window whose page this webview shows.
     private weak var owner: Window?
     /// WebView2's webview.
@@ -298,11 +302,17 @@ final class WebView2 {
         }
     }
 
-    /// Logs that one of the browser's processes ended. If it's the page's, the page is gone until it loads again.
+    /// Logs that one of the browser's processes ended. If it's the page's, the window loads its page again; if it's the
+    /// browser's, the webview is gone with it, and the window stays blank.
     private func processFailed(_ code: Int, isPageLost: Bool) {
         if isPageLost {
-            owner?.bridge?.navigationStarted()
             SDLogger.swiftDuet.error("\(ownerName): the webview's content process terminated")
+            if code == Self.renderProcessExited {
+                owner?.contentProcessDidEnd()
+            }
+            else {
+                owner?.bridge?.navigationStarted()
+            }
         }
         else {
             SDLogger.swiftDuet.warning("\(ownerName): one of the webview's processes failed: WebView2's kind \(code)")

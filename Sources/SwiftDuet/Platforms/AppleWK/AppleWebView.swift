@@ -282,10 +282,10 @@ extension AppleWebView: WKNavigationDelegate {
         }
     }
 
-    /// Logs that the page's process ended; the page is gone until it loads again.
+    /// Logs that the page's process ended, and has the window load its page again.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        owner?.bridge?.navigationStarted()
         SDLogger.swiftDuet.error("\(ownerName): the webview's content process terminated")
+        owner?.contentProcessDidEnd()
     }
 }
 

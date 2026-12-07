@@ -182,6 +182,11 @@ open class Window {
     private var isReadingPage = false
     /// The page loaded in the webview, while the window is attached, so that ``updatePage()`` loads only a new one.
     private var loadedPage: AnyHashable?
+    /// Whether the page is loaded again when the window is shown, because the web engine's process that showed it ended
+    /// while the window was hidden.
+    private var reloadsWhenShown = false
+    /// When the page was loaded again after its process ended, while the window is attached.
+    private var contentProcessRestarts = ContentProcessRestarts()
     /// Shows the window's file and print dialogs, one at a time.
     let dialogs = DialogPresenter()
     /// The identifiers of the items of the window's menu bar, while it's attached.
@@ -247,13 +252,17 @@ open class Window {
     /// Shows the window and makes it the key window.
     ///
     /// The window must be attached. By default, ``didLoad()`` calls this method when the page finishes loading, so you
-    /// only need to call it if you change that, or to show a hidden window again.
+    /// only need to call it if you change that, or to show a hidden window again. If the web engine's process that
+    /// showed the page ended while the window was hidden, the page loads again.
     public func show() {
         guard let native else {
             programmingError("\(type(of: self)).show() was called on a window that is not attached")
             return
         }
         native.show()
+        if reloadsWhenShown {
+            reloadAfterContentProcessEnded()
+        }
     }
 
     /// Makes the window active: brings it in front of the application's other windows and gives it the keyboard.
@@ -276,13 +285,18 @@ open class Window {
     /// hidden or minimised window is still shown. On X11, a window on the screen is activated only while one of the
     /// application's windows has the focus.
     ///
-    /// When the window starts receiving keyboard input, ``didGainFocus()`` is called. The window must be attached.
+    /// When the window starts receiving keyboard input, ``didGainFocus()`` is called. The window must be attached. As
+    /// with ``show()``, if the web engine's process that showed the page ended while the window was hidden, the page
+    /// loads again.
     public func activate() {
         guard let native else {
             programmingError("\(type(of: self)).activate() was called on a window that is not attached")
             return
         }
         native.activate()
+        if reloadsWhenShown {
+            reloadAfterContentProcessEnded()
+        }
     }
 
     /// Asks for the user's attention, without activating the window.
@@ -501,6 +515,7 @@ open class Window {
             return
         }
         loadedPage = AnyHashable(page)
+        reloadsWhenShown = false
         native.load(page)
     }
 
@@ -811,7 +826,48 @@ open class Window {
         webProcessGroup = nil
         bridge = nil
         loadedPage = nil
+        reloadsWhenShown = false
+        contentProcessRestarts = ContentProcessRestarts()
         menuIdentities.reset()
+    }
+
+    /// The web engine's process that showed the page ended, as it does when it crashes or when the system takes its
+    /// memory back, and left the window blank.
+    ///
+    /// The page loads again at once if the window is shown, and when it's next shown otherwise, so that a hidden window
+    /// doesn't appear by itself when ``didLoad()`` shows it. A page that makes its process end over and over isn't
+    /// loaded again after ``ContentProcessRestarts/limit`` times within ``ContentProcessRestarts/period``: the window
+    /// stays blank, with an error in the log.
+    func contentProcessDidEnd() {
+        bridge?.navigationStarted()
+        guard let native else {
+            return
+        }
+        if native.isShown {
+            reloadAfterContentProcessEnded()
+        }
+        else {
+            reloadsWhenShown = true
+        }
+    }
+
+    /// Loads the page again after the process that showed it ended, unless it was loaded again too often lately.
+    private func reloadAfterContentProcessEnded() {
+        reloadsWhenShown = false
+        guard let native else {
+            return
+        }
+        guard contentProcessRestarts.allowsRestart(at: .now) else {
+            SDLogger.swiftDuet.error(
+                "\(type(of: self)): the page isn't loaded again, because the process that showed it ended more than "
+                    + "\(ContentProcessRestarts.limit) times in \(ContentProcessRestarts.period.components.seconds) "
+                    + "seconds"
+            )
+            return
+        }
+        let page = readPage()
+        loadedPage = AnyHashable(page)
+        native.load(page)
     }
 
     /// Reads ``page``, noting meanwhile that it's being read.

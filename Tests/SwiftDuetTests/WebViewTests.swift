@@ -1143,6 +1143,62 @@ struct WebViewTests {
         #expect(window.report == "\(file.lastPathComponent): contents")
     }
 
+    /// A page that reports the count it starts with.
+    private static let countReporter = """
+    <!doctype html>
+    <script>
+      be.ready.then(() => be.invoke("report", { text: String(be.state.count) }));
+    </script>
+    """
+
+    /// Waits up to 20 seconds for `condition`.
+    private func wait(until condition: () -> Bool) async throws {
+        let deadline = Date.now.addingTimeInterval(20)
+        while !condition(), Date.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aShownWindowLoadsItsPageAgainWhenItsProcessEnds() async throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = ProbeWindow(html: Self.countReporter)
+        window.contentSecurityPolicy = nil
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        try await wait { window.report == "0" && window.loads == 1 }
+        window.show()
+
+        let webView = try #require(window.native?.webView)
+        webView.webViewWebContentProcessDidTerminate(webView.webView)
+        window.count = 3
+        try await wait { window.report == "3" && window.loads == 2 }
+        #expect(window.report == "3")
+        #expect(window.loads == 2)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aHiddenWindowLoadsItsPageAgainWhenItsShown() async throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = ProbeWindow(html: Self.countReporter)
+        window.contentSecurityPolicy = nil
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        try await wait { window.report == "0" && window.loads == 1 }
+
+        let webView = try #require(window.native?.webView)
+        webView.webViewWebContentProcessDidTerminate(webView.webView)
+        window.count = 7
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(window.loads == 1)
+        #expect(window.report == "0")
+
+        window.show()
+        try await wait { window.report == "7" && window.loads == 2 }
+        #expect(window.report == "7")
+        #expect(window.loads == 2)
+    }
+
     /// Runs `body` handling programming errors as in release builds, and returns the errors reported.
     private func recording(_ body: () -> Void) -> [String] {
         let recorder = ProgrammingErrorRecorder()

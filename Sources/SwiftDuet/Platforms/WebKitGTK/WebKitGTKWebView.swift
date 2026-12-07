@@ -156,8 +156,8 @@ final class WebKitGTKWebView {
             guard page == self.page else {
                 return
             }
-            owner?.bridge?.navigationStarted()
             SDLogger.swiftDuet.error("\(ownerName): the webview's content process terminated")
+            owner?.contentProcessDidEnd()
         }
     }
 }
