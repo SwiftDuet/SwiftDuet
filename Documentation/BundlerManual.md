@@ -1,0 +1,465 @@
+# sdbundler — User Manual
+
+`sdbundler` turns a SwiftDuet application into something to distribute. It reads the package's `Package.swift` and a configuration file, `Distribute.yaml`, builds the product with the Swift toolchain, and puts the executable, the dynamic libraries it links, its resource bundles, its icon and SwiftDuet's licences where the platform expects them, with the application's identity: its ID, its name and its version. This manual explains the configuration file, its profiles and keys, how to run the tool, and what its errors mean.
+
+sdbundler makes application bundles for macOS and folders for Windows and Linux. Installers, code signing with notarisation, Linux packages, Homebrew, winget and the app stores come later.
+
+## 1. What it does
+
+`swift run` starts an application without an identity: on macOS, it has no bundle, so it has no icon, no name other than the executable's, no version in its About panel, and its user defaults go to a domain named after the executable. sdbundler makes the bundle:
+
+```text
+UUIDBar.app/Contents/
+    Info.plist                     the ID, the name, the version, the icon, the keys you add
+    PkgInfo
+    MacOS/UUIDBar                  the executable, for Apple silicon and Intel
+    Frameworks/libUUIDModel.dylib  the dynamic libraries of the build that it links
+    Resources/
+        UUIDBar_UUIDBar.bundle     the resource bundles, which Bundle.module finds here
+        AppIcon.icns               the icon
+        Licenses/SwiftDuet.txt     the licences of what SwiftDuet brings
+```
+
+On Linux, the application has no `.desktop` file, so the desktop's menu doesn't know it, and the windows have no icon other than the one they set; the Swift libraries it loads are the toolchain's, which other machines don't have. sdbundler makes a folder that runs from anywhere, in the output directory itself:
+
+```text
+Distributables/
+    UUIDBar                        the executable
+    libUUIDModel.so                the shared libraries of the build that it loads
+    libswiftCore.so …              Swift's own libraries, with Packaging: copy
+    UUIDBar_UUIDBar.bundle         the resource bundles, which Bundle.module finds beside the executable
+    org.swiftduet.uuidbar.desktop  the name, the icon, the categories, the keys you add
+    icons/hicolor/48x48/apps/org.swiftduet.uuidbar.png …
+    install.sh                     installs the folder for the user who runs it
+    Licenses/SwiftDuet.txt         the licences of what SwiftDuet brings
+```
+
+On Windows, the executable that SwiftPM links has no icon, no version in its properties, no manifest, and opens a console window; the Swift DLLs it loads are the toolchain's, which other machines don't have. sdbundler makes a folder that runs from anywhere, in the output directory itself:
+
+```text
+Distributables/
+    UUIDBar.exe                    the executable, with its icon, version information and manifest
+    UUIDModel.dll                  the DLLs of the build that it imports
+    swiftCore.dll …                Swift's own DLLs, with Packaging: copy
+    UUIDBar_UUIDBar.bundle         the resource bundles, which Bundle.module finds beside the executable
+    Licenses/SwiftDuet.txt         the licences of what SwiftDuet brings
+```
+
+On macOS, the dynamic libraries are those the executable loads through `@rpath`, and those they load in turn, that are among the build's products: the products of type `.dynamic` of the packages it depends on, as dynamic libraries or frameworks. SwiftPM links a target statically when it's in the same package as the executable, even when a dynamic library product holds it, so a library that must stay dynamic goes in a package of its own. sdbundler links the executable with the run-path search path `@executable_path/../Frameworks`, so that it finds them in the bundle; Swift's own libraries come with macOS.
+
+It builds the product itself, with `swift build`, and uses only the system's tools, such as `sips` and `codesign` on macOS, the Windows SDK's `rc` on Windows, or `ldd` and ImageMagick's `magick` on Linux. Before building, it checks that every tool the profile needs is there, and stops with a message that says which are missing and how to get them.
+
+It makes only the distributables of the platform it runs on: a `.app` on macOS, a folder on Windows and Linux. Swift doesn't cross-compile SwiftDuet's platforms, so a profile for another platform stops with an error.
+
+## 2. Getting started
+
+### 2.1 The configuration file
+
+Put `Distribute.yaml` next to `Package.swift`:
+
+```yaml
+Base:
+  AppID: org.swiftduet.uuidbar
+  Name: UUIDBar
+  Version: 1.0.0
+  Icon: Artwork/Icon/Icon.png
+  Copyright: © 2026 Rui Nelson Carneiro
+
+"Mac: Base":
+  MacOSAppBundle:
+    Category: public.app-category.developer-tools
+    InfoPlist:
+      LSUIElement: true
+```
+
+The file is a dictionary of profiles. `Base` gives what every platform shares; it has no format, so it's virtual and makes nothing. `Mac` inherits everything from `Base` and adds a format, `MacOSAppBundle`, so it makes an application bundle. Usually, there's a profile for each platform.
+
+### 2.2 Your first run
+
+From the package's directory:
+
+```bash
+swift run --package-path <SwiftDuet's directory> sdbundler -p Mac -o Distributables
+```
+
+or, in a package that depends on SwiftDuet, with the command plugin:
+
+```bash
+swift package --allow-writing-to-package-directory sdbundler -p Mac -o Distributables
+```
+
+```text
+Building UUIDBar: swift build -c release --product UUIDBar --arch arm64 --arch x86_64
+…
+Copied the resource bundle UUIDBar_UUIDBar.bundle
+Made AppIcon.icns from Artwork/Icon/Icon.png
+Copied the licences: SwiftDuet.txt
+Made /Projects/UUIDBar/Distributables/UUIDBar.app, version 1.0.0
+```
+
+The [UUIDBar sample](SampleApps.md) has a `Distribute.yaml` with a profile for each platform.
+
+## 3. Profiles
+
+### 3.1 Inheritance
+
+A profile's key is its name. A profile that inherits names its parents after a colon, separated by commas, and then the key must be in quotes, because YAML doesn't allow `: ` in a plain key:
+
+```yaml
+"Mac: Base, Release":
+```
+
+`Mac` takes the values of `Base`, then those of `Release` over them, and then its own over both. Parents can have parents of their own, to any depth; a profile that inherits from itself, through any chain, is an error.
+
+The values merge key by key, all the way down: a dictionary in a child, such as `MacOSAppBundle` or `InfoPlist`, adds its keys to the parent's dictionary and replaces only the keys it repeats. Any other value, such as a string or a list, replaces the parent's whole:
+
+```yaml
+Base:
+  MacOSAppBundle:
+    Category: public.app-category.utilities
+    Architectures: [arm64, x86_64]
+
+"Mac: Base":
+  MacOSAppBundle:
+    Architectures: [arm64]      # Category stays; Architectures is now [arm64]
+```
+
+### 3.2 Virtual and concrete profiles
+
+A profile with a format after inheritance, `MacOSAppBundle`, `WindowsExeFolder` or `LinuxElfFolder`, is concrete: it makes that distributable. A profile without one is virtual: it only gives values to the profiles that inherit from it, and choosing it with `-p` is an error. A concrete profile has exactly one format. The distributables made from another, such as a disk image made from an application bundle, will be dictionaries inside its format.
+
+### 3.3 Keys
+
+Keys are in `PascalCase`, with acronyms in capitals (`AppID`). The words a key chooses from, such as `release` or `arm64`, are in lower case. A key sdbundler doesn't know, such as a misspelt one, gives a warning with the closest key it knows, and is ignored:
+
+```text
+sdbundler: warning: Mac.MacOSAppBundle.Architecture isn't a key sdbundler knows, and is ignored; did you mean Architectures?
+```
+
+A value of the wrong type, such as text where `true` or `false` goes, is an error. Paths are relative to the configuration file's directory.
+
+## 4. The keys of a profile
+
+| Key | Required | Default | Meaning |
+|---|---|---|---|
+| `AppID` | yes | | The application's identifier, in reverse DNS: `org.example.Editor`. On macOS, `CFBundleIdentifier`, which also names the domain of the user defaults. On Windows and Linux, with `Packaging: wrappe`, the name of the directory the executable unpacks into. On Linux, the name of the `.desktop` file, of the icons and of the directory `install.sh` installs into. |
+| `Name` | yes | | The name people see. On macOS, the bundle's name, `Name.app`, and `CFBundleName`. On Windows, the executable's `ProductName` and, by default, its `FileDescription`, which the taskbar and the Task Manager show. On Linux, the `.desktop` file's `Name`. |
+| `Version` | yes | | The version, which must start with three numbers, `X.Y.Z` (section 5). |
+| `BuildNumber` | no | | An integer. On macOS, `CFBundleVersion`; without it, `CFBundleVersion` is the whole version. On Windows, the fourth number of the executable's version, 0 without it. |
+| `Product` | when the package has more than one executable | the package's only executable | The executable product to build. |
+| `Configuration` | no | `release` | `release` or `debug`. |
+| `Traits` | no | none besides the default traits | A list of the package's traits to enable, besides its default traits; or `all`, every trait (section 4.3). |
+| `DefaultTraits` | no | `true` | Whether the package's default traits are enabled. |
+| `SwiftBuildFlags` | no | | A list of other arguments for `swift build`. |
+| `Icon` | no | the system's generic icon | A PNG, from which each format makes its icon (section 6). |
+| `Copyright` | no | | The copyright notice. On macOS, `NSHumanReadableCopyright`, which the About panel shows. On Windows, the executable's `LegalCopyright`. |
+| `Licenses` | no | `true` | Whether SwiftDuet's licences go with the application (section 7). |
+| `MacOSAppBundle` | one format | | An application bundle for macOS (section 4.1). |
+| `WindowsExeFolder` | one format | | A folder with the executable for Windows (section 4.5). |
+| `LinuxElfFolder` | one format | | A folder with the executable for Linux (section 4.4). |
+
+### 4.1 `MacOSAppBundle`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `AppIcon` | | An icon made with Icon Composer, a `.icon` file, compiled with Xcode's `actool` into `Assets.car`, with an `.icns` for older versions of macOS. It wins over `Icns` and `Icon`. |
+| `Icns` | | An `.icns` file. It wins over `Icon`. |
+| `ExecutableName` | the product's name | The executable's name in `Contents/MacOS`. |
+| `Architectures` | `[arm64, x86_64]` | `arm64`, `x86_64` or both, a universal executable. |
+| `MinimumSystemVersion` | the package's macOS platform, or `14.0` | `LSMinimumSystemVersion`. |
+| `Category` | | The App Store's category, `LSApplicationCategoryType`, such as `public.app-category.productivity`. |
+| `InfoPlist` | | A dictionary of keys for `Info.plist`, which go over those sdbundler writes. YAML's strings, numbers, Booleans, lists and dictionaries become the property list's. |
+| `Signature` | not signed | How to sign the bundle (section 4.2). |
+
+sdbundler writes these keys in `Info.plist`: `CFBundleIdentifier`, `CFBundleName`, `CFBundleDisplayName`, `CFBundleExecutable`, `CFBundlePackageType` (`APPL`), `CFBundleShortVersionString`, `CFBundleVersion`, `CFBundleDevelopmentRegion` (`en`), `CFBundleInfoDictionaryVersion`, `LSMinimumSystemVersion`, `NSHighResolutionCapable`, `NSPrincipalClass` (`NSApplication`), and, when the profile gives them, `NSHumanReadableCopyright`, `LSApplicationCategoryType`, `CFBundleIconFile` and `CFBundleIconName`. `InfoPlist` adds keys and replaces any of them:
+
+```yaml
+MacOSAppBundle:
+  InfoPlist:
+    LSUIElement: true                    # no Dock icon, from the moment it starts
+    NSAppTransportSecurity:
+      NSAllowsLocalNetworking: true
+```
+
+### 4.2 `Signature`
+
+Without `Signature`, the bundle isn't signed, which is enough to run it on the Mac it was made on: the linker already signs the executable and the libraries, ad hoc. With it, sdbundler signs the libraries in `Contents/Frameworks` and then the bundle with `codesign` when it's complete, and checks the signature with `codesign --verify --strict`. The entitlements are the executable's only.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `Identity` | required | `-` for an ad-hoc signature, with no certificate; or the name or hash of a certificate in the keychain, such as `Developer ID Application: Example (TEAMID)`, which sdbundler checks with `security find-identity` before building. |
+| `Entitlements` | | An `.entitlements` file. |
+| `HardenedRuntime` | `true` with a certificate, `false` ad hoc | Whether to sign with the hardened runtime, `--options runtime`, which notarisation requires. |
+| `Timestamp` | `true` with a certificate, `false` ad hoc | Whether to ask Apple's server for a secure timestamp. An ad-hoc signature can't have one. |
+
+```yaml
+"Release: Mac":
+  MacOSAppBundle:
+    Signature:
+      Identity: "Developer ID Application: Example (ABCDE12345)"
+      Entitlements: App.entitlements
+```
+
+Notarisation, and a disk image to carry the bundle, come later.
+
+### 4.3 Traits
+
+`Traits` and `DefaultTraits` choose the traits of the package that the product is built with, which can enable traits of its dependencies in turn, such as SwiftDuet's:
+
+```yaml
+Traits: [HotReloadable]     # the default traits, and HotReloadable
+DefaultTraits: false        # without the default traits: only those of Traits
+Traits: all                 # every trait of the package
+```
+
+SwiftPM's own `--traits` replaces the default traits unless its list names `defaults`; sdbundler names them for you while `DefaultTraits` is `true`, so `Traits: [HotReloadable]` builds with `--traits defaults,HotReloadable`. `Traits: all` with `DefaultTraits: false` is an error. sdbundler reads the dependencies with the same traits, so the licences it copies follow them: those of swift-log, on Windows and Linux, go only with SwiftDuet's `WithAppleSwiftLog` trait.
+
+### 4.4 `LinuxElfFolder`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `ExecutableName` | the product's name | The executable's name in the folder. It's also what the desktop matches the windows with, `StartupWMClass`. |
+| `Packaging` | `copy` | How the folder carries Swift's own libraries, and whether it's packed into one executable: `system`, `copy`, `static` or `wrappe` (section 4.6). |
+| `WrappeCompressionLevel` | `22` | The level of Zstandard's compression with which wrappe packs the folder, with `Packaging: wrappe`: from `0`, the fastest, to `22`, the smallest (section 4.6). |
+| `Categories` | | A list of the categories of the desktop's menu, such as `[Utility]` or `[Development, IDE]`, from freedesktop.org's menu specification. |
+| `DesktopEntry` | | A dictionary of keys for the `.desktop` file, which go over those sdbundler writes. A value is a string, a number, a Boolean or a list of them, which becomes a list separated by `;`. A key may have a locale, as in `Comment[pt]`. |
+
+sdbundler writes these keys in the `[Desktop Entry]` group of `<AppID>.desktop`: `Type` (`Application`), `Name`, `Exec` (the executable's name), `Icon` (the `AppID`, when the profile has `Icon`), `Terminal` (`false`), `Categories`, `StartupWMClass` (the executable's name) and `X-AppVersion` (the whole version). `DesktopEntry` adds keys and replaces any of them:
+
+```yaml
+LinuxElfFolder:
+  Categories: [Utility]
+  DesktopEntry:
+    Comment: Makes UUIDs
+    Comment[pt]: Gera UUIDs
+    Exec: UUIDBar %F                     # opens the files the file manager gives it
+    MimeType: [text/plain]
+```
+
+An `Exec` of your own must start with the executable's name, as sdbundler writes it, for `install.sh` to make it absolute. The values are written with the escapes of the file's strings, such as `\n` for a new line.
+
+The executable finds the libraries beside it through the run-path `$ORIGIN`, which sdbundler adds when linking, because SwiftPM doesn't always. The libraries are those `ldd` lists for it, which includes those they load in turn: the build's own, such as the products of type `.dynamic` of the packages it depends on, always; and the toolchain's, from its `lib/swift/linux`, with `Packaging: copy` or `wrappe`. GTK, WebKitGTK and the C library come with the system. The executable keeps the run-path of the toolchain's libraries too, which the compiler adds: it doesn't exist on other machines.
+
+`install.sh` installs the folder for the user who runs it, without administrator's rights: it copies it to `~/.local/opt/<AppID>`, replacing what's there, the `.desktop` file to `~/.local/share/applications`, with `Exec` made absolute, and the icons to `~/.local/share/icons`, or to `$XDG_DATA_HOME` when it's set; then it refreshes the desktop's caches with `update-desktop-database` and `gtk-update-icon-cache`, when they're there. The application then appears in the desktop's menu.
+
+```bash
+Distributables/install.sh
+```
+
+The folder runs from anywhere without being installed, but without its `.desktop` file the desktop doesn't know its name or its icon. With `Packaging: wrappe`, the executable that `install.sh` copies and the `.desktop` file names is the packed one.
+
+### 4.5 `WindowsExeFolder`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `Ico` | | An `.ico` file. It wins over `Icon`. |
+| `ExecutableName` | the product's name | The executable's name in the folder, with or without `.exe`. |
+| `Packaging` | `copy` | How the folder carries Swift's own DLLs, and whether it's packed into one executable: `system`, `copy`, `static` or `wrappe` (section 4.6). |
+| `WrappeCompressionLevel` | `22` | The level of Zstandard's compression with which wrappe packs the folder, with `Packaging: wrappe`: from `0`, the fastest, to `22`, the smallest (section 4.6). |
+| `Console` | `false` | Whether the executable opens a console window, as a console program does. |
+| `DPIAwareness` | `PerMonitorV2` | How the executable handles the screens' scales, as its manifest declares it: `Unaware`, `System`, `PerMonitor` or `PerMonitorV2`. |
+| `CompanyName` | | The executable's `CompanyName`. |
+| `FileDescription` | the profile's `Name` | The executable's `FileDescription`, which the taskbar and the Task Manager show as the application's name. |
+
+The executable that SwiftPM links gets its identity after the build, because `swift build`'s options reach every binary it links, the build's DLLs among them. sdbundler writes a resource script with the icon, the version information and the manifest, compiles it with the Windows SDK's `rc`, and puts the resources into the executable with Windows's `UpdateResourceW`; then, unless `Console` is `true`, it gives the executable the graphical subsystem, so that Windows starts it without a console window. The version information has:
+
+- `FILEVERSION` and `PRODUCTVERSION`: the version's `X.Y.Z` and `BuildNumber`, or 0, four numbers of 65535 or less;
+- `ProductVersion`: the whole version, such as `1.2.0-beta.1`; `FileVersion`: the four numbers;
+- `ProductName`: `Name`; `FileDescription`; `CompanyName`; `LegalCopyright`: `Copyright`; `InternalName` and `OriginalFilename`: the executable's name.
+
+The manifest declares `DPIAwareness`, Windows 10 and 11 as the systems the application is made for, version 6 of the common controls, whose look the system's message boxes take, and the rights of the user who runs it, `asInvoker`, so that Windows never asks for an administrator's.
+
+```yaml
+WindowsExeFolder:
+  CompanyName: Example Ltd
+  FileDescription: Example Editor
+```
+
+The executable finds the DLLs beside it, the first directory Windows searches. The DLLs are those it imports, and those they import in turn, from the toolchain's `llvm-objdump -p`: the build's own, such as the products of type `.dynamic` of the packages it depends on, always; and the toolchain's, from its `runtimeLibraryPaths`, unless `Packaging` is `system`, among them the Visual C++ runtime's that Swift's DLLs import, which are the only ones with `static`. WebView2's loader is linked into the executable, and the WebView2 Runtime comes with Windows 11.
+
+### 4.6 `Packaging`
+
+`Packaging`, in `WindowsExeFolder` and `LinuxElfFolder`, says how the folder carries Swift's own libraries, which Windows and Linux don't have, and whether it's packed into one executable. An application bundle has no `Packaging`: macOS has Swift's libraries, which a bundle never carries.
+
+| Value | Swift's runtime | What the output directory has |
+|---|---|---|
+| `system` | Loaded from the system, which must have it where Windows or the dynamic linker finds it. | The executable, the build's libraries, the resource bundles and `Licenses`; on Linux, the `.desktop` file, the icons and `install.sh` too. |
+| `copy`, the default | Swift's DLLs or shared libraries, which the executable and the build's libraries share, copied beside them. | What `system` has, and Swift's libraries. |
+| `static` | Linked into the executable and into each dynamic library of the build, with `swift build --static-swift-stdlib`. | What `system` has; on Windows, the Visual C++ runtime's DLLs too, which the binaries still import. |
+| `wrappe` | As with `copy`. | One executable, packed with wrappe, and `Licenses`; on Linux, the `.desktop` file, the icons and `install.sh` too. The folder of `copy`, resource bundles included, is inside it. |
+
+With `static`, each binary has a copy of Swift's runtime of its own, so a package whose dynamic libraries exchange Swift's types with the executable is better with `copy` or `wrappe`. On Windows, a debug build can't link Swift's runtime statically, because Swift's static Foundation clashes with `SwiftOnoneSupport`, which only debug builds link: with `Configuration: debug`, sdbundler warns, and packs the folder as `wrappe` does.
+
+With `wrappe`, sdbundler makes the folder as `copy` does, in a temporary directory, and packs it into one executable with [wrappe](https://github.com/Systemcluster/wrappe), named as the executable is, with Zstandard's compression at the level of `WrappeCompressionLevel`, the highest unless the profile says otherwise. The first time it runs, and after each new build, it unpacks the folder into the user's local application data, `%LOCALAPPDATA%\<AppID>\<version>` on Windows and `~/.local/share/<AppID>/<version>` on Linux, where `<version>` is the version, `BuildNumber` and the first 8 hexadecimal digits of the folder's SHA-256 digest, such as `1.0.0-5-0abc01ff`, and runs the executable there, with the current directory it was given; `Bundle.module` finds the resource bundles beside it. On Windows, wrappe's runner keeps the executable's icon, version information, manifest and subsystem. wrappe's licences, in `Wrappe.txt`, go with the application. Old versions stay in the application's directory until they're removed.
+
+## 5. The version
+
+`Version` must start with three numbers separated by full stops, `X.Y.Z`; anything can follow, such as `-beta.1`. The fields of the system that take only numbers, such as `CFBundleShortVersionString`, get the `X.Y.Z`, and the others the whole version.
+
+Two macros read the version from git, in the package's directory, wherever they appear:
+
+| Macro | Replaced by |
+|---|---|
+| `#GitTag` | The latest tag reachable from the current commit, from `git describe --tags --abbrev=0`, without a leading `v`: `v3.5.2` gives `3.5.2`. The tag must start with `X.Y.Z` or `vX.Y.Z`. |
+| `#GitCommit` | The short hash of the current commit, 12 characters, from `git rev-parse --short=12 HEAD`. |
+
+```yaml
+Version: "#GitTag-#GitCommit"    # 3.5.2-d5487fbb2c65
+```
+
+The quotes are required, because in YAML `#` after a space starts a comment. Git is needed only when the version uses a macro.
+
+## 6. The icon
+
+`Icon`, a PNG of 1024 by 1024 pixels, is the icon of every format, converted by each with the system's tools. A format's own keys win over it:
+
+| Format | Its own keys | From `Icon` |
+|---|---|---|
+| `MacOSAppBundle` | `AppIcon` (an Icon Composer file), `Icns` | `sips` makes the sizes of an icon set, and `iconutil` the `.icns` |
+| `WindowsExeFolder` | `Ico` | ImageMagick 7's `magick` makes an `.ico` with the sizes 256, 128, 64, 48, 32 and 16, the executable's icon |
+| `LinuxElfFolder` | | ImageMagick 7's `magick` makes hicolor's sizes, from 16 to 512 pixels, in `icons/hicolor/<N>x<N>/apps/<AppID>.png` |
+
+Icon Composer's icons, with their layers and Liquid Glass, need Xcode's `actool`, which comes with Xcode and not with the Command Line Tools.
+
+## 7. Licences
+
+An application that uses SwiftDuet distributes code that isn't its own, whose licences require their text to travel with it: the files of SwiftDuet's `Licenses` directory, which its [README](../Licenses/README.md) describes. sdbundler copies those the application needs, from the SwiftDuet it was built with, into the distributable: on macOS, into `Contents/Resources/Licenses`, and on Windows and Linux into the folder's `Licenses`.
+
+- `SwiftDuet.txt`, always.
+- `WebView2.txt`, on Windows.
+- `LZ4.txt`, if the product depends on the `Cassette` product.
+- `SwiftLog.txt` and `SwiftLogNotice.txt`, on Windows and Linux, if SwiftDuet has its `WithAppleSwiftLog` trait, which it has by default.
+- `Wrappe.txt`, on Windows and Linux with `Packaging: wrappe`.
+
+Set `Licenses: false` to show them some other way, such as in an About window, and copy them yourself.
+
+## 8. The identity in the application's code
+
+The profile's identity can reach the application's code as Swift, through a convention: a target of the package named `SDBundlerMailbox`. Before building, sdbundler writes `AppIdentity.swift` in that target's directory, or creates it, with the values of the profile:
+
+```swift
+// swiftformat:disable fileHeader
+
+// This file is generated by sdbundler. Don't change or delete it: sdbundler writes it again every time it makes a
+// distributable, so changes to it are lost, and what imports SDBundlerMailbox needs it to compile.
+
+/// The application's identity, as the profile Mac of the configuration file gives it.
+///
+/// sdbundler writes this file every time it makes a distributable, so changes to it are lost: change the profile
+/// instead.
+public struct AppIdentity: Sendable {
+    public static let appID = "org.swiftduet.uuidbar"
+    public static let name = "UUIDBar"
+    public static let version = "1.0.0"
+    public static let numericVersion = "1.0.0"
+    public static let buildNumber: Int? = nil
+    public static let copyright: String? = "© 2026 Rui Nelson Carneiro"
+    public static let profile = "Mac"
+}
+```
+
+Declare the target and make the executable depend on it:
+
+```swift
+targets: [
+    .target(name: "SDBundlerMailbox"),
+    .executableTarget(name: "UUIDBar", dependencies: ["SDBundlerMailbox", …]),
+]
+```
+
+```swift
+import SDBundlerMailbox
+
+let title = "\(AppIdentity.name) \(AppIdentity.version)"
+```
+
+Its header says that sdbundler generated it and that it shouldn't be changed or deleted, after a directive that stops swiftformat's `fileHeader` rule, which `--header strip` would apply, from removing that comment. The file stays as sdbundler wrote it, and is committed with the package, so that you and the compiler see what the application gets, and the everyday build, which sdbundler doesn't touch, compiles. It's rewritten only when its text changes, so it changes in the repository only when the identity does; a version with `#GitCommit` changes it with every commit. The values are the same on every platform, inside the executable, with no file beside it. If the product doesn't depend on the target, sdbundler warns that `AppIdentity` doesn't reach it. A package without the target gets nothing.
+
+## 9. Running it
+
+### 9.1 The command line
+
+```text
+sdbundler [Package.swift] [Distribute.yaml] -p <profile> -o <directory> [-f|--force] [-c|--clean]
+```
+
+| Option | Meaning |
+|---|---|
+| `Package.swift`, `Distribute.yaml` | The package's manifest and the configuration file, in either order, told apart by their extensions (`.swift`, and `.yaml` or `.yml`). The defaults are `Package.swift` and `Distribute.yaml` in the current directory. |
+| `-p`, `--profile` | The profile to make. |
+| `-o`, `--output` | The directory the distributable goes into, created if needed: `Distributables/UUIDBar.app` on macOS. On Windows and Linux, the folder is the directory itself: sdbundler writes its files there, and leaves the others. |
+| `-f`, `--force` | Replaces the distributable if it's already there; without it, that's an error, checked before building. On Windows, a distributable is there when the output directory has its `<ExecutableName>.exe`, and on Linux its `<AppID>.desktop`; its files are replaced, and those that the new one doesn't make, such as Swift's libraries after a change to `Packaging: static`, stay. |
+| `-c`, `--clean` | Removes `.bundlerBuild` once the distributable is made, to free the disk it takes. A build that fails leaves it. The next run starts from nothing (section 9.3). |
+| `-h`, `--help` | Shows the options. |
+
+It exits with status 0 when it has made the distributable, and 1 at the first error.
+
+### 9.2 The command plugin
+
+In a package that depends on SwiftDuet:
+
+```text
+swift package --allow-writing-to-package-directory sdbundler [Distribute.yaml] -p <profile> -o <directory> [-f] [-c]
+```
+
+The options are those of the command line, and relative paths are relative to the package's directory. `--allow-writing-to-package-directory` gives the plugin the permission to write the distributable; on macOS, SwiftPM's sandbox lets it write only inside the package's directory, so the output directory must be there.
+
+SwiftPM holds the lock of `.build` while a plugin runs, which doesn't stop sdbundler, because it builds in `.bundlerBuild` (section 9.3). Inside the plugin's sandbox, which can't hold another, sdbundler runs SwiftPM without its own.
+
+### 9.3 Where it builds
+
+sdbundler builds in `.bundlerBuild`, at the root of the package, beside `.build`, never in `.build`. A build for a distributable has its own options, such as two architectures, which would make the build you make every day start again; apart, the two don't touch. The first build there starts from nothing, and takes as long as a first build does. Before it, sdbundler copies the dependencies that `.build` already has, so that SwiftPM doesn't fetch them again, which the command plugin's sandbox wouldn't allow.
+
+Add `.bundlerBuild` to the package's `.gitignore`, as `.build` is:
+
+```text
+/.bundlerBuild
+```
+
+## 10. The tools it needs
+
+sdbundler finds the tools on the `PATH`, and checks every one the profile needs before building.
+
+| Tool | When | Where it comes from |
+|---|---|---|
+| `swift` | always | The Swift toolchain. |
+| `otool` | `MacOSAppBundle`, to find the libraries the executable links | Xcode's Command Line Tools. |
+| `ldd` | `LinuxElfFolder`, to find the libraries the executable loads | The GNU C Library, such as Debian's `libc-bin`. |
+| `magick` | `LinuxElfFolder` with `Icon`, `WindowsExeFolder` with `Icon` and without `Ico` | ImageMagick 7, such as Debian's `imagemagick`, or on Windows `winget install ImageMagick.ImageMagick`. |
+| `llvm-objdump` | `WindowsExeFolder`, to find the DLLs the executable imports | The Swift toolchain, beside `swift.exe`; sdbundler takes that one, and not another on the `PATH`. |
+| `rc` | `WindowsExeFolder`, to compile the executable's resources | The Windows SDK, which Swift needs: on the `PATH`, as in a Developer Command Prompt, or else the newest version under the registry's `KitsRoot10`. |
+| `wrappe` | `Packaging: wrappe` | Rust's `cargo install wrappe`. |
+| `sha256sum` | `LinuxElfFolder` with `Packaging: wrappe`, for the folder's digest | GNU coreutils, such as Debian's `coreutils`. |
+| `git` | the version uses `#GitTag` or `#GitCommit` | Xcode's Command Line Tools, or git's own installer. |
+| `sips`, `iconutil` | `MacOSAppBundle` with only `Icon` | macOS. |
+| `actool` | `MacOSAppBundle` with `AppIcon` | Xcode, found with `xcrun`. |
+| `codesign` | `MacOSAppBundle` with `Signature` | macOS. |
+| `security` | `Signature` with a certificate | macOS. |
+
+## 11. Errors
+
+Errors are printed to standard error as `sdbundler: <message>`, and warnings as `sdbundler: warning: <message>`.
+
+| Error | What to do |
+|---|---|
+| `profile not selected or not found` | Give `-p` with a concrete profile of this platform; the message lists them. With `… is virtual, it has no format`, the profile only gives values to others. |
+| `Distribute.yaml isn't valid YAML`, with `Put a profile key that names parents in quotes` | Write the key as `"Mac: Base":`. |
+| `the profiles inherit in a cycle: A → B → A` | Remove one of the parents. |
+| `the profile Mac inherits from Base, which doesn't exist` | Check the parent's name, which is case-sensitive. |
+| `the profile Mac needs AppID, in itself or in a parent` | Add the key, usually to the virtual profile they share. |
+| `the profile Mac has more than one format` | Make a profile for each format. |
+| `… must be true or false`, `… must be a list of …` and the like | Give the value the type the tables of section 4 say. |
+| `the profile Windows makes a WindowsExeFolder, which can only be made on Windows, until Swift cross-compiles` | Run sdbundler on that platform. |
+| `the profile needs tools that aren't on this system` | Install the tools listed, as section 10 says. |
+| `… names …, which doesn't exist` | A path of the profile, such as `Icon`, is wrong; it's relative to the configuration file. |
+| `… already exists: remove it, or replace it with --force`, `… already holds a distributable: replace it with --force` | Add `--force`, or choose another output directory. |
+| `the latest git tag, …, doesn't start with X.Y.Z or vX.Y.Z`, `#GitTag needs a git tag` | Tag the commit, as in `git tag v1.0.0`. |
+| `the version, …, doesn't start with X.Y.Z` | Give `Version` three numbers, such as `1.0.0`. |
+| `the package … has more than one executable, …: choose one with Product` | Add `Product` to the profile. |
+| `… isn't a key a .desktop file can have` | Use letters, digits and `-` in the keys of `DesktopEntry`, with a locale in brackets, as in `Comment[pt]`. |
+| `… loads …, which ldd doesn't find, and must come with the system` (a warning) | A library the executable loads isn't in the build, the toolchain or the system's directories; the system that runs it must have it. |
+| `… imports …, which isn't in the build, the toolchain or the system's directory, and must come with the system` (a warning) | The same on Windows: the system that runs it must have that DLL. |
+| `the version, …, and BuildNumber, …, must be numbers of 65535 or less on Windows` | Windows's executables hold four numbers of 16 bits: give smaller ones. |
+| `… can't take its resources: error …` | Windows couldn't change the executable, which another program, such as an antivirus or the application itself, may have open: try again. |
+| `the signing identity "…" isn't in the keychain` | Install the certificate, or correct its name; `security find-identity -v -p codesigning` lists those that can sign. |
+| `swift build … failed` | The product doesn't build; the compiler's errors are above. |

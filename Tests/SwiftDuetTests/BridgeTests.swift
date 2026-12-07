@@ -1,0 +1,352 @@
+@testable import SwiftDuet
+import Foundation
+import Testing
+
+// MARK: - Windows used by the tests
+
+enum Direction: String, Codable {
+    case up
+    case down
+}
+
+struct FileNotFound: LocalizedError {
+    var errorDescription: String? {
+        "the file was not found"
+    }
+}
+
+struct Point3: Codable, Equatable {
+    var x: Int
+    var label: String?
+}
+
+@Exposed
+final class CounterWindow: Window {
+    @Tell var count = 0
+    @Tell("total") var sum = 0.0
+    @Tell(emit: .always) var tick = 0
+    @Tell var notice: String?
+    @Tell var point = Point3(x: 1, label: nil)
+
+    override var page: any Page {
+        LiteralPage(html: "")
+    }
+
+    @Invocable func click(direction: Direction) {
+        count += direction == .up ? 1 : -1
+    }
+
+    @Invocable("tap") func click(times: Int) -> Int {
+        count += times
+        return count
+    }
+
+    @Invocable func open(path: String) throws -> String {
+        throw FileNotFound()
+    }
+
+    @Invocable func echo(value: Int?) -> Int? {
+        value
+    }
+
+    @Invocable func greet(_ name: String, in place: String) -> String {
+        "\(name) in \(place)"
+    }
+
+    @Invocable func setPoint(_ point: Point3) {
+        self.point = point
+    }
+
+    @Invocable func notANumber() -> Double {
+        .nan
+    }
+}
+
+@Exposed
+class BaseWindow: Window {
+    @Tell var base = 1
+
+    override var page: any Page {
+        LiteralPage(html: "")
+    }
+
+    @Invocable func ping() -> String {
+        "pong"
+    }
+}
+
+@Exposed
+final class DerivedWindow: BaseWindow {
+    @Tell var derived = 2
+
+    @Invocable func pong() -> String {
+        "ping"
+    }
+}
+
+@Exposed
+class ParentWithName: Window {
+    @Tell("shared") var first = 1
+
+    override var page: any Page {
+        LiteralPage(html: "")
+    }
+}
+
+@Exposed
+final class ChildRepeatingName: ParentWithName {
+    @Tell("shared") var second = 2
+}
+
+// MARK: - Helpers
+
+/// A bridge connected to a window, recording what it sends to the page.
+@MainActor
+final class Connection<W: Window> {
+    final class Outbox {
+        var messages: [String] = []
+    }
+
+    let window: W
+    let bridge: Bridge
+    private let outbox: Outbox
+
+    init(_ window: W) {
+        let outbox = Outbox()
+        self.window = window
+        self.outbox = outbox
+        bridge = Bridge(window: window) { outbox.messages.append($0) }
+        window.bridge = bridge
+    }
+
+    var messages: [String] {
+        outbox.messages
+    }
+
+    func receive(_ text: String) {
+        bridge.receive(text)
+    }
+
+    func clear() {
+        outbox.messages.removeAll()
+    }
+}
+
+/// Runs `body` handling programming errors as in release builds, and returns the errors reported.
+@MainActor
+private func recordingProgrammingErrors(_ body: () -> Void) -> [String] {
+    let recorder = ProgrammingErrorRecorder()
+    ProgrammingErrors.$recorder.withValue(recorder) {
+        body()
+    }
+    return recorder.messages
+}
+
+// MARK: - Tests
+
+@MainActor
+struct BridgeTests {
+    @Test func helloSendsAllState() {
+        let connection = Connection(CounterWindow())
+        connection.receive(#"{"t":"hello"}"#)
+        #expect(connection.messages == [
+            #"{"t":"tell","values":{"count":0,"total":0,"tick":0,"notice":null,"point":{"x":1}}}"#,
+        ])
+    }
+
+    @Test func noTellsBeforeHello() {
+        let connection = Connection(CounterWindow())
+        connection.window.count = 5
+        #expect(connection.messages.isEmpty)
+        connection.receive(#"{"t":"hello"}"#)
+        #expect(connection.messages.first?.contains(#""count":5"#) == true)
+    }
+
+    @Test func onChangeSendsOnlyChanges() {
+        let connection = Connection(CounterWindow())
+        connection.receive(#"{"t":"hello"}"#)
+        connection.clear()
+        connection.window.count = 1
+        connection.window.count = 1
+        connection.window.sum = 2.5
+        #expect(connection.messages == [
+            #"{"t":"tell","values":{"count":1}}"#,
+            #"{"t":"tell","values":{"total":2.5}}"#,
+        ])
+    }
+
+    @Test func alwaysSendsEveryAssignment() {
+        let connection = Connection(CounterWindow())
+        connection.receive(#"{"t":"hello"}"#)
+        connection.clear()
+        connection.window.tick = 0
+        connection.window.tick = 0
+        #expect(connection.messages == [
+            #"{"t":"tell","values":{"tick":0}}"#,
+            #"{"t":"tell","values":{"tick":0}}"#,
+        ])
+    }
+
+    @Test func invocationSendsStateBeforeTheReply() {
+        let connection = Connection(CounterWindow())
+        connection.receive(#"{"t":"hello"}"#)
+        connection.clear()
+        connection.receive(#"{"t":"invoke","id":1,"name":"click","args":{"direction":"up"}}"#)
+        #expect(connection.messages == [
+            #"{"t":"tell","values":{"count":1}}"#,
+            #"{"id":1,"ok":null}"#,
+        ])
+        #expect(connection.window.count == 1)
+    }
+
+    @Test func renamedOverloadReturnsAValue() {
+        let connection = Connection(CounterWindow())
+        connection.receive(#"{"t":"invoke","id":2,"name":"tap","args":{"times":3}}"#)
+        #expect(connection.messages == [#"{"id":2,"ok":3}"#])
+    }
+
+    @Test func thrownErrorsRejectThePromise() {
+        let connection = Connection(CounterWindow())
+        connection.receive(#"{"t":"invoke","id":3,"name":"open","args":{"path":"/a"}}"#)
+        #expect(connection.messages == [
+            #"{"id":3,"error":{"type":"FileNotFound","message":"the file was not found"}}"#,
+        ])
+    }
+
+    @Test func optionalArgumentsAcceptNullOrAbsence() {
+        let connection = Connection(CounterWindow())
+        connection.receive(#"{"t":"invoke","id":4,"name":"echo","args":{"value":null}}"#)
+        connection.receive(#"{"t":"invoke","id":5,"name":"echo","args":{}}"#)
+        connection.receive(#"{"t":"invoke","id":6,"name":"echo","args":{"value":7}}"#)
+        #expect(connection.messages == [#"{"id":4,"ok":null}"#, #"{"id":5,"ok":null}"#, #"{"id":6,"ok":7}"#])
+    }
+
+    @Test func argumentsAreNamedByLabelOrInternalName() {
+        let connection = Connection(CounterWindow())
+        connection.receive(#"{"t":"invoke","id":7,"name":"greet","args":{"name":"Ana","in":"Lisboa"}}"#)
+        #expect(connection.messages == [#"{"id":7,"ok":"Ana in Lisboa"}"#])
+    }
+
+    @Test func structuresAreDecoded() {
+        let connection = Connection(CounterWindow())
+        connection.receive(#"{"t":"hello"}"#)
+        connection.clear()
+        connection.receive(#"{"t":"invoke","id":8,"name":"setPoint","args":{"point":{"x":4,"label":"a"}}}"#)
+        #expect(connection.messages == [
+            #"{"t":"tell","values":{"point":{"label":"a","x":4}}}"#,
+            #"{"id":8,"ok":null}"#,
+        ])
+    }
+
+    @Test func inheritedTablesChain() {
+        let connection = Connection(DerivedWindow())
+        connection.receive(#"{"t":"hello"}"#)
+        connection.receive(#"{"t":"invoke","id":1,"name":"ping","args":{}}"#)
+        connection.receive(#"{"t":"invoke","id":2,"name":"pong","args":{}}"#)
+        #expect(connection.messages == [
+            #"{"t":"tell","values":{"base":1,"derived":2}}"#,
+            #"{"id":1,"ok":"pong"}"#,
+            #"{"id":2,"ok":"ping"}"#,
+        ])
+    }
+
+    @Test func repeatedNamesInAHierarchyAreReportedOnFirstUse() {
+        let errors = recordingProgrammingErrors {
+            _ = Exposure.of(ChildRepeatingName.self)
+        }
+        #expect(errors.count == 1)
+        #expect(errors.first?.contains("'shared'") == true)
+    }
+
+    // MARK: Programming errors (handled as in release builds)
+
+    @Test(arguments: [
+        (#"{"t":"invoke","id":9,"name":"nope","args":{}}"#, "unknown method 'nope'"),
+        (#"{"t":"invoke","id":9,"name":"click","args":{}}"#, "missing argument 'direction'"),
+        (#"{"t":"invoke","id":9,"name":"click","args":{"direction":"left"}}"#, "argument 'direction'"),
+        (#"{"t":"invoke","id":9,"name":"tap","args":{"times":true}}"#, "argument 'times': Expected to decode Int"),
+        (#"{"t":"invoke","id":9,"name":"tap","args":{"times":1,"extra":2}}"#, "unexpected argument(s) 'extra'"),
+        (#"{"t":"invoke","id":9,"name":"tap"}"#, "missing key 'args'"),
+        (#"{"t":"invoke","id":9,"name":"tap","args":{"times":1},"x":1}"#, "Unexpected key 'x'"),
+    ])
+    func invalidInvocationsGetAProtocolError(message: String, problem: String) throws {
+        let connection = Connection(CounterWindow())
+        let errors = recordingProgrammingErrors {
+            connection.receive(message)
+        }
+        #expect(errors.count == 1)
+        let error = try #require(errors.first)
+        #expect(error.contains(problem), "\(error)")
+        #expect(error.contains("CounterWindow"))
+        #expect(connection.messages.count == 1)
+        #expect(connection.messages.first?.hasPrefix(#"{"id":9,"error":{"type":"ProtocolError","message":"#) == true)
+    }
+
+    @Test(arguments: [
+        "not json",
+        #"{"t":"bye"}"#,
+        #"{"t":"invoke","name":"tap","args":{"times":1}}"#,
+        #"{"t":"hello","id":"x"}"#,
+        #"{"t":"drag"}"#,
+        #"{"t":"drag","clicks":"1"}"#,
+        #"{"t":"drag","clicks":1,"x":3}"#,
+    ])
+    func invalidMessagesWithoutAnIDAreDiscarded(message: String) {
+        let connection = Connection(CounterWindow())
+        let errors = recordingProgrammingErrors {
+            connection.receive(message)
+        }
+        #expect(errors.count == 1)
+        #expect(connection.messages.isEmpty)
+    }
+
+    @Test func dragMessagesAreAcceptedWithoutAReply() {
+        let connection = Connection(CounterWindow())
+        let errors = recordingProgrammingErrors {
+            connection.receive(#"{"t":"drag","clicks":1}"#)
+            connection.receive(#"{"t":"drag","clicks":2}"#)
+        }
+        #expect(errors.isEmpty)
+        #expect(connection.messages.isEmpty)
+    }
+
+    @Test func messagesMustBeText() {
+        let connection = Connection(CounterWindow())
+        let errors = recordingProgrammingErrors {
+            connection.bridge.receiveInvalidBody("{t = hello;}")
+        }
+        #expect(errors.first?.contains("JSON.stringify") == true)
+        #expect(connection.messages.isEmpty)
+    }
+
+    @Test func unrepresentableReturnValuesGetAProtocolError() {
+        let connection = Connection(CounterWindow())
+        let errors = recordingProgrammingErrors {
+            connection.receive(#"{"t":"invoke","id":1,"name":"notANumber","args":{}}"#)
+        }
+        #expect(errors.count == 1)
+        #expect(connection.messages.first?.hasPrefix(#"{"id":1,"error":{"type":"ProtocolError""#) == true)
+    }
+
+    @Test func unrepresentableTellsAreNotSent() {
+        let connection = Connection(CounterWindow())
+        connection.receive(#"{"t":"hello"}"#)
+        connection.clear()
+        let errors = recordingProgrammingErrors {
+            connection.window.sum = .infinity
+        }
+        #expect(errors.count == 1)
+        #expect(errors.first?.contains("property 'sum' of CounterWindow") == true)
+        #expect(connection.messages.isEmpty)
+    }
+
+    @Test func failedNavigationSendsStateAgain() {
+        let connection = Connection(CounterWindow())
+        connection.receive(#"{"t":"hello"}"#)
+        connection.bridge.navigationStarted()
+        connection.window.count = 3
+        #expect(connection.messages.count == 1)
+        connection.bridge.navigationFailed()
+        #expect(connection.messages.last?.contains(#""count":3"#) == true)
+    }
+}

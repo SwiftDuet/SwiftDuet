@@ -1,0 +1,50 @@
+// MARK: - PageRange + Header
+
+extension PageRange {
+    /// Reads the range of a `Range` header, such as `bytes=0-499`, `bytes=500-` or `bytes=-500`.
+    ///
+    /// No header, a header that can't be read and one with several ranges give `nil`, which asks for the whole
+    /// resource, as HTTP allows. A number too large for `Int` is `Int.max`.
+    init?(header: String?) {
+        guard let header else {
+            return nil
+        }
+        let text = header.filter { !$0.isWhitespace }
+        guard text.lowercased().hasPrefix("bytes="), !text.contains(",") else {
+            return nil
+        }
+        let specifier = text.dropFirst("bytes=".count)
+        guard let dash = specifier.firstIndex(of: "-") else {
+            return nil
+        }
+        let first = specifier[..<dash]
+        let last = specifier[specifier.index(after: dash)...]
+        if first.isEmpty {
+            guard let count = Self.number(last) else {
+                return nil
+            }
+            self = .last(count)
+        }
+        else if last.isEmpty {
+            guard let start = Self.number(first) else {
+                return nil
+            }
+            self = .from(start)
+        }
+        else {
+            guard let start = Self.number(first), let end = Self.number(last), start <= end else {
+                return nil
+            }
+            self = .between(start ... end)
+        }
+    }
+
+    /// The number that a part of the header writes in decimal digits, `Int.max` if it's larger, or `nil` if it isn't a
+    /// number.
+    private static func number(_ text: Substring) -> Int? {
+        guard !text.isEmpty, text.allSatisfy({ ("0" ... "9").contains($0) }) else {
+            return nil
+        }
+        return Int(text) ?? .max
+    }
+}

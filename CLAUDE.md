@@ -1,0 +1,102 @@
+# SwiftDuet
+
+SwiftDuet (officially abbreviated SD) is a Swift framework for desktop applications whose interface is a web page shown in the system's webview, with an object-oriented API: each window is a subclass of `Window`. macOS is implemented; Windows and Linux are in progress.
+
+Read these before changing the design:
+
+- `Documentation/ArchitectureDesign.md`: the philosophy, the pieces and how they work, with a reference appendix. Keep it in step with the code whenever the architecture changes.
+- `Documentation/Decisions.md`: alternatives discarded and open questions. Add a row when a design decision is taken.
+
+`Documentation/GeneratorManual.md` is the user manual of `sdgen` and its plugins. Keep it in step with the generator's options, rules and messages.
+
+`Documentation/Cassete.md` introduces cassettes and specifies their file format. Keep it in step with the format, `sdcassette` and the `Cassette` module.
+
+`Documentation/BundlerManual.md` is the user manual of `sdbundler` and its command plugin. Keep it in step with the profiles' keys, the formats, the options and the messages.
+
+The layout that a project made with SwiftDuet follows, and that the sample apps follow, is `Documentation/ModelProjectOrganization.md` in CreateAppAssistant's repository, https://github.com/SwiftDuet/CreateAppAssistant, whose wizard makes projects with it.
+
+`Documentation/SampleApps.md` lists the sample apps, each in a repository of its own, and what each shows. Keep it in step with them.
+
+## Commands
+
+```bash
+swift build
+swift test
+swift test --traits default,ApplePrivateAPIs               # with the code the App Store doesn't allow
+sudo apt install pkg-config libgtk-4-dev libwebkitgtk-6.0-dev   # on Linux, before the first build
+swiftformat Package.swift Sources Tests Plugins          # the project's .swiftformat
+swiftformat --lint Package.swift Sources Tests Plugins
+Scripts/SetVersion.sh [X.Y.Z[-prerelease]]               # sets SwiftDuet's version; without an argument, prints it
+```
+
+SwiftDuet's version is that of its tools too, which print it with `--version`. It lives in `Sources/SwiftDuetVersion`, which only `Scripts/SetVersion.sh` changes; a release is the commit that sets it, tagged with the version without a `v` (`0.0.1`).
+
+The generator, from the command line or as the package's command plugin:
+
+```bash
+swift run sdgen <Swift files or directories> [-e ts|js] [-r <emit root>] [-w]
+swift package --allow-writing-to-package-directory sdgen [--target <name>] [-w]
+```
+
+Cassettes, the archives of pages that an application embeds in its executable, with `sdcassette` or its command plugin, which packs each directory of the package's cassette targets (C targets that depend on the `Cassette` product; name a target with `--target` before it has C files):
+
+```bash
+swift run sdcassette pack <directory> [-o <x.cassette>] [--c-source] [--mime <ext>=<type>] [--force]
+swift run sdcassette list <x.cassette> [--long]
+swift run sdcassette unpack <x.cassette> [-o <directory>] [--force]
+swift package --allow-writing-to-package-directory sdcassette [--target <name>]
+```
+
+The bundler, which builds a package's product and makes a distributable of it, as a profile of the package's `Distribute.yaml` says (an application bundle on macOS, a folder on Windows and Linux). From the package's directory, with the defaults `Package.swift` and `Distribute.yaml`, or with its command plugin; it builds in `.bundlerBuild`, beside `.build`:
+
+```bash
+swift run --package-path <SwiftDuet> sdbundler [Package.swift] [Distribute.yaml] -p <profile> -o <directory> [-f]
+swift package --allow-writing-to-package-directory sdbundler -p <profile> -o <directory> [-f]
+```
+
+The sample apps, Clicker, DuetPaint, CassetteApp and UUIDBar, are in repositories of their own, listed in `Documentation/SampleApps.md`, and not in this one. They depend on SwiftDuet by its URL, from the `main` branch, so a change here reaches them once it's pushed; to try one before, run `swift package edit SwiftDuet --path <this checkout>` in its directory, and `swift package unedit SwiftDuet` afterwards.
+
+## Layout
+
+- `Sources/SwiftDuet/Application`: `Desktop`, `DesktopDelegate`, `Window`, `WindowConfiguration`, `WebProcessGroup`, `FileDialog`, `PrintDialog`, `UserSettings`, `Clipboard`, `MenuBar`, `Menu`, `MenuItem`, `KeyboardShortcut`, `StatusItem`, `StatusItemIcon`, `Page`, `Size`, `Point`.
+- `Sources/SwiftDuet/Bridge`: the message protocol, the exposure tables, questions, and `be.js` (`BeScript.swift`).
+- `Sources/SwiftDuet/Serving`: origins, `LocalPage`, `LiteralPage` and `ExternalPage` and the `be://` file server's rules, the `Range` header, the navigation policy.
+- `Sources/SwiftDuet/JSON`, `Support`: JSON settings and `programmingError()`.
+- `Sources/SwiftDuet/Logging`: `SDLogger`, the log of applications and of SwiftDuet itself (`SDLogger.swiftDuet`): Apple's system log on Apple's platforms; elsewhere, swift-log with the `WithAppleSwiftLog` trait, enabled by default, or the standard output, printed by a queue of its own (`LogPrinter`).
+- `Sources/SwiftDuet/Platforms`: the platform "worlds". `AppKit` and `AppleWK` are macOS's; `Win32` and `WebView2` are Windows's, and `GTK` and `WebKitGTK` Linux's, both in progress. Each port has directories of its own there, left out by `Package.swift` on the other platforms, and provides its own `PlatformApplication`, `NativeWindow`, `NativeFileDialog`, `NativePrintDialog`, `NativeStatusItem`, `NativeClipboard` and the `platform…` properties through which the core reads a `WindowConfiguration` and the standard menu items.
+- `Sources/WindowsLayer`: in C, what SwiftDuet needs from Windows, on a thread of its own: windows and their menu bars, webviews, status items, dialogs and the clipboard, and the registry's values for the user's settings. Only documented functions. `WebView2` has Microsoft's `WebView2.h`, unchanged, and its loader's static libraries, of the same version.
+- `Sources/WindowsLayerBindings`: the layer with Swift's types. Both targets exist only on Windows.
+- `Sources/CGTK`: the system library target of GTK 4 and WebKitGTK, through `pkg-config`, which exists only on Linux. GTK runs on a thread of its own, `GTKThread`, where the objects that use it live (`GTKWindow`, `WebKitView`).
+- `Sources/SwiftDuetMacros`: the `@Exposed`, `@Tell`, `@Invocable` and `@Ask` macros (swift-syntax).
+- `Sources/SwiftDuetSyntax`: the rules for reading those declarations, shared by the macros and the generator, so they never disagree.
+- `Sources/MIMETypes`: the MIME types of file name extensions, shared by `SwiftDuet` and `CassetteFormat`.
+- `Sources/Cassette`: the optional `Cassette` module, `Cassette` and `CassettePage`. `Sources/CassetteFormat`: the cassette format, read and written, shared with `sdcassette`. `Sources/CassetteRegistry`: in C, the registry of the cassettes that the generated C files embed with `#embed`. Cassettes are compressed with LZ4's library, 1.11.1, unchanged, from SwiftDuet's fork, https://github.com/SwiftDuet/lz4 (branch `release`), which adds a `Package.swift` with the `LZ4` module (`lz4.c` and `lz4hc.c`). `Sources/CassetteCLI` and `Plugins/CassetteCommand`: the tool and its command plugin. `SwiftDuet` doesn't depend on any of them.
+- `Sources/SwiftDuetGenerator`, `Sources/SwiftDuetGeneratorCLI`: `sdgen`, which writes typed TypeScript or JavaScript (JSDoc) for each `@Exposed("path")` window.
+- `Licenses`: for each platform (`macOS`, `Windows`, `Linux`), the licence texts that an application built with SwiftDuet must include with its own: SwiftDuet's and those of the third-party code that ends up in the application.
+- `Sources/SwiftDuetBundler`, `Sources/SwiftDuetBundlerCLI`: `sdbundler`. `Configuration`: the YAML file, read with Yams, its profiles, their inheritance and the schema of their keys, and the version's macros; `Package`: the package, from `swift package describe`, `dump-package` and `show-dependencies`, with the resource bundles and licences a product needs, and the `SDBundlerMailbox` convention (`Mailbox`); `Tools`: the system's tools it runs; `Formats`: the distributables, `MacOSAppBundle`, `WindowsExeFolder` and `LinuxElfFolder`, through the `DistributableFormat` protocol. `Plugins/SwiftDuetBundlerCommand`: its command plugin, which runs it.
+- `Sources/SwiftDuetVersion`: SwiftDuet's version, `swiftDuetVersion`, which `sdgen`, `sdcassette` and `sdbundler` print with `--version`.
+- `Plugins/SwiftDuetGenPlugin`: the build-tool plugin, which generates JavaScript into the target's resource bundle on every build.
+- `Plugins/SwiftDuetGenCommand`: the command plugin, `swift package --allow-writing-to-package-directory sdgen`, which writes each file where its `@Exposed` path says.
+
+Only the directories in `Platforms` may import AppKit, WebKit, `WindowsLayerBindings` or `CGTK`; the rest is platform-neutral. Only `WindowsLayerBindings` may import `WindowsLayer`, and neither knows SwiftDuet. `sdcassette` and `CassetteFormat` don't depend on `SwiftDuet`. Neither does `sdbundler`, which uses only the system's tools and never carries one. The generator and its command plugin use WinSDK, for what needs the disk or other processes.
+
+## Conventions
+
+- Swift 6.4, macOS 14, GTK 4.14 and WebKitGTK 2.40 on Linux, the `ApproachableConcurrency` upcoming feature. Windows and `Desktop` are `@MainActor`.
+- Documentation and code comments are in British English.
+- Every public declaration has documentation of Apple's quality: a one-sentence summary, a discussion, `- Parameters:`, `- Returns:` and examples where they help. Every internal or private function has at least one `///` line.
+- SwiftDuet's messages go to `SDLogger.swiftDuet`, never to `print`.
+- Programming errors go through `programmingError()`: a fatal error in debug builds, a log entry in release builds, after which the code carries on in the documented way. Tests check the release behaviour with `ProgrammingErrors.$recorder`.
+- On Linux, use GTK and WebKitGTK only on GTK's thread, through `GTKThread.post` and `GTKThread.sync`, whose closures are `@Sendable` so that they aren't isolated to the main actor, and never wait for the main actor there; send events back as main-actor tasks (`EventRelay`). Signal handlers are functions of their files.
+- On Windows, use only documented functions, and never wait for the main thread on the windows' thread. A closure passed to C inside a `@MainActor` method is isolated to the main actor, and stops the process when another thread calls it: use a function of the file.
+- Code that uses Apple's private APIs is compiled only with the `ApplePrivateAPIs` trait (`#if ApplePrivateAPIs`), which is off by default so that applications can go to the App Store. Without it, log a warning in debug builds and do nothing in release builds.
+- JSON uses the system's `JSONEncoder` and `JSONDecoder`; don't add a custom encoder.
+- Tests use swift-testing. `WebViewTests` drives a real, hidden WKWebView, so bridge and page behaviour can be tested without opening windows. On Windows, `SwiftDuetWindowsTests` does the same with WebView2, in a session with a screen, and on Linux, `SwiftDuetLinuxTests` with WebKitGTK, in a session with a display.
+
+## Working on this project
+
+- Investigate by reading the code; don't create throwaway probe apps. The exception is checking how an SDK behaves, such as Foundation's on Windows: a small throwaway program is fine, outside the repository and deleted afterwards.
+- Keep `Licenses` up to date. When a dependency or bundled code is added, removed or updated, or the `LICENSE` changes, check which platforms it reaches the application on and change their directories and `Licenses/README.md`. Only what is distributed with the application counts, not the build tools. The licence files are copies, kept identical to their source: `Licenses/Windows/WebView2.txt` is `Sources/WindowsLayer/WebView2/LICENSE.txt`, `Licenses/macOS/LZ4.txt` and `Licenses/Windows/LZ4.txt` are the fork's `lib/LICENSE`, and `SwiftLog.txt` and `SwiftLogNotice.txt`, in `Licenses/Windows` and `Licenses/Linux`, are swift-log's `LICENSE.txt` and `NOTICE.txt`. `Wrappe.txt`, in `Licenses/Windows` and `Licenses/Linux`, puts together the licence files of wrappe and of the crates that its runner, `startpe`, links on that platform (`cargo tree -e normal --target x86_64-pc-windows-msvc` or `x86_64-unknown-linux-gnu` on its `Cargo.toml`, without the procedural macros), each as its crate has it; check it when sdbundler moves to another version of wrappe.
+- Don't add sections to the documents that weren't asked for.
+- Don't open the Windows VM yourself. Connecting to it with `ssh vm-win` doesn't open it, so building and testing there over SSH is fine while it's open; if it isn't, say so and leave it to the user.
+- Commit and push only when asked.

@@ -1,0 +1,127 @@
+import Foundation
+import PathWorks
+
+// MARK: - FileSystem
+
+/// The file operations of sdbundler, which throw ``BundlerError`` with the path in the message.
+enum FileSystem {
+    /// Whether something is at a location.
+    static func exists(_ path: String) -> Bool {
+        FileManager.default.fileExists(atPath: path)
+    }
+
+    /// Creates a directory and its parents, if it isn't there.
+    static func createDirectory(_ path: String) throws(BundlerError) {
+        do {
+            try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+        }
+        catch {
+            throw BundlerError("\(path) can't be created: \(error.localizedDescription)")
+        }
+    }
+
+    /// Copies a file or a directory, with what's in it, replacing what's at the destination.
+    static func copy(_ source: String, to destination: String) throws(BundlerError) {
+        guard exists(source) else {
+            throw BundlerError("\(source) doesn't exist")
+        }
+        if exists(destination) {
+            try remove(destination)
+        }
+        do {
+            #if os(Windows)
+                try copyFollowingLinks(source, to: destination)
+            #else
+                try FileManager.default.copyItem(atPath: source, toPath: destination)
+            #endif
+        }
+        catch {
+            throw BundlerError("\(source) can't be copied to \(destination): \(error.localizedDescription)")
+        }
+    }
+
+    #if os(Windows)
+        /// Copies a file, or a directory with what's in it, with the directories that links and junctions lead to
+        /// copied as directories: Foundation's `copyItem` stops at a junction, which a checkout has where git can't
+        /// make symbolic links.
+        private static func copyFollowingLinks(_ source: String, to destination: String) throws {
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: source, isDirectory: &isDirectory),
+                  isDirectory.boolValue else {
+                try FileManager.default.copyItem(atPath: source, toPath: destination)
+                return
+            }
+            try FileManager.default.createDirectory(atPath: destination, withIntermediateDirectories: true)
+            for name in try FileManager.default.contentsOfDirectory(atPath: source) {
+                try copyFollowingLinks(
+                    source.appendingPathComponent(name),
+                    to: destination.appendingPathComponent(name)
+                )
+            }
+        }
+    #endif
+
+    /// Removes a file or a directory, with what's in it.
+    static func remove(_ path: String) throws(BundlerError) {
+        do {
+            try FileManager.default.removeItem(atPath: path)
+        }
+        catch {
+            throw BundlerError("\(path) can't be removed: \(error.localizedDescription)")
+        }
+    }
+
+    /// Writes bytes to a file.
+    static func write(_ data: Data, to path: String) throws(BundlerError) {
+        do {
+            try data.write(to: Paths.url(path))
+        }
+        catch {
+            throw BundlerError("\(path) can't be written: \(error.localizedDescription)")
+        }
+    }
+
+    /// The bytes of a file.
+    static func read(_ path: String) throws(BundlerError) -> [UInt8] {
+        do {
+            return try [UInt8](Data(contentsOf: Paths.url(path)))
+        }
+        catch {
+            throw BundlerError("\(path) can't be read: \(error.localizedDescription)")
+        }
+    }
+
+    /// Lets everyone run a file, and only its owner write it: the permissions `rwxr-xr-x`.
+    static func makeExecutable(_ path: String) throws(BundlerError) {
+        do {
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+        }
+        catch {
+            throw BundlerError("\(path) can't be made executable: \(error.localizedDescription)")
+        }
+    }
+
+    /// A path with every symbolic link in it resolved, so that two paths of the same file compare equal; a path that
+    /// doesn't exist stays as it is.
+    static func resolvingSymlinks(_ path: String) -> String {
+        Paths.url(path).resolvingSymlinksInPath().path
+    }
+
+    /// The names of what's in a directory, sorted.
+    static func contents(of directory: String) throws(BundlerError) -> [String] {
+        do {
+            return try FileManager.default.contentsOfDirectory(atPath: directory).sorted()
+        }
+        catch {
+            throw BundlerError("\(directory) can't be read: \(error.localizedDescription)")
+        }
+    }
+
+    /// A new, empty temporary directory, which the caller removes.
+    static func temporaryDirectory() throws(BundlerError) -> String {
+        let path = Paths.absolute(FileManager.default.temporaryDirectory.path)
+            .appendingPathComponent("sdbundler-\(UUID().uuidString)")
+        try createDirectory(path)
+        return path
+    }
+}

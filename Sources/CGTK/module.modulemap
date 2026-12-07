@@ -1,0 +1,4 @@
+module CGTK [system] {
+    header "CGTK.h"
+    export *
+}

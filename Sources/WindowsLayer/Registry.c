@@ -1,0 +1,93 @@
+// The current user's part of the registry, `HKEY_CURRENT_USER`.
+
+#include "Internal.h"
+
+/// Whether the layer reads values of a type of the registry's.
+static bool isKnownType(DWORD type) {
+    switch (type) {
+    case REG_SZ:
+    case REG_EXPAND_SZ:
+    case REG_BINARY:
+    case REG_DWORD:
+    case REG_MULTI_SZ:
+    case REG_QWORD:
+        return true;
+    default:
+        return false;
+    }
+}
+
+WLResult WLReadRegistryValues(const uint16_t *path, WLRegistryValueHandler handler, void *context) {
+    HKEY key;
+    LSTATUS status = RegOpenKeyExW(HKEY_CURRENT_USER, path, 0, KEY_QUERY_VALUE, &key);
+    if (status != ERROR_SUCCESS) {
+        return HRESULT_FROM_WIN32(status);
+    }
+    // The number of values, the length of the longest name, without its zero, and the size of the largest value.
+    DWORD count = 0;
+    DWORD nameCapacity = 0;
+    DWORD dataCapacity = 0;
+    status = RegQueryInfoKeyW(key, NULL, NULL, NULL, NULL, NULL, NULL, &count, &nameCapacity, &dataCapacity, NULL, NULL);
+    if (status != ERROR_SUCCESS) {
+        RegCloseKey(key);
+        return HRESULT_FROM_WIN32(status);
+    }
+    nameCapacity += 1;
+    wchar_t *name = WLAllocate(nameCapacity * sizeof(wchar_t));
+    BYTE *data = WLAllocate(dataCapacity > 0 ? dataCapacity : 1);
+    for (DWORD index = 0; index < count; index++) {
+        DWORD nameLength = nameCapacity;
+        DWORD type = REG_NONE;
+        DWORD length = dataCapacity;
+        status = RegEnumValueW(key, index, name, &nameLength, NULL, &type, data, &length);
+        if (status == ERROR_NO_MORE_ITEMS) {
+            // Another process deleted values meanwhile.
+            break;
+        }
+        if (status != ERROR_SUCCESS) {
+            // Another process made the value longer meanwhile.
+            WLReport(
+                WLProblemWarning,
+                L"The registry value %ls of %ls can't be read: 0x%08X",
+                name,
+                path,
+                (unsigned)status
+            );
+            continue;
+        }
+        if (isKnownType(type)) {
+            handler(context, name, (WLRegistryType)type, data, length);
+        }
+    }
+    free(name);
+    free(data);
+    RegCloseKey(key);
+    return S_OK;
+}
+
+WLResult WLWriteRegistryValue(
+    const uint16_t *path,
+    const uint16_t *name,
+    WLRegistryType type,
+    const void *bytes,
+    size_t length
+) {
+    if (length > MAXDWORD) {
+        return E_INVALIDARG;
+    }
+    HKEY key;
+    LSTATUS status = RegCreateKeyExW(HKEY_CURRENT_USER, path, 0, NULL, 0, KEY_SET_VALUE, NULL, &key, NULL);
+    if (status != ERROR_SUCCESS) {
+        return HRESULT_FROM_WIN32(status);
+    }
+    // Empty bytes may have no address.
+    static const BYTE nothing = 0;
+    status = RegSetValueExW(key, name, 0, (DWORD)type, bytes ? bytes : &nothing, (DWORD)length);
+    RegCloseKey(key);
+    return HRESULT_FROM_WIN32(status);
+}
+
+WLResult WLDeleteRegistryValue(const uint16_t *path, const uint16_t *name) {
+    LSTATUS status = RegDeleteKeyValueW(HKEY_CURRENT_USER, path, name);
+    return status == ERROR_FILE_NOT_FOUND ? S_OK : HRESULT_FROM_WIN32(status);
+}
