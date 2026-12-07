@@ -130,7 +130,7 @@ public struct Bundler {
             let source = build.appendingPathComponent(item)
             let destination = scratchDirectory.appendingPathComponent(item)
             if FileSystem.exists(source), !FileSystem.exists(destination) {
-                try FileSystem.copy(source, to: destination)
+                try FileSystem.copy(source, to: destination, keepingPermissions: true)
             }
         }
         report(.progress("Gave .bundlerBuild the dependencies of .build"))

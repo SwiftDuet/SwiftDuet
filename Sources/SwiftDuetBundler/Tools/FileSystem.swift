@@ -21,7 +21,10 @@ enum FileSystem {
     }
 
     /// Copies a file or a directory, with what's in it, replacing what's at the destination.
-    static func copy(_ source: String, to destination: String) throws(BundlerError) {
+    ///
+    /// The copy keeps the source's permissions, and its owner can write it unless `keepingPermissions` is `true`: what
+    /// sdbundler copies from a read-only place, such as a checkout of SwiftPM, isn't read-only in the distributable.
+    static func copy(_ source: String, to destination: String, keepingPermissions: Bool = false) throws(BundlerError) {
         guard exists(source) else {
             throw BundlerError("\(source) doesn't exist")
         }
@@ -37,6 +40,35 @@ enum FileSystem {
         }
         catch {
             throw BundlerError("\(source) can't be copied to \(destination): \(error.localizedDescription)")
+        }
+        if !keepingPermissions {
+            try makeWritable(destination)
+        }
+    }
+
+    /// Lets the owner write a file, or a directory and what's in it, keeping the other permissions; symbolic links, and
+    /// what they lead to, are left as they are.
+    static func makeWritable(_ path: String) throws(BundlerError) {
+        let manager = FileManager.default
+        var paths = [path]
+        if let enumerator = manager.enumerator(atPath: path) {
+            while let relative = enumerator.nextObject() as? String {
+                paths.append(path.appendingPathComponent(relative))
+            }
+        }
+        for item in paths {
+            do {
+                let attributes = try manager.attributesOfItem(atPath: item)
+                guard attributes[.type] as? FileAttributeType != .typeSymbolicLink,
+                      let permissions = (attributes[.posixPermissions] as? NSNumber)?.intValue,
+                      permissions & 0o200 == 0 else {
+                    continue
+                }
+                try manager.setAttributes([.posixPermissions: permissions | 0o200], ofItemAtPath: item)
+            }
+            catch {
+                throw BundlerError("\(item) can't be made writable: \(error.localizedDescription)")
+            }
         }
     }
 
