@@ -4,17 +4,27 @@
 Run it after changing be.js. Usage: Sources/BeScript/Sync.py [--check]
 With --check, changes nothing, and fails if BeScript.swift isn't what be.js makes.
 
-The comment lines at the start of be.js, up to the first line that isn't one, aren't part of the script. The rest
+be.js is minified by esbuild, of the version ESBUILD, which bunx fetches the first time, so Bun must be on the PATH.
+esbuild transforms the text without bundling it: it removes the comments, which document be.js with JSDoc, and the
+whitespace, simplifies the syntax and shortens the names of local variables and parameters, but keeps the names at
+the top level of the script and every property's, so the `be` object and its messages are the same. The result
 becomes a Swift string literal, made from Python's repr() of the text.
 """
 
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
 SCRIPT = ROOT / "Sources/BeScript/be.js"
 OUTPUT = ROOT / "Sources/SwiftDuet/Bridge/BeScript.swift"
+
+# The version of esbuild, fixed so that the same be.js always makes the same BeScript.swift.
+ESBUILD = "0.28.2"
+# The syntax that the webviews all understand: Safari 17 (macOS 14), WebKitGTK 2.40 and WebView2's Chromium.
+TARGET = "es2022"
 
 TEMPLATE = '''\
 /// `be.js`: the JavaScript runtime injected at the start of every page, in the main frame only.
@@ -40,7 +50,7 @@ enum BeScript {
         "(() => {\\n\\"use strict\\";\\n\\n" + channel + "\\n\\n" + runtime + "\\n})();\\n"
     }
 
-    /// Everything but the channel: `Sources/BeScript/be.js`.
+    /// Everything but the channel: `Sources/BeScript/be.js`, minified.
     private static let runtime = RUNTIME
 }
 '''
@@ -49,13 +59,22 @@ enum BeScript {
 REPR_TOKEN = re.compile(r'\\(x[0-9a-f]{2}|u[0-9a-f]{4}|U[0-9a-f]{8}|.)|"')
 
 
-def runtime(text: str) -> str:
-    """The script, without its leading comment and the blank lines after it."""
-    lines = text.splitlines(keepends=True)
-    start = 0
-    while start < len(lines) and (lines[start].startswith("//") or not lines[start].strip()):
-        start += 1
-    return "".join(lines[start:]).rstrip("\n")
+def minify(text: str) -> str:
+    """The JavaScript `text`, minified by esbuild, without a line break at the end.
+
+    Raises RuntimeError if Bun isn't on the PATH or esbuild fails, with esbuild's messages.
+    """
+    bunx = shutil.which("bunx")
+    if bunx is None:
+        raise RuntimeError("bunx, which runs esbuild, isn't on the PATH; install Bun (https://bun.sh)")
+    command = [
+        bunx, f"esbuild@{ESBUILD}", "--minify", f"--target={TARGET}", "--loader=js", "--charset=utf8",
+        "--log-level=warning",
+    ]
+    result = subprocess.run(command, input=text, capture_output=True, text=True, encoding="utf-8", cwd=ROOT)
+    if result.returncode != 0:
+        raise RuntimeError(f"esbuild failed:\n{result.stderr.strip()}")
+    return result.stdout.rstrip("\n")
 
 
 def swift_literal(text: str) -> str:
@@ -85,7 +104,12 @@ def main() -> int:
         print("usage: Sources/BeScript/Sync.py [--check]", file=sys.stderr)
         return 1
 
-    swift = TEMPLATE.replace("RUNTIME", swift_literal(runtime(SCRIPT.read_text(encoding="utf-8"))))
+    try:
+        runtime = minify(SCRIPT.read_text(encoding="utf-8"))
+    except RuntimeError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    swift = TEMPLATE.replace("RUNTIME", swift_literal(runtime))
 
     if arguments == ["--check"]:
         if not OUTPUT.exists() or OUTPUT.read_text(encoding="utf-8") != swift:
