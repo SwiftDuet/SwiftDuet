@@ -1133,7 +1133,7 @@ Files whose contents haven't changed aren't written again. Errors are printed as
 | `Bool` | `boolean` |
 | `Optional` | `T \| null`; a property of a structure becomes optional (`?`), because `nil` is left out |
 | `Array`, `Set` | `readonly T[]` |
-| `Dictionary` with `String` or integer keys | `{ readonly [key: string]: T }` |
+| `Dictionary` with `String` or `Int` keys | `{ readonly [key: string]: T }` |
 | `enum` with a `String` or integer raw value | the union of its raw values |
 | `struct` or `class` with synthesized `Codable` | an interface of its stored properties, following `CodingKeys`; generic parameters are kept |
 | `typealias` | the type it stands for |

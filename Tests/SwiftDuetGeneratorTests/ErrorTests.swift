@@ -41,7 +41,9 @@ struct ErrorTests {
             "struct Item: Codable { var x: Int }\nextension Item { init(from decoder: Decoder) throws { x = 0 } }",
             "'Item' has its own init(from:)"
         ),
-        ("@Tell var a: [Double: Int] = [:]", "", "dictionaries used from JavaScript need String or integer keys"),
+        ("@Tell var a: [Double: Int] = [:]", "", "dictionaries used from JavaScript need String or Int keys"),
+        ("@Tell var a: [Int64: Int] = [:]", "", "JSONEncoder encodes 'Int64' keys as an array"),
+        ("@Tell var a: Dictionary<UInt8, Int> = [:]", "", "JSONEncoder encodes 'UInt8' keys as an array"),
         ("@Tell var a: Named? = nil", "protocol Named {}", "'Named' is a protocol"),
         ("@Tell var a: (Int, Int)? = nil", "", "the type '(Int, Int)' can't be used from JavaScript"),
         ("@Tell var a: Any? = nil", "", "the type 'Any' can't be used from JavaScript"),
@@ -101,7 +103,7 @@ struct ErrorTests {
             window + ":3:30: error: the type '(Int, Int)' can't be used from JavaScript; use a Codable structure, "
                 + "an enum with a raw value, or a standard type such as String, Int, Bool, Date, an array or a "
                 + "dictionary",
-            window + ":4:49: error: dictionaries used from JavaScript need String or integer keys; JSONEncoder "
+            window + ":4:49: error: dictionaries used from JavaScript need String or Int keys; JSONEncoder "
                 + "encodes 'Double' keys as an array",
         ])
     }

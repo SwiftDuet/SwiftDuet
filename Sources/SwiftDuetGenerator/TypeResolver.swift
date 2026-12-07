@@ -232,15 +232,17 @@ final class TypeResolver {
             + "standard type such as String, Int, Bool, Date, an array or a dictionary"
     }
 
-    /// Checks that a dictionary's keys are strings or integers, which JSON encodes as an object's keys.
+    /// Checks that a dictionary's keys are `String` or `Int`, the only ones that `JSONEncoder` writes as an object's
+    /// keys. It writes a dictionary with any other keys, even another integer type such as `Int64`, as an array of keys
+    /// and values.
     private func checkKey(_ key: TypeSyntax, file: SourceFile, node: Syntax) throws(ResolutionError) {
         let name = index.typeNameComponents(key)
         let isStandard = name.count == 1 || (name.count == 2 && Self.standardModules.contains(name[0]))
-        guard isStandard, let last = name.last, last == "String" || Self.integerTypes.contains(last) else {
+        guard isStandard, let last = name.last, last == "String" || last == "Int" else {
             throw ResolutionError(
                 file: file,
                 node: node,
-                message: "dictionaries used from JavaScript need String or integer keys; JSONEncoder encodes "
+                message: "dictionaries used from JavaScript need String or Int keys; JSONEncoder encodes "
                     + "'\(key.trimmedDescription)' keys as an array"
             )
         }

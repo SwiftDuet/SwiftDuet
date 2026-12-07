@@ -294,7 +294,7 @@ The documentation comments (`///` or `/** … */`) of the windows, their `@Tell`
 | `Bool` | `boolean` |
 | `T?` | `T \| null`; a property of a structure becomes optional instead, `key?: T` |
 | `[T]`, `Set<T>`, `ContiguousArray<T>`, `ArraySlice<T>` | `readonly T[]` |
-| `[String: T]`, `[Int: T]` and other integer keys | `{ readonly [key: string]: T }` |
+| `[String: T]`, `[Int: T]` | `{ readonly [key: string]: T }` |
 | An `enum` with a `String` or `Character` raw value | The union of its raw values, `"none" \| "word" \| "char"` |
 | An `enum` with an integer raw value | The union of its raw values, `0 \| 1 \| 2` |
 | A `struct` or `class` with synthesized `Codable` | An interface with its stored properties |
@@ -359,7 +359,7 @@ These are reported as errors:
 - Protocols, `any` and `some` types, `Any`, `AnyObject`, `Void` and `Never`.
 - Tuples and function types.
 - Enums without a raw value, enums with associated values, and raw values that aren't plain literals.
-- Dictionaries whose keys aren't `String` or an integer type, which `JSONEncoder` writes as arrays.
+- Dictionaries whose keys aren't `String` or `Int`, which `JSONEncoder` writes as arrays of keys and values: even `Int64`, `UInt8` and the other integer types.
 - Types with their own `encode(to:)` or `init(from:)`, `lazy` properties, and generic type aliases.
 - Two types whose generated names would be the same, such as `A.Item` and a top-level `AItem`; a type that would be called `Promise`; and a window whose generated names, such as `EditorWindowState`, clash with a type or another window in the same file.
 
@@ -494,7 +494,7 @@ When there is any error, no file is written, not even those of the windows witho
 | `sdgen can't infer the type of …; give it a type annotation` | Add a type annotation to the property (section 5.4). |
 | `the enum '…' needs a String or integer raw value` | Give the enum a raw value, or use a structure. |
 | `'…' has its own encode(to:)` or `init(from:)` | The generator can't know the JSON such a type writes; use another type for what the page sees. |
-| `dictionaries used from JavaScript need String or integer keys` | Change the key type, or use an array of structures. |
+| `dictionaries used from JavaScript need String or Int keys` | Change the key type, or use an array of structures. |
 | `the JavaScript name '…' of this … is already used by …` | A superclass uses the name already; give one of them another name, such as `@Invocable("saveAs")`. |
 | `the types '…' and '…' would both be called '…' in the generated code` | Rename one of the types. |
 | `the generated '…' of '…' has the same name as …` | Two windows, or a window and a type, written to the same file would get the same name; give them different paths, or rename one. |
