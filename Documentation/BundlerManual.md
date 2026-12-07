@@ -256,6 +256,7 @@ The folder runs from anywhere without being installed, but without its `.desktop
 | `ExecutableName` | the product's name | The executable's name in the folder, with or without `.exe`. |
 | `Packaging` | `copy` | How the folder carries Swift's own DLLs, and whether it's packed into one executable: `system`, `copy`, `static` or `wrappe` (section 4.6). |
 | `WrappeCompressionLevel` | `22` | The level of Zstandard's compression with which wrappe packs the folder, with `Packaging: wrappe`: from `0`, the fastest, to `22`, the smallest (section 4.6). |
+| `AddVisualC++Runtime` | `false` | Whether the folder carries the Visual C++ runtime's DLLs that the binaries import, such as `vcruntime140.dll` and `msvcp140.dll`, so that the application runs without Microsoft's Visual C++ Redistributable. No effect with `Packaging: system`. |
 | `Console` | `false` | Whether the executable opens a console window, as a console program does. |
 | `DPIAwareness` | `PerMonitorV2` | How the executable handles the screens' scales, as its manifest declares it: `Unaware`, `System`, `PerMonitor` or `PerMonitorV2`. |
 | `CompanyName` | | The executable's `CompanyName`. |
@@ -275,7 +276,7 @@ WindowsExeFolder:
   FileDescription: Example Editor
 ```
 
-The executable finds the DLLs beside it, the first directory Windows searches. The DLLs are those it imports, and those they import in turn, from the toolchain's `llvm-objdump -p`: the build's own, such as the products of type `.dynamic` of the packages it depends on, always; and the toolchain's, from its `runtimeLibraryPaths`, unless `Packaging` is `system`, among them the Visual C++ runtime's that Swift's DLLs import, which are the only ones with `static`. WebView2's loader is linked into the executable, and the WebView2 Runtime comes with Windows 11.
+The executable finds the DLLs beside it, the first directory Windows searches. The DLLs are those it imports, and those they import in turn, from the toolchain's `llvm-objdump -p`: the build's own, such as the products of type `.dynamic` of the packages it depends on, always; and the toolchain's, from its `runtimeLibraryPaths`, unless `Packaging` is `system`. The Visual C++ runtime's, such as `vcruntime140.dll` and `msvcp140.dll`, which Swift's DLLs import, and the binaries too with `static`, are Microsoft's: by default the folder doesn't carry them, the system must have them from Microsoft's Visual C++ Redistributable, and sdbundler names those it left out. With `AddVisualC++Runtime: true`, and a `Packaging` other than `system`, they're copied too, found by name in the build's directory, the toolchain's or the system's, wherever they are first; one that isn't found gets a warning. Microsoft's terms for redistributing them, those of Visual Studio's licence, are then the application's to follow. WebView2's loader is linked into the executable, and the WebView2 Runtime comes with Windows 11.
 
 ### 4.6 `Packaging`
 
@@ -285,7 +286,7 @@ The executable finds the DLLs beside it, the first directory Windows searches. T
 |---|---|---|
 | `system` | Loaded from the system, which must have it where Windows or the dynamic linker finds it. | The executable, the build's libraries, the resource bundles and `Licenses`; on Linux, the `.desktop` file, the icons and `install.sh` too. |
 | `copy`, the default | Swift's DLLs or shared libraries, which the executable and the build's libraries share, copied beside them. | What `system` has, and Swift's libraries. |
-| `static` | Linked into the executable and into each dynamic library of the build, with `swift build --static-swift-stdlib`. | What `system` has; on Windows, the Visual C++ runtime's DLLs too, which the binaries still import. |
+| `static` | Linked into the executable and into each dynamic library of the build, with `swift build --static-swift-stdlib`. | What `system` has. On Windows, the binaries still import the Visual C++ runtime's DLLs, which the system must have, or which `AddVisualC++Runtime` copies. |
 | `wrappe` | As with `copy`. | One executable, packed with wrappe, and `Licenses`; on Linux, the `.desktop` file, the icons and `install.sh` too. The folder of `copy`, resource bundles included, is inside it. |
 
 With `static`, each binary has a copy of Swift's runtime of its own, so a package whose dynamic libraries exchange Swift's types with the executable is better with `copy` or `wrappe`. On Windows, a debug build can't link Swift's runtime statically, because Swift's static Foundation clashes with `SwiftOnoneSupport`, which only debug builds link: with `Configuration: debug`, sdbundler warns, and packs the folder as `wrappe` does.

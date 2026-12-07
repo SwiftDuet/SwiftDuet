@@ -220,7 +220,7 @@ public enum Packaging: String, CaseIterable, Sendable {
     case wrappe
 
     /// Whether the libraries of Swift that the binaries load are copied: those of the toolchain that the executable and
-    /// the build's libraries load. With ``static``, these are only the C++ runtime's, on Windows.
+    /// the build's libraries load. On Windows, the Visual C++ runtime's are copied only when the profile asks for them.
     public var copiesSwiftLibraries: Bool {
         self != .system
     }
@@ -242,6 +242,9 @@ public struct WindowsExeFolderOptions: Equatable, Sendable {
     /// The level of Zstandard's compression with which wrappe packs the folder, in
     /// ``Packaging/wrappeCompressionLevels``: the highest by default.
     public var wrappeCompressionLevel: Int
+    /// Whether the Visual C++ runtime's DLLs that the binaries import are copied beside them, which
+    /// ``Packaging/system`` never does.
+    public var addsVisualCPlusPlusRuntime: Bool
     /// Whether the executable opens a console window, as a console program does.
     public var console: Bool
     /// The executable's awareness of the screens' scales, which its manifest declares.
@@ -424,6 +427,7 @@ extension WindowsExeFolderOptions {
         }
         packaging = values["Packaging"]?.text.flatMap(Packaging.init) ?? .copy
         wrappeCompressionLevel = try Packaging.wrappeCompressionLevel(values, path: path)
+        addsVisualCPlusPlusRuntime = values["AddVisualC++Runtime"]?.bool ?? false
         console = values["Console"]?.bool ?? false
         dpiAwareness = values["DPIAwareness"]?.text.flatMap(DPIAwareness.init) ?? .perMonitorV2
         companyName = values["CompanyName"]?.text

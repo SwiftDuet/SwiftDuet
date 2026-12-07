@@ -65,6 +65,7 @@ enum Schema {
         SchemaField("ExecutableName", .string),
         SchemaField("Packaging", .choice(Packaging.allCases.map(\.rawValue))),
         SchemaField("WrappeCompressionLevel", .integer),
+        SchemaField("AddVisualC++Runtime", .bool),
         SchemaField("Console", .bool),
         SchemaField("DPIAwareness", .choice(WindowsExeFolderOptions.DPIAwareness.allCases.map(\.rawValue))),
         SchemaField("CompanyName", .string),

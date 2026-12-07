@@ -24,7 +24,9 @@ import PathWorks
 /// the Visual C++ runtime's DLLs; a debug build can't be, because Swift's static Foundation clashes with
 /// `SwiftOnoneSupport`, so it's packed as `Packaging: wrappe` packs it, with a warning. With `Packaging: wrappe`, the
 /// folder is packed into one executable, which unpacks it into the user's local application data the first time it
-/// runs; only `Licenses` stays beside it.
+/// runs; only `Licenses` stays beside it. The folder carries the Visual C++ runtime's DLLs, which are Microsoft's, only
+/// with `AddVisualC++Runtime: true` and a `Packaging` other than `system`; otherwise the system must have them from
+/// Microsoft's Visual C++ Redistributable.
 struct WindowsExeFolder: DistributableFormat {
     /// The profile.
     let profile: Profile
@@ -377,20 +379,22 @@ struct WindowsExeFolder: DistributableFormat {
         case swift
         /// In the system's directory, or an API set, which the system resolves.
         case system
+        /// Microsoft's Visual C++ runtime, which the system must have from Microsoft's Visual C++ Redistributable.
+        case visualCPlusPlusRuntime
     }
 
     /// A DLL that a binary imports, and where it's found.
     struct LocatedDLL: Equatable {
         /// Its name, such as `swiftCore.dll`.
         let name: String
-        /// Its absolute path, which is empty for an API set.
+        /// Its absolute path, which is empty for an API set and for a DLL of the Visual C++ runtime that isn't found.
         let path: String
         /// Where it's found.
         let origin: DLLOrigin
     }
 
     /// Copies the DLLs of the build that the executable imports, and Swift's own unless the profile takes them from the
-    /// system, beside it.
+    /// system, beside it, and Microsoft's Visual C++ runtime's only if the profile asks for them too.
     private func copyDLLs(of executable: String, to folder: String, context: AssemblyContext) throws(BundlerError) {
         let objdump = context.toolbox.path(of: .objdump)
         let runtimeDirectories = try SwiftToolchain.runtimeLibraryPaths(swift: context.toolbox.path(of: .swift))
@@ -399,6 +403,7 @@ struct WindowsExeFolder: DistributableFormat {
         let selection = try Self.selectDLLs(
             importedBy: executable,
             copiesSwiftLibraries: options.packaging.copiesSwiftLibraries,
+            copiesVisualCPlusPlusRuntime: options.addsVisualCPlusPlusRuntime,
             imports: { path throws(BundlerError) in
                 try Self.importedDLLs(inObjdumpOutput: Subprocess.run(objdump, ["-p", path]))
             },
@@ -423,6 +428,12 @@ struct WindowsExeFolder: DistributableFormat {
         if !selection.copied.isEmpty {
             context.report(.progress("Copied the DLLs: \(selection.copied.map(\.name).joined(separator: ", "))"))
         }
+        if !selection.visualCPlusPlusRuntime.isEmpty {
+            context.report(.progress("""
+            Left out the Visual C++ runtime's DLLs, which the system must have from Microsoft's Visual C++ \
+            Redistributable: \(selection.visualCPlusPlusRuntime.joined(separator: ", "))
+            """))
+        }
     }
 
     /// The names of the DLLs in the output of `llvm-objdump -p`, each once, in order: those it imports, and those whose
@@ -446,7 +457,8 @@ struct WindowsExeFolder: DistributableFormat {
     }
 
     /// Where a DLL is found: among the build's products, in the toolchain's directories in their order, or in the
-    /// system's; an API set, whose name starts with `api-ms-` or `ext-ms-`, is the system's.
+    /// system's; an API set, whose name starts with `api-ms-` or `ext-ms-`, is the system's, and a DLL of the Visual
+    /// C++ runtime is that runtime's, wherever it's found, with an empty path if it isn't.
     ///
     /// - Returns: The DLL, or `nil` if it's in none of them.
     static func locate(
@@ -459,37 +471,64 @@ struct WindowsExeFolder: DistributableFormat {
         if lowercased.hasPrefix("api-ms-") || lowercased.hasPrefix("ext-ms-") {
             return LocatedDLL(name: name, path: "", origin: .system)
         }
+        let isRuntime = isVisualCPlusPlusRuntime(name)
         let candidates = [(binDirectory, DLLOrigin.build)] + runtimeDirectories.map { ($0, .swift) }
             + [(systemDirectory, .system)]
         for (directory, origin) in candidates {
             let path = directory.appendingPathComponent(name)
             if FileSystem.exists(path) {
-                return LocatedDLL(name: name, path: path, origin: origin)
+                return LocatedDLL(name: name, path: path, origin: isRuntime ? .visualCPlusPlusRuntime : origin)
             }
         }
-        return nil
+        return isRuntime ? LocatedDLL(name: name, path: "", origin: .visualCPlusPlusRuntime) : nil
     }
 
-    /// The DLLs to copy beside the executable, and those that aren't found.
+    /// Whether a DLL is one of Microsoft's Visual C++ Redistributable, such as `vcruntime140.dll`, `msvcp140_1.dll` or
+    /// `ucrtbase.dll`: a name that starts with one of its libraries' and goes on with their version's digits.
+    static func isVisualCPlusPlusRuntime(_ name: String) -> Bool {
+        let lowercased = name.lowercased()
+        guard lowercased.hasSuffix(".dll") else {
+            return false
+        }
+        let stem = lowercased.dropLast(".dll".count)
+        if stem == "ucrtbase" || stem == "ucrtbased" {
+            return true
+        }
+        for prefix in ["vcruntime", "msvcp", "concrt", "vccorlib", "vcomp", "vcamp", "mfcm", "mfc"]
+            where stem.hasPrefix(prefix) {
+            if let first = stem.dropFirst(prefix.count).first, first.isASCII, first.isNumber {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// The DLLs to copy beside the executable, those that aren't found, and the Visual C++ runtime's.
     ///
     /// The build's DLLs are always copied, and the toolchain's unless the profile takes Swift's libraries from the
-    /// system; the DLLs that those import are followed in turn. The system's are left where they are.
+    /// system; the DLLs that those import are followed in turn. The system's are left where they are, and so are the
+    /// Visual C++ runtime's, which are Microsoft's, unless both the toolchain's and they are copied; one that must be
+    /// copied but isn't found is missing.
     ///
     /// - Parameters:
     ///   - executable: The executable.
     ///   - copiesSwiftLibraries: Whether the toolchain's DLLs are copied.
+    ///   - copiesVisualCPlusPlusRuntime: Whether the Visual C++ runtime's DLLs are copied, when the toolchain's are.
     ///   - imports: The DLLs that a binary imports.
     ///   - locate: Where a DLL is found, or `nil`.
-    /// - Returns: The DLLs to copy, each once, and the names of those that aren't found.
+    /// - Returns: The DLLs to copy, each once, the names of those that aren't found, and the names of the Visual C++
+    /// runtime's that are left out.
     /// - Throws: What `imports` throws.
     static func selectDLLs(
         importedBy executable: String,
         copiesSwiftLibraries: Bool,
+        copiesVisualCPlusPlusRuntime: Bool,
         imports: (String) throws(BundlerError) -> [String],
         locate: (String) -> LocatedDLL?
-    ) throws(BundlerError) -> (copied: [LocatedDLL], missing: [String]) {
+    ) throws(BundlerError) -> (copied: [LocatedDLL], missing: [String], visualCPlusPlusRuntime: [String]) {
         var copied: [LocatedDLL] = []
         var missing: [String] = []
+        var visualCPlusPlusRuntime: [String] = []
         var seen: Set<String> = []
         var pending = [executable]
         while !pending.isEmpty {
@@ -499,13 +538,26 @@ struct WindowsExeFolder: DistributableFormat {
                     missing.append(name)
                     continue
                 }
-                if dll.origin == .build || (dll.origin == .swift && copiesSwiftLibraries) {
+                switch dll.origin {
+                case .build, .swift where copiesSwiftLibraries:
                     copied.append(dll)
                     pending.append(dll.path)
+                case .visualCPlusPlusRuntime where copiesSwiftLibraries && copiesVisualCPlusPlusRuntime:
+                    if dll.path.isEmpty {
+                        missing.append(name)
+                    }
+                    else {
+                        copied.append(dll)
+                        pending.append(dll.path)
+                    }
+                case .visualCPlusPlusRuntime:
+                    visualCPlusPlusRuntime.append(name)
+                case .swift, .system:
+                    break
                 }
             }
         }
-        return (copied, missing)
+        return (copied, missing, visualCPlusPlusRuntime)
     }
 }
 

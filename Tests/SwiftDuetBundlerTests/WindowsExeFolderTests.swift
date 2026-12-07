@@ -48,6 +48,7 @@ struct WindowsExeFolderTests {
             executableName: nil,
             packaging: .copy,
             wrappeCompressionLevel: 22,
+            addsVisualCPlusPlusRuntime: false,
             console: false,
             dpiAwareness: .perMonitorV2,
             companyName: nil,
@@ -66,7 +67,9 @@ struct WindowsExeFolderTests {
             Ico: App.ico
             Packaging: wrappe
             ExecutableName: Example.exe
+            AddVisualC++Runtime: true
         """)
+        #expect(options.addsVisualCPlusPlusRuntime)
         #expect(options.executableName == "Example")
         #expect(options.wrappeCompressionLevel == 22)
         let format = WindowsExeFolder(profile: profile, options: options, configurationDirectory: "/Package")
@@ -313,20 +316,26 @@ struct WindowsExeFolderTests {
         ])
     }
 
-    @Test func `The build's DLLs are copied, and Swift's unless they come with the system, following their imports`()
+    @Test func `The build's, Swift's and, if asked, the Visual C++ runtime's DLLs are copied with their imports`()
     throws {
         let imports: [String: [String]] = [
             "/Out/App.exe": ["Model.dll", "swiftCore.dll", "KERNEL32.dll", "Gone.dll"],
             "/Build/Model.dll": ["swiftCore.dll", "Foundation.dll"],
             "/Swift/swiftCore.dll": ["vcruntime140.dll", "api-ms-win-crt-runtime-l1-1-0.dll"],
-            "/Swift/Foundation.dll": ["swiftCore.dll"],
-            "/Swift/vcruntime140.dll": [],
+            "/Swift/Foundation.dll": ["swiftCore.dll", "MSVCP140.dll"],
+            "/Swift/msvcp140.dll": ["vcruntime140.dll", "vcruntime140_1.dll"],
         ]
         let places: [String: WindowsExeFolder.LocatedDLL] = [
             "Model.dll": .init(name: "Model.dll", path: "/Build/Model.dll", origin: .build),
             "swiftCore.dll": .init(name: "swiftCore.dll", path: "/Swift/swiftCore.dll", origin: .swift),
             "Foundation.dll": .init(name: "Foundation.dll", path: "/Swift/Foundation.dll", origin: .swift),
-            "vcruntime140.dll": .init(name: "vcruntime140.dll", path: "/Swift/vcruntime140.dll", origin: .swift),
+            "vcruntime140.dll": .init(
+                name: "vcruntime140.dll",
+                path: "/Windows/System32/vcruntime140.dll",
+                origin: .visualCPlusPlusRuntime
+            ),
+            "MSVCP140.dll": .init(name: "MSVCP140.dll", path: "/Swift/msvcp140.dll", origin: .visualCPlusPlusRuntime),
+            "vcruntime140_1.dll": .init(name: "vcruntime140_1.dll", path: "", origin: .visualCPlusPlusRuntime),
             "KERNEL32.dll": .init(name: "KERNEL32.dll", path: "/Windows/System32/KERNEL32.dll", origin: .system),
             "api-ms-win-crt-runtime-l1-1-0.dll": .init(
                 name: "api-ms-win-crt-runtime-l1-1-0.dll",
@@ -334,20 +343,37 @@ struct WindowsExeFolderTests {
                 origin: .system
             ),
         ]
-        func select(_ packaging: Packaging) throws -> (copied: [String], missing: [String]) {
+        func select(_ packaging: Packaging, runtime: Bool = false) throws
+        -> (copied: [String], missing: [String], runtime: [String]) {
             let selection = try WindowsExeFolder.selectDLLs(
                 importedBy: "/Out/App.exe",
                 copiesSwiftLibraries: packaging.copiesSwiftLibraries,
+                copiesVisualCPlusPlusRuntime: runtime,
                 imports: { path throws(BundlerError) in imports[path] ?? [] },
                 locate: { places[$0] }
             )
-            return (selection.copied.map(\.name), selection.missing)
+            return (selection.copied.map(\.name), selection.missing, selection.visualCPlusPlusRuntime)
         }
-        #expect(try select(.copy).copied == ["Model.dll", "swiftCore.dll", "Foundation.dll", "vcruntime140.dll"])
+        #expect(try select(.copy).copied == ["Model.dll", "swiftCore.dll", "Foundation.dll"])
         #expect(try select(.copy).missing == ["Gone.dll"])
-        #expect(try select(.static).copied == ["Model.dll", "swiftCore.dll", "Foundation.dll", "vcruntime140.dll"])
-        #expect(try select(.wrappe).copied == ["Model.dll", "swiftCore.dll", "Foundation.dll", "vcruntime140.dll"])
+        #expect(try select(.copy).runtime == ["vcruntime140.dll", "MSVCP140.dll"])
+        #expect(try select(.static).copied == ["Model.dll", "swiftCore.dll", "Foundation.dll"])
+        #expect(try select(.wrappe).copied == ["Model.dll", "swiftCore.dll", "Foundation.dll"])
         #expect(try select(.system).copied == ["Model.dll"])
+        #expect(try select(.system).runtime == [])
+        let withRuntime = try select(.copy, runtime: true)
+        #expect(withRuntime.copied == [
+            "Model.dll",
+            "swiftCore.dll",
+            "Foundation.dll",
+            "vcruntime140.dll",
+            "MSVCP140.dll",
+        ])
+        #expect(withRuntime.missing == ["Gone.dll", "vcruntime140_1.dll"])
+        #expect(withRuntime.runtime == [])
+        #expect(try select(.static, runtime: true).copied.contains("MSVCP140.dll"))
+        #expect(try select(.wrappe, runtime: true).copied.contains("vcruntime140.dll"))
+        #expect(try select(.system, runtime: true).copied == ["Model.dll"])
     }
 
     @Test func `A DLL is found in the build, then the toolchain's directories, then the system's`() throws {
@@ -359,6 +385,8 @@ struct WindowsExeFolderTests {
             "Runtime/swiftCore.dll",
             "System32/kernel32.dll",
             "Runtime/Foundation.dll",
+            "Swift/vcruntime140.dll",
+            "Build/msvcp140_1.dll",
         ] {
             try FileSystem.createDirectory(root.appendingPathComponent(path).removingLastPathComponent)
             try FileSystem.write(Data(), to: root.appendingPathComponent(path))
@@ -377,6 +405,41 @@ struct WindowsExeFolderTests {
         #expect(locate("kernel32.dll")?.origin == .system)
         #expect(locate("API-MS-Win-Core-Path-L1-1-0.dll")?.origin == .system)
         #expect(locate("Gone.dll") == nil)
+        #expect(locate("vcruntime140.dll") == .init(
+            name: "vcruntime140.dll",
+            path: root.appendingPathComponents(["Swift", "vcruntime140.dll"]),
+            origin: .visualCPlusPlusRuntime
+        ))
+        #expect(locate("msvcp140_1.dll")?.origin == .visualCPlusPlusRuntime)
+        #expect(locate("concrt140.dll") == .init(name: "concrt140.dll", path: "", origin: .visualCPlusPlusRuntime))
+    }
+
+    @Test func `The Visual C++ runtime's DLLs are known by their names`() {
+        for name in [
+            "vcruntime140.dll",
+            "VCRUNTIME140_1.dll",
+            "msvcp140.dll",
+            "msvcp140_2.dll",
+            "msvcp140_atomic_wait.dll",
+            "concrt140.dll",
+            "vccorlib140.dll",
+            "vcomp140.dll",
+            "mfc140u.dll",
+            "mfcm140.dll",
+            "ucrtbase.dll",
+        ] {
+            #expect(WindowsExeFolder.isVisualCPlusPlusRuntime(name), "\(name)")
+        }
+        for name in [
+            "swiftCore.dll",
+            "msvcpModel.dll",
+            "mfcTools.dll",
+            "vcruntime.dll",
+            "vcruntime140.lib",
+            "Model.dll",
+        ] {
+            #expect(!WindowsExeFolder.isVisualCPlusPlusRuntime(name), "\(name)")
+        }
     }
 
     // MARK: wrappe
