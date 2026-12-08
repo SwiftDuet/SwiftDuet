@@ -426,6 +426,8 @@ typedef enum WL_CLOSED {
     WLWebViewResourceRequested,
     /// One of the browser's processes ended.
     WLWebViewProcessFailed,
+    /// The page's address changed, to `url`, or to none: it went to another page, or changed its own address.
+    WLWebViewSourceChanged,
 } WLWebViewEventKind;
 
 /// An event of a webview. Only the fields of its kind are meaningful.

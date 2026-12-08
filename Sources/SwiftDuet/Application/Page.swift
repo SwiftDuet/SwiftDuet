@@ -5,14 +5,14 @@ import MIMETypes
 
 /// The content that a ``Window`` shows, which answers the page's requests as a web server would.
 ///
-/// A window says which page it shows by overriding ``Window/page``. SwiftDuet comes with three kinds of page:
-/// ``LocalPage``, ``LiteralPage`` and ``ExternalPage``. Conform to this protocol to serve a frontend that isn't a
-/// directory of files: one kept in an archive or a database, or generated as it's asked for.
+/// A window says which page it shows by overriding ``Window/page``. SwiftDuet comes with four kinds of page:
+/// ``LocalPage``, ``LiteralPage``, ``ExternalPage`` and ``WebSitePage``. Conform to this protocol to serve a frontend
+/// that isn't a directory of files: one kept in an archive or a database, or generated as it's asked for.
 ///
 /// SwiftDuet serves pages from its own origin: `be://be.localhost` on macOS, and `https://be.localhost` on Windows. Use
 /// relative paths in the frontend, because the origin differs between platforms. A page served there has the bridge and
-/// the window's ``Window/contentSecurityPolicy``. ``ExternalPage``, for development, is the exception: the webview
-/// loads it from its own server.
+/// the window's ``Window/contentSecurityPolicy``. ``ExternalPage``, for development, and ``WebSitePage``, a page of
+/// another site, without the bridge, are the exceptions: the webview loads them from their own servers.
 ///
 /// The page starts at the root, `/`, which it answers with its start page, as a web server answers its root, unless its
 /// ``startPath`` says otherwise; ``startQueryItems`` gives the start page a query, which the frontend reads from

@@ -7,24 +7,49 @@ import MIMETypes
 struct PageSource {
     /// Where the page is loaded from.
     let url: URL
-    /// The page's origin, the only one allowed to talk to the backend: SwiftDuet's own, or that of an ``ExternalPage``.
-    let origin: Origin
+    /// What the page's navigations may do, and its origin, the only one allowed to talk to the backend if the page has
+    /// the bridge: SwiftDuet's own, or that of an ``ExternalPage`` or a ``WebSitePage``.
+    let rules: NavigationPolicy.Rules
     /// What SwiftDuet serves at its own origin while the page is shown.
     let content: SchemeResponse.Content
+    /// Whether the page gets `be.js` and the bridge: all but a ``WebSitePage`` do.
+    let hasBridge: Bool
 
-    /// Creates a source with the given URL, origin and content.
+    /// The page's origin.
+    var origin: Origin {
+        rules.origin
+    }
+
+    /// Creates a source with the given URL, origin and content, which has the bridge.
     init(url: URL, origin: Origin, content: SchemeResponse.Content) {
         self.url = url
-        self.origin = origin
+        rules = NavigationPolicy.Rules(origin: origin)
         self.content = content
+        hasBridge = true
     }
 
     /// Works out how to load `page` in the window named `windowName`. A page that can't be loaded is a programming
     /// error, and gives `nil`. An ``ExternalPage``, which is for development, has the bridge on any host, so that its
     /// server can run on another machine; in release builds, a warning says so, and it starts at its URL, with its
-    /// query. Any other page is served from SwiftDuet's origin, starting at its ``Page/startPath``, with its
+    /// query. A ``WebSitePage`` starts at its URL too, without the bridge, and its main frame may go anywhere on the
+    /// web. Any other page is served from SwiftDuet's origin, starting at its ``Page/startPath``, with its
     /// ``Page/startQueryItems``.
     init?(_ page: any Page, windowName: String) {
+        if let site = page as? WebSitePage {
+            let scheme = site.url.scheme?.lowercased() ?? ""
+            guard NavigationPolicy.webSchemes.contains(scheme), let siteOrigin = Origin(site.url) else {
+                programmingError(
+                    "\(windowName): a web site's page needs an http or https URL with a host, but received \(site.url)"
+                )
+                return nil
+            }
+            rules = NavigationPolicy.Rules(origin: siteOrigin, allowsWebOrigins: true, callback: site.callback)
+            content = .none
+            url = site.url
+            hasBridge = false
+            return
+        }
+        hasBridge = true
         if let external = page as? ExternalPage {
             guard let externalOrigin = Origin(external.url) else {
                 programmingError(
@@ -32,7 +57,7 @@ struct PageSource {
                 )
                 return nil
             }
-            origin = externalOrigin
+            rules = NavigationPolicy.Rules(origin: externalOrigin)
             content = .none
             url = external.url
             #if !DEBUG
@@ -42,7 +67,7 @@ struct PageSource {
             #endif
             return
         }
-        origin = .app
+        rules = NavigationPolicy.Rules(origin: .app)
         content = .page(page)
         if let local = page as? LocalPage, !local.index.isFileURL {
             programmingError("\(windowName): a local page needs a file URL, but received \(local.index)")

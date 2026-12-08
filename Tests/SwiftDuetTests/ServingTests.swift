@@ -632,6 +632,34 @@ struct ServingTests {
         #expect(try #require(PageSource(ExternalPage(url: url), windowName: "W")).url == url)
     }
 
+    @Test func webSitePagesHaveNoBridgeAndFollowTheWeb() throws {
+        let url = try #require(URL(string: "https://example.com/oauth/authorize?client_id=app"))
+        let callback = try #require(URL(string: "myapp://oauth"))
+        let source = try #require(PageSource(WebSitePage(url: url, callback: callback), windowName: "W"))
+        #expect(source.url == url)
+        #expect(!source.hasBridge)
+        #expect(source.rules == NavigationPolicy.Rules(
+            origin: Origin(scheme: "https", host: "example.com", port: nil),
+            allowsWebOrigins: true,
+            callback: callback
+        ))
+        #expect(try #require(PageSource(ExternalPage(url: url), windowName: "W")).hasBridge)
+        #expect(try #require(PageSource(LiteralPage(html: "<p>a</p>"), windowName: "W")).hasBridge)
+    }
+
+    @Test(arguments: ["myapp://oauth", "file:///tmp/index.html", "https:///path"])
+    func webSitePagesNeedAWebURLWithAHost(text: String) throws {
+        let url = try #require(URL(string: text))
+        let recorder = ProgrammingErrorRecorder()
+        let source = ProgrammingErrors.$recorder.withValue(recorder) {
+            PageSource(WebSitePage(url: url), windowName: "W")
+        }
+        #expect(source == nil)
+        #expect(recorder.messages == [
+            "W: a web site's page needs an http or https URL with a host, but received \(url)",
+        ])
+    }
+
     @Test func aStartPathWithAQueryIsAProgrammingError() throws {
         let recorder = ProgrammingErrorRecorder()
         let source = ProgrammingErrors.$recorder.withValue(recorder) {

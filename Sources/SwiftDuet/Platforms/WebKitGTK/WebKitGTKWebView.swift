@@ -6,7 +6,7 @@ import Foundation
 ///
 /// The webview, a ``WebKitView``, is on GTK's thread: this object tells it which page to load, carries the bridge's
 /// messages to it, answers the page's requests through ``PageRequests``, and turns its events, which arrive a moment
-/// after they happen, into the window's. The platform's window shows ``view``.
+/// after they happen, into the window's, such as where its page is. The platform's window shows ``view``.
 @MainActor
 final class WebKitGTKWebView {
     /// The window whose page this webview shows.
@@ -55,7 +55,8 @@ final class WebKitGTKWebView {
 
     // MARK: Page
 
-    /// Loads a page, with the bridge for its origin: SwiftDuet's own, or that of an ``ExternalPage``.
+    /// Loads a page, with the bridge for its origin: SwiftDuet's own, or that of an ``ExternalPage``. A
+    /// ``WebSitePage`` has none.
     func load(_ page: any Page) {
         guard let owner else {
             return
@@ -67,13 +68,15 @@ final class WebKitGTKWebView {
         guard let source else {
             return
         }
-        owner.bridge = Bridge(window: owner) { [weak self] message in
-            self?.deliver(message)
+        if source.hasBridge {
+            owner.bridge = Bridge(window: owner) { [weak self] message in
+                self?.deliver(message)
+            }
         }
         let view = view
         let number = self.page
         GTKThread.post {
-            view.load(source.url, origin: source.origin, page: number, hasBridge: true)
+            view.load(source.url, rules: source.rules, page: number, hasBridge: source.hasBridge)
         }
     }
 
@@ -158,6 +161,14 @@ final class WebKitGTKWebView {
             }
             SDLogger.swiftDuet.error("\(ownerName): the webview's content process terminated")
             owner?.contentProcessDidEnd()
+        case let .location(page, url):
+            if page == self.page {
+                owner?.locationDidChange(to: url)
+            }
+        case let .callback(page, url):
+            if page == self.page {
+                owner?.callbackReached(url)
+            }
         }
     }
 }

@@ -5,7 +5,7 @@ import WebKit
 /// The WebKit webview of an attached ``Window``, on Apple platforms.
 ///
 /// It serves the page through ``SchemeHandler``, injects `be.js`, carries the bridge's messages, applies the navigation
-/// policy, and tells the window when its page loads. The platform's window shows ``webView``.
+/// policy, and tells the window when its page loads and where it is. The platform's window shows ``webView``.
 @MainActor
 final class AppleWebView: NSObject {
     /// The window whose page this webview shows.
@@ -18,8 +18,10 @@ final class AppleWebView: NSObject {
     private let schemeHandler: SchemeHandler
     /// Receives the page's messages.
     private let messageHandler = ScriptMessageHandler()
-    /// The origin of the current page, the only one allowed to talk to the backend.
-    private var origin = Origin.app
+    /// What the current page's navigations may do, and its origin, the only one allowed to talk to the backend.
+    private var rules = NavigationPolicy.Rules(origin: .app)
+    /// Tells the window when the address of its page changes.
+    private var locationObservation: NSKeyValueObservation?
     /// Opens a URL in the system's browser or mail client; set by the platform's window.
     var openExternally: (URL) -> Void = { _ in }
 
@@ -56,6 +58,11 @@ final class AppleWebView: NSObject {
         messageHandler.target = self
         webView.navigationDelegate = self
         webView.uiDelegate = self
+        locationObservation = webView.observe(\.url) { [weak self] webView, _ in
+            MainActor.assumeIsolated {
+                self?.owner?.locationDidChange(to: webView.url)
+            }
+        }
         if !drawsBackground {
             stopDrawingBackground()
         }
@@ -124,6 +131,8 @@ final class AppleWebView: NSObject {
 
     /// Stops loading and disconnects everything, so nothing reaches the window afterwards.
     func tearDown() {
+        locationObservation?.invalidate()
+        locationObservation = nil
         webView.stopLoading()
         schemeHandler.cancelAll()
         contentController.removeAllUserScripts()
@@ -135,7 +144,8 @@ final class AppleWebView: NSObject {
 
     // MARK: Page
 
-    /// Loads a page, with the bridge for its origin: SwiftDuet's own, or that of an ``ExternalPage``.
+    /// Loads a page, with the bridge for its origin: SwiftDuet's own, or that of an ``ExternalPage``. A
+    /// ``WebSitePage`` has none.
     func load(_ page: any Page) {
         guard let owner else {
             return
@@ -147,17 +157,19 @@ final class AppleWebView: NSObject {
         guard let source = PageSource(page, windowName: ownerName) else {
             return
         }
-        origin = source.origin
+        rules = source.rules
         schemeHandler.content = source.content
-        contentController.addUserScript(WKUserScript(
-            source: BeScript.source(channel: Self.channel),
-            injectionTime: .atDocumentStart,
-            forMainFrameOnly: true,
-            in: .page
-        ))
-        contentController.add(messageHandler, contentWorld: .page, name: "be")
-        owner.bridge = Bridge(window: owner) { [weak self] message in
-            self?.deliver(message)
+        if source.hasBridge {
+            contentController.addUserScript(WKUserScript(
+                source: BeScript.source(channel: Self.channel),
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: true,
+                in: .page
+            ))
+            contentController.add(messageHandler, contentWorld: .page, name: "be")
+            owner.bridge = Bridge(window: owner) { [weak self] message in
+                self?.deliver(message)
+            }
         }
         webView.load(URLRequest(url: source.url))
     }
@@ -201,7 +213,7 @@ final class AppleWebView: NSObject {
             host: frame.securityOrigin.host,
             port: frame.securityOrigin.port == 0 ? nil : frame.securityOrigin.port
         )
-        guard frame.isMainFrame, frameOrigin == origin, let bridge = owner?.bridge else {
+        guard frame.isMainFrame, frameOrigin == rules.origin, let bridge = owner?.bridge else {
             let place = frame.isMainFrame ? "the main frame" : "a frame"
             SDLogger.swiftDuet.warning("\(ownerName): ignored a message to the backend from \(place) of \(frameOrigin)")
             return
@@ -216,7 +228,8 @@ final class AppleWebView: NSObject {
 
     // MARK: Navigation
 
-    /// Carries out a navigation decision: opens the URL in the system, or logs why it was ignored.
+    /// Carries out a navigation decision: opens the URL in the system, gives it to the window if it reached the page's
+    /// callback, or logs why it was ignored.
     private func apply(_ decision: NavigationPolicy.Decision, to url: URL) {
         switch decision {
         case .allow:
@@ -225,6 +238,8 @@ final class AppleWebView: NSObject {
             openExternally(url)
         case let .ignore(reason):
             SDLogger.swiftDuet.warning("\(ownerName): \(reason)")
+        case .intercept:
+            owner?.callbackReached(url)
         }
     }
 }
@@ -232,7 +247,8 @@ final class AppleWebView: NSObject {
 // MARK: - WKNavigationDelegate
 
 extension AppleWebView: WKNavigationDelegate {
-    /// Allows navigation within the page's origin and sends everything else to ``NavigationPolicy``.
+    /// Decides a navigation by ``NavigationPolicy``. The decision is given to WebKit before it's carried out, because
+    /// the window may close when its callback is reached.
     func webView(
         _ webView: WKWebView,
         decidePolicyFor navigationAction: WKNavigationAction,
@@ -248,9 +264,9 @@ extension AppleWebView: WKNavigationDelegate {
             case false?: .subframe
             case nil: .newWindow
             }
-        let decision = NavigationPolicy.decide(url, target: target, appOrigin: origin)
-        apply(decision, to: url)
+        let decision = NavigationPolicy.decide(url, target: target, rules: rules)
         decisionHandler(decision == .allow ? .allow : .cancel)
+        apply(decision, to: url)
     }
 
     /// Tells the bridge that a new page is loading, so changes wait for its `hello`.
@@ -300,7 +316,7 @@ extension AppleWebView: WKUIDelegate {
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
         if let url = navigationAction.request.url {
-            apply(NavigationPolicy.decide(url, target: .newWindow, appOrigin: origin), to: url)
+            apply(NavigationPolicy.decide(url, target: .newWindow, rules: rules), to: url)
         }
         return nil
     }

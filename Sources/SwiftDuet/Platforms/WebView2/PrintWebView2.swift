@@ -107,7 +107,7 @@ final class PrintWebView2 {
             end(loaded: loaded)
         case let .newWindowRequested(url):
             SDLogger.swiftDuet.warning("\(ownerName): a document to print can't open \(url)")
-        case .messageReceived:
+        case .messageReceived, .sourceChanged:
             break
         case let .resourceRequested(request):
             requests.answer(

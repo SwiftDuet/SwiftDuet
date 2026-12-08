@@ -152,6 +152,21 @@ open class Window {
     /// server sends. A change takes effect the next time the page loads.
     public var contentSecurityPolicy: String? = Window.defaultContentSecurityPolicy
 
+    /// The address of the page that the window shows, or `nil` if it shows none.
+    ///
+    /// The location follows the page: it changes when the page goes to another one, when a server redirects it, and
+    /// when the page changes its own address, with `history.pushState` or a link to one of its sections. Each change
+    /// calls ``didChangeLocation(to:)``. The pages that SwiftDuet serves are at its own origin, such as
+    /// `be://be.localhost/index.html` on macOS and `https://be.localhost/index.html` on Windows; an ``ExternalPage``
+    /// and a ``WebSitePage`` are at their own.
+    ///
+    /// During a navigation, the location may already be the address of the page that is loading, and goes back if the
+    /// navigation fails. It's never a URL that reaches the callback of a ``WebSitePage``. The location is `nil` before
+    /// the window is attached, after it closes, and until the webview shows its first page.
+    public var currentLocation: URL? {
+        location
+    }
+
     /// A Boolean value that indicates whether the window is attached to ``Desktop``.
     ///
     /// An attached window has a native window and a webview, even if it isn't visible.
@@ -180,6 +195,8 @@ open class Window {
     private var isReadingMenuBar = false
     /// Whether ``page`` is being read, so that updating it meanwhile is caught.
     private var isReadingPage = false
+    /// The address of the page shown, while the window is attached.
+    private var location: URL?
     /// The page loaded in the webview, while the window is attached, so that ``updatePage()`` loads only a new one.
     private var loadedPage: AnyHashable?
     /// Whether the page is loaded again when the window is shown, because the web engine's process that showed it ended
@@ -501,8 +518,9 @@ open class Window {
     /// ```
     ///
     /// SwiftDuet's own kinds of page are ``LocalPage``, for the directory of an index file, ``LiteralPage``, for a
-    /// small page generated in code, and ``ExternalPage``, for a development server. The property is read on the main
-    /// actor, so it should be quick and change nothing.
+    /// small page generated in code, ``ExternalPage``, for a development server, and ``WebSitePage``, for a page of
+    /// another site, such as a service's login. The property is read on the main actor, so it should be quick and
+    /// change nothing.
     ///
     /// The default implementation is a programming error, because a window without a page shows nothing; in release
     /// builds, it returns a small page that says which class doesn't override this property.
@@ -713,6 +731,38 @@ open class Window {
     open func mouseDidLeave() {
     }
 
+    /// Tells the window that the address of its page has changed.
+    ///
+    /// This method is called when the page goes to another one, when a server redirects it, and when the page changes
+    /// its own address, with `history.pushState` or a link to one of its sections. ``currentLocation`` is already the
+    /// new address. A navigation that the window's ``WebSitePage`` intercepts at its callback never changes the
+    /// address: see
+    /// ``didReachCallback(_:)``. The default implementation does nothing.
+    ///
+    /// - Parameter url: The new address of the page.
+    open func didChangeLocation(to url: URL) {
+    }
+
+    /// Tells the window that its ``WebSitePage`` went to the page's callback.
+    ///
+    /// The navigation was cancelled before anything was loaded, so the URL, with the token or the code that the site
+    /// gives in it, never left the application, and the page stays where it was. Read what the site gives from the URL,
+    /// then close the window, or show another page:
+    ///
+    /// ```swift
+    /// override func didReachCallback(_ url: URL) {
+    ///     let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+    ///     token = items.first { $0.name == "code" }?.value
+    ///     close()
+    /// }
+    /// ```
+    ///
+    /// The default implementation does nothing.
+    ///
+    /// - Parameter url: The URL that reached the callback, with its query and fragment.
+    open func didReachCallback(_ url: URL) {
+    }
+
     /// Asks the window whether it should close.
     ///
     /// SwiftDuet calls this method when the user clicks the close button or presses ⌘W, and before the application
@@ -775,7 +825,15 @@ open class Window {
         timeout: Duration?
     ) async throws(AskError) -> Answer {
         guard let bridge else {
-            let reason = isAttached ? "its page could not be loaded" : "the window is not attached"
+            let reason = if !isAttached {
+                "the window is not attached"
+            }
+            else if loadedPage?.base is WebSitePage {
+                "its page is a web site's, which doesn't talk to the backend"
+            }
+            else {
+                "its page could not be loaded"
+            }
             let problem = "\(Swift.type(of: self)) can't ask the question '\(name)': \(reason)"
             programmingError(problem)
             throw .protocolError(problem)
@@ -870,9 +928,36 @@ open class Window {
         webProcessGroup = nil
         bridge = nil
         loadedPage = nil
+        location = nil
         reloadsWhenShown = false
         contentProcessRestarts = ContentProcessRestarts()
         menuIdentities.reset()
+    }
+
+    /// The webview shows a page at another address, or none: calls ``didChangeLocation(to:)`` if it changed.
+    ///
+    /// An address that reaches the callback of the window's ``WebSitePage`` is left out: WebKit shows the address of a
+    /// page that it was told to load before the navigation is decided, and goes back when it's cancelled.
+    func locationDidChange(to url: URL?) {
+        guard native != nil, url != location else {
+            return
+        }
+        if let url, let callback = (loadedPage?.base as? WebSitePage)?.callback,
+           NavigationPolicy.reaches(url, callback: callback) {
+            return
+        }
+        location = url
+        if let url {
+            didChangeLocation(to: url)
+        }
+    }
+
+    /// A navigation of the window's ``WebSitePage`` reached the page's callback, and was cancelled.
+    func callbackReached(_ url: URL) {
+        guard native != nil else {
+            return
+        }
+        didReachCallback(url)
     }
 
     /// The web engine's process that showed the page ended, as it does when it crashes or when the system takes its
