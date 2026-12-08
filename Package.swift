@@ -216,6 +216,15 @@ let package = Package(
             ),
             dependencies: ["sdbundler"]
         ),
+        // An application in which to try SwiftDuet's features by hand: `swift run SwiftDuetLab`. It isn't a product, so
+        // the packages that depend on SwiftDuet don't see it.
+        .executableTarget(
+            name: "SwiftDuetLab",
+            dependencies: ["SwiftDuet"],
+            resources: [.process("Web")],
+            swiftSettings: swiftSettings,
+            plugins: ["SwiftDuetGenPlugin"]
+        ),
         .testTarget(
             name: "SwiftDuetTests",
             dependencies: [

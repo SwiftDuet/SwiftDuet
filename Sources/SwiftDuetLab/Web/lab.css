@@ -1,0 +1,34 @@
+:root {
+  color-scheme: light dark;
+  font: 13px -apple-system, "Segoe UI", "Cantarell", sans-serif;
+}
+
+body { margin: 0; }
+main { padding: 16px 20px; display: grid; gap: 18px; }
+section { display: grid; gap: 8px; }
+h2 { margin: 0; font-size: 15px; display: flex; align-items: center; gap: 10px; }
+h3 { margin: 6px 0 0; font-size: 13px; }
+small { font-weight: normal; opacity: 0.6; }
+
+label { display: grid; gap: 3px; }
+label.inline { display: flex; align-items: center; gap: 6px; }
+input:not([type]), textarea { font: inherit; padding: 4px 6px; }
+input[type=number] { width: 60px; }
+.row, .presets { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.presets span { opacity: 0.6; }
+.note { margin: 0; opacity: 0.6; }
+button.primary { font-weight: 600; }
+
+#buttons { margin: 0; padding-left: 22px; display: grid; gap: 4px; }
+#buttons li { display: flex; align-items: center; gap: 10px; }
+#buttons li input:not([type]) { width: 200px; }
+
+.events ol {
+  margin: 0;
+  padding: 8px 8px 8px 30px;
+  max-height: 220px;
+  overflow: auto;
+  font: 12px ui-monospace, "Cascadia Mono", monospace;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  border-radius: 6px;
+}

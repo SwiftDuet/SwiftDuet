@@ -26,6 +26,7 @@ swift test --traits default,ApplePrivateAPIs               # with the code the A
 sudo apt install pkg-config libgtk-4-dev libwebkitgtk-6.0-dev   # on Linux, before the first build
 swiftformat Package.swift Sources Tests Plugins          # the project's .swiftformat
 swiftformat --lint Package.swift Sources Tests Plugins
+swift run SwiftDuetLab                                   # the lab, an application in which to try the features by hand
 Scripts/SetVersion.sh [X.Y.Z[-prerelease]]               # sets SwiftDuet's version; without an argument, prints it
 ```
 
@@ -78,6 +79,7 @@ The sample apps, Clicker, DuetPaint, CassetteApp and UUIDBar, are in repositorie
 - `Sources/SwiftDuetVersion`: SwiftDuet's version, `swiftDuetVersion`, which `sdgen`, `sdcassette` and `sdbundler` print with `--version`.
 - `Plugins/SwiftDuetGenPlugin`: the build-tool plugin, which generates JavaScript into the target's resource bundle on every build.
 - `Plugins/SwiftDuetGenCommand`: the command plugin, `swift package --allow-writing-to-package-directory sdgen`, which writes each file where its `@Exposed` path says.
+- `Sources/SwiftDuetLab`: the lab, an application in which to try SwiftDuet's features by hand, for now the dialogs: modal dialogs made in its page, file dialogs and printing, with a list of what happened. Its page is plain HTML and JavaScript in `Web`, at the root of its resource bundle, beside the JavaScript that the build-tool plugin generates. It's an executable target without a product, so the packages that depend on SwiftDuet don't see it.
 
 Only the directories in `Platforms` may import AppKit, WebKit, `WindowsLayerBindings` or `CGTK`; the rest is platform-neutral. Only `WindowsLayerBindings` may import `WindowsLayer`, and neither knows SwiftDuet. `sdcassette` and `CassetteFormat` don't depend on `SwiftDuet`. Neither does `sdbundler`, which uses only the system's tools and never carries one. The generator and its command plugin use WinSDK, for what needs the disk or other processes.
 

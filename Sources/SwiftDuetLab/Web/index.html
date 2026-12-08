@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>SwiftDuet Lab</title>
+  <link rel="stylesheet" href="lab.css">
+</head>
+<body>
+  <main>
+    <section>
+      <h2>Modal dialog</h2>
+      <div class="presets">
+        <span>Fill with</span>
+        <button data-preset="save">Save changes</button>
+        <button data-preset="rename">Rename</button>
+        <button data-preset="noCancel">No cancel action</button>
+        <button data-preset="primaryCancels">The primary cancels</button>
+        <button data-preset="noTitle">No title</button>
+        <button data-preset="long">A long message</button>
+      </div>
+
+      <label>Title <input id="title"></label>
+      <label>Message <textarea id="message" rows="3"></textarea></label>
+      <label class="inline"><input id="textInput" type="checkbox"> A text field</label>
+
+      <h3>Buttons <small>in order; the last is the primary one</small></h3>
+      <ol id="buttons"></ol>
+      <div class="row">
+        <button id="addButton">Add a button</button>
+        <label class="inline"><input type="radio" name="cancel" value="" checked> No cancel action</label>
+      </div>
+
+      <h3>Options</h3>
+      <label class="inline"><input id="beforeAnyAction" type="checkbox" checked> beforeAnyAction</label>
+      <label class="inline"><input id="presentsTwice" type="checkbox"> Present a second one while it's shown</label>
+      <div class="row">
+        <label class="inline">Present after <input id="presentAfter" type="number" min="0" step="0.5" value="0"> s</label>
+        <label class="inline">Cancel the task after <input id="dismissAfter" type="number" min="0" step="0.5" placeholder="never"> s</label>
+      </div>
+
+      <div class="row">
+        <button id="present" class="primary">Present</button>
+        <button id="acknowledgement">.acknowledgement</button>
+        <button id="binaryOption">.binaryOption</button>
+      </div>
+      <p class="note">The two last use only the title and the message.</p>
+    </section>
+
+    <section>
+      <h2>Default dialog title</h2>
+      <div class="row">
+        <input id="defaultTitle">
+        <button id="setDefaultTitle">Set</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>File dialogs and printing</h2>
+      <div class="row">
+        <button id="openFile">Open a file</button>
+        <button id="openFiles">Open files</button>
+        <button id="openDirectory">Open a directory</button>
+        <button id="saveFile">Save a file</button>
+        <button id="printPage">Print a page</button>
+      </div>
+    </section>
+
+    <section class="events">
+      <h2>Events <button id="clearEvents">Clear</button></h2>
+      <ol id="events"></ol>
+    </section>
+  </main>
+  <script type="module" src="lab.js"></script>
+</body>
+</html>
