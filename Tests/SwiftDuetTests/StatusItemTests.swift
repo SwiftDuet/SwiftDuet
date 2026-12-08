@@ -7,19 +7,15 @@ private let everyPlatformIcon = StatusItemIcon.png(Data([0x89, 0x50, 0x4E, 0x47]
     .appleSFSymbol("cloud")
     .gtk { $0.themeName = "weather-overcast-symbolic" }
 
-/// A status item whose icon, menu and reads follow its properties.
+/// A status item whose icon and menu follow its properties.
 @MainActor
 private final class TestStatusItem: StatusItem {
     var hasIcon = true
     var isPaused = false
     var pauses = 0
-    var updatesWhileReading = false
 
     override var icon: StatusItemIcon {
-        if updatesWhileReading {
-            update()
-        }
-        return hasIcon ? everyPlatformIcon : StatusItemIcon()
+        hasIcon ? everyPlatformIcon : StatusItemIcon()
     }
 
     override var toolTip: String? {
@@ -40,7 +36,7 @@ private final class TestStatusItem: StatusItem {
     }
 }
 
-/// The status items, as the core attaches them and resolves their menus.
+/// The status items, as the core resolves their icons and menus; `DesktopTests` attaches them.
 @MainActor
 @Suite(.serialized)
 struct StatusItemTests {
@@ -111,60 +107,6 @@ struct StatusItemTests {
         #expect(first.menus[2].id == second.menus[2].id)
         #expect(second.performAction(of: second.menus[0].id))
         #expect(item.pauses == 1)
-    }
-
-    @Test func desktopKeepsTheAttachedItems() {
-        let item = TestStatusItem()
-        #expect(!item.isAttached)
-        Desktop.shared.attach(item)
-        #expect(item.isAttached)
-        #expect(Desktop.shared.statusItems.contains { $0 === item })
-
-        let errors = ProgrammingErrorRecorder()
-        ProgrammingErrors.$recorder.withValue(errors) {
-            Desktop.shared.attach(item)
-        }
-        #expect(errors.messages == ["TestStatusItem is already attached"])
-        #expect(Desktop.shared.statusItems.count { $0 === item } == 1)
-
-        Desktop.shared.detach(item)
-        #expect(!item.isAttached)
-        #expect(!Desktop.shared.statusItems.contains { $0 === item })
-        // Detaching again does nothing, and an item can be attached again.
-        Desktop.shared.detach(item)
-        Desktop.shared.attach(item)
-        #expect(item.isAttached)
-        Desktop.shared.detach(item)
-    }
-
-    @Test func updatingWhileReadingIsAProgrammingError() {
-        let item = TestStatusItem()
-        Desktop.shared.attach(item)
-        defer {
-            Desktop.shared.detach(item)
-        }
-        let errors = ProgrammingErrorRecorder()
-        item.updatesWhileReading = true
-        ProgrammingErrors.$recorder.withValue(errors) {
-            item.update()
-        }
-        #expect(errors.messages == ["TestStatusItem.update() was called while its properties were being read"])
-    }
-
-    @Test func aMissingIconIsReportedOnceUntilThereIsOne() {
-        let item = TestStatusItem()
-        item.hasIcon = false
-        let errors = ProgrammingErrorRecorder()
-        ProgrammingErrors.$recorder.withValue(errors) {
-            Desktop.shared.attach(item)
-            item.update()
-            item.hasIcon = true
-            item.update()
-            item.hasIcon = false
-            item.update()
-            Desktop.shared.detach(item)
-        }
-        #expect(errors.messages == Array(repeating: "TestStatusItem has no icon for this platform", count: 2))
     }
 
     @Test func updatingADetachedItemDoesNothing() {

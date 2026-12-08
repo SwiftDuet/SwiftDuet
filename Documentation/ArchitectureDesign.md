@@ -139,6 +139,8 @@ The user closes a window with the close button or ⌘W, and the window is first 
 
 **Printing** shows the system's print dialog over the window and prints a document that Swift gives it: `await present(.print(.pdf(data)))`, an overload of the same `present(_:)`, which leaves Swift's own `print` free in a window's code. Like a file dialog, it needs no new piece between the two halves: the page asks by invoking a method, and what it made, such as a PDF document from a JavaScript library, arrives as an argument (`Data` travels as Base64). The document is a `PrintDocument`: a `Page`, of any kind, or a PDF document, as bytes or a file. A page is loaded by a hidden webview of its own, served as the window's page would be, with the window's `Content-Security-Policy` and the files beside a `LocalPage`, but without `be.js` or the bridge, and it's printed after its `load` event, laid out by its CSS for print (`@page`, `@media print`). A `PrintDialog` follows the pattern of `FileDialog`, with each platform's settings under a few modifiers, such as `.orientation(_:)` and `.showsDialog(false)`, which prints at once to the default printer. The answer is a `PrintOutcome`: printed, cancelled or failed. A window shows one dialog at a time, whether it chooses files or prints, and closing the window, or cancelling the task, dismisses it. The window must be on the screen: a minimised one is restored first. On macOS, the print panel is a sheet, run with `runModal(for:…)`, never with `run()`, whose nested loop would stop the main actor; a page is printed by WebKit, and a PDF document by PDFKit. On Windows, the system's `PrintDlgEx` is shown on the windows' thread, while the document loads, and WebView2 prints it, a PDF document in its own viewer, with what the user chose. On Linux, GTK's `GtkPrintDialog` is shown while the document loads, a page is printed by WebKit's `WebKitPrintOperation` with what the user chose, and a PDF document by GTK, after the dialog with `gtk_print_dialog_print_file`, or to the default printer with a `GtkPrintJob`; a file that doesn't start as a PDF document does fails, since a printer may take it as it is. Printing the window's own page, as `window.print()` would, isn't part of it: the document is always the application's.
 
+**Modal dialogs** ask the user something over a window and do what the chosen button says: `await present(.binaryOption(message: "Leave without saving?", primaryTitle: "Leave", primaryAction: { _ in close() }))`, another overload of `present(_:)`. Like the other dialogs, they need no new piece between the two halves: the page invokes a method, which presents the dialog in a `Task`. A `ModalDialog` has a `ModalDialogMessage`, a title and a message, where an empty title shows `Desktop.shared.defaultDialogTitle`, “Dialog” unless the application sets its own; its `inputs`, `ModalDialogField`s, text fields in which the user types besides choosing a button, none by default, each with a title shown over it, or none if it's empty, a text it starts with, and `hideCharacters`, which shows dots instead of the characters, as for a password; and its buttons, `ModalDialogAction`s, each with an action of its own, which receives the texts of the fields as `[String]`, in the order of `inputs`, or an empty array without fields. The application converts the texts, to numbers for instance. The order of the actions has a meaning: the last is the primary one, which the Return key chooses, and each platform lays out the others in its own way. One action may be the cancel action, marked with `.cancel()`, which the Escape key chooses; more than one is a programming error, which leaves none. When the dialog ends, its `beforeAnyAction` runs, then the action, and `present(_:)` returns after both. `.acknowledgement(message:)` has one button, and `.binaryOption(message:)` a secondary one, which is the cancel action, and a primary one. A window shows one dialog at a time, of any kind. A dialog that is ignored, or dismissed because the window closes or the task is cancelled, runs the cancel action, if there's one, and no action otherwise, as a file dialog answers as if the user had cancelled; the action receives the texts the fields had when the dialog was dismissed, or their initial values if it wasn't shown. The window must be on the screen: a minimised one is restored first. On macOS, the dialog is an `NSAlert`, shown as a sheet, never with `runModal()`; its buttons are added in the reverse order, since its first is the primary one, and the dialog takes the Escape key itself, with a local monitor of events, because `NSAlert` gives it to a button titled “Cancel”, and the Return key in a field, which reaches no button otherwise, to choose the primary one, unless an input method is composing text; the fields are its accessory view, a column of `NSTextField`s, or `NSSecureTextField`s, each under its title, and the first has the keyboard. On Windows and Linux, neither `TaskDialogIndirect` nor `GtkAlertDialog` has text fields, so the dialog is one of SwiftDuet's own. On Linux, it's drawn inside the window, as libadwaita's `AdwAlertDialog` is, by widgets of GTK's own on GTK's thread: a layer in a `GtkOverlay` over the menu bar and the content, slightly darkened, with a panel in its centre in the theme's colours, the title in bold and the message centred above the fields, each under its title, and the buttons in a row in the actions' order, the primary one at the trailing end, as GNOME puts it, with the style of a suggested action. It creates no surface of its own, because with GTK's OpenGL renderer creating and destroying one can block GTK's thread in the graphics driver for more than a second. While it's shown, the content and the menu bar receive none of the user's clicks and keys, and the menu bar's shortcuts don't work; the application's other windows go on. The primary button is the window's default, which the Return key in a field chooses, and has the keyboard when there's no field, and the first field otherwise; the dialog takes the Escape key, and chooses the cancel action's button, or nothing. On Windows, it's a dialog of the system's class, made from an empty template on the windows' thread, with the system's controls: the title in bold, the message under it and the fields under the message, each under its title, on the window's colour, and the buttons on a band below, at the trailing end, in the actions' order, the primary one at the end, as on Linux and macOS, although Windows's own dialogs put it first; its caption is the window's title. It's modeless, so it holds no thread: the thread's loop gives it the keyboard's messages, which the dialog manager turns into moving between the controls with Tab and choosing the default button, the primary one, with Return and the cancel action's with Escape or the close button, which is disabled when there's no cancel action. The window is disabled while it's shown, as a modal dialog's owner is, so it receives none of the user's clicks and keys, and the menu bar's shortcuts don't work there; the application's other windows go on. The first field has the keyboard, with its text selected, or else the primary button. The fonts and the places of the controls follow the scale of the window's screen.
+
 **Menus** are values, like a configuration: a `MenuBar` of `Menu`s, whose `MenuItem`s run a closure on the main actor, open a submenu, or are one of the standard items that do what the system does, such as `.quit`, `.copy` or `.close`. They're written with result builders, which take `if`, `for` and `#if`, so a menu bar is built from the state, as a page is, and a menu that is disabled disables its items, with their shortcuts. A window gives its own by overriding `menuBar`, and the application gives its own through its delegate's `menuBar`, in the same way. SwiftDuet reads the window's when the window is attached, and the application's when it starts to run, and each again when `updateMenuBar()` is called. The menus are given to the platform, with the state of each item, rather than asked for when they open, because on Windows they open on the windows' thread, which can't wait for the main actor. Little is lost when only part of a menu bar changes: each item keeps an identifier while its path of titles stays the same, macOS changes its `NSMenuItem`s in place, Windows makes a menu bar again only when it differs, and a choice that arrives after a change finds the same item, or none. The actions can capture the window, because SwiftDuet keeps them only while the menu bar is shown.
 
 macOS has a single menu bar, at the top of the screen. It's the main window's, if that window has one, and otherwise the application's, whose default is `MenuBar.standard`, with the Edit menu without which the page has no copy and paste. A panel never becomes the main window, so its own menu bar is never shown. On Windows and Linux, a menu bar belongs to a window: a window shows its own, and the application's is shown by the window attached when no other was, if it has none of its own, and its shortcuts work only there; when that window closes, the others have none. A window without a frame has no room for a menu bar, but its shortcuts work. Each platform has its own standard items, and leaves out the others, with the separators and the menus left empty: the application menu and the Window menu are macOS's, and Exit, which belongs at the end of the File menu on Windows, is written with `#if`. In a title, `&` marks the mnemonic that Windows and GTK underline, and macOS leaves it out.
@@ -271,17 +273,17 @@ The code is divided into a platform-neutral core and one directory per platform 
 
 | Directory | Contents |
 |---|---|
-| `Application` | `Desktop`, `DesktopDelegate`, `Window`, `WindowConfiguration`, `WebProcessGroup`, `FileDialog`, `PrintDialog`, `UserSettings` and Linux's JSON file of them, `Clipboard`, `MenuBar`, `Menu`, `MenuItem`, `KeyboardShortcut`, `StatusItem`, `StatusItemIcon`, `Page`, `Size` and `Point` |
+| `Application` | `Desktop`, `DesktopDelegate`, `Window`, `WindowConfiguration`, `WebProcessGroup`, `FileDialog`, `PrintDialog`, `ModalDialog`, `UserSettings` and Linux's JSON file of them, `Clipboard`, `MenuBar`, `Menu`, `MenuItem`, `KeyboardShortcut`, `StatusItem`, `StatusItemIcon`, `Page`, `Size` and `Point` |
 | `Bridge` | the protocol, the exposure tables, questions and `be.js` |
 | `Serving` | origins, `LocalPage`, `LiteralPage` and `ExternalPage`, the file server's rules, the `Range` header, MIME types and the navigation policy |
 | `../MIMETypes` | the MIME types of file name extensions, a target of its own, shared with `sdcassette` |
 | `JSON`, `Support` | JSON settings and programming errors |
 | `Logging` | `SDLogger`, its levels, and the printer of the standard output |
-| `Platforms/AppKit` | `PlatformApplication`, `NativeWindow`, `NativeFileDialog`, `NativePrintDialog`, `NativeStatusItem`, `NativeClipboard`, the menu bars, the user's settings in the user defaults, and what the core reads from a configuration and about the standard menu items, for macOS |
+| `Platforms/AppKit` | `PlatformApplication`, `NativeWindow`, `NativeFileDialog`, `NativePrintDialog`, `NativeModalDialog`, `NativeStatusItem`, `NativeClipboard`, the menu bars, the user's settings in the user defaults, and what the core reads from a configuration and about the standard menu items, for macOS |
 | `Platforms/AppleWK` | `AppleWebView`, `PrintWebView` and the scheme handler, for WebKit on Apple platforms |
-| `Platforms/Win32` | `PlatformApplication`, `NativeWindow`, `NativeFileDialog`, `NativePrintDialog`, `NativeStatusItem`, `NativeClipboard`, the user's settings in the registry, and what the core reads from a configuration and about the standard menu items, for Windows |
+| `Platforms/Win32` | `PlatformApplication`, `NativeWindow`, `NativeFileDialog`, `NativePrintDialog`, `NativeModalDialog`, `NativeStatusItem`, `NativeClipboard`, the user's settings in the registry, and what the core reads from a configuration and about the standard menu items, for Windows |
 | `Platforms/WebView2` | `WebView2`, `PrintWebView2` and the answers to the pages' requests, for WebView2 on Windows |
-| `Platforms/GTK` | `GTKThread`, `PlatformApplication`, `NativeWindow` and `GTKWindow`, `NativeFileDialog`, `NativePrintDialog`, `NativeStatusItem`, which doesn't show the item yet, `NativeClipboard`, where the file of the user's settings is, and what the core reads from a configuration and about the standard menu items, for Linux |
+| `Platforms/GTK` | `GTKThread`, `PlatformApplication`, `NativeWindow` and `GTKWindow`, `NativeFileDialog`, `NativePrintDialog`, `NativeModalDialog` and `GTKModalDialog`, `NativeStatusItem`, which doesn't show the item yet, `NativeClipboard`, where the file of the user's settings is, and what the core reads from a configuration and about the standard menu items, for Linux |
 | `Platforms/WebKitGTK` | `WebKitGTKWebView` and `WebKitView`, the requests to SwiftDuet's scheme and their answers, for WebKitGTK on Linux |
 
 Three more targets sit beside the framework: `SwiftDuetSyntax`, the rules for reading the declarations of `@Exposed`, `@Tell`, `@Invocable` and `@Ask`, shared by the macros and the generator; `SwiftDuetGenerator`, the generator; and `sdgen`, its command line. Two plugins in `Plugins` run the command line: `SwiftDuetGenPlugin`, a build-tool plugin, and `SwiftDuetGenCommand`, a command plugin. Two more targets exist only on Windows: `WindowsLayer`, in C, and `WindowsLayerBindings`, which gives it Swift's types. SwiftDuet uses the second, which uses the first, which uses the system. On Linux, `CGTK` is a system library target, which gives Swift the C headers of GTK 4 and WebKitGTK through `pkg-config`.
@@ -327,6 +329,7 @@ Three lessons from macOS are worth keeping in mind when porting. Termination ask
     public private(set) var windows: [Window]
     public var terminatesAfterLastWindowClosed: Bool   // true by default; tool windows don't count
     public var showsDockIcon: Bool                      // true by default; macOS only
+    public var defaultDialogTitle: String               // "Dialog"; for modal dialogs with an empty title
     public private(set) var statusItems: [StatusItem]
     public var userSettings: UserSettings               // configure it first; using it before is a programming error
     public var webProcessGroups: [WebProcessGroup]     // those that have attached windows
@@ -376,6 +379,7 @@ Three lessons from macOS are worth keeping in mind when porting. Termination ask
     public func present<Answer>(_ dialog: FileDialog<Answer>) async -> Answer
     @discardableResult
     public func present(_ dialog: PrintDialog) async -> PrintOutcome   // the window must be visible
+    public func present(_ dialog: ModalDialog) async    // runs the chosen action; the window must be visible
     public func updateMenuBar()                         // reads menuBar again, if the window is attached
     public func updatePage()                            // reads page again, and loads it if it differs
 
@@ -727,6 +731,49 @@ public struct GTK4PrintConfiguration: Sendable {
     public var printsBackgrounds: Bool                 // true; WebKitGTK's print-backgrounds
     public var title: String?                          // the dialog's title, nil for the system's
     public init()
+}
+
+public struct ModalDialog: Sendable {
+    public let message: ModalDialogMessage
+    public let inputs: [ModalDialogField]                       // the actions receive their texts in this order
+    public let beforeAnyAction: @MainActor () async -> Void   // runs before the action that ends the dialog
+    public let actions: [ModalDialogAction]                     // the last is the primary one
+
+    public init(message: ModalDialogMessage,
+                inputs: [ModalDialogField] = [],
+                beforeAnyAction: @escaping @MainActor () async -> Void = {},
+                actions: [ModalDialogAction])                   // none is a programming error
+
+    public static func acknowledgement(title: String = "", message: String, okButtonTitle: String = "OK") -> ModalDialog
+    public static func binaryOption(title: String = "",
+                                    message: String,
+                                    beforeAnyAction: @escaping @MainActor () async -> Void = {},
+                                    secondaryTitle: String = "Cancel",        // the cancel action
+                                    secondaryAction: @escaping @MainActor ([String]) async -> Void = { _ in },
+                                    primaryTitle: String = "OK",
+                                    primaryAction: @escaping @MainActor ([String]) async -> Void = { _ in }) -> ModalDialog
+}
+
+public struct ModalDialogMessage: Sendable, Hashable {
+    public let title: String
+    public let message: String
+    public init(_ title: String, _ message: String)
+}
+
+public struct ModalDialogField: Sendable, Hashable {
+    public let title: String                                    // over the field; empty for none
+    public let initialValue: String
+    public let hideCharacters: Bool                             // dots instead of the characters, as for a password
+    public init(_ title: String, initialValue: String = "", hideCharacters: Bool = false)
+}
+
+public struct ModalDialogAction: Sendable {
+    public let title: String
+    public let action: @MainActor ([String]) async -> Void    // receives the fields' texts, in their order
+    public private(set) var isCancel: Bool                      // false; the Escape key's, and the dismissed dialog's
+
+    public init(_ title: String, _ action: @escaping @MainActor ([String]) async -> Void = { _ in })
+    public func cancel(_ isCancel: Bool = true) -> ModalDialogAction   // more than one is a programming error
 }
 
 @MainActor public final class UserSettings {

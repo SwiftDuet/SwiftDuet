@@ -210,6 +210,17 @@ bool WLHandleShortcutMessage(const MSG *message);
 /// Frees what a window keeps of its menu bar, but the menu, which the window destroys with itself.
 void WLWindowFreeMenuBar(WLWindow *window);
 
+// Modal dialogs
+
+/// Gives a message of the thread's loop to the dialog manager if it's for one of the modal dialogs that are shown, which
+/// moves between their controls with Tab and chooses their buttons with Return and Escape.
+///
+/// - Returns: Whether it was, so that the message isn't dispatched.
+bool WLHandleDialogMessage(MSG *message);
+
+/// Dismisses the modal dialogs that are shown, as the thread ends.
+void WLModalDialogEndAll(void);
+
 // Icons
 
 /// Makes an icon from a PNG image in memory, which fits in a square of the given side, or `NULL` if it can't, with the
