@@ -45,6 +45,10 @@ final class PageWindow: Window {
     private(set) var loads = 0
     /// The size of the window when the page last loaded.
     private(set) var sizeWhenLoaded: Size?
+    /// The addresses given to ``didChangeLocation(to:)``, in order.
+    private(set) var locations: [URL] = []
+    /// The URLs given to ``didReachCallback(_:)``, in order.
+    private(set) var callbacks: [URL] = []
 
     @Invocable func click(direction: Direction) {
         count += direction == .up ? 1 : -1
@@ -67,6 +71,16 @@ final class PageWindow: Window {
     override func didLoad() {
         loads += 1
         sizeWhenLoaded = size
+    }
+
+    /// Records the new address.
+    override func didChangeLocation(to url: URL) {
+        locations.append(url)
+    }
+
+    /// Records the URL that reached the callback.
+    override func didReachCallback(_ url: URL) {
+        callbacks.append(url)
     }
 }
 
@@ -721,6 +735,63 @@ extension ScreenTests {
                 // The page stays, with the bridge.
                 #expect(try await window.sum(a: 1, b: 2) == 3)
                 #expect(window.loads == 1)
+            }
+        }
+
+        @Test func theLocationFollowsThePage() async throws {
+            Session.prepare()
+            let window = PageWindow(page: literal("""
+            <script>
+              history.pushState(null, "", "second.html");
+              location.hash = "part";
+            </script>
+            """), size: Size(width: 200, height: 100))
+            window.contentSecurityPolicy = nil
+            #expect(window.currentLocation == nil)
+            Desktop.shared.attach(window)
+            let expected = Origin.app.url(path: "/second.html").absoluteString + "#part"
+            #expect(await wait { window.currentLocation?.absoluteString == expected }, "\(window.locations)")
+            #expect(window.locations.first == Origin.app.url(path: "/"))
+            #expect(window.locations.contains(Origin.app.url(path: "/second.html")))
+            #expect(window.locations.last?.absoluteString == expected)
+            window.close()
+            #expect(window.currentLocation == nil)
+        }
+
+        @Test func navigationsThatReachTheCallbackAreGivenToTheWindow() async throws {
+            // Nothing listens on the discard port: a callback is never loaded.
+            let url = try #require(URL(string: "http://127.0.0.1:9/callback?code=42#state=7"))
+            let callback = try #require(URL(string: "http://127.0.0.1:9/callback"))
+            try await withWindow(WebSitePage(url: url, callback: callback)) { window in
+                #expect(await wait { !window.callbacks.isEmpty })
+                #expect(window.callbacks == [url])
+                #expect(window.locations.isEmpty)
+                #expect(window.currentLocation == nil)
+                #expect(window.bridge == nil)
+            }
+        }
+
+        @Test func askingTheWebSitesPageIsAProgrammingError() async throws {
+            let page = try WebSitePage(url: #require(URL(string: "http://127.0.0.1:9/")))
+            try await withWindow(page) { window in
+                let errors = ProgrammingErrorRecorder()
+                let error: AskError? = await ProgrammingErrors.$recorder.withValue(errors) {
+                    do throws(AskError) {
+                        _ = try await window.sum(a: 1, b: 2)
+                        return nil
+                    }
+                    catch {
+                        return error
+                    }
+                }
+                let problem = "PageWindow can't ask the question 'sum': its page is a web site's, which doesn't talk "
+                    + "to the backend"
+                #expect(errors.messages == [problem])
+                guard case let .protocolError(message)? = error else {
+                    Issue.record("expected a protocol error, but received \(String(describing: error))")
+                    return
+                }
+                #expect(message == problem)
             }
         }
 
