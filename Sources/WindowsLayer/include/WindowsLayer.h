@@ -701,6 +701,85 @@ void WLWebViewPrintToPDF(
     void *context
 );
 
+// Modal dialogs
+
+/// A dialog of the layer's own that asks the user something over a window, with text fields and buttons, modal only
+/// for that window.
+///
+/// It's a dialog of the system's class, without a template, which the windows' thread handles with the others' messages,
+/// so it holds no thread. Its owner is disabled while it's shown. Its title is in bold, with the message under it and the
+/// fields under the message, each under its title, and the buttons are in a row at the trailing end, in their order,
+/// the primary one, the last, at the end, as on the other platforms. Its caption is the owner's title, or its own if the owner has none.
+///
+/// The identifiers of its controls, with which `GetDlgItem` finds them, are ``WLModalDialogButtonID`` plus the index
+/// of a button, ``WLModalDialogFieldID`` plus the index of a field, and ``WLModalDialogFieldTitleID`` plus that of a
+/// field's title.
+typedef struct WLModalDialog WLModalDialog;
+
+/// The identifier of a modal dialog's first button.
+#define WLModalDialogButtonID 100
+/// The identifier of a modal dialog's first field.
+#define WLModalDialogFieldID 200
+/// The identifier of the title of a modal dialog's first field.
+#define WLModalDialogFieldTitleID 300
+
+/// A text field of a modal dialog.
+typedef struct {
+    /// The title over it; empty for none.
+    const uint16_t *title;
+    /// The text it starts with.
+    const uint16_t *initialValue;
+    /// Whether it shows a dot for each character, as for a password.
+    bool hidesCharacters;
+} WLModalDialogField;
+
+/// What a modal dialog is like.
+typedef struct {
+    /// The title, in bold.
+    const uint16_t *title;
+    /// The text under the title; may be empty.
+    const uint16_t *message;
+    /// The fields, in their order.
+    const WLModalDialogField *_Nullable fields;
+    size_t fieldCount;
+    /// The buttons' titles: the last is the primary one, which the Return key chooses. One at least.
+    const uint16_t *_Nonnull const *_Nonnull buttons;
+    size_t buttonCount;
+    /// The index of the button that the Escape key and the close button choose, or -1 for none, in which case the close
+    /// button is disabled.
+    int32_t cancelIndex;
+} WLModalDialogOptions;
+
+/// Creates a modal dialog, without showing it. It must be released with ``WLModalDialogRelease``.
+WLModalDialog *WLModalDialogCreate(const WLModalDialogOptions *options);
+
+/// Receives how a modal dialog ended: the index of the chosen button, or -1 if it was dismissed, and the texts of the
+/// fields, in their order.
+typedef void (*WLModalDialogCompletion)(
+    void *context,
+    int32_t button,
+    const uint16_t *_Nonnull const *_Nonnull texts,
+    size_t count
+);
+
+/// Shows a modal dialog over a window, after restoring it if it's minimised, and returns at once. The completion is
+/// always called, once, on the windows' thread.
+void WLModalDialogShow(WLModalDialog *dialog, WLWindow *owner, WLModalDialogCompletion completion, void *context);
+
+/// Receives the texts of a modal dialog's fields.
+typedef void (*WLModalDialogTextsReceiver)(void *context, const uint16_t *_Nonnull const *_Nonnull texts, size_t count);
+
+/// Dismisses a modal dialog, without choosing a button, and waits for it. `receive` is called before this function
+/// returns, with the texts that the fields had, or their initial values if the dialog wasn't shown, unless the windows'
+/// thread has ended. The completion of ``WLModalDialogShow`` is called too, with no button.
+void WLModalDialogDismiss(WLModalDialog *dialog, WLModalDialogTextsReceiver receive, void *context);
+
+/// The dialog's window, an `HWND`, while it's shown, or `NULL`.
+void *_Nullable WLModalDialogWindow(WLModalDialog *dialog);
+
+/// Releases a modal dialog, which is dismissed if it's still shown.
+void WLModalDialogRelease(WLModalDialog *dialog);
+
 /// Receives whether the user answered yes.
 typedef void (*WLMessageCompletion)(void *context, bool isAccepted);
 

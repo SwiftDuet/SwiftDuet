@@ -286,12 +286,14 @@ static unsigned __stdcall threadMain(void *argument) {
         MSG message;
         while (GetMessageW(&message, NULL, 0, 0) > 0) {
             // The keys that go to the webview's page never come here, and WebView2 reports them instead.
-            if (WLHandleShortcutMessage(&message)) {
+            if (WLHandleShortcutMessage(&message) || WLHandleDialogMessage(&message)) {
                 continue;
             }
             TranslateMessage(&message);
             DispatchMessageW(&message);
         }
+        // Their owners wait for them.
+        WLModalDialogEndAll();
         while (WLWindows) {
             WLWindowEnd(WLWindows);
         }
