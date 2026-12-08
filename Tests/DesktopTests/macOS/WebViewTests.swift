@@ -337,6 +337,77 @@ struct WebViewTests {
         #expect(page.mimeType == "text/html")
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func theLocationFollowsThePage() async throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = LocationWindow(page: LiteralPage(html: """
+        <!doctype html>
+        <script>
+          history.pushState(null, "", "second.html");
+          location.hash = "part";
+        </script>
+        """))
+        #expect(window.currentLocation == nil)
+        Desktop.shared.attach(window)
+        let expected = Origin.app.url(path: "/second.html").absoluteString + "#part"
+        let deadline = Date.now.addingTimeInterval(20)
+        while window.currentLocation?.absoluteString != expected, Date.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(window.locations.first == Origin.app.url(path: "/"))
+        #expect(window.locations.contains(Origin.app.url(path: "/second.html")))
+        #expect(window.locations.last?.absoluteString == expected)
+        #expect(window.currentLocation?.absoluteString == expected)
+        window.close()
+        #expect(window.currentLocation == nil)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func navigationsThatReachTheCallbackAreGivenToTheWindow() async throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        // Nothing listens on the discard port: a callback is never loaded.
+        let url = try #require(URL(string: "http://127.0.0.1:9/callback?code=42#state=7"))
+        let callback = try #require(URL(string: "http://127.0.0.1:9/callback"))
+        let window = LocationWindow(page: WebSitePage(url: url, callback: callback))
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        let deadline = Date.now.addingTimeInterval(20)
+        while window.callbacks.isEmpty, Date.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(window.callbacks == [url])
+        #expect(window.locations.isEmpty)
+        #expect(window.currentLocation == nil)
+        #expect(window.bridge == nil)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func askingTheWebSitesPageIsAProgrammingError() async throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let page = try WebSitePage(url: #require(URL(string: "http://127.0.0.1:9/")))
+        let window = ProbeWindow(page: page, size: Size(width: 200, height: 100))
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        let errors = ProgrammingErrorRecorder()
+        let error: AskError? = await ProgrammingErrors.$recorder.withValue(errors) {
+            do throws(AskError) {
+                _ = try await window.sum(a: 1, b: 2)
+                return nil
+            }
+            catch {
+                return error
+            }
+        }
+        let problem = "ProbeWindow can't ask the question 'sum': its page is a web site's, which doesn't talk to the "
+            + "backend"
+        #expect(errors.messages == [problem])
+        guard case let .protocolError(message)? = error else {
+            Issue.record("expected a protocol error, but received \(String(describing: error))")
+            return
+        }
+        #expect(message == problem)
+    }
+
     /// Waits until `window` has loaded its page `count` times, or 20 seconds have passed.
     private func waitForLoads(_ window: ProbeWindow, _ count: Int) async throws {
         let deadline = Date.now.addingTimeInterval(20)
@@ -1227,6 +1298,37 @@ final class PagelessWindow: Window {
     }
 
     override func didLoad() {
+    }
+}
+
+/// A window that stays hidden, without a `Content-Security-Policy`, and records where its page goes.
+final class LocationWindow: Window {
+    /// The page that ``page`` returns.
+    let shownPage: any Page
+    /// The addresses given to ``didChangeLocation(to:)``, in order.
+    private(set) var locations: [URL] = []
+    /// The URLs given to ``didReachCallback(_:)``, in order.
+    private(set) var callbacks: [URL] = []
+
+    override var page: any Page {
+        shownPage
+    }
+
+    init(page: any Page) {
+        shownPage = page
+        super.init(size: Size(width: 200, height: 100))
+        contentSecurityPolicy = nil
+    }
+
+    override func didLoad() {
+    }
+
+    override func didChangeLocation(to url: URL) {
+        locations.append(url)
+    }
+
+    override func didReachCallback(_ url: URL) {
+        callbacks.append(url)
     }
 }
 

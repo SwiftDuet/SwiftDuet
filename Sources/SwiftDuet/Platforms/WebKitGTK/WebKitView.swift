@@ -17,7 +17,8 @@ import Foundation
 ///
 /// Its navigation decisions don't say which frame navigates either. So a link or a form that leads to another origin is
 /// taken for one of the main frame, and opened in the system, while any other navigation to another origin is allowed
-/// until its response arrives, which says whether it's the main frame's page, and then cancelled if it is.
+/// until its response arrives, which says whether it's the main frame's page, and then cancelled if it is. A navigation
+/// that reaches the page's callback is cancelled at once, whichever frame it's of.
 final class WebKitView: @unchecked Sendable {
     /// What happens in the webview.
     enum Event: Sendable {
@@ -37,6 +38,10 @@ final class WebKitView: @unchecked Sendable {
         case ignored(String)
         /// The page's process ended.
         case terminated(page: Int)
+        /// The address of the main frame's page changed, to a URL or to none.
+        case location(page: Int, URL?)
+        /// A navigation reached the page's callback, and was cancelled.
+        case callback(page: Int, URL)
     }
 
     /// A message from the page.
@@ -74,8 +79,9 @@ final class WebKitView: @unchecked Sendable {
     private let send: @Sendable (Event) -> Void
     /// Receives WebKit's signals.
     private lazy var signals = SignalReceiver(self)
-    /// The origin of the current page, the only one allowed to talk to the backend, or `nil` before the first.
-    private var origin: Origin?
+    /// What the current page's navigations may do, and its origin, the only one allowed to talk to the backend, or
+    /// `nil` before the first page.
+    private var rules: NavigationPolicy.Rules?
     /// The number of the current page.
     private var page = 0
     /// Whether the load in course failed, so that it doesn't count as the page's.
@@ -143,6 +149,11 @@ final class WebKitView: @unchecked Sendable {
                 UnsafeMutablePointer<GError>?,
                 gpointer?
             ) -> gboolean
+        )
+        signals.connect(
+            widget,
+            "notify::uri",
+            handleURIChange as @convention(c) (gpointer?, gpointer?, gpointer?) -> Void
         )
         signals.connect(
             widget,
@@ -231,12 +242,13 @@ final class WebKitView: @unchecked Sendable {
 
     // MARK: Page
 
-    /// Loads a page from a URL of `origin`, as the page numbered `page`, with `be.js` and the bridge or without them.
-    func load(_ url: URL, origin: Origin, page: Int, hasBridge: Bool) {
+    /// Loads a page from a URL, whose navigations follow `rules`, as the page numbered `page`, with `be.js` and the
+    /// bridge or without them.
+    func load(_ url: URL, rules: NavigationPolicy.Rules, page: Int, hasBridge: Bool) {
         guard !isTornDown else {
             return
         }
-        self.origin = origin
+        self.rules = rules
         self.page = page
         webkit_user_content_manager_remove_all_scripts(contentManager)
         if hasBridge {
@@ -336,7 +348,7 @@ final class WebKitView: @unchecked Sendable {
     /// Sends a message from the page, if the main frame's page is of the page's origin.
     fileprivate func receive(_ value: OpaquePointer?) {
         let current = webkit_web_view_get_uri(view).flatMap { URL(string: String(cString: $0)) }.flatMap { Origin($0) }
-        guard let current, current == origin else {
+        guard let current, current == rules?.origin else {
             let name = current.map { String(describing: $0) } ?? "an unknown origin"
             send(.ignored("ignored a message to the backend from the main frame of \(name)"))
             return
@@ -359,14 +371,16 @@ final class WebKitView: @unchecked Sendable {
     // MARK: Navigation
 
     /// Decides a navigation, or a new window, by ``NavigationPolicy``, or leaves it to WebKit. Returns whether it
-    /// decided.
+    /// decided. A navigation that reaches the page's callback is intercepted whatever its frame, which WebKitGTK
+    /// doesn't say.
     fileprivate func decide(
         _ decision: UnsafeMutablePointer<WebKitPolicyDecision>,
         of type: WebKitPolicyDecisionType
     ) -> Bool {
-        guard let origin else {
+        guard let rules else {
             return false
         }
+        let origin = rules.origin
         switch type {
         case WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION, WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION:
             let action = webkit_navigation_policy_decision_get_navigation_action(gOpaque(decision))
@@ -375,8 +389,12 @@ final class WebKitView: @unchecked Sendable {
                 webkit_policy_decision_ignore(decision)
                 return true
             }
+            if let callback = rules.callback, NavigationPolicy.reaches(url, callback: callback) {
+                apply(.intercept, to: url, decision: decision)
+                return true
+            }
             if type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION {
-                apply(NavigationPolicy.decide(url, target: .newWindow, appOrigin: origin), to: url, decision: decision)
+                apply(NavigationPolicy.decide(url, target: .newWindow, rules: rules), to: url, decision: decision)
                 return true
             }
             guard Origin(url) != origin else {
@@ -386,7 +404,7 @@ final class WebKitView: @unchecked Sendable {
             switch webkit_navigation_action_get_navigation_type(action) {
             case WEBKIT_NAVIGATION_TYPE_LINK_CLICKED, WEBKIT_NAVIGATION_TYPE_FORM_SUBMITTED,
                  WEBKIT_NAVIGATION_TYPE_FORM_RESUBMITTED:
-                apply(NavigationPolicy.decide(url, target: .mainFrame, appOrigin: origin), to: url, decision: decision)
+                apply(NavigationPolicy.decide(url, target: .mainFrame, rules: rules), to: url, decision: decision)
                 return true
             default:
                 return false
@@ -398,7 +416,7 @@ final class WebKitView: @unchecked Sendable {
                   Origin(url) != origin else {
                 return false
             }
-            apply(NavigationPolicy.decide(url, target: .mainFrame, appOrigin: origin), to: url, decision: decision)
+            apply(NavigationPolicy.decide(url, target: .mainFrame, rules: rules), to: url, decision: decision)
             return true
         default:
             return false
@@ -406,7 +424,7 @@ final class WebKitView: @unchecked Sendable {
     }
 
     /// Carries out a navigation decision: allows the navigation, or cancels it and has the URL opened in the system, or
-    /// says why it was ignored.
+    /// given to the window if it reached the page's callback, or says why it was ignored.
     private func apply(
         _ decision: NavigationPolicy.Decision,
         to url: URL,
@@ -421,6 +439,9 @@ final class WebKitView: @unchecked Sendable {
         case let .ignore(reason):
             webkit_policy_decision_ignore(policy)
             send(.ignored(reason))
+        case .intercept:
+            webkit_policy_decision_ignore(policy)
+            send(.callback(page: page, url))
         }
     }
 
@@ -462,6 +483,15 @@ final class WebKitView: @unchecked Sendable {
     fileprivate func processTerminated() {
         send(.terminated(page: page))
     }
+
+    /// Sends the new address of the main frame's page.
+    fileprivate func uriChanged() {
+        guard !isTornDown else {
+            return
+        }
+        let url = webkit_web_view_get_uri(view).flatMap { URL(string: String(cString: $0)) }
+        send(.location(page: page, url))
+    }
 }
 
 // MARK: - Signal handlers
@@ -499,6 +529,11 @@ private func handleLoadFailure(
 ) -> gboolean {
     SignalReceiver.object(from: data, as: WebKitView.self)?.loadFailed(event, error: error)
     return 1
+}
+
+/// `notify::uri` of `WebKitWebView`.
+private func handleURIChange(_ view: gpointer?, _ property: gpointer?, _ data: gpointer?) {
+    SignalReceiver.object(from: data, as: WebKitView.self)?.uriChanged()
 }
 
 /// `WebKitWebView::web-process-terminated`.

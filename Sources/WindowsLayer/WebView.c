@@ -517,6 +517,20 @@ static void navigationCompleted(WLHandler *handler, HRESULT status, void *argume
     });
 }
 
+/// The page's address changed: it went to another page, or changed its own address, as `history.pushState` does.
+static void sourceChanged(WLHandler *handler, HRESULT status, void *argument) {
+    (void)status;
+    (void)argument;
+    WLWebView *view = handler->view;
+    if (isClosed(view)) {
+        return;
+    }
+    wchar_t *url = NULL;
+    ICoreWebView2_get_Source(view->core, &url);
+    emitEvent(view, (WLWebViewEvent){.kind = WLWebViewSourceChanged, .url = url && *url ? url : NULL});
+    CoTaskMemFree(url);
+}
+
 /// The page asked for a new window, which is never created.
 static void newWindowRequested(WLHandler *handler, HRESULT status, void *argument) {
     (void)status;
@@ -687,6 +701,7 @@ static void listen(WLWebView *view) {
     LISTEN(NewWindowRequested, newWindowRequested);
     LISTEN(WebMessageReceived, webMessageReceived);
     LISTEN(ProcessFailed, processFailed);
+    LISTEN(SourceChanged, sourceChanged);
     LISTEN(WebResourceRequested, webResourceRequested);
     HRESULT result = ICoreWebView2_AddWebResourceRequestedFilter(
         view->core,

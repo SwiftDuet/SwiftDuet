@@ -56,6 +56,8 @@ public final class WebView2Control {
         case resourceRequested(ResourceRequest)
         /// One of the browser's processes ended, which may be the page's; `code` is the browser's for which.
         case processFailed(code: Int, isPageLost: Bool)
+        /// The page's address changed, to `url`, or to none.
+        case sourceChanged(url: String?)
     }
 
     /// What the events pass through, which lives as long as the layer's webview.
@@ -366,6 +368,8 @@ private extension WebView2Control.Event {
             ))
         case .processFailed:
             self = .processFailed(code: Int(native.code), isPageLost: native.isPageLost)
+        case .sourceChanged:
+            self = .sourceChanged(url: url)
         }
     }
 }

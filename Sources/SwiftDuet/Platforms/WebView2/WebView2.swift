@@ -7,7 +7,7 @@ import WindowsLayerBindings
 /// The WebView2 webview of an attached ``Window``, on Windows.
 ///
 /// It serves the page, injects `be.js`, carries the bridge's messages, applies the navigation policy, and tells the
-/// window when its page loads. It fills the content area of the platform's window.
+/// window when its page loads and where it is. It fills the content area of the platform's window.
 @MainActor
 final class WebView2 {
     /// A navigation of the main frame.
@@ -23,23 +23,24 @@ final class WebView2 {
         var isErrorPage = false
     }
 
-    /// The origin of the page to show, which the windows' thread asks about: WebView2 waits for whether a navigation is
-    /// allowed, and that thread can't wait for the main actor.
+    /// The navigation rules of the page to show, which the windows' thread asks about: WebView2 waits for whether a
+    /// navigation is allowed, and that thread can't wait for the main actor. So a navigation that reaches the page's
+    /// callback is cancelled there, and the window learns of it afterwards.
     private final class Gate: Sendable {
-        /// The origin, or `nil` if there's no page.
-        private let origin = Mutex<Origin?>(nil)
+        /// The rules, or `nil` if there's no page.
+        private let rules = Mutex<NavigationPolicy.Rules?>(nil)
 
-        /// Sets the origin.
-        func set(_ origin: Origin?) {
-            self.origin.withLock { $0 = origin }
+        /// Sets the rules.
+        func set(_ rules: NavigationPolicy.Rules?) {
+            self.rules.withLock { $0 = rules }
         }
 
         /// Whether the main frame may go to a URL.
         func allows(_ url: String) -> Bool {
-            guard let origin = origin.withLock({ $0 }), let url = URL(string: url) else {
+            guard let rules = rules.withLock({ $0 }), let url = URL(string: url) else {
                 return false
             }
-            return NavigationPolicy.decide(url, target: .mainFrame, appOrigin: origin) == .allow
+            return NavigationPolicy.decide(url, target: .mainFrame, rules: rules) == .allow
         }
     }
 
@@ -119,6 +120,8 @@ final class WebView2 {
             resourceRequested(request)
         case let .processFailed(code, isPageLost):
             processFailed(code, isPageLost: isPageLost)
+        case let .sourceChanged(url):
+            owner?.locationDidChange(to: url.flatMap { URL(string: $0) })
         }
     }
 
@@ -159,7 +162,8 @@ final class WebView2 {
     };
     """#
 
-    /// Loads a page, with the bridge for its origin: SwiftDuet's own, or that of an ``ExternalPage``.
+    /// Loads a page, with the bridge for its origin: SwiftDuet's own, or that of an ``ExternalPage``. A
+    /// ``WebSitePage`` has none.
     func load(_ page: any Page) {
         requests.cancelAll()
         guard let owner else {
@@ -168,8 +172,12 @@ final class WebView2 {
         owner.bridge = nil
         navigation = nil
         source = PageSource(page, windowName: ownerName)
-        gate.set(source?.origin)
+        gate.set(source?.rules)
         guard let source else {
+            return
+        }
+        guard source.hasBridge else {
+            control?.load(source.url.absoluteString, script: nil)
             return
         }
         owner.bridge = Bridge(window: owner) { [weak self] message in
@@ -233,13 +241,14 @@ final class WebView2 {
 
     // MARK: Navigation
 
-    /// A navigation starts, if it's within the page's origin. What ``NavigationPolicy`` says of any other is done.
+    /// A navigation starts, if ``NavigationPolicy`` allows it. What it says of any other is done: the windows' thread
+    /// already cancelled it.
     private func navigationStarting(_ id: UInt64, to text: String, from current: String?, isAllowed: Bool) {
         guard let source, let url = URL(string: text) else {
             return
         }
         guard isAllowed else {
-            apply(NavigationPolicy.decide(url, target: .mainFrame, appOrigin: source.origin), to: url)
+            apply(NavigationPolicy.decide(url, target: .mainFrame, rules: source.rules), to: url)
             return
         }
         // A section of the current page has a fragment, and is otherwise the page's URL.
@@ -287,10 +296,11 @@ final class WebView2 {
         guard let source, let url = URL(string: url) else {
             return
         }
-        apply(NavigationPolicy.decide(url, target: .newWindow, appOrigin: source.origin), to: url)
+        apply(NavigationPolicy.decide(url, target: .newWindow, rules: source.rules), to: url)
     }
 
-    /// Carries out a navigation decision: opens the URL in the system, or logs why it was ignored.
+    /// Carries out a navigation decision: opens the URL in the system, gives it to the window if it reached the page's
+    /// callback, or logs why it was ignored.
     private func apply(_ decision: NavigationPolicy.Decision, to url: URL) {
         switch decision {
         case .allow:
@@ -299,6 +309,8 @@ final class WebView2 {
             openExternally(url)
         case let .ignore(reason):
             SDLogger.swiftDuet.warning("\(ownerName): \(reason)")
+        case .intercept:
+            owner?.callbackReached(url)
         }
     }
 

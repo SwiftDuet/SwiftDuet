@@ -45,7 +45,7 @@ final class PrintWebKitView {
         let view = view
         let source = source
         GTKThread.post {
-            view.load(source.url, origin: source.origin, page: 1, hasBridge: false)
+            view.load(source.url, rules: source.rules, page: 1, hasBridge: false)
         }
     }
 
@@ -63,7 +63,7 @@ final class PrintWebKitView {
     /// Handles an event of the webview.
     private func receive(_ event: WebKitView.Event) {
         switch event {
-        case .started, .message:
+        case .started, .message, .location, .callback:
             break
         case let .failed(_, isProvisional):
             SDLogger.swiftDuet.warning("\(ownerName): the document to print could not be loaded")
