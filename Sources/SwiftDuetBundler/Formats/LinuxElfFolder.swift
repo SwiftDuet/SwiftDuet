@@ -140,7 +140,8 @@ struct LinuxElfFolder: DistributableFormat {
     ///
     /// `Exec` names the executable alone, which `install.sh` makes absolute; `StartupWMClass` is the executable's
     /// name, which is the windows' `app_id` on Wayland and their class on X11 while GTK's application has no ID, so
-    /// that the desktop matches them with the file.
+    /// that the desktop matches them with the file. With `URLSchemes`, `Exec` passes the URLs, `%U`, and `MimeType`
+    /// has `x-scheme-handler/<scheme>` for each, after the types of a `MimeType` of `DesktopEntry`.
     ///
     /// - Parameters:
     ///   - profile: The profile.
@@ -154,10 +155,12 @@ struct LinuxElfFolder: DistributableFormat {
         version: AppVersion,
         executableName: String
     ) -> String {
+        let handlers = profile.urlSchemes.map { "x-scheme-handler/\($0)" }
+        let exec = DesktopEntry.execArgument(executableName) + (handlers.isEmpty ? "" : " %U")
         var keys: [(key: String, value: String)] = [
             ("Type", "Application"),
             ("Name", DesktopEntry.escape(profile.displayName)),
-            ("Exec", DesktopEntry.escape(DesktopEntry.execArgument(executableName))),
+            ("Exec", DesktopEntry.escape(exec)),
         ]
         if profile.icon != nil {
             keys.append(("Icon", DesktopEntry.escape(profile.appID)))
@@ -177,6 +180,19 @@ struct LinuxElfFolder: DistributableFormat {
                 keys.append((entry.key, value))
             }
         }
+        if !handlers.isEmpty {
+            if let index = keys.firstIndex(where: { $0.key == "MimeType" }) {
+                var types = keys[index].value
+                if !types.isEmpty, !types.hasSuffix(";") {
+                    types += ";"
+                }
+                let listed = types.split(separator: ";").map(String.init)
+                keys[index].value = types + DesktopEntry.list(handlers.filter { !listed.contains($0) })
+            }
+            else {
+                keys.append(("MimeType", DesktopEntry.list(handlers)))
+            }
+        }
         return "[Desktop Entry]\n" + keys.map { "\($0.key)=\($0.value)\n" }.joined()
     }
 
@@ -186,7 +202,8 @@ struct LinuxElfFolder: DistributableFormat {
     ///
     /// It copies the folder to `~/.local/opt/<AppID>`, replacing what's there, the `.desktop` file to the applications
     /// of `$XDG_DATA_HOME`, `~/.local/share` by default, with the executable in `Exec` made absolute, and the icons to
-    /// its icons; then it refreshes the desktop's caches of them, when their tools are there.
+    /// its icons; then it refreshes the desktop's caches of them, when their tools are there, and, with `URLSchemes`,
+    /// makes the application the handler of its schemes with `xdg-mime`.
     ///
     /// - Parameters:
     ///   - profile: The profile.
@@ -242,10 +259,27 @@ struct LinuxElfFolder: DistributableFormat {
         if command -v update-desktop-database > /dev/null 2>&1; then
             update-desktop-database -q "$data/applications" || true
         fi
-        
+        \#(schemeHandlers(profile))
         echo "Installed \#(profile.displayName) in $target"
         
         """#
+    }
+
+    /// The lines of `install.sh` that make the application the handler of its URL schemes, with `xdg-mime`, when it's
+    /// there, between empty lines; nothing if the profile has no `URLSchemes`.
+    static func schemeHandlers(_ profile: Profile) -> String {
+        guard !profile.urlSchemes.isEmpty else {
+            return ""
+        }
+        let types = profile.urlSchemes.map { shellQuoted("x-scheme-handler/\($0)") }.joined(separator: " ")
+        return """
+        
+        # The application opens the URLs of its schemes.
+        if command -v xdg-mime > /dev/null 2>&1; then
+            xdg-mime default "$app_id.desktop" \(types) || true
+        fi
+        
+        """
     }
 
     /// A text in single quotes, for the shell.
@@ -412,7 +446,8 @@ enum DesktopEntry {
         if let bracket = key.firstIndex(of: "[") {
             let locale = key[key.index(after: bracket)...]
             guard locale.count > 1, locale.last == "]",
-                  locale.dropLast().allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "_@.-".contains($0)) }) else {
+                  locale.dropLast().allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "_@.-".contains($0)) })
+            else {
                 return false
             }
             name = key[..<bracket]

@@ -1,3 +1,5 @@
+import Foundation
+
 // MARK: - Desktop
 
 /// The application's graphical desktop: the object that runs the event loop and owns the windows.
@@ -86,6 +88,48 @@ public final class Desktop {
     ///
     /// It's read when a dialog is presented, so a change reaches the next one. See ``ModalDialogMessage``.
     public var defaultDialogTitle = "Dialog"
+
+    /// The application's identifier, in reverse DNS, such as `org.example.Editor`, or `nil` if the application doesn't
+    /// give it.
+    ///
+    /// SwiftDuet needs it for ``DesktopDelegate/isSingleInstance``: on Windows and Linux, the instances of the
+    /// application find each other by it. Give it before ``run()``, usually from the `AppIdentity` that `sdbundler`
+    /// writes in the package's `SDBundlerMailbox` target, so that it's the identifier of the profile:
+    ///
+    /// ```swift
+    /// Desktop.shared.applicationID = AppIdentity.appID
+    /// Desktop.shared.urlSchemes = AppIdentity.urlSchemes
+    /// Desktop.shared.delegate = AppDelegate()
+    /// Desktop.shared.run()
+    /// ```
+    ///
+    /// It has two elements or more, separated by dots, each of ASCII letters, digits, `_` and `-`, not starting with a
+    /// digit, as D-Bus's names do. Another identifier is a programming error, when ``run()`` needs it.
+    public var applicationID: String?
+
+    /// The schemes of the URLs that the application opens, such as `myapp` for `myapp://callback?code=1234`.
+    ///
+    /// When the user, or another application such as the browser after a login, opens a URL of one of these schemes,
+    /// the system gives it to ``DesktopDelegate/open(urls:)``, launching the application first if it isn't running.
+    /// Each platform learns the schemes in its own way:
+    ///
+    /// - On macOS, from the bundle's `Info.plist`, `CFBundleURLTypes`, which `sdbundler` writes from the profile's
+    ///   `URLSchemes`. This property changes nothing there.
+    /// - On Linux, from the application's `.desktop` file, whose `MimeType` has `x-scheme-handler/myapp`, which
+    ///   `sdbundler` writes from the profile's `URLSchemes`; `install.sh` makes the application their handler. This
+    ///   property changes nothing there either.
+    /// - On Windows, which has no file that declares them, from this property: ``run()`` registers each scheme for the
+    ///   current user, under `HKEY_CURRENT_USER\Software\Classes`, to open with the executable that is running, and
+    ///   registers it again when the executable has moved. A scheme registered by another application is taken over.
+    ///
+    /// Give them before ``run()``, usually from the `AppIdentity` that `sdbundler` writes, as ``applicationID`` shows,
+    /// so that they're those of the profile. A scheme is an ASCII letter followed by ASCII letters, digits, `+`, `-`
+    /// and `.`; another is a programming error, and isn't registered. The default is none.
+    ///
+    /// On Windows and Linux, the system opens a URL by launching the application again, so an application that waits
+    /// for one, as after a login in the browser, usually sets ``DesktopDelegate/isSingleInstance`` as well, so that the
+    /// URL reaches the instance that is waiting.
+    public var urlSchemes: [String] = []
 
     /// The attached status items, in the order they were attached.
     ///
@@ -398,6 +442,57 @@ public final class Desktop {
         platform.setShowsDockIcon(showsDockIcon)
         updateMenuBar()
         platform.run()
+    }
+
+    // MARK: Instances
+
+    /// The identifier with which the instances of the application find each other, or `nil` if the delegate doesn't
+    /// ask for a single instance. Asking for one without a valid ``applicationID`` is a programming error, and leaves
+    /// none.
+    var singleInstanceID: String? {
+        guard delegate?.isSingleInstance == true else {
+            return nil
+        }
+        guard let applicationID, ApplicationIdentifier.isValid(applicationID) else {
+            let reason = applicationID.map { "\"\($0)\" isn't an identifier in reverse DNS" } ?? "it's nil"
+            programmingError(
+                "The delegate asks for a single instance, but Desktop.shared.applicationID can't name it: \(reason)"
+            )
+            return nil
+        }
+        return applicationID
+    }
+
+    /// The schemes of ``urlSchemes`` that are valid. Each other is a programming error.
+    var validURLSchemes: [String] {
+        urlSchemes.filter { scheme in
+            guard URLScheme.isValid(scheme) else {
+                programmingError("Desktop.shared.urlSchemes has \"\(scheme)\", which isn't a URL scheme")
+                return false
+            }
+            return true
+        }
+    }
+
+    /// Tells the application that another instance of it was launched, which passed it what it was launched to open and
+    /// ended, on Windows and Linux.
+    ///
+    /// The delegate opens the files and URLs; without them, the other instance was launched as the application's icon
+    /// is clicked, so the delegate is asked whether to reopen, as on macOS, and the usual reopening activates the first
+    /// visible window that isn't a status item's.
+    ///
+    /// - Parameter urls: The files and URLs that the other instance was launched to open.
+    func anotherInstanceDidLaunch(opening urls: [URL]) {
+        if !urls.isEmpty {
+            delegate?.open(urls: urls)
+            return
+        }
+        let ordinaryWindows = windows.filter { $0.statusItem == nil }
+        let hasVisibleWindows = ordinaryWindows.contains(where: \.isVisible)
+        guard delegate?.shouldReopen(hasVisibleWindows: hasVisibleWindows) ?? true else {
+            return
+        }
+        ordinaryWindows.first(where: \.isVisible)?.activate()
     }
 
     /// Asks each attached window and then the delegate whether to terminate, and passes the answer to `reply`.

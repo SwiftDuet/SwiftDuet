@@ -53,6 +53,8 @@ enum Mailbox {
             public static let buildNumber: Int? = \(profile.buildNumber.map(String.init) ?? "nil")
             /// The copyright notice, or `nil`.
             public static let copyright: String? = \(profile.copyright.map(literal) ?? "nil")
+            /// The schemes of the URLs that the application opens, for `Desktop.shared.urlSchemes`.
+            public static let urlSchemes: [String] = [\(profile.urlSchemes.map(literal).joined(separator: ", "))]
             /// The profile that made the distributable.
             public static let profile = \(literal(profile.name))
         }

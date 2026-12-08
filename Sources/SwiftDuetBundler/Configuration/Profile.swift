@@ -88,6 +88,8 @@ public struct Profile: Equatable, Sendable {
     public var icon: String?
     /// The copyright notice, or `nil`.
     public var copyright: String?
+    /// The schemes of the URLs that the application opens, such as `myapp`.
+    public var urlSchemes: [String] = []
     /// Whether SwiftDuet's licences go with the application.
     public var includesLicences: Bool
     /// The distributable to make.
@@ -361,9 +363,38 @@ public extension ProfileDocument {
             swiftBuildFlags: values["SwiftBuildFlags"]?.texts ?? [],
             icon: values["Icon"]?.text,
             copyright: values["Copyright"]?.text,
+            urlSchemes: urlSchemes(values["URLSchemes"]?.texts ?? [], profile: name),
             includesLicences: values["Licenses"]?.bool ?? true,
             format: format
         )
+    }
+
+    /// Checks the profile's `URLSchemes`: each is a scheme that RFC 3986 allows, an ASCII letter followed by ASCII
+    /// letters, digits, `+`, `-` and `.`, and none is one that the system's browser opens.
+    ///
+    /// - Parameters:
+    ///   - schemes: The schemes.
+    ///   - profile: The profile's name, for the messages.
+    /// - Returns: The schemes, without repetitions.
+    /// - Throws: ``BundlerError`` for the first scheme that isn't valid.
+    private func urlSchemes(_ schemes: [String], profile: String) throws(BundlerError) -> [String] {
+        var checked: [String] = []
+        for scheme in schemes {
+            guard let first = scheme.first, first.isASCII, first.isLetter,
+                  scheme.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "+-.".contains($0)) }) else {
+                throw BundlerError(
+                    "\(profile).URLSchemes has \"\(scheme)\", which isn't a URL scheme: an ASCII letter followed by "
+                        + "ASCII letters, digits, +, - and ."
+                )
+            }
+            guard !["http", "https", "file", "mailto"].contains(scheme.lowercased()) else {
+                throw BundlerError("\(profile).URLSchemes has \(scheme), which is the browser's, not the application's")
+            }
+            if !checked.contains(where: { $0.lowercased() == scheme.lowercased() }) {
+                checked.append(scheme)
+            }
+        }
+        return checked
     }
 
     /// The sentence that lists the profiles that make a distributable for the host, after an error.

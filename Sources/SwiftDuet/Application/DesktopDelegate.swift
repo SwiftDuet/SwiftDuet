@@ -48,6 +48,10 @@ public protocol DesktopDelegate: AnyObject {
     ///
     /// Use this method to attach a window again when none is visible.
     ///
+    /// On Windows and Linux, with ``isSingleInstance``, it's called when the application is launched again without
+    /// files or URLs to open, as when the user clicks its icon in the Start menu or the desktop's launcher; the usual
+    /// reopening activates the first visible window that isn't a status item's.
+    ///
     /// - Parameter hasVisibleWindows: Whether the application has any visible windows.
     /// - Returns: `true` to let the system do its usual reopening, such as restoring minimised windows; `false` if you
     /// handled it. The default implementation returns `true`.
@@ -56,14 +60,51 @@ public protocol DesktopDelegate: AnyObject {
     /// Tells the delegate to open files or URLs.
     ///
     /// The system calls this method when the user opens a file or URL associated with the application, for example by
-    /// double-clicking a document. On macOS, the associations are declared in the application's
-    /// `Info.plist`. On Linux, they're the arguments of the command line, as a desktop's launcher passes them from the
-    /// application's `.desktop` file: each argument that starts with a scheme and `://` is a URL, and each other,
-    /// except an option that starts with `-`, is the path of a file. They come before ``didFinishLaunching()``, as they
-    /// do on macOS when the application is launched to open them.
+    /// double-clicking a document, or when another application opens a URL of one of the application's schemes,
+    /// ``Desktop/urlSchemes``, as a browser does after a login whose address to return to is one of them. On macOS, the
+    /// associations are declared in the application's `Info.plist`. On Windows and Linux, they're the arguments of the
+    /// command line, as Windows's shell and a desktop's launcher pass them: each argument that starts with a scheme
+    /// and `://` is a URL, and each other, except an option that starts with `-`, is the path of a file. They come
+    /// before ``didFinishLaunching()``, as they do on macOS when the application is launched to open them.
+    ///
+    /// On macOS, a file or URL opened while the application runs reaches the instance that runs, and activates the
+    /// application. On Windows and Linux, it launches the application again: with ``isSingleInstance``, the new
+    /// instance gives it to the one that runs, which receives it here, and ends; without it, the new instance receives
+    /// it. The instance that receives it isn't activated by itself, so activate the window that shows what was opened:
+    ///
+    /// ```swift
+    /// func open(urls: [URL]) {
+    ///     for url in urls where url.scheme == "myapp" {
+    ///         loginWindow.finishLogin(with: url)
+    ///         loginWindow.activate()
+    ///     }
+    /// }
+    /// ```
+    ///
+    /// The instance that was launched lets the one that runs take the foreground on Windows, and gives it its token of
+    /// activation on Linux, which the next window activated with ``Window/activate()`` uses on Wayland.
     ///
     /// - Parameter urls: The files or URLs to open.
     func open(urls: [URL])
+
+    /// A Boolean value that indicates whether the application runs as a single instance, on Windows and Linux.
+    ///
+    /// When it's `true`, an instance launched while another runs gives the other the files and URLs that it was
+    /// launched to open, which reach ``open(urls:)`` there, or, if it was launched without any, asks the other to
+    /// reopen with ``shouldReopen(hasVisibleWindows:)``; then it ends, in ``Desktop/run()``, before
+    /// ``didFinishLaunching()``. So attach the first windows in ``didFinishLaunching()``, not before ``Desktop/run()``.
+    /// It's what an application that opens URLs of its own schemes, ``Desktop/urlSchemes``, usually wants, so that the
+    /// URL that a browser opens after a login reaches the instance that waits for it.
+    ///
+    /// The instances find each other by ``Desktop/applicationID``, which must be given; without it, the application
+    /// runs as if this property were `false`, after a programming error. They're the instances of the same user, in the
+    /// same session: on Windows, through a window of the system's that only receives messages; on Linux, through the
+    /// session's D-Bus, where the first instance owns the name of the identifier. Without the session's D-Bus, every
+    /// instance runs.
+    ///
+    /// SwiftDuet reads it in ``Desktop/run()``. On macOS, the system already keeps an application bundle to one
+    /// instance, so this property changes nothing. The default implementation returns `false`.
+    var isSingleInstance: Bool { get }
 
     /// The application's menu bar, or `nil` to have none.
     ///
@@ -119,6 +160,11 @@ public extension DesktopDelegate {
 
     /// Does nothing.
     func open(urls: [URL]) {
+    }
+
+    /// Returns `false`: each launch runs an instance of its own, on Windows and Linux.
+    var isSingleInstance: Bool {
+        false
     }
 
     /// Returns the platform's default: ``MenuBar/standard`` on macOS, and `nil` on Windows.

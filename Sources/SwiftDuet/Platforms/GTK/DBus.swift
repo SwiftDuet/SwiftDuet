@@ -39,8 +39,8 @@ enum DBus {
         return interface
     }
 
-    /// Calls a method of another program on the session bus, and waits for its answer, for a second at most, without
-    /// starting the program if it isn't running.
+    /// Calls a method of another program on the session bus, and waits for its answer, for a second at most unless
+    /// `timeout` says otherwise, without starting the program if it isn't running.
     ///
     /// - Parameters:
     ///   - connection: The connection to the bus.
@@ -49,6 +49,7 @@ enum DBus {
     ///   - interface: The method's interface.
     ///   - method: The method's name.
     ///   - parameters: The parameters, a tuple, or `nil` for none.
+    ///   - timeout: How long to wait for the answer, in milliseconds.
     /// - Returns: The answer, a tuple, with a reference that the caller releases, or `nil` if the call failed.
     static func callAndWait(
         _ connection: OpaquePointer,
@@ -56,7 +57,8 @@ enum DBus {
         path: String,
         interface: String,
         method: String,
-        parameters: OpaquePointer?
+        parameters: OpaquePointer?,
+        timeout: Int32 = 1000
     ) -> OpaquePointer? {
         var error: UnsafeMutablePointer<GError>?
         let answer = g_dbus_connection_call_sync(
@@ -68,7 +70,7 @@ enum DBus {
             parameters,
             nil,
             CGTKDBusCallNoAutoStart,
-            1000,
+            timeout,
             nil,
             &error
         )
@@ -205,6 +207,18 @@ enum DBusValue {
     /// The string that a container has at `index`.
     static func string(in value: OpaquePointer, at index: Int) -> String {
         child(of: value, at: index) { String(cString: g_variant_get_string($0, nil)) }
+    }
+
+    /// The unsigned 32-bit integer that a container has at `index`.
+    static func uint32(in value: OpaquePointer, at index: Int) -> UInt32 {
+        child(of: value, at: index) { g_variant_get_uint32($0) }
+    }
+
+    /// The strings of the array that a container has at `index`.
+    static func strings(in value: OpaquePointer, at index: Int) -> [String] {
+        child(of: value, at: index) { array in
+            (0 ..< count(of: array)).map { string(in: array, at: $0) }
+        }
     }
 
     /// The signed 32-bit integers of the array that a container has at `index`.

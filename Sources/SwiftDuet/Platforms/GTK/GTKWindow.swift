@@ -384,7 +384,16 @@ final class GTKWindow: @unchecked Sendable {
     /// user that the window is ready. So on Wayland a window on the screen isn't presented again; on X11, one that is
     /// already active, or on the screen while none of the application's windows has the focus, isn't either. The
     /// request would change nothing, or be refused, noisily, as macOS refuses it quietly.
+    ///
+    /// The exception is a window activated after a later instance of the application gave its token of activation, as
+    /// it does when it's launched to open a URL: the window is presented with that token, which the desktop honours.
     func activate() {
+        if let token = GTKInstanceChannel.takeActivationToken() {
+            gtk_window_set_startup_id(window, token)
+            gtk_window_unminimize(window)
+            gtk_window_present(window)
+            return
+        }
         let isMinimized = gdk_toplevel_get_state(surface).rawValue & GDK_TOPLEVEL_STATE_MINIMIZED.rawValue != 0
         let isOnScreen = gtk_widget_get_visible(widget) != 0 && !isMinimized
         if isActive || (isOnScreen && (Self.isWayland || Self.activeWindow == nil)) {
