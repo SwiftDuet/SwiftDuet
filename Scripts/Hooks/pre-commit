@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+"""Refuses a commit in which a target would compile two Swift files of the same name on some platform.
+
+Swift doesn't take two files of the same name in a module, even in different directories. A target's directories of
+other platforms are left out of it, as Package.swift's otherPlatforms and otherPlatformsTests say for Windows, Linux
+and macOS, so the same name may appear once per platform, as NativeWindow.swift does in Platforms/AppKit,
+Platforms/Win32 and Platforms/GTK. What one platform compiles together is checked on every platform, so a clash that
+only Windows or Linux would see is found on a Mac.
+
+It reads what is staged, Package.swift included, not the working tree. Git runs it before each commit once the
+repository's hooks are these: git config core.hooksPath Scripts/Hooks
+It can also be run by hand, from anywhere in the repository: Scripts/Hooks/pre-commit
+"""
+
+import re
+import subprocess
+import sys
+from collections import defaultdict
+from pathlib import PurePosixPath
+
+# The directories whose subdirectories are targets.
+TARGET_ROOTS = ("Sources", "Tests", "Plugins")
+
+
+def git(*arguments: str) -> str:
+    """The output of a git command run at the top of the repository."""
+    top = subprocess.run(["git", "rev-parse", "--show-toplevel"], check=True, capture_output=True, text=True)
+    return subprocess.run(
+        ["git", *arguments], cwd=top.stdout.strip(), check=True, capture_output=True, text=True
+    ).stdout
+
+
+def excluded_directories(manifest: str) -> dict[str, list[str]]:
+    """The directories that each platform leaves out of its targets, from Package.swift's #if os(Windows), os(Linux)
+    and #else branches."""
+    branches = re.split(r"^#(?:if os\(Windows\)|elseif os\(Linux\)|else)\s*$", manifest, flags=re.MULTILINE)
+    if len(branches) < 4:
+        sys.exit("pre-commit: Package.swift has no #if os(Windows) / #elseif os(Linux) / #else of the platforms")
+    excluded = {}
+    for platform, branch in zip(("Windows", "Linux", "macOS"), branches[1:4]):
+        names = []
+        for variable in ("otherPlatforms", "otherPlatformsTests"):
+            match = re.search(rf"let {variable}(?:: \[String\])? = \[(.*?)\]", branch, flags=re.DOTALL)
+            if match is None:
+                sys.exit(f"pre-commit: Package.swift's branch of {platform} has no {variable}")
+            names += re.findall(r'"([^"]+)"', match.group(1))
+        excluded[platform] = names
+    return excluded
+
+
+def clashes() -> list[str]:
+    """The descriptions of the names that a target would compile more than once, on each platform."""
+    excluded = excluded_directories(git("show", ":Package.swift"))
+    files = [PurePosixPath(path) for path in git("ls-files", "--", *TARGET_ROOTS).splitlines()]
+    targets = defaultdict(list)
+    for path in files:
+        if path.suffix == ".swift" and len(path.parts) > 2:
+            targets[PurePosixPath(*path.parts[:2])].append(path)
+    found = []
+    for target, paths in sorted(targets.items()):
+        for platform, directories in excluded.items():
+            by_name = defaultdict(list)
+            for path in paths:
+                inside = path.relative_to(target)
+                if not any(inside.is_relative_to(directory) for directory in directories):
+                    by_name[path.name].append(path)
+            for name, same in sorted(by_name.items()):
+                if len(same) > 1:
+                    found.append(f"{target} on {platform}: {name} is " + " and ".join(map(str, same)))
+    return found
+
+
+def main() -> None:
+    """Prints each clash, and fails if there's any."""
+    found = clashes()
+    if found:
+        print("pre-commit: Swift doesn't take two files of the same name in a module:", file=sys.stderr)
+        for clash in found:
+            print(f"  {clash}", file=sys.stderr)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
