@@ -40,8 +40,8 @@ final class NativeModalDialog: PlatformModalDialog {
         switch request.input {
         case .none:
             textField = nil
-        case .textInput:
-            let field = NSTextField(string: "")
+        case .text, .integer, .double:
+            let field = NSTextField(string: request.initialText)
             field.frame = NSRect(x: 0, y: 0, width: 260, height: 22)
             alert.accessoryView = field
             textField = field

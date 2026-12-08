@@ -13,6 +13,8 @@
         <span>Fill with</span>
         <button data-preset="save">Save changes</button>
         <button data-preset="rename">Rename</button>
+        <button data-preset="copies">Copies</button>
+        <button data-preset="scale">Scale</button>
         <button data-preset="noCancel">No cancel action</button>
         <button data-preset="primaryCancels">The primary cancels</button>
         <button data-preset="noTitle">No title</button>
@@ -21,7 +23,17 @@
 
       <label>Title <input id="title"></label>
       <label>Message <textarea id="message" rows="3"></textarea></label>
-      <label class="inline"><input id="textInput" type="checkbox"> A text field</label>
+      <div class="row">
+        <label class="inline">Input
+          <select id="input">
+            <option value="none">None</option>
+            <option value="text">Text</option>
+            <option value="integer">Integer</option>
+            <option value="double">Double</option>
+          </select>
+        </label>
+        <label class="inline">Starting value <input id="initialValue" placeholder="empty"></label>
+      </div>
 
       <h3>Buttons <small>in order; the last is the primary one</small></h3>
       <ol id="buttons"></ol>

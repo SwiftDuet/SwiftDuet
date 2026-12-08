@@ -152,6 +152,7 @@ struct ModalDialogTests {
             title: "Title",
             message: "Message",
             input: .none,
+            initialText: "",
             buttons: ["Keep", "Delete"],
             cancelIndex: 0
         ))
@@ -186,10 +187,67 @@ struct ModalDialogTests {
         let dialogs = FakeModalDialogs(replacingThoseOf: window.dialogs)
         let log = ActionLog()
 
-        async let presented: Void = present(dialog(log, input: .textInput, actions: ["Rename"]), over: window)
-        try await dialogs.dialog().choose(0, text: "Holidays")
+        async let presented: Void = present(dialog(log, input: .text("Album"), actions: ["Rename"]), over: window)
+        let shown = try await dialogs.dialog()
+        #expect(shown.request.input == .text("Album"))
+        #expect(shown.request.initialText == "Album")
+        shown.choose(0, text: "Holidays")
         try await presented
         #expect(log.entries == ["before", "Rename Holidays"])
+    }
+
+    @Test func aNumberInputGivesTheActionsTheNumberOrNil() async throws {
+        let window = attachedWindow()
+        defer { window.close() }
+        let dialogs = FakeModalDialogs(replacingThoseOf: window.dialogs)
+        let log = ActionLog()
+
+        let answers: [(ModalDialogInput, String, String)] = [
+            (.integer(7), "42", "OK 42"),
+            (.integer(), "4.5", "OK nil"),
+            (.double(), " 2.5 ", "OK 2.5"),
+            (.double(1), "", "OK nil"),
+        ]
+        for (index, (input, text, entry)) in answers.enumerated() {
+            log.entries = []
+            async let presented: Void = present(dialog(log, input: input, actions: ["OK"]), over: window)
+            try await dialogs.dialog(index).choose(0, text: text)
+            try await presented
+            #expect(log.entries == ["before", entry])
+        }
+    }
+
+    // MARK: Inputs
+
+    @Test func theFieldStartsWithTheValueOrEmpty() {
+        #expect(ModalDialogInput.none.initialText == "")
+        #expect(ModalDialogInput.text().initialText == "")
+        #expect(ModalDialogInput.text("Holidays").initialText == "Holidays")
+        #expect(ModalDialogInput.integer().initialText == "")
+        #expect(ModalDialogInput.integer(-1234).initialText == "-1234")
+        #expect(ModalDialogInput.double().initialText == "")
+        let separator = Locale.current.decimalSeparator ?? "."
+        #expect(ModalDialogInput.double(1234.5).initialText == "1234\(separator)5")
+    }
+
+    @Test(arguments: [0, 1234.5, -0.1, 3.141592653589793, 1e20, 1.5e-30])
+    func aDoubleIsReadBackAsItWasWritten(number: Double) {
+        let input = ModalDialogInput.double(number)
+        #expect(input.value(of: input.initialText) as? Double == number)
+    }
+
+    @Test func theTextIsReadAsTheInputsType() {
+        #expect(ModalDialogInput.none.value(of: "text") == nil)
+        #expect(ModalDialogInput.text().value(of: " a b ") as? String == " a b ")
+        #expect(ModalDialogInput.integer().value(of: " 12 ") as? Int == 12)
+        #expect(ModalDialogInput.integer().value(of: "1.0") == nil)
+        #expect(ModalDialogInput.integer().value(of: "") == nil)
+        #expect(ModalDialogInput.integer().value(of: "99999999999999999999") == nil)
+        #expect(ModalDialogInput.double().value(of: "2.5") as? Double == 2.5)
+        #expect(ModalDialogInput.double().value(of: "inf") == nil)
+        #expect(ModalDialogInput.double().value(of: "two") == nil)
+        let separator = Locale.current.decimalSeparator ?? "."
+        #expect(ModalDialogInput.double().value(of: "2\(separator)5") as? Double == 2.5)
     }
 
     @Test func closingTheWindowRunsTheCancelAction() async throws {
@@ -315,6 +373,7 @@ struct ModalDialogTests {
             title: "Save the changes?",
             message: "They're lost otherwise.",
             input: .none,
+            initialText: "",
             buttons: ["Cancel", "Don't Save", "Save"],
             cancelIndex: 0
         )
@@ -333,7 +392,8 @@ struct ModalDialogTests {
         let request = ModalDialogRequest(
             title: "",
             message: "",
-            input: .textInput,
+            input: .text("Album"),
+            initialText: "Album",
             buttons: ["Cancel", "Rename"],
             cancelIndex: nil
         )
@@ -341,6 +401,7 @@ struct ModalDialogTests {
         #expect(dialog.escapeButton == nil)
         let field = try? #require(dialog.textField)
         #expect(dialog.alert.accessoryView === field)
+        #expect(field?.stringValue == "Album")
         field?.stringValue = "Holidays"
         #expect(dialog.answer(for: .alertFirstButtonReturn) == ModalDialogAnswer(button: 1, text: "Holidays"))
         #expect(dialog.answer(for: .alertSecondButtonReturn) == ModalDialogAnswer(button: 0, text: "Holidays"))

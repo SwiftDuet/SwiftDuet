@@ -29,12 +29,13 @@ const rows = () => [...buttonList.querySelectorAll("li")]
 /**
  * Fills the form.
  *
- * @param {{ title: string, message: string, textInput?: boolean, buttons: string[], cancel?: number }} dialog
+ * @param {{ title: string, message: string, input?: string, initialValue?: string, buttons: string[], cancel?: number }} dialog
  */
 function fill(dialog) {
   element("title").value = dialog.title
   element("message").value = dialog.message
-  element("textInput").checked = dialog.textInput ?? false
+  element("input").value = dialog.input ?? "none"
+  element("initialValue").value = dialog.initialValue ?? ""
   buttonList.replaceChildren()
   dialog.buttons.forEach((title, index) => addButton(title, index === dialog.cancel))
   if (dialog.cancel === undefined) {
@@ -52,8 +53,25 @@ const presets = {
   rename: {
     title: "Rename the album",
     message: "The new name is shown on every device.",
-    textInput: true,
+    input: "text",
+    initialValue: "Holidays",
     buttons: ["Cancel", "Rename"],
+    cancel: 0,
+  },
+  copies: {
+    title: "How many copies?",
+    message: "Whole numbers only; anything else gives nil.",
+    input: "integer",
+    initialValue: "1",
+    buttons: ["Cancel", "Print"],
+    cancel: 0,
+  },
+  scale: {
+    title: "Scale",
+    message: "The starting value is shown with your decimal separator.",
+    input: "double",
+    initialValue: "1.5",
+    buttons: ["Cancel", "Apply"],
     cancel: 0,
   },
   noCancel: {
@@ -93,7 +111,8 @@ element("present").onclick = () => {
   DialogsWindow.presentModalDialog({
     title: element("title").value,
     message: element("message").value,
-    textInput: element("textInput").checked,
+    input: element("input").value,
+    initialValue: element("initialValue").value === "" ? null : element("initialValue").value,
     buttons: rows().map((row) => row.querySelector("input").value),
     cancelIndex: cancelIndex >= 0 ? cancelIndex : null,
     runsBeforeAnyAction: element("beforeAnyAction").checked,

@@ -44,7 +44,9 @@ final class DialogsWindow: Window {
     /// - Parameters:
     ///   - title: The title; empty for ``Desktop/defaultDialogTitle``.
     ///   - message: The message.
-    ///   - textInput: Whether the dialog has a text field.
+    ///   - input: The kind of input: `none`, `text`, `integer` or `double`.
+    ///   - initialValue: The field's value when the dialog opens, as Swift reads the input's type, or `nil` for an
+    /// empty field.
     ///   - buttons: The buttons' titles, in order: the last is the primary one.
     ///   - cancelIndex: The index of the cancel action, or `nil` for none.
     ///   - runsBeforeAnyAction: Whether the dialog has a `beforeAnyAction`, which logs that it ran.
@@ -55,7 +57,8 @@ final class DialogsWindow: Window {
     func presentModalDialog(
         title: String,
         message: String,
-        textInput: Bool,
+        input: String,
+        initialValue: String?,
         buttons: [String],
         cancelIndex: Int?,
         runsBeforeAnyAction: Bool,
@@ -71,7 +74,7 @@ final class DialogsWindow: Window {
         }
         let dialog = ModalDialog(
             message: ModalDialogMessage(title, message),
-            input: textInput ? .textInput : .none,
+            input: Self.input(input, initialValue: initialValue),
             beforeAnyAction: { [weak self] in
                 if runsBeforeAnyAction {
                     self?.log("beforeAnyAction ran")
@@ -130,6 +133,16 @@ final class DialogsWindow: Window {
                 log("Cancelling the task of “\(name)”")
                 task.cancel()
             }
+        }
+    }
+
+    /// The input of `kind`, which starts with `initialValue` read as its type.
+    private static func input(_ kind: String, initialValue: String?) -> ModalDialogInput {
+        switch kind {
+        case "text": .text(initialValue)
+        case "integer": .integer(initialValue.flatMap { Int($0) })
+        case "double": .double(initialValue.flatMap { Double($0) })
+        default: .none
         }
     }
 

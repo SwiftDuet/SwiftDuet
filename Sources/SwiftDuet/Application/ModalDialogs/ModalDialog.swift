@@ -1,3 +1,5 @@
+import Foundation
+
 // MARK: - ModalDialogMessage
 
 /// What a modal dialog says: a title and a message.
@@ -30,13 +32,29 @@ public struct ModalDialogMessage: Sendable, Hashable {
 
 /// What the user enters in a modal dialog, besides choosing a button.
 ///
-/// Each action of the dialog receives what the user entered, as the type that this input says.
+/// Each action of the dialog receives what the user entered, as the type that this input says. Every input but
+/// ``none`` is a field under the message, which has the keyboard when the dialog opens, and starts with the value
+/// given, or empty if it's `nil`:
+///
+/// ```swift
+/// ModalDialogInput.text("Holidays")   // a field with “Holidays”
+/// ModalDialogInput.integer()          // an empty field
+/// ```
+///
+/// Numbers are written without grouping separators, and a `Double` with the user's decimal separator, such as “1234,5”
+/// in Portugal; a full stop is read as one too.
 public enum ModalDialogInput: Sendable, Hashable {
     /// Nothing: the actions receive `nil`.
     case none
-    /// A line of text, in a field under the message, which has the keyboard when the dialog opens: the actions receive
-    /// a `String`, empty if the user typed nothing.
-    case textInput
+    /// A line of text, which starts with the given text, or empty: the actions receive a `String`, empty if the field
+    /// is.
+    case text(String? = nil)
+    /// A whole number, which starts with the given one, or empty: the actions receive an `Int`, or `nil` if the field
+    /// is empty or doesn't hold a whole number.
+    case integer(Int? = nil)
+    /// A number, which starts with the given one, or empty: the actions receive a `Double`, or `nil` if the field is
+    /// empty or doesn't hold a number.
+    case double(Double? = nil)
 }
 
 // MARK: - ModalDialogAction
@@ -44,7 +62,8 @@ public enum ModalDialogInput: Sendable, Hashable {
 /// A button of a modal dialog, and what it does when the user chooses it.
 ///
 /// The action receives what the user entered, as the dialog's ``ModalDialogInput`` says: `nil` for
-/// ``ModalDialogInput/none``, and a `String` for ``ModalDialogInput/textInput``.
+/// ``ModalDialogInput/none``, a `String` for ``ModalDialogInput/text(_:)``, and an `Int` or a `Double`, or `nil`, for
+/// ``ModalDialogInput/integer(_:)`` and ``ModalDialogInput/double(_:)``.
 ///
 /// ```swift
 /// ModalDialogAction("Rename") { name in
@@ -130,7 +149,7 @@ public struct ModalDialog: Sendable {
     /// ```swift
     /// ModalDialog(
     ///     message: ModalDialogMessage("Rename the album", "The new name is shown in every device."),
-    ///     input: .textInput,
+    ///     input: .text(album.name),
     ///     actions: [
     ///         ModalDialogAction("Cancel").cancel(),
     ///         ModalDialogAction("Rename") { name in await album.rename(to: name as? String ?? "") },
@@ -236,6 +255,8 @@ struct ModalDialogRequest: Sendable, Hashable {
     let message: String
     /// What the user enters besides choosing a button.
     let input: ModalDialogInput
+    /// The text in the field when the dialog opens: the input's value, formatted, or empty.
+    let initialText: String
     /// The buttons' titles, in the actions' order: the last is the primary one.
     let buttons: [String]
     /// The index of the button that the Escape key chooses, or `nil` if it chooses none.
@@ -278,6 +299,7 @@ extension ModalDialog {
             title: message.title.isEmpty ? Desktop.shared.defaultDialogTitle : message.title,
             message: message.message,
             input: input,
+            initialText: input.initialText,
             buttons: actions.map(\.title),
             cancelIndex: cancelIndex
         )
@@ -291,11 +313,47 @@ extension ModalDialog {
         guard let index = answer.button ?? cancelIndex, actions.indices.contains(index) else {
             return
         }
-        let value: Any? = switch input {
-        case .none: nil
-        case .textInput: answer.text
-        }
+        let value = input.value(of: answer.text)
         await beforeAnyAction()
         await actions[index].action(value)
+    }
+}
+
+extension ModalDialogInput {
+    /// The text in the field when the dialog opens: the value given, with the user's decimal separator, or empty.
+    var initialText: String {
+        switch self {
+        case .none, .text(nil), .integer(nil), .double(nil):
+            ""
+        case let .text(text?):
+            text
+        case let .integer(number?):
+            String(number)
+        case let .double(number?):
+            // Swift writes the shortest digits that are read back as the same number.
+            String(number).replacingOccurrences(of: ".", with: Self.decimalSeparator)
+        }
+    }
+
+    /// What the actions receive when the field holds `text`: `nil` without a field; the text; or the number it holds,
+    /// with the user's decimal separator or a full stop, or `nil` if it holds none.
+    func value(of text: String) -> Any? {
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
+        switch self {
+        case .none:
+            return nil
+        case .text:
+            return text
+        case .integer:
+            return Int(trimmed)
+        case .double:
+            let number = Double(trimmed) ?? Double(trimmed.replacingOccurrences(of: Self.decimalSeparator, with: "."))
+            return number.flatMap { $0.isFinite ? $0 : nil }
+        }
+    }
+
+    /// The user's decimal separator, such as the comma in Portugal.
+    private static var decimalSeparator: String {
+        Locale.current.decimalSeparator ?? "."
     }
 }

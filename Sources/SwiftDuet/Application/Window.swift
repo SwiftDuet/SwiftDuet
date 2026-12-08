@@ -447,7 +447,7 @@ open class Window {
     ///     Task {
     ///         await present(ModalDialog(
     ///             message: ModalDialogMessage("Rename the album", "The new name is shown in every device."),
-    ///             input: .textInput,
+    ///             input: .text(album.name),
     ///             actions: [
     ///                 ModalDialogAction("Cancel").cancel(),
     ///                 ModalDialogAction("Rename") { name in album.name = name as? String ?? "" },
