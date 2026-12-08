@@ -4,7 +4,16 @@ import SwiftDuet
 /// The window in which to try the dialogs: modal dialogs made in the page, file dialogs and printing.
 ///
 /// Everything that happens, such as an action running or a dialog being ignored, is added to ``events``, which the page
-/// shows.
+/// shows. A text field of a modal dialog made in the page.
+struct LabField: Codable {
+    /// The title over the field; empty for none.
+    var title: String
+    /// The text in the field when the dialog opens.
+    var initialValue: String
+    /// Whether the field shows dots instead of the characters.
+    var hideCharacters: Bool
+}
+
 @Exposed("Web/DialogsWindow.js")
 final class DialogsWindow: Window {
     /// What happened, the latest last.
@@ -44,9 +53,7 @@ final class DialogsWindow: Window {
     /// - Parameters:
     ///   - title: The title; empty for ``Desktop/defaultDialogTitle``.
     ///   - message: The message.
-    ///   - input: The kind of input: `none`, `text`, `integer` or `double`.
-    ///   - initialValue: The field's value when the dialog opens, as Swift reads the input's type, or `nil` for an
-    /// empty field.
+    ///   - fields: The text fields, in order.
     ///   - buttons: The buttons' titles, in order: the last is the primary one.
     ///   - cancelIndex: The index of the cancel action, or `nil` for none.
     ///   - runsBeforeAnyAction: Whether the dialog has a `beforeAnyAction`, which logs that it ran.
@@ -57,8 +64,7 @@ final class DialogsWindow: Window {
     func presentModalDialog(
         title: String,
         message: String,
-        input: String,
-        initialValue: String?,
+        fields: [LabField],
         buttons: [String],
         cancelIndex: Int?,
         runsBeforeAnyAction: Bool,
@@ -67,14 +73,18 @@ final class DialogsWindow: Window {
         presentsTwice: Bool
     ) {
         let actions = buttons.enumerated().map { index, button in
-            ModalDialogAction(button) { [weak self] value in
-                self?.log("Action “\(button)” ran, with \(Self.describe(value))")
+            ModalDialogAction(button) { [weak self] values in
+                self?.log("Action “\(button)” ran, with \(values)")
             }
             .cancel(index == cancelIndex)
         }
         let dialog = ModalDialog(
             message: ModalDialogMessage(title, message),
-            input: Self.input(input, initialValue: initialValue),
+            inputs: fields.map { ModalDialogField(
+                $0.title,
+                initialValue: $0.initialValue,
+                hideCharacters: $0.hideCharacters
+            ) },
             beforeAnyAction: { [weak self] in
                 if runsBeforeAnyAction {
                     self?.log("beforeAnyAction ran")
@@ -101,8 +111,8 @@ final class DialogsWindow: Window {
             title: title,
             message: message,
             beforeAnyAction: { [weak self] in self?.log("beforeAnyAction ran") },
-            secondaryAction: { [weak self] _ in self?.log("The secondary action ran") },
-            primaryAction: { [weak self] _ in self?.log("The primary action ran") }
+            secondaryAction: { [weak self] values in self?.log("The secondary action ran, with \(values)") },
+            primaryAction: { [weak self] values in self?.log("The primary action ran, with \(values)") }
         )
         present(dialog, named: title, after: 0, dismissAfter: nil)
     }
@@ -133,25 +143,6 @@ final class DialogsWindow: Window {
                 log("Cancelling the task of “\(name)”")
                 task.cancel()
             }
-        }
-    }
-
-    /// The input of `kind`, which starts with `initialValue` read as its type.
-    private static func input(_ kind: String, initialValue: String?) -> ModalDialogInput {
-        switch kind {
-        case "text": .text(initialValue)
-        case "integer": .integer(initialValue.flatMap { Int($0) })
-        case "double": .double(initialValue.flatMap { Double($0) })
-        default: .none
-        }
-    }
-
-    /// How an action's value reads in the events.
-    private static func describe(_ value: Any?) -> String {
-        switch value {
-        case nil: "nil"
-        case let text as String: "the String “\(text)”"
-        case let .some(other): "\(type(of: other)) \(other)"
         }
     }
 

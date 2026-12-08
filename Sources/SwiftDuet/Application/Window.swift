@@ -447,10 +447,10 @@ open class Window {
     ///     Task {
     ///         await present(ModalDialog(
     ///             message: ModalDialogMessage("Rename the album", "The new name is shown in every device."),
-    ///             input: .text(album.name),
+    ///             inputs: [ModalDialogField("Name", initialValue: album.name)],
     ///             actions: [
     ///                 ModalDialogAction("Cancel").cancel(),
-    ///                 ModalDialogAction("Rename") { name in album.name = name as? String ?? "" },
+    ///                 ModalDialogAction("Rename") { values in album.name = values[0] },
     ///             ]
     ///         ))
     ///     }
@@ -459,12 +459,13 @@ open class Window {
     ///
     /// The dialog belongs to the window, which doesn't receive the user's clicks and keys meanwhile: on macOS, it's a
     /// sheet. When the user chooses a button, the dialog closes, and the dialog's ``ModalDialog/beforeAnyAction`` runs,
-    /// then the button's action, with what the user entered; this method returns after both.
+    /// then the button's action, with the texts of the dialog's fields; this method returns after both.
     ///
     /// A window shows one dialog at a time, whether it chooses files, prints or asks. If another is already shown, the
     /// new one is ignored, with a warning in the log. The dialog is dismissed if the window closes or if the task that
     /// waits for it is cancelled. In all these cases, the dialog's cancel action runs, if it has one (see
-    /// ``ModalDialogAction/cancel(_:)``), and no action runs otherwise.
+    /// ``ModalDialogAction/cancel(_:)``), and no action runs otherwise. The cancel action receives the texts the fields
+    /// had when the dialog was dismissed, or their initial values if it wasn't shown.
     ///
     /// The window must be attached and visible; a minimised window is restored first. Presenting a dialog from a window
     /// that isn't is a programming error; in release builds, the cancel action runs, as if the dialog were dismissed.

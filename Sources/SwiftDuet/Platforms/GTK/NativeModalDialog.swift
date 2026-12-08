@@ -37,16 +37,16 @@ final class NativeModalDialog: PlatformModalDialog {
         }
     }
 
-    /// Dismisses the dialog, without choosing a button, with the text in its field.
+    /// Dismisses the dialog, without choosing a button, with the texts of its fields.
     func cancel() {
         guard completion != nil else {
             return
         }
         let dialog = dialog
-        let text = GTKThread.sync {
+        let texts = GTKThread.sync {
             dialog.dismiss()
         }
-        end(with: ModalDialogAnswer(button: nil, text: text))
+        end(with: ModalDialogAnswer(button: nil, texts: texts))
     }
 
     /// Passes on the answer, the first time it's called.

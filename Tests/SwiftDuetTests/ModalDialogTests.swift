@@ -9,10 +9,13 @@ final class FakeModalDialog: PlatformModalDialog {
     let request: ModalDialogRequest
     private(set) var window: NativeWindow?
     private(set) var wasCancelled = false
+    /// The texts of the fields, which the user may change.
+    var texts: [String]
     private var completion: (@MainActor (ModalDialogAnswer) -> Void)?
 
     init(_ request: ModalDialogRequest) {
         self.request = request
+        texts = request.fields.map(\.initialValue)
     }
 
     func run(on window: NativeWindow, completion: @escaping @MainActor (ModalDialogAnswer) -> Void) {
@@ -22,12 +25,12 @@ final class FakeModalDialog: PlatformModalDialog {
 
     func cancel() {
         wasCancelled = true
-        end(.dismissed)
+        end(ModalDialogAnswer(button: nil, texts: texts))
     }
 
-    /// Ends the dialog as if the user had chosen the button `index`, with `text` in the field.
-    func choose(_ index: Int, text: String = "") {
-        end(ModalDialogAnswer(button: index, text: text))
+    /// Ends the dialog as if the user had chosen the button `index`, with the fields' ``texts``.
+    func choose(_ index: Int) {
+        end(ModalDialogAnswer(button: index, texts: texts))
     }
 
     /// Ends the dialog with `answer`.
@@ -89,17 +92,17 @@ struct ModalDialogTests {
     /// A dialog whose actions, `beforeAnyAction` included, add their names and what they receive to `log`.
     private func dialog(
         _ log: ActionLog,
-        input: ModalDialogInput = .none,
+        inputs: [ModalDialogField] = [],
         actions titles: [String],
         cancel: Set<String> = []
     ) -> ModalDialog {
         .init(
             message: ModalDialogMessage("Title", "Message"),
-            input: input,
+            inputs: inputs,
             beforeAnyAction: { log.entries.append("before") },
             actions: titles.map { title in
-                ModalDialogAction(title) { value in
-                    log.entries.append("\(title) \(value.map { "\($0)" } ?? "nil")")
+                ModalDialogAction(title) { values in
+                    log.entries.append("\(title) \(values)")
                 }
                 .cancel(cancel.contains(title))
             }
@@ -118,7 +121,7 @@ struct ModalDialogTests {
     @Test func anAcknowledgementHasOneButtonThatIsntTheCancelAction() {
         let dialog = ModalDialog.acknowledgement(title: "Saved", message: "The album was saved.", okButtonTitle: "Fine")
         #expect(dialog.message == ModalDialogMessage("Saved", "The album was saved."))
-        #expect(dialog.input == .none)
+        #expect(dialog.inputs.isEmpty)
         #expect(dialog.actions.map(\.title) == ["Fine"])
         #expect(dialog.cancelIndex == nil)
     }
@@ -151,14 +154,13 @@ struct ModalDialogTests {
         #expect(shown.request == ModalDialogRequest(
             title: "Title",
             message: "Message",
-            input: .none,
-            initialText: "",
+            fields: [],
             buttons: ["Keep", "Delete"],
             cancelIndex: 0
         ))
         shown.choose(1)
         try await presented
-        #expect(log.entries == ["before", "Delete nil"])
+        #expect(log.entries == ["before", "Delete []"])
     }
 
     @Test func anEmptyTitleIsTheDesktopsDefaultDialogTitle() async throws {
@@ -181,73 +183,48 @@ struct ModalDialogTests {
         }
     }
 
-    @Test func aTextInputGivesTheActionsTheText() async throws {
+    @Test func theActionsReceiveTheTextsOfTheFieldsInTheirOrder() async throws {
         let window = attachedWindow()
         defer { window.close() }
         let dialogs = FakeModalDialogs(replacingThoseOf: window.dialogs)
         let log = ActionLog()
-
-        async let presented: Void = present(dialog(log, input: .text("Album"), actions: ["Rename"]), over: window)
-        let shown = try await dialogs.dialog()
-        #expect(shown.request.input == .text("Album"))
-        #expect(shown.request.initialText == "Album")
-        shown.choose(0, text: "Holidays")
-        try await presented
-        #expect(log.entries == ["before", "Rename Holidays"])
-    }
-
-    @Test func aNumberInputGivesTheActionsTheNumberOrNil() async throws {
-        let window = attachedWindow()
-        defer { window.close() }
-        let dialogs = FakeModalDialogs(replacingThoseOf: window.dialogs)
-        let log = ActionLog()
-
-        let answers: [(ModalDialogInput, String, String)] = [
-            (.integer(7), "42", "OK 42"),
-            (.integer(), "4.5", "OK nil"),
-            (.double(), " 2.5 ", "OK 2.5"),
-            (.double(1), "", "OK nil"),
+        let fields = [
+            ModalDialogField("Name", initialValue: "Album"),
+            ModalDialogField(""),
+            ModalDialogField("Password", hideCharacters: true),
         ]
-        for (index, (input, text, entry)) in answers.enumerated() {
-            log.entries = []
-            async let presented: Void = present(dialog(log, input: input, actions: ["OK"]), over: window)
-            try await dialogs.dialog(index).choose(0, text: text)
-            try await presented
-            #expect(log.entries == ["before", entry])
-        }
+
+        async let presented: Void = present(dialog(log, inputs: fields, actions: ["Rename"]), over: window)
+        let shown = try await dialogs.dialog()
+        #expect(shown.request.fields == fields)
+        #expect(shown.texts == ["Album", "", ""])
+        shown.texts = ["Holidays", "2026", "secret"]
+        shown.choose(0)
+        try await presented
+        #expect(log.entries == ["before", #"Rename ["Holidays", "2026", "secret"]"#])
     }
 
-    // MARK: Inputs
-
-    @Test func theFieldStartsWithTheValueOrEmpty() {
-        #expect(ModalDialogInput.none.initialText == "")
-        #expect(ModalDialogInput.text().initialText == "")
-        #expect(ModalDialogInput.text("Holidays").initialText == "Holidays")
-        #expect(ModalDialogInput.integer().initialText == "")
-        #expect(ModalDialogInput.integer(-1234).initialText == "-1234")
-        #expect(ModalDialogInput.double().initialText == "")
-        let separator = Locale.current.decimalSeparator ?? "."
-        #expect(ModalDialogInput.double(1234.5).initialText == "1234\(separator)5")
+    @Test func theFactoriesHaveNoFields() {
+        #expect(ModalDialog.acknowledgement(message: "Saved").inputs.isEmpty)
+        #expect(ModalDialog.binaryOption(message: "Leave?").inputs.isEmpty)
+        #expect(ModalDialog(message: ModalDialogMessage("", ""), actions: [ModalDialogAction("OK")]).inputs.isEmpty)
     }
 
-    @Test(arguments: [0, 1234.5, -0.1, 3.141592653589793, 1e20, 1.5e-30])
-    func aDoubleIsReadBackAsItWasWritten(number: Double) {
-        let input = ModalDialogInput.double(number)
-        #expect(input.value(of: input.initialText) as? Double == number)
-    }
+    @Test func aDismissedDialogGivesTheCancelActionTheTextsOfTheFields() async throws {
+        let window = attachedWindow()
+        let dialogs = FakeModalDialogs(replacingThoseOf: window.dialogs)
+        let log = ActionLog()
+        let fields = [ModalDialogField("Name", initialValue: "Album")]
 
-    @Test func theTextIsReadAsTheInputsType() {
-        #expect(ModalDialogInput.none.value(of: "text") == nil)
-        #expect(ModalDialogInput.text().value(of: " a b ") as? String == " a b ")
-        #expect(ModalDialogInput.integer().value(of: " 12 ") as? Int == 12)
-        #expect(ModalDialogInput.integer().value(of: "1.0") == nil)
-        #expect(ModalDialogInput.integer().value(of: "") == nil)
-        #expect(ModalDialogInput.integer().value(of: "99999999999999999999") == nil)
-        #expect(ModalDialogInput.double().value(of: "2.5") as? Double == 2.5)
-        #expect(ModalDialogInput.double().value(of: "inf") == nil)
-        #expect(ModalDialogInput.double().value(of: "two") == nil)
-        let separator = Locale.current.decimalSeparator ?? "."
-        #expect(ModalDialogInput.double().value(of: "2\(separator)5") as? Double == 2.5)
+        async let presented: Void = present(
+            dialog(log, inputs: fields, actions: ["Keep", "Rename"], cancel: ["Keep"]),
+            over: window
+        )
+        let shown = try await dialogs.dialog()
+        shown.texts = ["Holi"]
+        window.close()
+        try await presented
+        #expect(log.entries == ["before", #"Keep ["Holi"]"#])
     }
 
     @Test func closingTheWindowRunsTheCancelAction() async throws {
@@ -260,7 +237,7 @@ struct ModalDialogTests {
         window.close()
         try await presented
         #expect(shown.wasCancelled)
-        #expect(log.entries == ["before", "Keep nil"])
+        #expect(log.entries == ["before", "Keep []"])
     }
 
     @Test func aDismissedDialogWithoutACancelActionRunsNothing() async throws {
@@ -289,7 +266,7 @@ struct ModalDialogTests {
         task.cancel()
         await task.value
         #expect(shown.wasCancelled)
-        #expect(log.entries == ["before", "Keep nil"])
+        #expect(log.entries == ["before", "Keep []"])
     }
 
     @Test func aWindowShowsOneDialogAtATimeOfAnyKind() async throws {
@@ -301,9 +278,10 @@ struct ModalDialogTests {
 
         async let file = window.present(.openFile)
         let fileDialog = try await files.dialog()
-        try await present(dialog(log, actions: ["Keep", "Delete"], cancel: ["Keep"]), over: window)
+        let fields = [ModalDialogField("Name", initialValue: "Album"), ModalDialogField("Owner")]
+        try await present(dialog(log, inputs: fields, actions: ["Keep", "Delete"], cancel: ["Keep"]), over: window)
         #expect(modals.shown.isEmpty)
-        #expect(log.entries == ["before", "Keep nil"])
+        #expect(log.entries == ["before", #"Keep ["Album", ""]"#])
         fileDialog.choose([])
         #expect(await file == nil)
 
@@ -314,7 +292,7 @@ struct ModalDialogTests {
         #expect(files.shown.count == 1)
         modal.choose(0)
         try await presented
-        #expect(log.entries == ["before", "OK nil"])
+        #expect(log.entries == ["before", "OK []"])
     }
 
     // MARK: Programming errors
@@ -344,7 +322,7 @@ struct ModalDialogTests {
         let dialogs = FakeModalDialogs(replacingThoseOf: window.dialogs)
 
         let messages = try await recording {
-            try await present(ModalDialog(message: ModalDialogMessage("", ""), input: .none, actions: []), over: window)
+            try await present(ModalDialog(message: ModalDialogMessage("", ""), actions: []), over: window)
         }
         #expect(messages.count == 1)
         #expect(dialogs.shown.isEmpty)
@@ -358,11 +336,16 @@ struct ModalDialogTests {
             let dialogs = FakeModalDialogs(replacingThoseOf: window.dialogs)
             let log = ActionLog()
             let messages = await recording {
-                await window.present(dialog(log, actions: ["Keep", "Delete"], cancel: ["Keep"]))
+                await window.present(dialog(
+                    log,
+                    inputs: [ModalDialogField("Name", initialValue: "Album")],
+                    actions: ["Keep", "Delete"],
+                    cancel: ["Keep"]
+                ))
             }
             #expect(messages.count == 1)
             #expect(dialogs.shown.isEmpty)
-            #expect(log.entries == ["before", "Keep nil"])
+            #expect(log.entries == ["before", #"Keep ["Album"]"#])
         }
     }
 
@@ -372,8 +355,7 @@ struct ModalDialogTests {
         let request = ModalDialogRequest(
             title: "Save the changes?",
             message: "They're lost otherwise.",
-            input: .none,
-            initialText: "",
+            fields: [],
             buttons: ["Cancel", "Don't Save", "Save"],
             cancelIndex: 0
         )
@@ -385,26 +367,104 @@ struct ModalDialogTests {
         #expect(!dialog.alert.buttons.contains { $0.keyEquivalent == "\u{1b}" })
         #expect(dialog.escapeButton == 2)
         #expect(dialog.alert.accessoryView == nil)
-        #expect(dialog.textField == nil)
+        #expect(dialog.textFields.isEmpty)
     }
 
-    @Test func theAlertAnswersWithTheActionOfTheButton() {
+    @Test func returnInAFieldChoosesThePrimaryButtonAndEscapeTheCancelAction() throws {
+        let request = ModalDialogRequest(
+            title: "Sign in",
+            message: "",
+            fields: [ModalDialogField("Username"), ModalDialogField("Password", hideCharacters: true)],
+            buttons: ["Cancel", "Sign In"],
+            cancelIndex: 0
+        )
+        let dialog = NativeModalDialog(request)
+        let none = NSEvent.ModifierFlags()
+
+        // No field is edited: the alert handles Return itself.
+        dialog.alert.window.makeFirstResponder(nil)
+        #expect(dialog.response(toKey: 36, modifiers: none, characters: "\r") == .ignored)
+        #expect(dialog.response(toKey: 53, modifiers: none, characters: "\u{1b}") == .click(1))
+
+        for field in dialog.textFields {
+            #expect(dialog.alert.window.makeFirstResponder(field))
+            #expect(dialog.response(toKey: 36, modifiers: none, characters: "\r") == .click(0))
+            #expect(dialog.response(toKey: 76, modifiers: none, characters: "\u{3}") == .click(0))
+            #expect(dialog.response(toKey: 36, modifiers: .command, characters: "\r") == .ignored)
+            #expect(dialog.response(toKey: 53, modifiers: none, characters: "\u{1b}") == .click(1))
+            #expect(dialog.response(toKey: 47, modifiers: .command, characters: ".") == .click(1))
+            #expect(dialog.response(toKey: 0, modifiers: none, characters: "a") == .ignored)
+        }
+
+        // While an input method composes text, both keys are the field's; a password field takes none.
+        #expect(dialog.alert.window.makeFirstResponder(dialog.textFields[0]))
+        let editor = try #require(dialog.alert.window.firstResponder as? NSTextView)
+        editor.setMarkedText(
+            "か",
+            selectedRange: NSRange(location: 1, length: 0),
+            replacementRange: NSRange(location: NSNotFound, length: 0)
+        )
+        #expect(editor.hasMarkedText())
+        #expect(dialog.response(toKey: 36, modifiers: none, characters: "\r") == .ignored)
+        #expect(dialog.response(toKey: 53, modifiers: none, characters: "\u{1b}") == .ignored)
+    }
+
+    @Test func withoutACancelActionEscapeIsTakenAndChoosesNothing() {
         let request = ModalDialogRequest(
             title: "",
             message: "",
-            input: .text("Album"),
-            initialText: "Album",
+            fields: [],
+            buttons: ["Left", "Right"],
+            cancelIndex: nil
+        )
+        let dialog = NativeModalDialog(request)
+        #expect(dialog.response(toKey: 53, modifiers: [], characters: "\u{1b}") == .taken)
+        #expect(dialog.response(toKey: 36, modifiers: [], characters: "\r") == .ignored)
+    }
+
+    @Test func theAlertAnswersWithTheActionOfTheButtonAndTheTextsOfTheFields() throws {
+        let request = ModalDialogRequest(
+            title: "",
+            message: "",
+            fields: [
+                ModalDialogField("Name", initialValue: "Album"),
+                ModalDialogField("", initialValue: "x"),
+                ModalDialogField("Password", hideCharacters: true),
+            ],
             buttons: ["Cancel", "Rename"],
             cancelIndex: nil
         )
         let dialog = NativeModalDialog(request)
         #expect(dialog.escapeButton == nil)
-        let field = try? #require(dialog.textField)
-        #expect(dialog.alert.accessoryView === field)
-        #expect(field?.stringValue == "Album")
-        field?.stringValue = "Holidays"
-        #expect(dialog.answer(for: .alertFirstButtonReturn) == ModalDialogAnswer(button: 1, text: "Holidays"))
-        #expect(dialog.answer(for: .alertSecondButtonReturn) == ModalDialogAnswer(button: 0, text: "Holidays"))
-        #expect(dialog.answer(for: .abort) == ModalDialogAnswer(button: nil, text: "Holidays"))
+        #expect(dialog.textFields.map(\.stringValue) == ["Album", "x", ""])
+        #expect(dialog.textFields.map { $0 is NSSecureTextField } == [false, false, true])
+
+        let column = try #require(dialog.alert.accessoryView)
+        let titles = column.subviews.compactMap { view in
+            (view as? NSTextField).flatMap { $0.isEditable ? nil : $0.stringValue }
+        }
+        #expect(titles == ["Name", "Password"])
+        #expect(column.subviews.count == 5)
+        #expect(column.frame.width == 260)
+
+        // From the top: each field 8 points under its title, and 12 under the field before it, nothing overlapping.
+        let frames = column.subviews.map(\.frame)
+        #expect(frames.first?.maxY == column.bounds.maxY)
+        #expect(frames.last?.minY == 0)
+        let gaps = zip(frames, frames.dropFirst()).map { $0.minY - $1.maxY }
+        #expect(gaps == [8, 12, 12, 8])
+
+        // The alert is laid out with its fields before it's shown, so that its icon covers none of them.
+        let content = try #require(dialog.alert.window.contentView)
+        #expect(column.window === dialog.alert.window)
+        let fields = column.convert(column.bounds, to: content)
+        #expect(content.bounds.contains(fields))
+        #expect(content.subviews.allSatisfy { !($0 is NSImageView) || !$0.frame.intersects(fields) })
+
+        dialog.textFields[0].stringValue = "Holidays"
+        let texts = ["Holidays", "x", ""]
+        #expect(dialog.answer(for: .alertFirstButtonReturn) == ModalDialogAnswer(button: 1, texts: texts))
+        #expect(dialog.answer(for: .alertSecondButtonReturn) == ModalDialogAnswer(button: 0, texts: texts))
+        #expect(dialog.answer(for: .abort) == ModalDialogAnswer(button: nil, texts: texts))
     }
 }

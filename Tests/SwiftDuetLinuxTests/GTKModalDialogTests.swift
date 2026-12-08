@@ -15,17 +15,16 @@ extension LinuxTests {
             var actions: [String] = []
         }
 
-        /// A request with the given input and buttons.
+        /// A request with the given fields and buttons.
         private func request(
-            input: ModalDialogInput = .none,
+            fields: [ModalDialogField] = [],
             buttons: [String] = ["Cancel", "OK"],
             cancelIndex: Int? = 0
         ) -> ModalDialogRequest {
             .init(
                 title: "Title",
                 message: "Message",
-                input: input,
-                initialText: input.initialText,
+                fields: fields,
                 buttons: buttons,
                 cancelIndex: cancelIndex
             )
@@ -34,16 +33,16 @@ extension LinuxTests {
         /// A dialog whose actions add their titles and what they receive to `record`.
         private func dialog(
             _ record: Record,
-            input: ModalDialogInput = .none,
+            inputs: [ModalDialogField] = [],
             actions titles: [String] = ["Keep", "Delete"],
             cancel: String? = "Keep"
         ) -> ModalDialog {
             .init(
                 message: ModalDialogMessage("Delete the album?", "Its photos are deleted with it."),
-                input: input,
+                inputs: inputs,
                 actions: titles.map { title in
-                    ModalDialogAction(title) { value in
-                        record.actions.append("\(title) \(value.map { "\($0)" } ?? "nil")")
+                    ModalDialogAction(title) { values in
+                        record.actions.append("\(title) \(values)")
                     }
                     .cancel(title == cancel)
                 }
@@ -85,21 +84,21 @@ extension LinuxTests {
             Session.prepare()
             let dialog = NativeModalDialog(request(buttons: ["Cancel", "Don't Save", "Save"])).dialog
             let layout = GTKThread.sync {
-                (dialog.buttonTitles, (0 ..< 3).map(dialog.isPrimary), dialog.hasField)
+                (dialog.buttonTitles, (0 ..< 3).map(dialog.isPrimary), dialog.texts.isEmpty)
             }
             #expect(layout.0 == ["Cancel", "Don't Save", "Save"])
             #expect(layout.1 == [false, false, true])
-            #expect(!layout.2)
+            #expect(layout.2)
         }
 
         @Test func thePrimaryButtonIsTheDefaultAndHasTheKeyboardWithoutAField() async throws {
             try await withWindow { window, record in
                 async let presented: Void = window.present(dialog(record))
                 let dialog = try await shownDialog(of: record)
-                let keyboard = GTKThread.sync { (dialog.defaultButton, dialog.focusedButton, dialog.isFieldFocused) }
+                let keyboard = GTKThread.sync { (dialog.defaultButton, dialog.focusedButton, dialog.focusedField) }
                 #expect(keyboard.0 == 1)
                 #expect(keyboard.1 == 1)
-                #expect(!keyboard.2)
+                #expect(keyboard.2 == nil)
                 GTKThread.sync {
                     _ = gtk_widget_activate(dialog.buttons[1])
                 }
@@ -107,14 +106,15 @@ extension LinuxTests {
             }
         }
 
-        @Test func theFieldHasTheKeyboard() async throws {
+        @Test func theFirstFieldHasTheKeyboard() async throws {
             try await withWindow { window, record in
-                async let presented: Void = window.present(dialog(record, input: .text("Album")))
+                let fields = [ModalDialogField("Name", initialValue: "Album"), ModalDialogField("Owner")]
+                async let presented: Void = window.present(dialog(record, inputs: fields))
                 let dialog = try await shownDialog(of: record)
-                let keyboard = GTKThread.sync { (dialog.defaultButton, dialog.focusedButton, dialog.isFieldFocused) }
+                let keyboard = GTKThread.sync { (dialog.defaultButton, dialog.focusedButton, dialog.focusedField) }
                 #expect(keyboard.0 == 1)
                 #expect(keyboard.1 == nil)
-                #expect(keyboard.2)
+                #expect(keyboard.2 == 0)
                 GTKThread.sync {
                     _ = gtk_widget_activate(dialog.buttons[1])
                 }
@@ -122,52 +122,51 @@ extension LinuxTests {
             }
         }
 
-        @Test func theFieldStartsWithTheValueAndTakesNumbersForNumbers() {
+        @Test func theFieldsStartWithTheirValuesAndHideTheCharactersIfAsked() {
             Session.prepare()
-            let inputs: [(ModalDialogInput, String, Bool)] = [
-                (.text("Holidays"), "Holidays", false),
-                (.text(), "", false),
-                (.integer(-12), "-12", true),
-                (.double(), "", true),
+            let fields = [
+                ModalDialogField("Name", initialValue: "Holidays"),
+                ModalDialogField(""),
+                ModalDialogField("Password", initialValue: "secret", hideCharacters: true),
             ]
-            for (input, text, takesNumbers) in inputs {
-                let dialog = NativeModalDialog(request(input: input)).dialog
-                let field = GTKThread.sync { (dialog.hasField, dialog.text, dialog.takesNumbers) }
-                #expect(field.0)
-                #expect(field.1 == text)
-                #expect(field.2 == takesNumbers)
-            }
+            let dialog = NativeModalDialog(request(fields: fields)).dialog
+            let shown = GTKThread.sync { (dialog.fieldTitles, dialog.texts, dialog.hidesCharacters) }
+            #expect(shown.0 == ["Name", "", "Password"])
+            #expect(shown.1 == ["Holidays", "", "secret"])
+            #expect(shown.2 == [false, false, true])
         }
 
         // MARK: Answers
 
-        @Test func clickingAButtonRunsItsActionWithTheText() async throws {
+        @Test func clickingAButtonRunsItsActionWithTheTexts() async throws {
             try await withWindow { window, record in
-                async let presented: Void = window.present(dialog(record, input: .text("Album"), actions: [
+                let fields = [ModalDialogField("Name", initialValue: "Album"), ModalDialogField("Owner")]
+                async let presented: Void = window.present(dialog(record, inputs: fields, actions: [
                     "Cancel",
                     "Rename",
                 ]))
                 let dialog = try await shownDialog(of: record)
                 GTKThread.sync {
-                    dialog.text = "Holidays"
+                    dialog.texts = ["Holidays", "Ana"]
                     _ = gtk_widget_activate(dialog.buttons[1])
                 }
                 await presented
-                #expect(record.actions == ["Rename Holidays"])
+                #expect(record.actions == [#"Rename ["Holidays", "Ana"]"#])
                 #expect(GTKThread.sync { dialog.hasEnded && !dialog.isShown })
             }
         }
 
         @Test func theEscapeKeyChoosesTheCancelAction() async throws {
             try await withWindow { window, record in
-                async let presented: Void = window.present(dialog(record, input: .integer(3)))
+                let fields = [ModalDialogField("Copies", initialValue: "3")]
+                async let presented: Void = window.present(dialog(record, inputs: fields))
                 let dialog = try await shownDialog(of: record)
                 let isTaken = GTKThread.sync {
                     dialog.pressed(key: guint(GDK_KEY_Escape), modifiers: GdkModifierType(rawValue: 0))
                 }
                 #expect(isTaken)
                 await presented
-                #expect(record.actions == ["Keep 3"])
+                #expect(record.actions == [#"Keep ["3"]"#])
             }
         }
 
@@ -186,11 +185,11 @@ extension LinuxTests {
                     _ = gtk_widget_activate(dialog.buttons[0])
                 }
                 await presented
-                #expect(record.actions == ["Keep nil"])
+                #expect(record.actions == ["Keep []"])
             }
         }
 
-        @Test func closingTheWindowDismissesTheDialogAndRunsTheCancelActionWithTheText() async throws {
+        @Test func closingTheWindowDismissesTheDialogAndRunsTheCancelActionWithTheTexts() async throws {
             Session.prepare()
             let window = PageWindow(page: LiteralPage(html: "<!doctype html>"), size: Size(width: 400, height: 300))
             let record = Record()
@@ -201,14 +200,14 @@ extension LinuxTests {
             }
             Desktop.shared.attach(window)
             window.show()
-            async let presented: Void = window.present(dialog(record, input: .text()))
+            async let presented: Void = window.present(dialog(record, inputs: [ModalDialogField("Name")]))
             let dialog = try await shownDialog(of: record)
             GTKThread.sync {
-                dialog.text = "Draft"
+                dialog.texts = ["Draft"]
             }
             window.close()
             await presented
-            #expect(record.actions == ["Keep Draft"])
+            #expect(record.actions == [#"Keep ["Draft"]"#])
             #expect(GTKThread.sync { dialog.hasEnded })
         }
 

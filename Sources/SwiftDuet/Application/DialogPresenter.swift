@@ -94,8 +94,8 @@ final class DialogPresenter {
     /// A dialog asked for while another is shown is ignored, with a warning that names `owner`. Cancelling the task
     /// dismisses the dialog.
     ///
-    /// - Returns: The button the user chose and the text entered; ``ModalDialogAnswer/dismissed`` if the dialog was
-    /// dismissed or ignored.
+    /// - Returns: The button the user chose, if any, and the texts of the fields; ``ModalDialogAnswer/dismissed`` if
+    /// the dialog wasn't shown.
     func present(_ request: ModalDialogRequest, on window: NativeWindow, owner: String) async -> ModalDialogAnswer {
         await show(
             what: "a modal dialog",

@@ -4,6 +4,36 @@ import { DialogsWindow } from "./DialogsWindow.js"
 const element = (id) => /** @type {any} */ (document.getElementById(id))
 
 const buttonList = element("buttons")
+const fieldList = element("fields")
+
+/**
+ * Adds a row to the list of fields.
+ *
+ * @param {string} title
+ * @param {string} initialValue
+ * @param {boolean} hideCharacters
+ */
+function addField(title = "", initialValue = "", hideCharacters = false) {
+  const row = document.createElement("li")
+  row.innerHTML = `
+    <input class="title" placeholder="No title">
+    <input class="initialValue" placeholder="Empty">
+    <label class="inline"><input type="checkbox"> Hide the characters</label>
+    <button>Remove</button>`
+  row.querySelector(".title").value = title
+  row.querySelector(".initialValue").value = initialValue
+  row.querySelector("input[type=checkbox]").checked = hideCharacters
+  row.querySelector("button").onclick = () => row.remove()
+  fieldList.append(row)
+}
+
+/** The fields of the list of fields. */
+const fields = () =>
+  [...fieldList.querySelectorAll("li")].map((row) => ({
+    title: row.querySelector(".title").value,
+    initialValue: row.querySelector(".initialValue").value,
+    hideCharacters: row.querySelector("input[type=checkbox]").checked,
+  }))
 
 /**
  * Adds a row to the list of buttons.
@@ -29,13 +59,15 @@ const rows = () => [...buttonList.querySelectorAll("li")]
 /**
  * Fills the form.
  *
- * @param {{ title: string, message: string, input?: string, initialValue?: string, buttons: string[], cancel?: number }} dialog
+ * @param {{ title: string, message: string, fields?: [string, string, boolean?][], buttons: string[], cancel?: number }} dialog
  */
 function fill(dialog) {
   element("title").value = dialog.title
   element("message").value = dialog.message
-  element("input").value = dialog.input ?? "none"
-  element("initialValue").value = dialog.initialValue ?? ""
+  fieldList.replaceChildren()
+  for (const [title, initialValue, hideCharacters] of dialog.fields ?? []) {
+    addField(title, initialValue, hideCharacters)
+  }
   buttonList.replaceChildren()
   dialog.buttons.forEach((title, index) => addButton(title, index === dialog.cancel))
   if (dialog.cancel === undefined) {
@@ -53,25 +85,22 @@ const presets = {
   rename: {
     title: "Rename the album",
     message: "The new name is shown on every device.",
-    input: "text",
-    initialValue: "Holidays",
+    fields: [["Name", "Holidays"]],
     buttons: ["Cancel", "Rename"],
     cancel: 0,
   },
-  copies: {
-    title: "How many copies?",
-    message: "Whole numbers only; anything else gives nil.",
-    input: "integer",
-    initialValue: "1",
-    buttons: ["Cancel", "Print"],
+  signIn: {
+    title: "Sign in to the library",
+    message: "The Tab key goes from one field to the other.",
+    fields: [["Username", ""], ["Password", "", true]],
+    buttons: ["Cancel", "Sign In"],
     cancel: 0,
   },
-  scale: {
-    title: "Scale",
-    message: "The starting value is shown with your decimal separator.",
-    input: "double",
-    initialValue: "1.5",
-    buttons: ["Cancel", "Apply"],
+  untitledField: {
+    title: "What's the album's name?",
+    message: "The field has no title of its own.",
+    fields: [["", "Holidays"]],
+    buttons: ["Cancel", "OK"],
     cancel: 0,
   },
   noCancel: {
@@ -104,6 +133,7 @@ for (const button of document.querySelectorAll("[data-preset]")) {
 }
 
 element("addButton").onclick = () => addButton(`Button ${rows().length + 1}`)
+element("addField").onclick = () => addField(`Field ${fields().length + 1}`)
 
 element("present").onclick = () => {
   const cancelIndex = rows().findIndex((row) => row.querySelector("input[type=radio]").checked)
@@ -111,8 +141,7 @@ element("present").onclick = () => {
   DialogsWindow.presentModalDialog({
     title: element("title").value,
     message: element("message").value,
-    input: element("input").value,
-    initialValue: element("initialValue").value === "" ? null : element("initialValue").value,
+    fields: fields(),
     buttons: rows().map((row) => row.querySelector("input").value),
     cancelIndex: cancelIndex >= 0 ? cancelIndex : null,
     runsBeforeAnyAction: element("beforeAnyAction").checked,

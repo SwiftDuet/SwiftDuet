@@ -13,8 +13,8 @@
         <span>Fill with</span>
         <button data-preset="save">Save changes</button>
         <button data-preset="rename">Rename</button>
-        <button data-preset="copies">Copies</button>
-        <button data-preset="scale">Scale</button>
+        <button data-preset="signIn">Sign in</button>
+        <button data-preset="untitledField">A field without a title</button>
         <button data-preset="noCancel">No cancel action</button>
         <button data-preset="primaryCancels">The primary cancels</button>
         <button data-preset="noTitle">No title</button>
@@ -23,16 +23,11 @@
 
       <label>Title <input id="title"></label>
       <label>Message <textarea id="message" rows="3"></textarea></label>
+
+      <h3>Fields <small>in order; the actions receive their texts in the same order</small></h3>
+      <ol id="fields"></ol>
       <div class="row">
-        <label class="inline">Input
-          <select id="input">
-            <option value="none">None</option>
-            <option value="text">Text</option>
-            <option value="integer">Integer</option>
-            <option value="double">Double</option>
-          </select>
-        </label>
-        <label class="inline">Starting value <input id="initialValue" placeholder="empty"></label>
+        <button id="addField">Add a field</button>
       </div>
 
       <h3>Buttons <small>in order; the last is the primary one</small></h3>
@@ -55,7 +50,7 @@
         <button id="acknowledgement">.acknowledgement</button>
         <button id="binaryOption">.binaryOption</button>
       </div>
-      <p class="note">The two last use only the title and the message.</p>
+      <p class="note">The two last use only the title and the message, without fields.</p>
     </section>
 
     <section>

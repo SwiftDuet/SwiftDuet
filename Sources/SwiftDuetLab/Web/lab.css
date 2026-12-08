@@ -19,9 +19,9 @@ input[type=number] { width: 60px; }
 .note { margin: 0; opacity: 0.6; }
 button.primary { font-weight: 600; }
 
-#buttons { margin: 0; padding-left: 22px; display: grid; gap: 4px; }
-#buttons li { display: flex; align-items: center; gap: 10px; }
-#buttons li input:not([type]) { width: 200px; }
+#buttons, #fields { margin: 0; padding-left: 22px; display: grid; gap: 4px; }
+#buttons li, #fields li { display: flex; align-items: center; gap: 10px; }
+#buttons li input:not([type]), #fields li input:not([type]) { width: 200px; }
 
 .events ol {
   margin: 0;
