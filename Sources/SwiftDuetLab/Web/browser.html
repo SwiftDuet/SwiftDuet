@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>SwiftDuet Lab: Browser</title>
+  <link rel="stylesheet" href="lab.css">
+</head>
+<body>
+  <main>
+    <section>
+      <h2>Desktop.openExternally(_:)</h2>
+      <div class="presets">
+        <span>Fill with</span>
+        <button data-url="https://www.swift.org">A web page</button>
+        <button data-url="mailto:someone@example.com?subject=SwiftDuet%20Lab">An email</button>
+        <button data-url="no-application-has-this-scheme://x">A scheme without an application</button>
+      </div>
+      <div class="row">
+        <input id="url" class="wide">
+        <button id="openExternally" class="primary">Open</button>
+      </div>
+      <p class="note">A URL that no application handles is logged to SwiftDuet's log, not to the events.</p>
+    </section>
+
+    <section>
+      <h2>LoopbackRedirectListener</h2>
+      <div class="row">
+        <label class="inline">Path <input id="path" value="/callback"></label>
+        <label class="inline">Time out after <input id="timeout" type="number" min="1" step="1" value="60"> s</label>
+        <button id="listen" class="primary">Listen</button>
+        <button id="cancelListening">Cancel</button>
+      </div>
+      <p>Redirect URI: <code id="redirectURI">none</code></p>
+      <div class="row">
+        <label class="inline">Query <input id="query" class="wide" value="code=4%2F0Ab-lab&amp;state=lab&amp;scope=email"></label>
+        <button id="openRedirectURI">Open it in the browser</button>
+      </div>
+      <p class="note">
+        The browser asks for the redirect URI with the query, as a provider's redirect would. Its favicon request, or
+        one of another path, gets 404 and the listener keeps waiting. From a terminal:
+        <code id="curl">curl -i &lt;redirect URI&gt;</code>
+      </p>
+    </section>
+
+    <section class="events">
+      <h2>Events <button id="clearEvents">Clear</button></h2>
+      <ol id="events"></ol>
+    </section>
+  </main>
+  <script type="module" src="browser.js"></script>
+</body>
+</html>

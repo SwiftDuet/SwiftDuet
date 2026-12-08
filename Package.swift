@@ -208,7 +208,7 @@ let package = Package(
         // the packages that depend on SwiftDuet don't see it.
         .executableTarget(
             name: "SwiftDuetLab",
-            dependencies: ["SwiftDuet"],
+            dependencies: ["SwiftDuet", "LoopbackRedirect"],
             resources: [.process("Web")],
             swiftSettings: swiftSettings,
             plugins: ["SwiftDuetGenPlugin"]

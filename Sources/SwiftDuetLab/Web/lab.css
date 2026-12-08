@@ -32,3 +32,7 @@ button.primary { font-weight: 600; }
   background: color-mix(in srgb, currentColor 6%, transparent);
   border-radius: 6px;
 }
+
+input.wide { width: 320px; }
+code { font: 12px ui-monospace, "Cascadia Mono", monospace; -webkit-user-select: text; user-select: text; }
+button:disabled { opacity: 0.5; }
