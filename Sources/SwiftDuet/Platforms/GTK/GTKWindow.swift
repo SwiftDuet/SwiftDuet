@@ -72,6 +72,10 @@ final class GTKWindow: @unchecked Sendable {
     private let content: UnsafeMutablePointer<GtkWidget>
     /// Holds the menu bar, when the window shows one, above the webview.
     private let column: UnsafeMutablePointer<GtkWidget>
+    /// Holds the column, and a modal dialog over it while one is shown.
+    private let overlay: UnsafeMutablePointer<GtkWidget>
+    /// The layer of the modal dialog shown over the column, or `nil` if there's none.
+    private var dialogLayer: UnsafeMutablePointer<GtkWidget>?
     /// The menu bar shown, or `nil` if there's none.
     private(set) var menuBar: UnsafeMutablePointer<GtkWidget>?
     /// The actions of the menu bar's items, or `nil` if there are none.
@@ -151,13 +155,15 @@ final class GTKWindow: @unchecked Sendable {
             Self.prepareTransparency()
             gtk_widget_add_css_class(widget, Self.transparentClass)
         }
-        guard let column = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0) else {
+        guard let column = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), let overlay = gtk_overlay_new() else {
             preconditionFailure("SwiftDuet: could not prepare a window")
         }
         self.column = column
+        self.overlay = overlay
         gtk_widget_set_vexpand(content, 1)
         gtk_box_append(gObject(column), content)
-        gtk_window_set_child(window, column)
+        gtk_overlay_set_child(gOpaque(overlay), column)
+        gtk_window_set_child(window, overlay)
         if let minimum = options.minimumContentSize {
             gtk_widget_set_size_request(content, Int32(minimum.width.rounded(.up)), Int32(minimum.height.rounded(.up)))
         }
@@ -461,6 +467,7 @@ final class GTKWindow: @unchecked Sendable {
         if hadBar != (menuBar != nil), let contentSize {
             setContentSize(contentSize)
         }
+        blockColumn(dialogLayer != nil)
     }
 
     /// The prefix of the actions of the menu bar's items.
@@ -556,6 +563,71 @@ final class GTKWindow: @unchecked Sendable {
             return
         }
         send(.menuItemChosen(id))
+    }
+
+    // MARK: Modal dialogs
+
+    /// Shows a modal dialog's layer over the menu bar and the content, which receive none of the user's clicks and
+    /// keys until it's removed, after restoring the window if it's minimised. The menu bar's shortcuts don't work
+    /// meanwhile.
+    ///
+    /// - Parameters:
+    ///   - layer: The dialog's layer, which covers the window's content area.
+    ///   - focus: The widget of the dialog that takes the keyboard.
+    ///   - defaultWidget: The widget that the Return key activates in a field, such as the primary button.
+    /// - Returns: Whether the layer is shown: `false` if the window was destroyed or already shows a dialog.
+    func showDialog(
+        _ layer: UnsafeMutablePointer<GtkWidget>,
+        focus: UnsafeMutablePointer<GtkWidget>?,
+        defaultWidget: UnsafeMutablePointer<GtkWidget>?
+    ) -> Bool {
+        guard !isDestroyed, dialogLayer == nil else {
+            return false
+        }
+        dialogLayer = layer
+        gtk_overlay_add_overlay(gOpaque(overlay), layer)
+        blockColumn(true)
+        gtk_window_set_default_widget(window, defaultWidget)
+        // Unminimising presents the surface again, which a window on the screen doesn't need.
+        if gdk_toplevel_get_state(surface).rawValue & GDK_TOPLEVEL_STATE_MINIMIZED.rawValue != 0 {
+            gtk_window_unminimize(window)
+        }
+        if let focus {
+            gtk_widget_grab_focus(focus)
+        }
+        return true
+    }
+
+    /// Removes a modal dialog's layer, and gives the content back the user's clicks and keys, and the keyboard.
+    func removeDialog(_ layer: UnsafeMutablePointer<GtkWidget>) {
+        guard !isDestroyed, dialogLayer == layer else {
+            return
+        }
+        dialogLayer = nil
+        gtk_overlay_remove_overlay(gOpaque(overlay), layer)
+        gtk_window_set_default_widget(window, nil)
+        blockColumn(false)
+        gtk_widget_grab_focus(content)
+    }
+
+    /// Whether the menu bar and the content receive the user's clicks and keys, as they do while no dialog is shown.
+    var acceptsInput: Bool {
+        gtk_widget_get_can_target(column) != 0 && gtk_widget_get_can_focus(column) != 0
+            && shortcuts.map { gtk_event_controller_get_propagation_phase($0) != GTK_PHASE_NONE } ?? true
+    }
+
+    /// Keeps the user's clicks and keys from the menu bar and the content, and the menu bar's shortcuts from working,
+    /// or lets them through again.
+    private func blockColumn(_ isBlocked: Bool) {
+        gtk_widget_set_can_target(column, isBlocked ? 0 : 1)
+        gtk_widget_set_can_focus(column, isBlocked ? 0 : 1)
+        if let menuBar {
+            gtk_widget_set_sensitive(menuBar, isBlocked ? 0 : 1)
+        }
+        if let shortcuts {
+            gtk_event_controller_set_propagation_phase(shortcuts, isBlocked ? GTK_PHASE_NONE : GTK_PHASE_CAPTURE)
+        }
+        gtk_window_set_handle_menubar_accel(window, isBlocked ? 0 : 1)
     }
 
     // MARK: Icon
