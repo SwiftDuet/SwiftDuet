@@ -153,6 +153,7 @@ A value of the wrong type, such as text where `true` or `false` goes, is an erro
 | `SwiftBuildFlags` | no | | A list of other arguments for `swift build`. |
 | `Icon` | no | the system's generic icon | A PNG, from which each format makes its icon (section 6). |
 | `Copyright` | no | | The copyright notice. On macOS, `NSHumanReadableCopyright`, which the About panel shows. On Windows, the executable's `LegalCopyright`. |
+| `URLSchemes` | no | | A list of the schemes of the URLs that the application opens, such as `[myapp]` for `myapp://callback`: an ASCII letter followed by ASCII letters, digits, `+`, `-` and `.`, and not `http`, `https`, `file` or `mailto`. On macOS, `CFBundleURLTypes` in `Info.plist`; on Linux, `x-scheme-handler/<scheme>` in the `.desktop` file's `MimeType`, with `%U` in `Exec`, and `install.sh` makes the application their handler. Windows has no file that declares them: the application registers them as it runs, from `Desktop.shared.urlSchemes`, which `AppIdentity.urlSchemes` gives it (section 8). |
 | `Licenses` | no | `true` | Whether SwiftDuet's licences go with the application (section 7). |
 | `MacOSAppBundle` | one format | | An application bundle for macOS (section 4.1). |
 | `WindowsExeFolder` | one format | | A folder with the executable for Windows (section 4.5). |
@@ -171,7 +172,7 @@ A value of the wrong type, such as text where `true` or `false` goes, is an erro
 | `InfoPlist` | | A dictionary of keys for `Info.plist`, which go over those sdbundler writes. YAML's strings, numbers, Booleans, lists and dictionaries become the property list's. |
 | `Signature` | not signed | How to sign the bundle (section 4.2). |
 
-sdbundler writes these keys in `Info.plist`: `CFBundleIdentifier`, `CFBundleName`, `CFBundleDisplayName`, `CFBundleExecutable`, `CFBundlePackageType` (`APPL`), `CFBundleShortVersionString`, `CFBundleVersion`, `CFBundleDevelopmentRegion` (`en`), `CFBundleInfoDictionaryVersion`, `LSMinimumSystemVersion`, `NSHighResolutionCapable`, `NSPrincipalClass` (`NSApplication`), and, when the profile gives them, `NSHumanReadableCopyright`, `LSApplicationCategoryType`, `CFBundleIconFile` and `CFBundleIconName`. `InfoPlist` adds keys and replaces any of them:
+sdbundler writes these keys in `Info.plist`: `CFBundleIdentifier`, `CFBundleName`, `CFBundleDisplayName`, `CFBundleExecutable`, `CFBundlePackageType` (`APPL`), `CFBundleShortVersionString`, `CFBundleVersion`, `CFBundleDevelopmentRegion` (`en`), `CFBundleInfoDictionaryVersion`, `LSMinimumSystemVersion`, `NSHighResolutionCapable`, `NSPrincipalClass` (`NSApplication`), and, when the profile gives them, `NSHumanReadableCopyright`, `LSApplicationCategoryType`, `CFBundleIconFile`, `CFBundleIconName` and `CFBundleURLTypes`, with one type named after the `AppID` that has the `URLSchemes`. `InfoPlist` adds keys and replaces any of them:
 
 ```yaml
 MacOSAppBundle:
@@ -224,7 +225,7 @@ SwiftPM's own `--traits` replaces the default traits unless its list names `defa
 | `Categories` | | A list of the categories of the desktop's menu, such as `[Utility]` or `[Development, IDE]`, from freedesktop.org's menu specification. |
 | `DesktopEntry` | | A dictionary of keys for the `.desktop` file, which go over those sdbundler writes. A value is a string, a number, a Boolean or a list of them, which becomes a list separated by `;`. A key may have a locale, as in `Comment[pt]`. |
 
-sdbundler writes these keys in the `[Desktop Entry]` group of `<AppID>.desktop`: `Type` (`Application`), `Name`, `Exec` (the executable's name), `Icon` (the `AppID`, when the profile has `Icon`), `Terminal` (`false`), `Categories`, `StartupWMClass` (the executable's name) and `X-AppVersion` (the whole version). `DesktopEntry` adds keys and replaces any of them:
+sdbundler writes these keys in the `[Desktop Entry]` group of `<AppID>.desktop`: `Type` (`Application`), `Name`, `Exec` (the executable's name, followed by `%U` when the profile has `URLSchemes`), `Icon` (the `AppID`, when the profile has `Icon`), `Terminal` (`false`), `Categories`, `StartupWMClass` (the executable's name), `X-AppVersion` (the whole version) and `MimeType` (`x-scheme-handler/<scheme>` for each of `URLSchemes`). `DesktopEntry` adds keys and replaces any of them, except that the handlers of `URLSchemes` are added to its `MimeType`, after its own types:
 
 ```yaml
 LinuxElfFolder:
@@ -240,7 +241,7 @@ An `Exec` of your own must start with the executable's name, as sdbundler writes
 
 The executable finds the libraries beside it through the run-path `$ORIGIN`, which sdbundler adds when linking, because SwiftPM doesn't always. The libraries are those `ldd` lists for it, which includes those they load in turn: the build's own, such as the products of type `.dynamic` of the packages it depends on, always; and the toolchain's, from its `lib/swift/linux`, with `Packaging: copy` or `wrappe`. GTK, WebKitGTK and the C library come with the system. The executable keeps the run-path of the toolchain's libraries too, which the compiler adds: it doesn't exist on other machines.
 
-`install.sh` installs the folder for the user who runs it, without administrator's rights: it copies it to `~/.local/opt/<AppID>`, replacing what's there, the `.desktop` file to `~/.local/share/applications`, with `Exec` made absolute, and the icons to `~/.local/share/icons`, or to `$XDG_DATA_HOME` when it's set; then it refreshes the desktop's caches with `update-desktop-database` and `gtk-update-icon-cache`, when they're there. The application then appears in the desktop's menu.
+`install.sh` installs the folder for the user who runs it, without administrator's rights: it copies it to `~/.local/opt/<AppID>`, replacing what's there, the `.desktop` file to `~/.local/share/applications`, with `Exec` made absolute, and the icons to `~/.local/share/icons`, or to `$XDG_DATA_HOME` when it's set; then it refreshes the desktop's caches with `update-desktop-database` and `gtk-update-icon-cache`, when they're there, and, with `URLSchemes`, makes the application the default handler of its schemes with `xdg-mime default`, when it's there. The application then appears in the desktop's menu.
 
 ```bash
 Distributables/install.sh
@@ -355,6 +356,7 @@ public struct AppIdentity: Sendable {
     public static let numericVersion = "1.0.0"
     public static let buildNumber: Int? = nil
     public static let copyright: String? = "© 2026 Rui Nelson Carneiro"
+    public static let urlSchemes: [String] = []
     public static let profile = "Mac"
 }
 ```
@@ -372,6 +374,13 @@ targets: [
 import SDBundlerMailbox
 
 let title = "\(AppIdentity.name) \(AppIdentity.version)"
+```
+
+An application that opens URLs of its own schemes, or runs as a single instance, gives SwiftDuet its identifier and schemes from it, before `Desktop.shared.run()`:
+
+```swift
+Desktop.shared.applicationID = AppIdentity.appID
+Desktop.shared.urlSchemes = AppIdentity.urlSchemes
 ```
 
 Its header says that sdbundler generated it and that it shouldn't be changed or deleted, after a directive that stops swiftformat's `fileHeader` rule, which `--header strip` would apply, from removing that comment. The file stays as sdbundler wrote it, and is committed with the package, so that you and the compiler see what the application gets, and the everyday build, which sdbundler doesn't touch, compiles. It's rewritten only when its text changes, so it changes in the repository only when the identity does; a version with `#GitCommit` changes it with every commit. The values are the same on every platform, inside the executable, with no file beside it. If the product doesn't depend on the target, sdbundler warns that `AppIdentity` doesn't reach it. A package without the target gets nothing.
@@ -452,6 +461,7 @@ Errors are printed to standard error as `sdbundler: <message>`, and warnings as 
 | `… must be true or false`, `… must be a list of …` and the like | Give the value the type the tables of section 4 say. |
 | `the profile Windows makes a WindowsExeFolder, which can only be made on Windows, until Swift cross-compiles` | Run sdbundler on that platform. |
 | `the profile needs tools that aren't on this system` | Install the tools listed, as section 10 says. |
+| `Mac.URLSchemes has "…", which isn't a URL scheme` or `… which is the browser's, not the application's` | Give schemes of the application's own, such as `myapp`, made of ASCII letters, digits, `+`, `-` and `.`, starting with a letter. |
 | `… names …, which doesn't exist` | A path of the profile, such as `Icon`, is wrong; it's relative to the configuration file. |
 | `… already exists: remove it, or replace it with --force`, `… already holds a distributable: replace it with --force` | Add `--force`, or choose another output directory. |
 | `the latest git tag, …, doesn't start with X.Y.Z or vX.Y.Z`, `#GitTag needs a git tag` | Tag the commit, as in `git tag v1.0.0`. |

@@ -796,6 +796,38 @@ void WLShowError(
 /// Opens a URL in the system's browser or mail client.
 void WLOpenURL(const uint16_t *url);
 
+// The application's instances
+
+/// Receives a message of a later instance of the application, on the windows' thread. The later instance waits until it
+/// returns.
+typedef void (*WLInstanceMessageHandler)(const uint16_t *message);
+
+/// Makes this process the first instance of the application named `name`, unless another process of the user's session
+/// already is, and then passes the messages that later instances send it to `handler`.
+///
+/// The instances find each other by a mutex of the session's, `Local\<name>.SwiftDuet`, which the first one holds until
+/// it exits, and by a window of the windows' thread that only receives messages, whose title is `name`. Each process
+/// claims once at most.
+///
+/// - Parameters:
+///   - name: The application's name, such as its identifier in reverse DNS.
+///   - handler: What receives the messages of later instances, if this one is the first.
+///   - isFirst: Where to write whether this process is the first instance.
+/// - Returns: The result; when it failed, this process isn't the first instance, and no other knows about it.
+WLResult WLClaimInstance(const uint16_t *name, WLInstanceMessageHandler handler, bool *isFirst);
+
+/// Sends a message to the first instance of the application named `name`, which ``WLClaimInstance`` made another
+/// process, lets that process take the foreground, and waits until it has received the message. It can be called on
+/// any thread.
+///
+/// - Parameters:
+///   - name: The application's name, as the first instance claimed it.
+///   - message: The message.
+///   - timeout: How long to wait, in milliseconds, for the first instance's window, which it may not have yet as it
+///     starts, and then for its answer.
+/// - Returns: The result; `HRESULT_FROM_WIN32(ERROR_TIMEOUT)` if the first instance's window didn't appear in time.
+WLResult WLSendToFirstInstance(const uint16_t *name, const uint16_t *message, uint32_t timeout);
+
 // Files
 
 /// Writes in `buffer` the final path of a file or directory that exists, as the system has it after following its

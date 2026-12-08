@@ -22,23 +22,38 @@ final class PlatformApplication {
     private weak var menuBarWindow: Window?
     /// Turns `SIGTERM` into a request to terminate, while the application runs.
     private var terminationSignal: DispatchSourceSignal?
+    /// The token of activation that the process was launched with, on Wayland or X11, if it was given one, which it
+    /// gives the first instance if it isn't the first.
+    private let launchActivationToken: String?
+    /// Passes what later instances open to the delegate, while this one is the first.
+    private let instanceRelay = EventRelay<[URL]>()
 
     /// Starts GTK's thread, which initialises GTK, so windows can be created before ``run()``.
     init() {
+        // GTK takes them from the environment as it initialises.
+        let environment = ProcessInfo.processInfo.environment
+        launchActivationToken = [environment["XDG_ACTIVATION_TOKEN"], environment["DESKTOP_STARTUP_ID"]]
+            .compactMap { $0 }
+            .first { !$0.isEmpty }
         GTKThread.start()
     }
 
     /// Asks to terminate when the process gets `SIGTERM`, gives the delegate the files and URLs of the command line,
     /// tells it that launching finished, and runs the main actor until the process exits.
     ///
-    /// The files and URLs come before ``DesktopDelegate/didFinishLaunching()``, as on macOS.
+    /// The files and URLs come before ``DesktopDelegate/didFinishLaunching()``, as on macOS. With
+    /// ``DesktopDelegate/isSingleInstance``, an instance launched while another runs gives them to the other, and
+    /// exits.
     func run() -> Never {
         precondition(Thread.isMainThread, "SwiftDuet: Desktop.run() wasn't called on the main thread")
-        handleTerminationSignal()
-        let urls = Self.urls(
+        let urls = LaunchArguments.urls(
             fromArguments: Array(CommandLine.arguments.dropFirst()),
             currentDirectory: URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
         )
+        if let identifier = Desktop.shared.singleInstanceID, forwardsToFirstInstance(identifier, opening: urls) {
+            exit(EXIT_SUCCESS)
+        }
+        handleTerminationSignal()
         if !urls.isEmpty {
             Desktop.shared.delegate?.open(urls: urls)
         }
@@ -50,6 +65,26 @@ final class PlatformApplication {
             // It returns after each thing that it does.
             _ = RunLoop.main.run(mode: .default, before: .distantFuture)
         }
+    }
+
+    /// Makes this instance the first one of the application, if no other is, so that it receives what later ones are
+    /// launched to open, or else gives the first one what this one was launched to open.
+    ///
+    /// - Parameters:
+    ///   - identifier: The application's identifier.
+    ///   - urls: The files and URLs that this instance was launched to open.
+    /// - Returns: Whether another instance received them, so that this one ends.
+    private func forwardsToFirstInstance(_ identifier: String, opening urls: [URL]) -> Bool {
+        instanceRelay.handle = { urls in
+            Desktop.shared.anotherInstanceDidLaunch(opening: urls)
+        }
+        let receive = instanceRelay.sink()
+        let uris = urls.map(\.absoluteString)
+        let token = launchActivationToken
+        let claim = GTKThread.sync {
+            GTKInstanceChannel.claim(identifier, opening: uris, activationToken: token, receive: receive)
+        }
+        return claim == .forwarded
     }
 
     /// Makes `SIGTERM`, which the session sends when it ends, and `kill` by default, a request to terminate, which asks
@@ -64,37 +99,6 @@ final class PlatformApplication {
         }
         source.activate()
         terminationSignal = source
-    }
-
-    /// The files and URLs that the arguments of the command line name, as a desktop's launcher passes them: each
-    /// argument that starts with a scheme and `://`, such as `https://` or `file://`, is a URL, and each other is the
-    /// path of a file, relative to the current directory. Arguments that start with `-` are options, and are left out,
-    /// except after `--`.
-    ///
-    /// - Parameters:
-    ///   - arguments: The arguments, without the executable's path.
-    ///   - currentDirectory: The directory that relative paths start from.
-    /// - Returns: The files and URLs, in order.
-    nonisolated static func urls(fromArguments arguments: [String], currentDirectory: URL) -> [URL] {
-        var urls: [URL] = []
-        var areOptionsOver = false
-        for argument in arguments where !argument.isEmpty {
-            if !areOptionsOver, argument == "--" {
-                areOptionsOver = true
-                continue
-            }
-            if !areOptionsOver, argument.hasPrefix("-") {
-                continue
-            }
-            if let url = URL(string: argument), let scheme = url.scheme,
-               argument.dropFirst(scheme.count).hasPrefix("://") {
-                urls.append(url)
-            }
-            else {
-                urls.append(URL(fileURLWithPath: argument, relativeTo: currentDirectory).standardizedFileURL)
-            }
-        }
-        return urls
     }
 
     /// Does nothing: Linux has no Dock.

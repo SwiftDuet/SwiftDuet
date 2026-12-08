@@ -94,6 +94,7 @@ enum Schema {
         SchemaField("SwiftBuildFlags", .stringList),
         SchemaField("Icon", .string),
         SchemaField("Copyright", .string),
+        SchemaField("URLSchemes", .stringList),
         SchemaField("Licenses", .bool),
         SchemaField(FormatKey.macOSAppBundle.rawValue, .dictionary(macOSAppBundle)),
         SchemaField(FormatKey.windowsExeFolder.rawValue, .dictionary(windowsExeFolder)),

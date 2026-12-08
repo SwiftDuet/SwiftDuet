@@ -183,6 +183,11 @@ struct MacOSAppBundle: DistributableFormat {
         if let category = options.category {
             plist["LSApplicationCategoryType"] = category
         }
+        if !profile.urlSchemes.isEmpty {
+            plist["CFBundleURLTypes"] = [
+                ["CFBundleURLName": profile.appID, "CFBundleURLSchemes": profile.urlSchemes],
+            ]
+        }
         plist.merge(iconKeys) { _, icon in icon }
         for entry in options.infoPlist.entries {
             plist[entry.key] = try propertyListValue(

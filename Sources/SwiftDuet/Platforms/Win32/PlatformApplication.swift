@@ -31,9 +31,26 @@ final class PlatformApplication {
         }
     }
 
-    /// Tells the delegate that launching finished, and runs the main actor until the process exits.
+    /// Registers the application's URL schemes, gives the delegate the files and URLs of the command line, tells it
+    /// that launching finished, and runs the main actor until the process exits.
+    ///
+    /// The files and URLs come before ``DesktopDelegate/didFinishLaunching()``, as on macOS. With
+    /// ``DesktopDelegate/isSingleInstance``, an instance launched while another runs gives them to the other, and
+    /// exits.
     func run() -> Never {
         precondition(Thread.isMainThread, "SwiftDuet: Desktop.run() wasn't called on the main thread")
+        let urls = LaunchArguments.urls(
+            fromArguments: Array(CommandLine.arguments.dropFirst()),
+            currentDirectory: URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+        )
+        if let identifier = Desktop.shared.singleInstanceID, forwardsToFirstInstance(identifier, opening: urls) {
+            WindowsThread.stop()
+            exit(EXIT_SUCCESS)
+        }
+        URLSchemeRegistration.register(Desktop.shared.validURLSchemes)
+        if !urls.isEmpty {
+            Desktop.shared.delegate?.open(urls: urls)
+        }
         Desktop.shared.delegate?.didFinishLaunching()
         while true {
             if let exitStatus {
@@ -42,6 +59,37 @@ final class PlatformApplication {
             }
             // It returns after each thing that it does.
             _ = RunLoop.main.run(mode: .default, before: .distantFuture)
+        }
+    }
+
+    /// Makes this instance the first one of the application, if no other is, so that it receives what later ones are
+    /// launched to open, or else gives the first one what this one was launched to open. If either fails, this instance
+    /// runs on its own, with a warning.
+    ///
+    /// - Parameters:
+    ///   - identifier: The application's identifier.
+    ///   - urls: The files and URLs that this instance was launched to open.
+    /// - Returns: Whether another instance received them, so that this one ends.
+    private func forwardsToFirstInstance(_ identifier: String, opening urls: [URL]) -> Bool {
+        do {
+            let isFirst = try ApplicationInstances.claim(name: identifier) { message in
+                guard let urls = InstanceMessage.decode(message) else {
+                    SDLogger.swiftDuet.warning("Another instance of the application sent a message that isn't one")
+                    return
+                }
+                Desktop.shared.anotherInstanceDidLaunch(opening: urls)
+            }
+            if isFirst {
+                return false
+            }
+            try ApplicationInstances.send(InstanceMessage.encode(urls), toFirstInstanceNamed: identifier)
+            return true
+        }
+        catch {
+            SDLogger.swiftDuet.warning(
+                "The application's instances can't meet, so this one runs on its own: \(error)"
+            )
+            return false
         }
     }
 
