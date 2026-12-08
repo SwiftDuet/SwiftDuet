@@ -105,6 +105,13 @@ final class PlatformApplication {
     func setShowsDockIcon(_ showsDockIcon: Bool) {
     }
 
+    /// Opens a URL in the application that the user chose for it, through ``SystemLauncher``, on GTK's thread.
+    func openExternally(_ url: URL) {
+        GTKThread.post {
+            SystemLauncher.open(url, over: nil)
+        }
+    }
+
     /// Changes the application's menu bar, or takes it away for `nil`, in the window that shows it.
     func setMenuBar(_ bar: ResolvedMenuBar?) {
         menuBar = bar

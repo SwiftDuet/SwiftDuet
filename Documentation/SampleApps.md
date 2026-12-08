@@ -8,6 +8,7 @@ The sample apps are applications made with SwiftDuet, each in a repository of it
 | [DuetPaint](https://github.com/SwiftDuet/DuetPaint) | A frontend in React |
 | [CassetteApp](https://github.com/SwiftDuet/CassetteApp) | A frontend in a cassette |
 | [UUIDBar](https://github.com/SwiftDuet/UUIDBar) | An application in the system tray |
+| [SampleOAuthLogin](https://github.com/SwiftDuet/SampleOAuthLogin) | A login with Google, in the browser |
 
 ## Clicker
 
@@ -24,3 +25,7 @@ It opens, shows, extracts and packs cassettes, and carries its own frontend, in 
 ## UUIDBar
 
 A status item with a popover that shows a UUID, generates another and copies it; on Windows, the popover is a window beside the icon. It has no Dock icon on macOS. See it for `StatusItem` and its icons, for a window that belongs to a status item rather than to the desktop, and for `sdbundler` with a dynamic library: its model is one, in a package of its own, `UUIDModel`.
+
+## SampleOAuthLogin
+
+A login with Google, OAuth 2.0 with PKCE in the system's browser, as RFC 8252 asks of native applications, shown in three windows: the developer's, with the client's ID and secret from the Google Cloud Console; the user's, with the button that logs in; and the instance's, with everything the application sees on the way, from the authorization request to the tokens and the claims of the ID token. Its frontend is in Preact and TypeScript, in a cassette. See it for `Desktop.openExternally(_:)`, for the `LoopbackRedirect` module, which receives the browser's redirect on 127.0.0.1, and for several windows that show one model.

@@ -32,6 +32,7 @@ let package = Package(
     products: [
         .library(name: "SwiftDuet", targets: ["SwiftDuet"]),
         .library(name: "Cassette", targets: ["Cassette"]),
+        .library(name: "LoopbackRedirect", targets: ["LoopbackRedirect"]),
         .executable(name: "sdgen", targets: ["sdgen"]),
         .executable(name: "sdcassette", targets: ["sdcassette"]),
         .executable(name: "sdbundler", targets: ["sdbundler"]),
@@ -141,6 +142,9 @@ let package = Package(
             swiftSettings: swiftSettings
         ),
         .target(name: "CassetteRegistry"),
+        // The optional LoopbackRedirect module: a minimal HTTP server on the loopback address, for the redirect that
+        // ends an OAuth login in the browser. It doesn't depend on SwiftDuet.
+        .target(name: "LoopbackRedirect", swiftSettings: swiftSettings),
         .target(
             name: "Cassette",
             dependencies: ["SwiftDuet", "CassetteFormat", "CassetteRegistry"],
@@ -236,6 +240,11 @@ let package = Package(
         .testTarget(
             name: "CassetteTests",
             dependencies: ["Cassette", "CassetteFormat", "CassetteRegistry"],
+            swiftSettings: swiftSettings
+        ),
+        .testTarget(
+            name: "LoopbackRedirectTests",
+            dependencies: ["LoopbackRedirect"],
             swiftSettings: swiftSettings
         ),
         .testTarget(
