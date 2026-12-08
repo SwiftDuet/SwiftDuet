@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - PlatformDialog
 
-/// A dialog of the platform that a ``DialogPresenter`` shows: a file dialog or a print dialog.
+/// A dialog of the platform that a ``DialogPresenter`` shows: a file dialog, a print dialog or a modal dialog.
 @MainActor
 protocol PlatformDialog: AnyObject, Sendable {
     /// Dismisses the dialog, as if the user had cancelled it. Does nothing if it has already ended.
@@ -30,15 +30,29 @@ protocol PlatformPrintDialog: PlatformDialog {
     func run(on window: NativeWindow, completion: @escaping @MainActor (PrintOutcome) -> Void)
 }
 
+// MARK: - PlatformModalDialog
+
+/// A modal dialog of the platform, with the texts of a ``ModalDialog``. Each port provides a `NativeModalDialog` that
+/// adopts it.
+@MainActor
+protocol PlatformModalDialog: PlatformDialog {
+    /// Shows the dialog over `window`, after restoring it if it's minimised, and returns at once. When the dialog ends,
+    /// `completion` is called, once, with the button the user chose and the text entered; ``cancel()`` answers with no
+    /// button.
+    func run(on window: NativeWindow, completion: @escaping @MainActor (ModalDialogAnswer) -> Void)
+}
+
 // MARK: - DialogPresenter
 
-/// Shows the dialogs of a window, or those of ``Desktop``, one at a time, whether they choose files or print.
+/// Shows the dialogs of a window, or those of ``Desktop``, one at a time, whether they choose files, print or ask.
 @MainActor
 final class DialogPresenter {
     /// Creates the platform's file dialog. Tests replace it, so that no dialog is shown.
     var makeDialog: (FileDialogRequest) -> any PlatformFileDialog = { NativeFileDialog($0) }
     /// Creates the platform's print dialog for the given window. Tests replace it, so that nothing is printed.
     var makePrintDialog: (PrintDialog, Window) -> any PlatformPrintDialog = { NativePrintDialog($0, owner: $1) }
+    /// Creates the platform's modal dialog. Tests replace it, so that no dialog is shown.
+    var makeModalDialog: (ModalDialogRequest) -> any PlatformModalDialog = { NativeModalDialog($0) }
     /// The dialog being shown.
     private var current: any PlatformDialog?
 
@@ -72,6 +86,24 @@ final class DialogPresenter {
         ) {
             let native = makePrintDialog(dialog, owner)
             return (native, { native.run(on: window, completion: $0) })
+        }
+    }
+
+    /// Shows a modal dialog over `window` and waits for the user.
+    ///
+    /// A dialog asked for while another is shown is ignored, with a warning that names `owner`. Cancelling the task
+    /// dismisses the dialog.
+    ///
+    /// - Returns: The button the user chose and the text entered; ``ModalDialogAnswer/dismissed`` if the dialog was
+    /// dismissed or ignored.
+    func present(_ request: ModalDialogRequest, on window: NativeWindow, owner: String) async -> ModalDialogAnswer {
+        await show(
+            what: "a modal dialog",
+            owner: owner,
+            ignored: .dismissed
+        ) {
+            let dialog = makeModalDialog(request)
+            return (dialog, { dialog.run(on: window, completion: $0) })
         }
     }
 

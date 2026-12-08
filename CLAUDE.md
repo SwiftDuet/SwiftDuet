@@ -58,7 +58,7 @@ The sample apps, Clicker, DuetPaint, CassetteApp and UUIDBar, are in repositorie
 
 ## Layout
 
-- `Sources/SwiftDuet/Application`: `Desktop`, `DesktopDelegate`, `Window`, `WindowConfiguration`, `WebProcessGroup`, `FileDialog`, `PrintDialog`, `UserSettings`, `Clipboard`, `MenuBar`, `Menu`, `MenuItem`, `KeyboardShortcut`, `StatusItem`, `StatusItemIcon`, `Page`, `Size`, `Point`.
+- `Sources/SwiftDuet/Application`: `Desktop`, `DesktopDelegate`, `Window`, `WindowConfiguration`, `WebProcessGroup`, `FileDialog`, `PrintDialog`, `ModalDialog`, `UserSettings`, `Clipboard`, `MenuBar`, `Menu`, `MenuItem`, `KeyboardShortcut`, `StatusItem`, `StatusItemIcon`, `Page`, `Size`, `Point`.
 - `Sources/SwiftDuet/Bridge`: the message protocol, the exposure tables, questions, and `be.js` (`BeScript.swift`, made from `Sources/BeScript`).
 - `Sources/BeScript`: `be.js`, the source of the `BeScript` enum, which isn't a target, and `Sync.py`, in Python, which writes `Sources/SwiftDuet/Bridge/BeScript.swift` from it, minified by a pinned esbuild through `bunx` (Bun must be on the `PATH`), which keeps the top-level and property names. Change `be.js`, documented with JSDoc, never `BeScript.swift`, and run `Sources/BeScript/Sync.py` (`--check` fails if the two differ).
 - `Sources/SwiftDuet/Serving`: origins, `LocalPage`, `LiteralPage` and `ExternalPage` and the `be://` file server's rules, the `Range` header, the navigation policy.

@@ -187,7 +187,7 @@ open class Window {
     private var reloadsWhenShown = false
     /// When the page was loaded again after its process ended, while the window is attached.
     private var contentProcessRestarts = ContentProcessRestarts()
-    /// Shows the window's file and print dialogs, one at a time.
+    /// Shows the window's file, print and modal dialogs, one at a time.
     let dialogs = DialogPresenter()
     /// The identifiers of the items of the window's menu bar, while it's attached.
     let menuIdentities = MenuItemIdentities()
@@ -435,6 +435,49 @@ open class Window {
             return .cancelled
         }
         return await dialogs.present(dialog, on: native, owner: self)
+    }
+
+    // MARK: Modal dialogs
+
+    /// Shows a dialog that asks the user something over the window, waits for the user to choose a button, and runs its
+    /// action.
+    ///
+    /// ```swift
+    /// @Invocable func renameAlbum() {
+    ///     Task {
+    ///         await present(ModalDialog(
+    ///             message: ModalDialogMessage("Rename the album", "The new name is shown in every device."),
+    ///             input: .textInput,
+    ///             actions: [
+    ///                 ModalDialogAction("Cancel").cancel(),
+    ///                 ModalDialogAction("Rename") { name in album.name = name as? String ?? "" },
+    ///             ]
+    ///         ))
+    ///     }
+    /// }
+    /// ```
+    ///
+    /// The dialog belongs to the window, which doesn't receive the user's clicks and keys meanwhile: on macOS, it's a
+    /// sheet. When the user chooses a button, the dialog closes, and the dialog's ``ModalDialog/beforeAnyAction`` runs,
+    /// then the button's action, with what the user entered; this method returns after both.
+    ///
+    /// A window shows one dialog at a time, whether it chooses files, prints or asks. If another is already shown, the
+    /// new one is ignored, with a warning in the log. The dialog is dismissed if the window closes or if the task that
+    /// waits for it is cancelled. In all these cases, the dialog's cancel action runs, if it has one (see
+    /// ``ModalDialogAction/cancel(_:)``), and no action runs otherwise.
+    ///
+    /// The window must be attached and visible; a minimised window is restored first. Presenting a dialog from a window
+    /// that isn't is a programming error; in release builds, the cancel action runs, as if the dialog were dismissed.
+    ///
+    /// - Parameter dialog: The dialog to show, such as ``ModalDialog/acknowledgement(title:message:okButtonTitle:)``.
+    public func present(_ dialog: ModalDialog) async {
+        guard let native, native.isShown else {
+            let reason = isAttached ? "the window is hidden" : "the window is not attached"
+            programmingError("\(type(of: self)) can't present a modal dialog: \(reason)")
+            await dialog.respond(to: .dismissed, cancelIndex: dialog.cancelIndex)
+            return
+        }
+        await dialog.present(through: dialogs, on: native, owner: "\(type(of: self))")
     }
 
     // MARK: Page

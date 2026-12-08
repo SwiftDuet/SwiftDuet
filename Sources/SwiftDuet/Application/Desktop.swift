@@ -75,6 +75,18 @@ public final class Desktop {
         }
     }
 
+    /// The title of the modal dialogs whose own title is empty.
+    ///
+    /// The default is “Dialog”, in English. An application that doesn't want it sets its own, usually translated,
+    /// before it presents a dialog without a title:
+    ///
+    /// ```swift
+    /// Desktop.shared.defaultDialogTitle = "Clicker"
+    /// ```
+    ///
+    /// It's read when a dialog is presented, so a change reaches the next one. See ``ModalDialogMessage``.
+    public var defaultDialogTitle = "Dialog"
+
     /// The attached status items, in the order they were attached.
     ///
     /// `Desktop` keeps each status item alive, and shown, while it's attached. See ``StatusItem``.
