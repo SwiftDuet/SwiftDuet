@@ -12,7 +12,7 @@ The Linux port, with GTK 4 and WebKitGTK, has what the design asks of a port: wi
   - [ ] Transparent windows, which the tests only check on GTK's side.
 - [ ] **The clipboard**, written on macOS without compiling it: `NativeClipboard` in `Platforms/GTK`, which has no tests on Linux yet. In particular:
   - [ ] That it compiles against GTK's headers: the types that Swift gives `GdkClipboard`, `GdkContentFormats`, `GdkFileList` and `GdkTexture`, and `g_object_unref` as `g_slist_free_full`'s `GDestroyNotify`.
-  - [ ] Text, an image and files read back as written, and the files' text hidden, with tests in `SwiftDuetLinuxTests`.
+  - [ ] Text, an image and files read back as written, and the files' text hidden, with tests in `DesktopTests`.
   - [ ] Files copied in GNOME's Files and KDE's Dolphin read back, and those that SwiftDuet wrote, as a `GdkFileList`, paste in both; whether they need `x-special/gnome-copied-files` too.
   - [ ] `clear()`, `gdk_clipboard_set_content` with no content, empties the clipboard of other applications too, and not only the application's own.
   - [ ] On Wayland, reading without the keyboard's focus returns `nil` rather than an old content.

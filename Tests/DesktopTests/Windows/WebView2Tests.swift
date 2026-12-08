@@ -1,6 +1,8 @@
 @testable import SwiftDuet
 import Foundation
 import Testing
+import WindowsLayerBindings
+import WinSDK
 
 /// An argument of a method of ``PageWindow``.
 enum Direction: String, Codable {
@@ -70,11 +72,11 @@ final class PageWindow: Window {
     }
 }
 
-extension LinuxTests {
-    /// Runs real pages in WebKitGTK (not shown) and checks what they report back.
+extension ScreenTests {
+    /// Runs real pages in a WebView2 (not shown) and checks what they report back.
     @MainActor
-    @Suite(.serialized, .enabled(if: Session.hasScreen, "GTK needs a display"))
-    struct WebKitGTKTests {
+    @Suite(.serialized, .enabled(if: Session.hasScreen, "WebView2 needs a session with a screen, unlike SSH's"))
+    struct WebView2Tests {
         // MARK: Support
 
         /// Attaches a window that shows `page`, passes it to `body`, and closes it.
@@ -93,7 +95,7 @@ extension LinuxTests {
         }
 
         /// A literal page with the given HTML.
-        private func literal(_ html: String) -> any Page {
+        private func literal(_ html: String) -> Page {
             LiteralPage(html: Data(("<!doctype html>" + html).utf8))
         }
 
@@ -182,7 +184,7 @@ extension LinuxTests {
                 stateIsReadOnly: true,
                 inlineScriptRan: false,
                 bridgeInIframe: false,
-                origin: "be://be.localhost"
+                origin: "https://be.localhost"
             ))
             #expect(await wait { window.loads == 1 })
         }
@@ -223,7 +225,7 @@ extension LinuxTests {
                 stateIsReadOnly: true,
                 inlineScriptRan: false,
                 bridgeInIframe: false,
-                origin: "be://be.localhost"
+                origin: "https://be.localhost"
             ))
             #expect(await wait { window.loads == 1 })
         }
@@ -248,10 +250,6 @@ extension LinuxTests {
         }
 
         // MARK: Media
-
-        /// Why the media tests don't run.
-        static let mediaIsUnsupported: Comment =
-            "WebKitGTK plays media only from blob, data, file, http and https URLs, not from SwiftDuet's scheme"
 
         /// A WAV file of silence, 16-bit mono at 44.1 kHz.
         nonisolated static func wave(seconds: Int) -> Data {
@@ -281,8 +279,8 @@ extension LinuxTests {
             return data
         }
 
-        /// A page with a muted video element that loads `sound.wav`, which a page may play without a gesture of the
-        /// user's.
+        /// A page with a muted video element that loads `sound.wav`: Chromium lets a page play muted video without a
+        /// gesture of the user's, but not muted audio.
         nonisolated static let mediaPage =
             #"<!doctype html><video src="sound.wav" preload="auto" muted></video><script src="media.js"></script>"#
 
@@ -371,16 +369,16 @@ extension LinuxTests {
         /// Serves ``mediaPage``, ``mediaScript`` and a sound of 40 seconds, a part of at most ``partLimit`` bytes at a
         /// time, and records what it's asked for and what it sends.
         private struct MediaPage: Page {
-            let sound = WebKitGTKTests.wave(seconds: 40)
+            let sound = WebView2Tests.wave(seconds: 40)
             let log = PartLog()
 
             /// The page, its script, or the sound or a part of it.
             func response(to request: PageRequest) async throws -> PageResponse {
                 switch request.path {
                 case "/":
-                    return .init(Data(WebKitGTKTests.mediaPage.utf8), mimeType: "text/html")
+                    return .init(Data(WebView2Tests.mediaPage.utf8), mimeType: "text/html")
                 case "/media.js":
-                    return .init(Data(WebKitGTKTests.mediaScript.utf8), fileExtension: "js")
+                    return .init(Data(WebView2Tests.mediaScript.utf8), fileExtension: "js")
                 case "/sound.wav":
                     guard let range = request.range else {
                         log.record(asked: 0 ..< sound.count, sent: 0 ..< sound.count)
@@ -389,7 +387,7 @@ extension LinuxTests {
                     guard let bytes = range.bytes(in: sound.count) else {
                         return .rangeNotSatisfiable(length: sound.count)
                     }
-                    let part = bytes.prefix(WebKitGTKTests.partLimit)
+                    let part = bytes.prefix(WebView2Tests.partLimit)
                     log.record(asked: bytes, sent: part)
                     return .part(sound.subdata(in: part), at: part.lowerBound, of: sound.count, fileExtension: "wav")
                 default:
@@ -398,8 +396,7 @@ extension LinuxTests {
             }
         }
 
-        @Test(.disabled(Self.mediaIsUnsupported))
-        func audioOfProvidersPlaysAndSeeksAPartAtATime() async throws {
+        @Test func audioOfProvidersPlaysAndSeeksAPartAtATime() async throws {
             let provider = MediaPage()
             let text = try await withWindow(provider) { window in
                 await report(of: window)
@@ -417,8 +414,7 @@ extension LinuxTests {
             )
         }
 
-        @Test(.disabled(Self.mediaIsUnsupported))
-        func audioOfLocalPagesPlaysAndSeeks() async throws {
+        @Test func audioOfLocalPagesPlaysAndSeeks() async throws {
             let directory = FileManager.default.temporaryDirectory
                 .appending(path: "SwiftDuetMedia-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -478,6 +474,49 @@ extension LinuxTests {
             await #expect(throws: AskError.self) { try await tasks.broken.value }
         }
 
+        @Test func messagesThatAreNotTextArriveInJSON() async throws {
+            Session.prepare()
+            let window = try Win32Window(Win32Window.Options()) { _ in }
+            defer { window.close() }
+            let html = """
+            <!doctype html>
+            <script>
+              chrome.webview.postMessage({ t: "hello" });
+              chrome.webview.postMessage("text");
+            </script>
+            """
+            var messages: [WebView2Control.Message] = []
+            let control = WebView2Control(
+                in: window,
+                options: WebView2Control.Options(
+                    dataFolder: WebView2.dataFolder.windowsPath,
+                    servedURLs: "https://be.localhost/*",
+                    drawsBackground: true
+                ),
+                allowsNavigation: { _ in true },
+                receive: { event in
+                    switch event {
+                    case let .resourceRequested(request):
+                        request.respond(
+                            status: 200,
+                            reason: "OK",
+                            headers: ["Content-Type": "text/html"],
+                            body: Data(html.utf8)
+                        )
+                    case let .messageReceived(message, _):
+                        messages.append(message)
+                    default:
+                        break
+                    }
+                }
+            )
+            control.load("https://be.localhost/", script: nil)
+            #expect(await wait { messages.count == 2 })
+            #expect(messages == [.json(#"{"t":"hello"}"#), .text("text")])
+            withExtendedLifetime(control) {
+            }
+        }
+
         // MARK: Pages
 
         @Test func anotherPageTakesThePlaceOfTheFirst() async throws {
@@ -487,6 +526,9 @@ extension LinuxTests {
             )
             try await withWindow(first) { window in
                 #expect(await report(of: window) == "first")
+                // The page is ready before WebView2 says that it has loaded, and a load that another interrupts isn't
+                // one.
+                #expect(await wait { window.loads == 1 })
                 window.count = 7
                 window.shownPage = second
                 window.updatePage()
@@ -514,10 +556,7 @@ extension LinuxTests {
             </script>
             """)
             try await withWindow(page) { window in
-                // GTK lays out a window, and its page, only once it's shown.
-                #expect(await wait { window.loads == 1 })
-                window.show()
-                #expect(await wait { window.reports.last == "400x300" }, "\(window.reports)")
+                #expect(await report(of: window) == "400x300")
                 window.size = Size(width: 520, height: 360)
                 #expect(await wait { window.reports.last == "520x360" }, "\(window.reports)")
             }
@@ -553,83 +592,6 @@ extension LinuxTests {
             _ = await wait(atMost: .seconds(3)) { false }
             #expect(window.loads == 0)
             #expect(!window.isAttached)
-        }
-
-        // MARK: Web process groups
-
-        @Test func desktopKeepsAGroupWhileItHasWindows() async throws {
-            Session.prepare()
-            let group = Desktop.shared.makeWebProcessGroup()
-            let isKept = { Desktop.shared.webProcessGroups.contains { $0 === group } }
-            #expect(!isKept())
-            let first = PageWindow(page: literal("<p>first"), size: Size(width: 200, height: 100))
-            let second = PageWindow(page: literal("<p>second"), size: Size(width: 200, height: 100))
-            Desktop.shared.attach(first, in: group)
-            Desktop.shared.attach(second, in: group)
-            #expect(Desktop.shared.webProcessGroups.count { $0 === group } == 1)
-            first.close()
-            #expect(isKept())
-            second.close()
-            #expect(!isKept())
-            // A window attached again without a group is in none.
-            Desktop.shared.attach(second)
-            defer { second.close() }
-            #expect(!isKept())
-        }
-
-        /// A page that reports when it's ready, then invokes a method again and again for 3 seconds, and reports the
-        /// longest round trip, in milliseconds.
-        private static let roundTrips = """
-        <script>be.ready.then(async () => {
-          be.invoke("report", { text: "ready" });
-          let longest = 0;
-          const end = performance.now() + 3000;
-          while (performance.now() < end) {
-            const start = performance.now();
-            await be.invoke("click", { direction: "up" });
-            longest = Math.max(longest, performance.now() - start);
-          }
-          be.invoke("report", { text: String(longest) });
-        });</script>
-        """
-
-        /// A page that runs a script for 1.5 seconds once it's ready, and then reports.
-        private static let longScript = """
-        <script>be.ready.then(() => {
-          const end = Date.now() + 1500;
-          while (Date.now() < end) {}
-          be.invoke("report", { text: "done" });
-        });</script>
-        """
-
-        @Test(arguments: [true, false])
-        func aLongScriptHoldsUpOnlyThePagesOfItsGroup(inOneGroup: Bool) async throws {
-            Session.prepare()
-            let group = Desktop.shared.makeWebProcessGroup()
-            let attach = { (window: Window) in
-                window.contentSecurityPolicy = nil
-                if inOneGroup {
-                    Desktop.shared.attach(window, in: group)
-                }
-                else {
-                    Desktop.shared.attach(window)
-                }
-            }
-            let waiting = PageWindow(page: literal(Self.roundTrips), size: Size(width: 200, height: 100))
-            attach(waiting)
-            defer { waiting.close() }
-            #expect(await report(of: waiting) == "ready")
-            let busy = PageWindow(page: literal(Self.longScript), size: Size(width: 200, height: 100))
-            attach(busy)
-            defer { busy.close() }
-            #expect(await report(of: busy) == "done")
-            let longest = try #require(await report(of: waiting, number: 2).flatMap(Double.init))
-            if inOneGroup {
-                #expect(longest >= 1000, "the pages didn't share a process: the longest round trip took \(longest) ms")
-            }
-            else {
-                #expect(longest < 1000, "the pages shared a process: the longest round trip took \(longest) ms")
-            }
         }
 
         // MARK: Navigation
@@ -670,12 +632,34 @@ extension LinuxTests {
             try await withWindow(page) { window in
                 #expect(await report(of: window) == " 0")
                 window.count = 5
-                let view = try #require(window.native?.webView.view)
-                GTKThread.post {
-                    view.evaluate("location.reload()")
-                }
+                window.native?.webView.control?.execute("location.reload()") { _ in }
                 #expect(await report(of: window, number: 2) == " 5")
                 #expect(await wait { window.loads == 2 })
+            }
+        }
+
+        @Test func editCommandsReachThePageAsTheirKeys() async throws {
+            let page = literal("""
+            <input id="field" value="abc">
+            <script>
+              const field = document.getElementById("field");
+              const keys = [];
+              field.addEventListener("keydown", event => keys.push((event.ctrlKey ? "Ctrl+" : "") + event.key));
+              field.addEventListener("input", () => {
+                be.invoke("report", { text: keys.join(" ") + " " + JSON.stringify(field.value) });
+              });
+              be.ready.then(() => {
+                field.focus();
+                be.invoke("report", { text: "ready" });
+              });
+            </script>
+            """)
+            try await withWindow(page) { window in
+                #expect(await report(of: window) == "ready")
+                let webView = try #require(window.native?.webView)
+                webView.performEdit(.selectAll)
+                webView.performEdit(.delete)
+                #expect(await report(of: window, number: 2) == "Ctrl+a Delete \"\"")
             }
         }
 
@@ -687,7 +671,7 @@ extension LinuxTests {
               be.ready.then(() => {
                 document.getElementById("link").click();
                 setTimeout(() => document.getElementById("blank").click(), 300);
-                setTimeout(() => open("be://be.localhost/own"), 600);
+                setTimeout(() => open("https://be.localhost/own"), 600);
                 setTimeout(() => be.invoke("report", { text: location.href }), 1200);
               });
             </script>
@@ -696,58 +680,138 @@ extension LinuxTests {
                 var opened: [String] = []
                 let webView = try #require(window.native?.webView)
                 webView.openExternally = { opened.append($0.absoluteString) }
-                #expect(await report(of: window) == "be://be.localhost/")
-                #expect(opened == ["https://example.com/link", "https://example.com/blank"], "\(opened)")
+                #expect(await report(of: window) == "https://be.localhost/")
+                #expect(opened.contains("https://example.com/link"), "\(opened)")
+                #expect(!opened.contains { $0.contains("be.localhost") })
                 #expect(window.loads == 1)
             }
         }
 
-        @Test func scriptsGoingToAnotherOriginOpenInTheSystem() async throws {
-            let page = literal("""
-            <script>
-              be.answer("sum", ({ a, b }) => a + b);
-              be.ready.then(() => {
-                location.href = "https://example.com/script";
-                setTimeout(() => be.invoke("report", { text: location.href }), 1000);
-              });
-            </script>
-            """)
-            try await withWindow(page) { window in
-                var opened: [String] = []
-                let webView = try #require(window.native?.webView)
-                webView.openExternally = { opened.append($0.absoluteString) }
-                #expect(await report(of: window) == "be://be.localhost/")
-                #expect(opened == ["https://example.com/script"])
-                // The page stays, with the bridge.
-                #expect(try await window.sum(a: 1, b: 2) == 3)
-                #expect(window.loads == 1)
-            }
+        // MARK: The window
+
+        /// The colour of the screen at a point of a window's content area, in points, as `0xBBGGRR`.
+        private func color(at point: Point, of native: NativeWindow) -> COLORREF {
+            let scale = Double(GetDpiForWindow(native.handle)) / 96
+            var pixel = POINT(x: LONG(point.x * scale), y: LONG(point.y * scale))
+            ClientToScreen(native.handle, &pixel)
+            let screen = GetDC(nil)
+            defer { ReleaseDC(nil, screen) }
+            return GetPixel(screen, pixel.x, pixel.y)
         }
 
-        @Test func framesOfOtherOriginsCannotTalkToTheBackend() async throws {
-            // The frame tries the handler, which it shouldn't see, and the event that `be.js` sends, which it can't
-            // reach, and tells the page when it's done.
-            let frame = """
-            <!doctype html><script>
-              const handler = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.be;
-              const message = JSON.stringify({ t: "invoke", id: 1, name: "report", args: { text: "frame" } });
-              if (handler) handler.postMessage(message);
-              try { top.document.dispatchEvent(new CustomEvent("swiftduet-message", { detail: message })); } catch {}
-              parent.postMessage("tried", "*");
-            </script>
-            """
-            let source = "data:text/html," + (frame.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "")
+        @Test func aTransparentWindowShowsWhatIsBehindIt() async throws {
+            let red = literal(#"<body style="margin: 0; background: #ff0000">"#)
+            let green = literal(
+                #"<body style="margin: 0"><div style="width: 200px; height: 100vh; background: #00ff00"></div>"#
+            )
+            Session.prepare()
+            // It's larger, so that its own border, which the system draws, isn't behind the other's edges.
+            let behind = PageWindow(
+                page: red,
+                size: Size(width: 480, height: 380),
+                position: .point(Point(x: 80, y: 50)),
+                configuration: .normal.frameless(true).floating(true)
+            )
+            let front = PageWindow(
+                page: green,
+                size: Size(width: 400, height: 300),
+                position: .point(Point(x: 120, y: 90)),
+                configuration: .normal.frameless(true).transparent(true).floating(true)
+            )
+            for window in [behind, front] {
+                window.contentSecurityPolicy = nil
+                Desktop.shared.attach(window)
+            }
+            defer {
+                front.close()
+                behind.close()
+            }
+            #expect(await wait { behind.loads == 1 && front.loads == 1 })
+            let native = try #require(front.native)
+            behind.show()
+            front.show()
+            // The page is drawn a moment after it's shown.
+            let painted = await wait(atMost: .seconds(10)) {
+                color(at: Point(x: 100, y: 150), of: native) == 0x00FF00
+                    && color(at: Point(x: 300, y: 150), of: native) == 0x0000FF
+            }
+            let left = String(color(at: Point(x: 100, y: 150), of: native), radix: 16)
+            let right = String(color(at: Point(x: 300, y: 150), of: native), radix: 16)
+            #expect(painted, "the page is \(left), and what is behind \(right)")
+            // Nor does the system draw anything at the window's edges, or cut its corners.
+            let edges = [
+                Point(x: 399.5, y: 150),
+                Point(x: 300, y: 0),
+                Point(x: 300, y: 299.5),
+                Point(x: 399.5, y: 299.5),
+                Point(x: 100, y: 0),
+                Point(x: 0, y: 150),
+                Point(x: 0, y: 0),
+            ].map { String(color(at: $0, of: native), radix: 16) }
+            #expect(edges == ["ff", "ff", "ff", "ff", "ff00", "ff00", "ff00"])
+        }
+
+        @Test func theEdgesOfAWindowWithoutAFrameAreInFrontOfThePage() async throws {
+            Session.prepare()
+            let window = PageWindow(
+                page: literal(#"<body style="margin: 0; background: #0000ff">"#),
+                size: Size(width: 400, height: 300),
+                position: .point(Point(x: 120, y: 90)),
+                configuration: .normal.frameless(true).floating(true)
+            )
+            window.contentSecurityPolicy = nil
+            Desktop.shared.attach(window)
+            defer { window.close() }
+            #expect(await wait { window.loads == 1 })
+            window.show()
+            let native = try #require(window.native)
+            /// The class of the window at a point of the content area, in points.
+            @MainActor func windowClass(at point: Point) -> String {
+                let scale = Double(GetDpiForWindow(native.handle)) / 96
+                var pixel = POINT(x: LONG(point.x * scale), y: LONG(point.y * scale))
+                ClientToScreen(native.handle, &pixel)
+                var name = [WCHAR](repeating: 0, count: 64)
+                let length = GetClassNameW(WindowFromPoint(pixel), &name, Int32(name.count))
+                return String(decoding: name.prefix(Int(length)), as: UTF16.self)
+            }
+            #expect(await wait(atMost: .seconds(5)) { windowClass(at: Point(x: 2, y: 150)) == "SwiftDuet.ResizeBorder"
+            })
+            #expect(windowClass(at: Point(x: 200, y: 150)) != "SwiftDuet.ResizeBorder")
+            #expect(windowClass(at: Point(x: 200, y: 150)) != "SwiftDuet.Window")
+            // The page is drawn under the edges.
+            let isDrawn = await wait(atMost: .seconds(10)) { color(at: Point(x: 2, y: 150), of: native) == 0xFF0000 }
+            let edge = String(color(at: Point(x: 2, y: 150), of: native), radix: 16)
+            #expect(isDrawn, "the edge is \(edge)")
+        }
+
+        @Test func scriptsDoNotMoveTheWindow() async throws {
             let page = literal("""
-            <iframe src="\(source)"></iframe>
-            <script>
-              addEventListener("message", event => {
-                if (event.data === "tried") setTimeout(() => be.invoke("report", { text: "tried" }), 500);
-              });
-            </script>
+            <body>
+              <header data-be-drag>
+                <h1 id="title">Title</h1>
+                <button id="button">Button</button>
+                <span id="off" data-be-drag="false">Not here</span>
+              </header>
+              <p id="outside">Page</p>
+              <script>
+                (async () => {
+                  await be.ready;
+                  const press = id => {
+                    const event = new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, detail: 1 });
+                    document.getElementById(id).dispatchEvent(event);
+                    return event.defaultPrevented;
+                  };
+                  const result = ["title", "button", "off", "outside"].map(press);
+                  await be.invoke("report", { text: result.join() });
+                })();
+              </script>
+            </body>
             """)
             try await withWindow(page) { window in
-                #expect(await report(of: window) == "tried")
-                #expect(window.reports == ["tried"])
+                let position = window.position
+                #expect(await report(of: window) == "true,false,false,false")
+                _ = await wait(atMost: .milliseconds(500)) { false }
+                #expect(window.position == position)
             }
         }
     }

@@ -2,12 +2,6 @@
 import Foundation
 import Testing
 
-/// The tests of what Linux does. They run one at a time, because they share the screen and the webview's processes.
-@MainActor
-@Suite(.serialized)
-enum LinuxTests {
-}
-
 /// What the tests need to know about the session they run in.
 enum Session {
     /// Whether the process has a display to show windows on, Wayland's or X11's.

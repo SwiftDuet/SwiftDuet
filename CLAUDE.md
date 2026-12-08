@@ -22,6 +22,7 @@ The layout that a project made with SwiftDuet follows, and that the sample apps 
 ```bash
 swift build
 swift test
+swift test --skip DesktopTests                           # as CI does: without the tests that need a graphical session
 swift test --traits default,ApplePrivateAPIs               # with the code the App Store doesn't allow
 sudo apt install pkg-config libgtk-4-dev libwebkitgtk-6.0-dev   # on Linux, before the first build
 swiftformat Package.swift Sources Tests Plugins          # the project's .swiftformat
@@ -94,7 +95,7 @@ Only the directories in `Platforms` may import AppKit, WebKit, `WindowsLayerBind
 - On Windows, use only documented functions, and never wait for the main thread on the windows' thread. A closure passed to C inside a `@MainActor` method is isolated to the main actor, and stops the process when another thread calls it: use a function of the file.
 - Code that uses Apple's private APIs is compiled only with the `ApplePrivateAPIs` trait (`#if ApplePrivateAPIs`), which is off by default so that applications can go to the App Store. Without it, log a warning in debug builds and do nothing in release builds.
 - JSON uses the system's `JSONEncoder` and `JSONDecoder`; don't add a custom encoder.
-- Tests use swift-testing. `WebViewTests` drives a real, hidden WKWebView, so bridge and page behaviour can be tested without opening windows. On Windows, `SwiftDuetWindowsTests` does the same with WebView2, in a session with a screen, and on Linux, `SwiftDuetLinuxTests` with WebKitGTK, in a session with a display.
+- Tests use swift-testing. Those that need no graphical session are in `SwiftDuetTests`, those of every platform, and in `MacTests`, `WindowsTests` and `LinuxTests`, those of one, each target only on its platform. Those that need one, and every test that uses `Desktop.shared`, are in `DesktopTests`, those of one platform in its directory (`macOS`, `Windows`, `Linux`); `ScreenTests` runs those of every platform, and those of Windows and Linux, one at a time. On macOS, `WebViewTests` drives a real, hidden WKWebView, so bridge and page behaviour can be tested without opening windows; on Windows, `WebView2Tests` does the same with WebView2, in a session with a screen, and on Linux, `WebKitGTKTests` with WebKitGTK, in a session with a display. CI, `.github/workflows/CI.yml`, builds the package and its tests on macOS, Windows and Linux, on each push to `main` and each pull request to it, and runs every test but those of `DesktopTests`.
 
 ## Working on this project
 

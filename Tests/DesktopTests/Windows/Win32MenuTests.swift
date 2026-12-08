@@ -3,7 +3,7 @@ import Foundation
 import Testing
 import WinSDK
 
-extension WindowsTests {
+extension ScreenTests {
     /// The menu bars of real, hidden Win32 windows.
     @MainActor
     @Suite(.serialized)

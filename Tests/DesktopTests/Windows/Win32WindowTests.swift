@@ -4,7 +4,7 @@ import Testing
 import WindowsLayerBindings
 import WinSDK
 
-extension WindowsTests {
+extension ScreenTests {
     /// Uses real, hidden Win32 windows.
     @MainActor
     @Suite(.serialized)

@@ -57,7 +57,7 @@ final class MenuWindow: Window {
     }
 }
 
-extension LinuxTests {
+extension ScreenTests {
     /// Gives GTK menu bars, and chooses their items as GTK would.
     @MainActor
     @Suite(.serialized)

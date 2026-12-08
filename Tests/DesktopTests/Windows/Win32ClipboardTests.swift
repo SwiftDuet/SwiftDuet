@@ -4,7 +4,7 @@ import Testing
 import WindowsLayerBindings
 import WinSDK
 
-extension WindowsTests {
+extension ScreenTests {
     /// The clipboard on Windows, which is the user's: each test keeps what it had, and puts it back afterwards.
     ///
     /// What another application would put in the clipboard, such as a bitmap or Explorer's files, is written by

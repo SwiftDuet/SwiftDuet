@@ -4,7 +4,7 @@ import Testing
 import WindowsLayerBindings
 import WinSDK
 
-extension WindowsTests {
+extension ScreenTests {
     /// Shows SwiftDuet's own modal dialogs over windows, and answers them as the user would, with the system's messages.
     @MainActor
     @Suite(.serialized, .enabled(if: Session.hasScreen, "dialogs need a session with a screen, unlike SSH's"))

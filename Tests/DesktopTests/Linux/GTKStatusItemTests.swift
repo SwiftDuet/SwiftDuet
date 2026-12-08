@@ -169,7 +169,7 @@ private final class Panel {
     }
 }
 
-extension LinuxTests {
+extension ScreenTests {
     /// Exports status items on the session bus, and calls them as a panel would.
     @MainActor
     @Suite(.serialized)

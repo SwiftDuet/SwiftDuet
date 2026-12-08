@@ -3,7 +3,7 @@ import CGTK
 import Foundation
 import Testing
 
-extension LinuxTests {
+extension ScreenTests {
     /// Shows SwiftDuet's own modal dialogs inside windows, and answers them as the user would.
     @MainActor
     @Suite(.serialized, .enabled(if: Session.hasScreen, "GTK needs a display"))

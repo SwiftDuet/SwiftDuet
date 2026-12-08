@@ -2,7 +2,7 @@
 import Foundation
 import Testing
 
-extension LinuxTests {
+extension ScreenTests {
     /// Creates GTK's file dialogs, and shows them where there's a display.
     @MainActor
     @Suite(.serialized)

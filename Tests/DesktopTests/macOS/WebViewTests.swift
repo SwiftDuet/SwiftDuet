@@ -8,6 +8,19 @@ import SwiftDuetGenerator
 import Testing
 import WebKit
 
+/// An argument of a method of ``ProbeWindow``.
+enum Direction: String, Codable {
+    case up
+    case down
+}
+
+/// An error of a method of ``ProbeWindow``.
+struct FileNotFound: LocalizedError {
+    var errorDescription: String? {
+        "the file was not found"
+    }
+}
+
 @Exposed("ProbeWindow.js")
 final class ProbeWindow: Window {
     /// The page that ``page`` returns.

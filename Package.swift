@@ -7,37 +7,19 @@ let swiftSettings: [SwiftSetting] = [
     .enableUpcomingFeature("ApproachableConcurrency"),
 ]
 
-// The directories of the platforms other than the one the package is built on, the tests that need them, and the
-// targets that this one's need.
+// The directories of the platforms other than the one the package is built on, those of their tests in DesktopTests,
+// and the targets that this one's directories and tests need.
 #if os(Windows)
     let otherPlatforms = ["Platforms/AppKit", "Platforms/AppleWK", "Platforms/GTK", "Platforms/WebKitGTK"]
-    let otherPlatformsTests = [
-        "AppKitClipboardTests.swift",
-        "AppKitMenuTests.swift",
-        "AppKitStatusItemTests.swift",
-        "FileDialogTests.swift",
-        "ModalDialogTests.swift",
-        "PrintDialogTests.swift",
-        "UserDefaultsStoreTests.swift",
-        "WebViewTests.swift",
-    ]
+    let otherPlatformsTests = ["macOS", "Linux"]
     let platformDependencies: [Target.Dependency] = ["WindowsLayerBindings"]
 #elseif os(Linux)
     let otherPlatforms = ["Platforms/AppKit", "Platforms/AppleWK", "Platforms/Win32", "Platforms/WebView2"]
-    let otherPlatformsTests = [
-        "AppKitClipboardTests.swift",
-        "AppKitMenuTests.swift",
-        "AppKitStatusItemTests.swift",
-        "FileDialogTests.swift",
-        "ModalDialogTests.swift",
-        "PrintDialogTests.swift",
-        "UserDefaultsStoreTests.swift",
-        "WebViewTests.swift",
-    ]
+    let otherPlatformsTests = ["macOS", "Windows"]
     let platformDependencies: [Target.Dependency] = ["CGTK"]
 #else
     let otherPlatforms = ["Platforms/Win32", "Platforms/WebView2", "Platforms/GTK", "Platforms/WebKitGTK"]
-    let otherPlatformsTests: [String] = []
+    let otherPlatformsTests = ["Windows", "Linux"]
     let platformDependencies: [Target.Dependency] = []
 #endif
 
@@ -227,16 +209,27 @@ let package = Package(
             swiftSettings: swiftSettings,
             plugins: ["SwiftDuetGenPlugin"]
         ),
+        // The tests of every platform that need no graphical session. Those of a single platform are in its own target,
+        // MacTests, WindowsTests or LinuxTests, below.
         .testTarget(
             name: "SwiftDuetTests",
             dependencies: [
                 "SwiftDuet",
-                "SwiftDuetGenerator",
-                "Cassette",
-                "CassetteFormat",
                 .product(name: "Logging", package: "swift-log", condition: swiftLogCondition),
                 .product(name: "InMemoryLogging", package: "swift-log", condition: swiftLogCondition),
             ],
+            swiftSettings: swiftSettings
+        ),
+        // The tests that need a graphical session, which CI leaves out: those of every platform, and those of this one
+        // in its directory. SwiftPM runs each test target in a process of its own, which uses the screen.
+        .testTarget(
+            name: "DesktopTests",
+            dependencies: [
+                "SwiftDuet",
+                .target(name: "SwiftDuetGenerator", condition: .when(platforms: [.macOS])),
+                .target(name: "Cassette", condition: .when(platforms: [.macOS, .linux])),
+                .target(name: "CassetteFormat", condition: .when(platforms: [.macOS, .linux])),
+            ] + platformDependencies,
             exclude: otherPlatformsTests,
             swiftSettings: swiftSettings
         ),
@@ -269,6 +262,17 @@ let package = Package(
     ]
 )
 
+#if os(macOS)
+    package.targets += [
+        // The tests of macOS that need no graphical session.
+        .testTarget(
+            name: "MacTests",
+            dependencies: ["SwiftDuet"],
+            swiftSettings: swiftSettings
+        ),
+    ]
+#endif
+
 #if os(Windows)
     package.targets += [
         .target(
@@ -280,9 +284,9 @@ let package = Package(
             dependencies: ["WindowsLayer"],
             swiftSettings: swiftSettings
         ),
-        // They're apart because SwiftPM runs each test target in a process of its own, which uses the browser.
+        // The tests of Windows that need no graphical session.
         .testTarget(
-            name: "SwiftDuetWindowsTests",
+            name: "WindowsTests",
             dependencies: ["SwiftDuet", "WindowsLayerBindings"],
             swiftSettings: swiftSettings
         ),
@@ -297,10 +301,10 @@ let package = Package(
             pkgConfig: "gtk4 gtk4-unix-print webkitgtk-6.0",
             providers: [.apt(["libgtk-4-dev", "libwebkitgtk-6.0-dev"])]
         ),
-        // They're apart because SwiftPM runs each test target in a process of its own, which uses the screen.
+        // The tests of Linux that need no graphical session.
         .testTarget(
-            name: "SwiftDuetLinuxTests",
-            dependencies: ["SwiftDuet", "CGTK", "Cassette", "CassetteFormat"],
+            name: "LinuxTests",
+            dependencies: ["SwiftDuet"],
             swiftSettings: swiftSettings
         ),
     ]

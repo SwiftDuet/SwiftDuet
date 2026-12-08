@@ -2,7 +2,7 @@
 import Foundation
 import Testing
 
-extension LinuxTests {
+extension ScreenTests {
     /// Prints documents to PDF files, with GTK's printer that saves to files, and without the dialog.
     @MainActor
     @Suite(.serialized, .enabled(if: Session.hasScreen, "GTK needs a display"))

@@ -3,7 +3,7 @@ import CGTK
 import Foundation
 import Testing
 
-extension LinuxTests {
+extension ScreenTests {
     /// Checks what GTK's windows are like, and what happens to them, in windows that aren't shown.
     @MainActor
     @Suite(.serialized, .enabled(if: Session.hasScreen, "GTK needs a display"))

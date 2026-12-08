@@ -4,7 +4,7 @@ import Testing
 import WindowsLayerBindings
 import WinSDK
 
-extension WindowsTests {
+extension ScreenTests {
     /// Creates the system's dialogs without showing them, except where there's a screen.
     @MainActor
     @Suite(.serialized)

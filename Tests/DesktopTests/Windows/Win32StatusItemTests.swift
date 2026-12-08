@@ -3,7 +3,7 @@ import Foundation
 import Testing
 import WinSDK
 
-extension WindowsTests {
+extension ScreenTests {
     /// The status items in the notification area, and their windows beside their icons.
     @MainActor
     @Suite(.serialized)

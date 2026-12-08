@@ -5,12 +5,6 @@ import Testing
 import WindowsLayerBindings
 import WinSDK
 
-/// The tests of what Windows does. They run one at a time, because they share the screen and the browser.
-@MainActor
-@Suite(.serialized)
-enum WindowsTests {
-}
-
 /// What the tests need to know about the session they run in.
 enum Session {
     /// Whether the process's window station is one that the user sees.
