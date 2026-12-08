@@ -97,6 +97,11 @@ final class PlatformApplication {
     func setShowsDockIcon(_ showsDockIcon: Bool) {
     }
 
+    /// Opens a URL in the application that the user chose for it, through the shell.
+    func openExternally(_ url: URL) {
+        SystemShell.open(url)
+    }
+
     /// Changes the application's menu bar, or takes it away for `nil`, in the window that shows it.
     func setMenuBar(_ bar: ResolvedMenuBar?) {
         menuBar = bar

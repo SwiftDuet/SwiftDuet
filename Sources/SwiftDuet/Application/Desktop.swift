@@ -428,6 +428,28 @@ public final class Desktop {
         }
     }
 
+    /// Opens a URL in the application that the user chose for it, such as the browser for a web address.
+    ///
+    /// The system opens the URL outside the application: an `http` or `https` URL in the user's default browser, a
+    /// `mailto` URL in their mail client, and any other in the application registered for its scheme. It's the way to
+    /// send the user to a web page, such as a provider's sign-in page in an OAuth login, which RFC 8252 asks native
+    /// applications to show in the system's browser rather than in a webview of their own:
+    ///
+    /// ```swift
+    /// Desktop.shared.openExternally(URL(string: "https://example.com/help")!)
+    /// ```
+    ///
+    /// The method returns at once, without waiting for the other application. A URL that can't be opened, because no
+    /// application handles its scheme, is logged to ``SDLogger/swiftDuet``.
+    ///
+    /// The pages themselves don't need it: a link or a navigation of theirs to a web address of another origin already
+    /// opens in the browser.
+    ///
+    /// - Parameter url: The URL to open.
+    public func openExternally(_ url: URL) {
+        platform.openExternally(url)
+    }
+
     /// Starts the application and runs its event loop.
     ///
     /// Call this method once, from the main thread, at the end of the program's entry point. It shows the menu bar,

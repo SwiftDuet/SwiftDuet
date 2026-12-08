@@ -44,6 +44,13 @@ final class PlatformApplication {
         }
     }
 
+    /// Opens a URL in the application that the user chose for it, through `NSWorkspace`.
+    func openExternally(_ url: URL) {
+        if !NSWorkspace.shared.open(url) {
+            SDLogger.swiftDuet.warning("\(url) could not be opened")
+        }
+    }
+
     /// Changes the application's menu bar, or empties it for `nil`.
     func setMenuBar(_ bar: ResolvedMenuBar?) {
         menuBar.update(bar)
