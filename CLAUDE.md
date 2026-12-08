@@ -59,7 +59,7 @@ swift run --package-path <SwiftDuet> sdbundler [Package.swift] [Distribute.yaml]
 swift package --allow-writing-to-package-directory sdbundler -p <profile> -o <directory> [-f]
 ```
 
-The sample apps, Clicker, DuetPaint, CassetteApp, UUIDBar and SampleOAuthLogin, are in repositories of their own, listed in `Documentation/SampleApps.md`, and not in this one. They depend on SwiftDuet by its URL, from the `main` branch, so a change here reaches them once it's pushed; to try one before, run `swift package edit SwiftDuet --path <this checkout>` in its directory, and `swift package unedit SwiftDuet` afterwards.
+The sample apps, Clicker, DuetPaint, CassetteApp, UUIDBar and SampleOAuthLogin, are in repositories of their own, listed in `Documentation/SampleApps.md`, and not in this one. They depend on SwiftDuet by its URL, from the `main` branch, so a change here reaches them once it's pushed, except SampleOAuthLogin, which depends on a release, from 0.2.0, and gets a change once it's released; to try one before, run `swift package edit SwiftDuet --path <this checkout>` in its directory, and `swift package unedit SwiftDuet` afterwards.
 
 ## Layout
 
