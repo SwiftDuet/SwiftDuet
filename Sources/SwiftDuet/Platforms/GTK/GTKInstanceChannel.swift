@@ -56,6 +56,8 @@ enum GTKInstanceChannel {
     ///
     /// - Parameters:
     ///   - identifier: The application's identifier, a valid bus name.
+    ///   - connection: The connection to the session bus, the one that GLib shares in the process by default, or `nil`
+    ///     if there's none. The object and the name stay on it until it closes.
     ///   - uris: The URIs that this instance was launched to open.
     ///   - activationToken: The token of activation that this instance was launched with, if it was given one.
     ///   - receive: What receives the URLs that later instances open, if this one is the first. It's called on GTK's
@@ -63,12 +65,13 @@ enum GTKInstanceChannel {
     /// - Returns: What the claim did.
     static func claim(
         _ identifier: String,
+        on connection: OpaquePointer? = DBus.sessionBus,
         opening uris: [String],
         activationToken: String?,
         receive: @escaping @Sendable ([URL]) -> Void
     ) -> Claim {
         precondition(GTKThread.isCurrent, "SwiftDuet: the application's instances meet on GTK's thread")
-        guard let connection = DBus.sessionBus else {
+        guard let connection else {
             return .alone
         }
         // The object exists before the name, so that a later instance that finds the name finds the object.
