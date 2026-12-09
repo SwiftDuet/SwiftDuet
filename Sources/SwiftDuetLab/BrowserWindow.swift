@@ -16,9 +16,8 @@ final class BrowserWindow: Window {
     /// The redirect URI of the listener that waits, or `nil` when none does.
     @Tell var redirectURI: String?
 
-    /// The listener that waits for a redirect.
-    private var listener: LoopbackRedirectListener?
-    /// The task that waits for it, which ``cancelListening()`` cancels.
+    /// The task that creates a listener and waits for its redirect, which ``cancelListening()`` cancels. The listener
+    /// lives in the task, since waiting uses it up.
     private var waiting: Task<Void, Never>?
 
     /// The page with the controls and the events.
@@ -66,38 +65,31 @@ final class BrowserWindow: Window {
 
     /// Starts a listener with a path, and waits for its redirect for a number of seconds.
     @Invocable func startListening(path: String, timeout: Double) {
-        guard listener == nil else {
+        guard waiting == nil else {
             log("A listener already waits, at \(redirectURI ?? "")")
             return
         }
-        let listener: LoopbackRedirectListener
-        do {
-            listener = try LoopbackRedirectListener(path: path.isEmpty ? "/" : path)
-        }
-        catch {
-            log("LoopbackRedirectListener(path:) threw \(error)")
-            return
-        }
-        self.listener = listener
-        redirectURI = listener.redirectURI.absoluteString
-        log("Listening at \(listener.redirectURI.absoluteString), for \(timeout.formatted()) s")
-
         waiting = Task {
             do {
-                let redirect = try await listener.redirect(
+                let listener = try LoopbackRedirectListener(path: path.isEmpty ? "/" : path)
+                redirectURI = listener.redirectURI.absoluteString
+                log("Listening at \(listener.redirectURI.absoluteString), for \(timeout.formatted()) s")
+                let redirect = try await listener.waitForRedirect(
                     respondingWith: Self.browserPage,
                     timeout: .milliseconds(Int(timeout * 1000))
                 )
-                log("redirect(respondingWith:timeout:) returned \(redirect.absoluteString)")
+                log("waitForRedirect(respondingWith:timeout:) returned \(redirect.absoluteString)")
             }
             catch is CancellationError {
                 log("The wait was cancelled")
             }
-            catch {
-                log("redirect(respondingWith:timeout:) threw \(error)")
+            catch let LoopbackRedirectError.socketFailed(function) {
+                log("LoopbackRedirectListener(path:) threw socketFailed(\"\(function)\")")
             }
-            // Releasing the listener closes its socket.
-            self.listener = nil
+            catch {
+                log("waitForRedirect(respondingWith:timeout:) threw \(error)")
+            }
+            // The wait closed the listener's socket, however it ended.
             redirectURI = nil
             waiting = nil
         }
@@ -105,8 +97,7 @@ final class BrowserWindow: Window {
 
     /// Opens the redirect URI of the listener that waits in the browser, with a query, as a provider's redirect would.
     @Invocable func openRedirectURI(query: String) {
-        guard let listener,
-              var components = URLComponents(url: listener.redirectURI, resolvingAgainstBaseURL: false) else {
+        guard let redirectURI, var components = URLComponents(string: redirectURI) else {
             log("No listener waits")
             return
         }

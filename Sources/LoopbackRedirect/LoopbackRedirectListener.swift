@@ -18,17 +18,30 @@ import Foundation
 /// let listener = try LoopbackRedirectListener()
 /// let signIn = authorizationURL(redirectURI: listener.redirectURI)
 /// Desktop.shared.openExternally(signIn)
-/// let redirect = try await listener.redirect(
+/// let redirect = try await listener.waitForRedirect(
 ///     respondingWith: "<p>You can close this tab and return to the application.</p>",
 ///     timeout: .seconds(300)
 /// )
 /// // redirect is http://127.0.0.1:<port>/?code=…&state=…
 /// ```
 ///
+/// A listener receives one redirect. It can't be copied, and waiting uses it up: its socket closes when the wait ends,
+/// however it ends, and the compiler refuses a second wait, or a wait in a closure that may outlive the listener's
+/// scope, such as a `Task`'s. A task that waits creates the listener itself:
+///
+/// ```swift
+/// waiting = Task {
+///     let listener = try LoopbackRedirectListener()
+///     redirectURI = listener.redirectURI
+///     return try await listener.waitForRedirect(respondingWith: page, timeout: .seconds(300))
+/// }
+/// ```
+///
+/// A listener that is never waited for closes its socket at the end of its scope.
+///
 /// The listener accepts connections only from the computer itself, answers each request whose path isn't the redirect
-/// URI's, such as the browser's `/favicon.ico`, with `404 Not Found`, and keeps waiting. It closes its socket when it's
-/// released.
-public final class LoopbackRedirectListener: Sendable {
+/// URI's, such as the browser's `/favicon.ico`, with `404 Not Found`, and keeps waiting.
+public struct LoopbackRedirectListener: ~Copyable, Sendable {
     /// The URL to give the provider as the redirect URI: `http://127.0.0.1:<port><path>`.
     ///
     /// Give the provider exactly this URL, both in the authorization request and in the token request, which must
@@ -37,7 +50,7 @@ public final class LoopbackRedirectListener: Sendable {
 
     /// The path that the redirect comes to.
     private let path: String
-    /// The socket that listens on the loopback address.
+    /// The socket that listens on the loopback address, which closes with the listener.
     private let socket: Socket
 
     /// Creates a listener on the loopback address, 127.0.0.1, at a port that the system chooses among the free ones.
@@ -47,14 +60,11 @@ public final class LoopbackRedirectListener: Sendable {
     /// - Parameter path: The path of the redirect URI, which starts with `/`. The default is `/`.
     /// - Throws: ``LoopbackRedirectError/socketFailed(_:)`` if the system refuses the socket.
     public init(path: String = "/") throws(LoopbackRedirectError) {
-        let (socket, port) = try Socket.listeningOnLoopback()
+        let socket = try Socket.listeningOnLoopback()
+        let port = try socket.port()
         self.socket = socket
         self.path = path
         redirectURI = URL(string: "http://127.0.0.1:\(port)\(path)")!
-    }
-
-    deinit {
-        socket.close()
     }
 
     /// Waits for the browser to ask for the redirect URI, answers it with a page, and returns the URL it asked for.
@@ -66,6 +76,10 @@ public final class LoopbackRedirectListener: Sendable {
     /// The wait ends when the task is cancelled, with `CancellationError`, which is how an application lets the user
     /// give up on a sign-in, or when the time is up.
     ///
+    /// The wait uses the listener up: its socket closes when the wait ends, whether with the redirect, with the timeout
+    /// or with the cancellation, and the listener can't be used again. The wait runs on the caller's actor, such as the
+    /// main actor of a window, and never blocks it: it checks the socket without waiting, and sleeps between checks.
+    ///
     /// - Parameters:
     ///   - page: The HTML of the page with which to answer the redirect.
     ///   - timeout: How long to wait for the redirect.
@@ -73,18 +87,18 @@ public final class LoopbackRedirectListener: Sendable {
     /// query of the request, such as `http://127.0.0.1:49152/?code=4/0Ab…&state=af0ifjsldkj`.
     /// - Throws: ``LoopbackRedirectError/timedOut`` when the time is up, and `CancellationError` when the task is
     /// cancelled.
-    public func redirect(respondingWith page: String, timeout: Duration) async throws -> URL {
+    public consuming func waitForRedirect(respondingWith page: String, timeout: Duration) async throws -> URL {
         let deadline = ContinuousClock.now + timeout
         while true {
             // 1. Wait for a connection, asking again every few milliseconds, until the deadline or a cancellation.
-            try await wait(until: deadline) { socket.isReadable }
+            try await Self.wait(until: deadline) { socket.isReadable }
             guard let connection = socket.acceptConnection() else {
                 continue
             }
-            defer { connection.close() }
 
-            // 2. Read the head of its request. A connection that sends nothing in time is dropped.
-            guard let head = try await readHead(of: connection, until: min(deadline, .now + .seconds(5))) else {
+            // 2. Read the head of its request. A connection that sends nothing in time is dropped, and closes at the
+            // end of the iteration, as every connection does.
+            guard let head = try await Self.readHead(of: connection, until: min(deadline, .now + .seconds(5))) else {
                 continue
             }
 
@@ -120,11 +134,14 @@ public final class LoopbackRedirectListener: Sendable {
     ///
     /// - Returns: The head, or `nil` if the connection closed or failed before sending it all.
     /// - Throws: ``LoopbackRedirectError/timedOut`` if it doesn't arrive before `deadline`, and `CancellationError`.
-    private func readHead(of connection: Socket, until deadline: ContinuousClock.Instant) async throws -> String? {
+    private static func readHead(
+        of connection: borrowing Socket,
+        until deadline: ContinuousClock.Instant
+    ) async throws -> String? {
         var bytes: [UInt8] = []
         while bytes.count < Self.maximumHeadLength {
             do {
-                try await wait(until: deadline) { connection.isReadable }
+                try await Self.wait(until: deadline) { connection.isReadable }
             }
             catch LoopbackRedirectError.timedOut {
                 return nil
@@ -146,7 +163,7 @@ public final class LoopbackRedirectListener: Sendable {
     /// The sleep in between lets the task be cancelled, and keeps the waiting off Swift's threads.
     ///
     /// - Throws: ``LoopbackRedirectError/timedOut`` at the deadline, and `CancellationError`.
-    private func wait(until deadline: ContinuousClock.Instant, for condition: () -> Bool) async throws {
+    private static func wait(until deadline: ContinuousClock.Instant, for condition: () -> Bool) async throws {
         while !condition() {
             guard ContinuousClock.now < deadline else {
                 throw LoopbackRedirectError.timedOut

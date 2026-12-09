@@ -11,9 +11,12 @@
 /// A TCP socket of the system's, with only the calls that ``LoopbackRedirectListener`` needs: BSD sockets on macOS and
 /// Linux, Winsock on Windows.
 ///
-/// Every call returns at once: the listener waits by asking ``isReadable`` again after a short sleep, so it never
-/// blocks a thread of Swift's concurrency.
-struct Socket: Sendable {
+/// A socket can't be copied, so it has a single owner, and it closes when that owner is done with it: at the end of the
+/// scope of a local, or with the listener that holds it.
+///
+/// Every call but ``sendAll(_:)`` returns at once: the listener waits by asking ``isReadable`` again after a short
+/// sleep, so it never blocks a thread of Swift's concurrency.
+struct Socket: ~Copyable, Sendable {
     #if os(Windows)
         /// The system's handle of a socket.
         typealias Handle = SOCKET
@@ -25,14 +28,31 @@ struct Socket: Sendable {
     /// The system's handle of the socket.
     let handle: Handle
 
-    /// Creates a TCP socket that listens on the loopback address, 127.0.0.1, at a port that the system chooses.
+    /// Takes ownership of a handle, which the socket closes.
+    private init(handle: Handle) {
+        self.handle = handle
+    }
+
+    /// Closes the socket.
+    deinit {
+        #if os(Windows)
+            closesocket(handle)
+        #elseif canImport(Glibc)
+            Glibc.close(handle)
+        #else
+            Darwin.close(handle)
+        #endif
+    }
+
+    /// Creates a TCP socket that listens on the loopback address, 127.0.0.1, at a port that the system chooses, which
+    /// ``port()`` gives.
     ///
     /// Only the computer itself can connect to the loopback address, so nothing else on the network can reach the
     /// socket.
     ///
-    /// - Returns: The socket, and the port that the system chose for it.
+    /// - Returns: The socket.
     /// - Throws: ``LoopbackRedirectError/socketFailed(_:)`` if a step fails.
-    static func listeningOnLoopback() throws(LoopbackRedirectError) -> (socket: Socket, port: UInt16) {
+    static func listeningOnLoopback() throws(LoopbackRedirectError) -> Socket {
         #if os(Windows)
             // Winsock needs to be started once in the process before any other call.
             guard isWinsockStarted else {
@@ -40,7 +60,7 @@ struct Socket: Sendable {
             }
         #endif
 
-        // 1. A TCP socket for IPv4.
+        // 1. A TCP socket for IPv4, which closes by itself if a later step fails.
         let handle = socket(AF_INET, streamType, 0)
         guard handle != invalidHandle else {
             throw .socketFailed("socket")
@@ -60,30 +80,35 @@ struct Socket: Sendable {
             address.sin_addr.s_addr = UInt32(0x7F00_0001).bigEndian
         #endif
         address.sin_port = 0
-        var length = AddressLength(MemoryLayout<sockaddr_in>.size)
         let bound = withUnsafePointer(to: &address) { pointer in
-            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(handle, $0, length) }
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                bind(handle, $0, AddressLength(MemoryLayout<sockaddr_in>.size))
+            }
         }
         guard bound == 0 else {
-            socket.close()
             throw .socketFailed("bind")
         }
 
         // 3. Listening, with room for a few connections that wait to be accepted.
         guard listen(handle, 8) == 0 else {
-            socket.close()
             throw .socketFailed("listen")
         }
+        return socket
+    }
 
-        // 4. The port that the system chose, which the redirect URI needs.
+    /// The port that the socket is bound to, which the system chose.
+    ///
+    /// - Throws: ``LoopbackRedirectError/socketFailed(_:)`` if the system doesn't say.
+    func port() throws(LoopbackRedirectError) -> UInt16 {
+        var address = sockaddr_in()
+        var length = AddressLength(MemoryLayout<sockaddr_in>.size)
         let named = withUnsafeMutablePointer(to: &address) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(handle, $0, &length) }
         }
         guard named == 0 else {
-            socket.close()
             throw .socketFailed("getsockname")
         }
-        return (socket, UInt16(bigEndian: address.sin_port))
+        return .init(bigEndian: address.sin_port)
     }
 
     /// Whether the socket has something to read now: a connection to accept, for a listening socket, or bytes or the
@@ -151,17 +176,6 @@ struct Socket: Sendable {
             }
             offset += sent
         }
-    }
-
-    /// Closes the socket.
-    func close() {
-        #if os(Windows)
-            closesocket(handle)
-        #elseif canImport(Glibc)
-            Glibc.close(handle)
-        #else
-            Darwin.close(handle)
-        #endif
     }
 }
 
