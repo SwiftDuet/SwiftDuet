@@ -85,17 +85,17 @@ extension DistributableFormat {
 // MARK: - Shared steps
 
 extension AssemblyContext {
-    /// Copies the resource bundles of the product into a directory, where `Bundle.module` finds them.
+    /// Copies the resource bundles of the product into a directory, where `Bundle.module` finds them, without the
+    /// `.gitignore` files that SwiftPM's `.copy` brings with a directory of resources.
     ///
     /// - Parameter directory: The directory, which exists.
     /// - Throws: ``BundlerError`` if the build's directory can't be read or a bundle can't be copied.
     func copyResourceBundles(to directory: String) throws(BundlerError) {
         let bundles = try package.resourceBundles(among: FileSystem.contents(of: binDirectory), of: product)
         for bundle in bundles {
-            try FileSystem.copy(
-                binDirectory.appendingPathComponent(bundle),
-                to: directory.appendingPathComponent(bundle)
-            )
+            let destination = directory.appendingPathComponent(bundle)
+            try FileSystem.copy(binDirectory.appendingPathComponent(bundle), to: destination)
+            try FileSystem.removeFiles(named: ".gitignore", in: destination)
             report(.progress("Copied the resource bundle \(bundle)"))
         }
     }

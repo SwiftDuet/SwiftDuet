@@ -103,6 +103,28 @@ enum FileSystem {
         }
     }
 
+    /// Removes the files of a name from a directory and from every directory in it.
+    ///
+    /// - Parameters:
+    ///   - name: The files' name, such as `.gitignore`.
+    ///   - directory: The directory.
+    /// - Returns: How many files were removed.
+    @discardableResult
+    static func removeFiles(named name: String, in directory: String) throws(BundlerError) -> Int {
+        var found: [String] = []
+        if let enumerator = FileManager.default.enumerator(atPath: directory) {
+            while let relative = enumerator.nextObject() as? String {
+                if relative.lastPathComponent == name {
+                    found.append(directory.appendingPathComponent(relative))
+                }
+            }
+        }
+        for path in found {
+            try remove(path)
+        }
+        return found.count
+    }
+
     /// Writes bytes to a file.
     static func write(_ data: Data, to path: String) throws(BundlerError) {
         do {

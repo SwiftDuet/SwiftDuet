@@ -3,7 +3,7 @@ import Foundation
 import PathWorks
 import Testing
 
-/// sdbundler's file operations: the permissions of what it copies.
+/// sdbundler's file operations: the permissions of what it copies, and the files it leaves out.
 struct FileSystemTests {
     /// The permissions of a file or a directory.
     private func permissions(_ path: String) throws -> Int {
@@ -69,4 +69,19 @@ struct FileSystemTests {
             #expect(try permissions(outside) == 0o444)
         }
     #endif
+
+    @Test func `The files of a name are removed from a directory and from the directories in it`() throws {
+        let root = try FileSystem.temporaryDirectory()
+        defer { try? FileSystem.remove(root) }
+        let frontend = root.appendingPathComponents(["Resources", "Frontend"])
+        try FileSystem.createDirectory(frontend)
+        try FileSystem.write(Data(), to: root.appendingPathComponent(".gitignore"))
+        try FileSystem.write(Data(), to: frontend.appendingPathComponent(".gitignore"))
+        try FileSystem.write(Data(), to: frontend.appendingPathComponent("index.html"))
+
+        #expect(try FileSystem.removeFiles(named: ".gitignore", in: root) == 2)
+        #expect(!FileSystem.exists(root.appendingPathComponent(".gitignore")))
+        #expect(!FileSystem.exists(frontend.appendingPathComponent(".gitignore")))
+        #expect(FileSystem.exists(frontend.appendingPathComponent("index.html")))
+    }
 }
