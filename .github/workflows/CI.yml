@@ -13,6 +13,13 @@ on:
 permissions:
   contents: read
 
+# One run at a time for each pull request, and one for main. A newer push to a pull request cancels its running build;
+# a push to main waits for the one before it to end, and replaces any that is still waiting, so every push to main that
+# starts runs to the end.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   SWIFT_VERSION: "6.4.2"
 
