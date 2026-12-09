@@ -1,6 +1,6 @@
 # Sample Apps
 
-The sample apps are applications made with SwiftDuet, each in a repository of its own. Each depends on SwiftDuet as any other project would, through `Package.swift`: from the `main` branch of its repository, or, SampleOAuthLogin, from a release, 0.2.0 or later, the first with what it needs; and follows the [model project organisation](https://github.com/SwiftDuet/CreateAppAssistant/blob/main/Documentation/ModelProjectOrganization.md). Their scripts expect `sdgen`, `sdcassette` and `sdbundler` on the `PATH`.
+The sample apps are applications made with SwiftDuet, each in a repository of its own. Each depends on SwiftDuet as any other project would, through `Package.swift`: from the `main` branch of its repository, or, SampleOAuthLogin, from a release, 0.3.0 or later, the first with the `LoopbackRedirectListener` that it uses; and follows the [model project organisation](https://github.com/SwiftDuet/CreateAppAssistant/blob/main/Documentation/ModelProjectOrganization.md). Their scripts expect `sdgen`, `sdcassette` and `sdbundler` on the `PATH`.
 
 | App | What it shows |
 |---|---|
