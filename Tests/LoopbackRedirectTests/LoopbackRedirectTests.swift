@@ -37,7 +37,7 @@ struct LoopbackRedirectTests {
         let port = try #require(listener.redirectURI.port)
         let browser = Task.detached { request(port: port, "GET /?code=4%2F0Ab&state=xyz HTTP/1.1\r\nHost: x\r\n\r\n") }
 
-        let redirect = try await listener.redirect(respondingWith: "<p>Done.</p>", timeout: .seconds(10))
+        let redirect = try await listener.waitForRedirect(respondingWith: "<p>Done.</p>", timeout: .seconds(10))
         #expect(redirect.absoluteString == "http://127.0.0.1:\(port)/?code=4%2F0Ab&state=xyz")
         let components = try #require(URLComponents(url: redirect, resolvingAgainstBaseURL: false))
         #expect(components.queryItems?.first { $0.name == "code" }?.value == "4/0Ab")
@@ -57,7 +57,7 @@ struct LoopbackRedirectTests {
             return (favicon, callback)
         }
 
-        let redirect = try await listener.redirect(respondingWith: "ok", timeout: .seconds(10))
+        let redirect = try await listener.waitForRedirect(respondingWith: "ok", timeout: .seconds(10))
         #expect(redirect.query() == "code=c")
         let (favicon, callback) = await browser.value
         #expect(favicon.hasPrefix("HTTP/1.1 404 Not Found\r\n"))
@@ -74,28 +74,66 @@ struct LoopbackRedirectTests {
             return post
         }
 
-        let redirect = try await listener.redirect(respondingWith: "ok", timeout: .seconds(10))
+        let redirect = try await listener.waitForRedirect(respondingWith: "ok", timeout: .seconds(10))
         #expect(redirect.query() == "code=g")
         #expect(await browser.value.hasPrefix("HTTP/1.1 405 Method Not Allowed\r\n"))
     }
 
     /// Without a redirect, the wait ends at the timeout.
     @Test func timeout() async throws {
-        let listener = try LoopbackRedirectListener()
         await #expect(throws: LoopbackRedirectError.timedOut) {
-            try await listener.redirect(respondingWith: "ok", timeout: .milliseconds(200))
+            let listener = try LoopbackRedirectListener()
+            return try await listener.waitForRedirect(respondingWith: "ok", timeout: .milliseconds(200))
         }
     }
 
     /// Cancelling the task ends the wait with `CancellationError`.
     @Test func cancellation() async throws {
-        let listener = try LoopbackRedirectListener()
-        let waiting = Task { try await listener.redirect(respondingWith: "ok", timeout: .seconds(60)) }
+        let waiting = Task {
+            let listener = try LoopbackRedirectListener()
+            return try await listener.waitForRedirect(respondingWith: "ok", timeout: .seconds(60))
+        }
         try await Task.sleep(for: .milliseconds(100))
         waiting.cancel()
         await #expect(throws: CancellationError.self) {
             try await waiting.value
         }
+    }
+
+    /// The wait uses the listener up: once it has the redirect, the socket is closed, and the port refuses the browser.
+    @Test func closesAfterRedirect() async throws {
+        let listener = try LoopbackRedirectListener()
+        let port = try #require(listener.redirectURI.port)
+        let browser = Task.detached { request(port: port, "GET / HTTP/1.1\r\n\r\n") }
+
+        _ = try await listener.waitForRedirect(respondingWith: "ok", timeout: .seconds(10))
+        #expect(await browser.value.hasPrefix("HTTP/1.1 200 OK\r\n"))
+        #expect(await Task.detached { request(port: port, "GET / HTTP/1.1\r\n\r\n") }.value.isEmpty)
+    }
+
+    /// The socket is closed when the wait ends at the timeout, too.
+    @Test func closesAfterTimeout() async throws {
+        let listener = try LoopbackRedirectListener()
+        let port = try #require(listener.redirectURI.port)
+        // The listener can't be used up inside #expect's closure, which only borrows what it captures.
+        do {
+            let redirect = try await listener.waitForRedirect(respondingWith: "ok", timeout: .milliseconds(100))
+            Issue.record("The wait returned \(redirect)")
+        }
+        catch {
+            #expect(error as? LoopbackRedirectError == .timedOut)
+        }
+        #expect(await Task.detached { request(port: port, "GET / HTTP/1.1\r\n\r\n") }.value.isEmpty)
+    }
+
+    /// A listener that is never waited for closes its socket at the end of its scope.
+    @Test func closesAtEndOfScope() async throws {
+        let port: Int
+        do {
+            let listener = try LoopbackRedirectListener()
+            port = try #require(listener.redirectURI.port)
+        }
+        #expect(await Task.detached { request(port: port, "GET / HTTP/1.1\r\n\r\n") }.value.isEmpty)
     }
 
     /// The request line gives the method and the target, and nothing for what isn't one.
