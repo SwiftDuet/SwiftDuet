@@ -42,15 +42,16 @@ struct WatcherTests {
         var calls = 0
         var watcher: SourceWatcher?
 
-        /// Creates a sandbox with a Swift file, and a watcher of its `Sources` that uses `method`.
-        init(method: SourceWatcher.Method) throws {
+        /// Creates a sandbox with a Swift file, and a watcher of its `Sources` that uses `method` and waits
+        /// `settleDelay` seconds for changes to settle.
+        init(method: SourceWatcher.Method, settleDelay: TimeInterval = 0.1) throws {
             sandbox = try Sandbox()
             try sandbox.write("Sources/Main.swift", "struct Main {}")
             try sandbox.write("Elsewhere/Far.swift", "struct Far {}")
             watcher = SourceWatcher(
                 inputs: ["Sources"],
                 currentDirectory: sandbox.root,
-                settleDelay: 0.1,
+                settleDelay: settleDelay,
                 method: method
             ) { [unowned self] in
                 calls += 1
@@ -114,13 +115,14 @@ struct WatcherTests {
     }
 
     @Test func stoppingDropsWaitingChanges() async throws {
-        let probe = try Probe(method: .automatic)
+        // A second to settle, so that a slow machine still stops the watcher before the change settles.
+        let probe = try Probe(method: .automatic, settleDelay: 1)
         try await probe.settle()
         try probe.sandbox.write("Sources/Main.swift", "struct Main { var a = 0 }")
-        try await Task.sleep(for: .milliseconds(60))
+        try await Task.sleep(for: .milliseconds(100))
         probe.watcher?.stop()
         try probe.sandbox.write("Sources/Main.swift", "struct Main { var b = 0 }")
-        try await Task.sleep(for: .milliseconds(600))
+        try await Task.sleep(for: .milliseconds(1500))
         #expect(probe.calls == 0)
     }
 

@@ -173,8 +173,12 @@ package final class SourceWatcher {
         #endif
     }
 
-    /// Schedules `onChange` if any of `events` matters.
+    /// Schedules `onChange` if any of `events` matters, unless the watcher has stopped: the events that the stream had
+    /// already queued on the main queue can arrive after ``stop()``.
     private func handle(_ events: [FileEvent]) {
+        guard isWatching else {
+            return
+        }
         let files = Set(collection.explicitFiles)
         guard events.contains(where: { Self.isRelevant($0, directories: collection.directories, files: files) }) else {
             return
