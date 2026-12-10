@@ -47,7 +47,7 @@ Distributables/
 
 On macOS, the dynamic libraries are those the executable loads through `@rpath`, and those they load in turn, that are among the build's products: the products of type `.dynamic` of the packages it depends on, as dynamic libraries or frameworks. SwiftPM links a target statically when it's in the same package as the executable, even when a dynamic library product holds it, so a library that must stay dynamic goes in a package of its own. sdbundler links the executable with the run-path search path `@executable_path/../Frameworks`, so that it finds them in the bundle; Swift's own libraries come with macOS.
 
-The resource bundles go in as the build made them, without the `.gitignore` files that SwiftPM's `.copy` brings with a directory of resources, such as the one that keeps a directory of compiled pages empty in git.
+The resource bundles go in as the build made them, without those of targets that no longer declare resources, which SwiftPM leaves in the build's directory and sdbundler removes before each build, and without the `.gitignore` files that SwiftPM's `.copy` brings with a directory of resources, such as the one that keeps a directory of compiled pages empty in git.
 
 It builds the product itself, with `swift build`, and uses only the system's tools, such as `sips` and `codesign` on macOS, the Windows SDK's `rc` on Windows, or `ldd` and ImageMagick's `magick` on Linux. Before building, it checks that every tool the profile needs is there, and stops with a message that says which are missing and how to get them.
 
