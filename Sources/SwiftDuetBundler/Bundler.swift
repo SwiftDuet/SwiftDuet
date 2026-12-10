@@ -27,8 +27,29 @@ struct AssemblyContext {
     let toolbox: Toolbox
     /// A directory for intermediate files, removed afterwards.
     let temporaryDirectory: String
+    /// The options that every `swift package` command needs where sdbundler runs: `--disable-sandbox` in the command
+    /// plugin's sandbox, or none.
+    let sandboxArguments: [String]
     /// Where messages go.
     let report: (BundlerMessage) -> Void
+
+    /// The oldest macOS that the manifest of the SwiftDuet the package depends on declares, such as `13.0`.
+    ///
+    /// The manifest is read in SwiftDuet's checkout, with a scratch directory in ``temporaryDirectory``.
+    ///
+    /// - Returns: The version, or `nil` if the package doesn't depend on SwiftDuet or its manifest declares none.
+    /// - Throws: ``BundlerError`` if the manifest can't be read.
+    func swiftDuetMinimumMacOSVersion() throws(BundlerError) -> String? {
+        guard let swiftDuet = package.swiftDuet else {
+            return nil
+        }
+        return try PackageGraph.declaredMinimumMacOSVersion(
+            ofPackageAt: swiftDuet.path,
+            swift: toolbox.path(of: .swift),
+            extraArguments: ["--scratch-path", temporaryDirectory.appendingPathComponent("SwiftDuetManifest")]
+                + sandboxArguments
+        )
+    }
 }
 
 // MARK: - Bundler
@@ -113,7 +134,12 @@ public struct Bundler {
 
     /// The options of every SwiftPM command: sdbundler's scratch directory, and no sandbox inside the plugin's.
     private var swiftPMArguments: [String] {
-        ["--scratch-path", scratchDirectory] + (options.runsInPlugin ? ["--disable-sandbox"] : [])
+        ["--scratch-path", scratchDirectory] + sandboxArguments
+    }
+
+    /// The options of every SwiftPM command that the command plugin's sandbox needs: `--disable-sandbox` in it.
+    private var sandboxArguments: [String] {
+        options.runsInPlugin ? ["--disable-sandbox"] : []
     }
 
     /// Gives a new scratch directory the dependencies that `.build` already has, so that SwiftPM doesn't fetch them
@@ -258,6 +284,7 @@ public struct Bundler {
                 version: version,
                 toolbox: toolbox,
                 temporaryDirectory: temporaryDirectory,
+                sandboxArguments: sandboxArguments,
                 report: report
             ),
             at: destination

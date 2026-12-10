@@ -116,7 +116,11 @@ struct MacOSAppBundle: DistributableFormat {
 
         try context.copyResourceBundles(to: resources)
 
-        let minimumSystemVersion = options.minimumSystemVersion ?? context.package.minimumMacOSVersion ?? "14.0"
+        let minimumSystemVersion = try Self.minimumSystemVersion(
+            profile: options.minimumSystemVersion,
+            package: context.package.minimumMacOSVersion,
+            swiftDuet: context.swiftDuetMinimumMacOSVersion
+        )
         let iconKeys = try makeIcon(in: resources, minimumSystemVersion: minimumSystemVersion, context: context)
 
         if profile.includesLicences {
@@ -142,6 +146,33 @@ struct MacOSAppBundle: DistributableFormat {
     }
 
     // MARK: Info.plist
+
+    /// The oldest macOS the application runs on, its `LSMinimumSystemVersion`: the profile's `MinimumSystemVersion`,
+    /// else the macOS platform of the package's manifest, else that of the SwiftDuet it depends on.
+    ///
+    /// - Parameters:
+    ///   - profile: The profile's `MinimumSystemVersion`, or `nil`.
+    ///   - package: The macOS platform that the package's manifest declares, or `nil`.
+    ///   - swiftDuet: Reads the macOS platform of SwiftDuet's manifest, or `nil` if the package doesn't depend on
+    /// SwiftDuet or its manifest declares none; called only when the other two are `nil`.
+    /// - Returns: The version, such as `13.0`.
+    /// - Throws: ``BundlerError`` if none of them gives one, or SwiftDuet's manifest can't be read.
+    static func minimumSystemVersion(
+        profile: String?,
+        package: String?,
+        swiftDuet: () throws(BundlerError) -> String?
+    ) throws(BundlerError) -> String {
+        if let version = profile ?? package {
+            return version
+        }
+        if let version = try swiftDuet() {
+            return version
+        }
+        throw BundlerError(
+            "Package.swift declares no macOS platform, and the package doesn't depend on a SwiftDuet whose manifest "
+                + "does: declare one in its platforms, or give the profile MinimumSystemVersion"
+        )
+    }
 
     /// The `Info.plist` of the bundle: the keys sdbundler writes, those of the icon, and the profile's `InfoPlist` over
     /// them.

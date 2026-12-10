@@ -23,8 +23,9 @@ OUTPUT = ROOT / "Sources/SwiftDuet/Bridge/BeScript.swift"
 
 # The version of esbuild, fixed so that the same be.js always makes the same BeScript.swift.
 ESBUILD = "0.28.2"
-# The syntax that the webviews all understand: Safari 17 (macOS 14), WebKitGTK 2.40 and WebView2's Chromium.
-TARGET = "es2022"
+# The syntax that the webviews all understand: Safari 16.1 (macOS 13), WebKitGTK 2.40 and WebView2's Chromium.
+# ES2022 but for its class static blocks, which Safari has since 16.4.
+TARGET = "es2022,safari16.1"
 
 TEMPLATE = '''\
 /// `be.js`: the JavaScript runtime injected at the start of every page, in the main frame only.
