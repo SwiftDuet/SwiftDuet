@@ -87,7 +87,7 @@ final class NativePrintDialog: PlatformPrintDialog {
             end(with: .cancelled)
             return
         }
-        let layerDialog = WLPrintDialogCreate(requested.orientation)
+        let layerDialog = WLPrintDialogCreate(requested.orientation.layerValue)
         self.layerDialog = layerDialog
         let answer = Completion<Result<PrintSettings?, WindowsError>> { [weak self] result in
             guard let self else {
@@ -191,6 +191,33 @@ private func finishPrintDialog(
 /// How a page is printed, as the layer takes it: what the user chose in a print dialog, and what the application asks.
 /// Its texts are Swift's, so that it can go from the windows' thread to the main actor.
 struct PrintSettings: Sendable, Equatable {
+    /// The orientation of the paper.
+    enum Orientation: Sendable, Equatable {
+        /// The printer's own.
+        case `default`
+        case portrait
+        case landscape
+    }
+
+    /// Whether both sides of the paper are printed.
+    enum Duplex: Sendable, Equatable {
+        /// The printer's own.
+        case `default`
+        case oneSided
+        /// Both sides, turned on the long edge.
+        case longEdge
+        /// Both sides, turned on the short edge.
+        case shortEdge
+    }
+
+    /// Whether the printer prints colours.
+    enum Color: Sendable, Equatable {
+        /// The printer's own.
+        case `default`
+        case color
+        case grayscale
+    }
+
     /// The printer's name, or `nil` for the default printer.
     var printerName: String?
     /// The pages, such as `1-3,5`, or `nil` for all of them.
@@ -200,11 +227,11 @@ struct PrintSettings: Sendable, Equatable {
     /// Whether the copies are collated, each one whole before the next.
     var collates = true
     /// The orientation of the paper.
-    var orientation = WLPrintOrientation.default
+    var orientation = Orientation.default
     /// Whether both sides of the paper are printed.
-    var duplex = WLPrintDuplex.default
+    var duplex = Duplex.default
     /// Whether the printer prints colours.
-    var color = WLPrintColor.default
+    var color = Color.default
     /// The width and height of the paper, in inches, in portrait; zero for the printer's own.
     var paperWidth = 0.0
     var paperHeight = 0.0
@@ -225,9 +252,9 @@ struct PrintSettings: Sendable, Equatable {
         pageRanges = String(utf16: settings.pageRanges)
         copies = settings.copies
         collates = settings.collates
-        orientation = settings.orientation
-        duplex = settings.duplex
-        color = settings.color
+        orientation = Orientation(settings.orientation)
+        duplex = Duplex(settings.duplex)
+        color = Color(settings.color)
         paperWidth = settings.paperWidth
         paperHeight = settings.paperHeight
         scaleFactor = settings.scaleFactor
@@ -243,9 +270,9 @@ struct PrintSettings: Sendable, Equatable {
             pageRanges: memory.text(pageRanges),
             copies: copies,
             collates: collates,
-            orientation: orientation,
-            duplex: duplex,
-            color: color,
+            orientation: orientation.layerValue,
+            duplex: duplex.layerValue,
+            color: color.layerValue,
             paperWidth: paperWidth,
             paperHeight: paperHeight,
             scaleFactor: scaleFactor,
@@ -254,6 +281,70 @@ struct PrintSettings: Sendable, Equatable {
         )
         return withExtendedLifetime(memory) {
             body(&settings)
+        }
+    }
+}
+
+// MARK: - PrintSettings + The layer's enumerations
+
+extension PrintSettings.Orientation {
+    /// Creates an orientation from the layer's.
+    init(_ orientation: WLPrintOrientation) {
+        self = switch orientation {
+        case .default: .default
+        case .portrait: .portrait
+        case .landscape: .landscape
+        }
+    }
+
+    /// The layer's form of the orientation.
+    var layerValue: WLPrintOrientation {
+        switch self {
+        case .default: .default
+        case .portrait: .portrait
+        case .landscape: .landscape
+        }
+    }
+}
+
+extension PrintSettings.Duplex {
+    /// Creates a duplex from the layer's.
+    init(_ duplex: WLPrintDuplex) {
+        self = switch duplex {
+        case .default: .default
+        case .oneSided: .oneSided
+        case .longEdge: .longEdge
+        case .shortEdge: .shortEdge
+        }
+    }
+
+    /// The layer's form of the duplex.
+    var layerValue: WLPrintDuplex {
+        switch self {
+        case .default: .default
+        case .oneSided: .oneSided
+        case .longEdge: .longEdge
+        case .shortEdge: .shortEdge
+        }
+    }
+}
+
+extension PrintSettings.Color {
+    /// Creates a colour from the layer's.
+    init(_ color: WLPrintColor) {
+        self = switch color {
+        case .default: .default
+        case .color: .color
+        case .grayscale: .grayscale
+        }
+    }
+
+    /// The layer's form of the colour.
+    var layerValue: WLPrintColor {
+        switch self {
+        case .default: .default
+        case .color: .color
+        case .grayscale: .grayscale
         }
     }
 }
