@@ -223,6 +223,16 @@ void WLWindowActivate(WLWindow *window);
 /// Hides a window.
 void WLWindowHide(WLWindow *window);
 
+/// Minimises a window, if it's shown and has a button to minimise it.
+void WLWindowMinimize(WLWindow *window);
+
+/// Maximises a window, if it's shown and has a button to maximise it. A minimised window comes back maximised.
+void WLWindowMaximize(WLWindow *window);
+
+/// Brings back a minimised window as it was before, maximised or not, or gives a maximised window its earlier size and
+/// place. A window that is shown and neither stays as it is.
+void WLWindowRestore(WLWindow *window);
+
 /// How insistently a window asks for the user's attention.
 typedef enum WL_CLOSED {
     /// It stops asking.

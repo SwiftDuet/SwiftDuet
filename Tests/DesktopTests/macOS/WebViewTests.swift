@@ -1121,6 +1121,62 @@ struct WebViewTests {
         #expect(!window.isVisible)
     }
 
+    @Test func minimisingMaximisingOrRestoringADetachedWindowIsAProgrammingError() {
+        let window = DisplayStateWindow()
+        let messages = recording {
+            window.minimize()
+            window.maximize()
+            window.restore()
+        }
+
+        #expect(messages.count == 3)
+        #expect(!window.isMinimized)
+        #expect(!window.isMaximized)
+    }
+
+    @Test func aHiddenWindowIsNeitherMinimisedNorMaximised() throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = DisplayStateWindow()
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        let native = try #require(window.native)
+        let frame = native.window.frame
+
+        // Nothing reaches AppKit, which would show the window.
+        let messages = recording {
+            window.minimize()
+            window.maximize()
+            window.restore()
+        }
+        #expect(messages.isEmpty)
+        #expect(!native.window.isMiniaturized)
+        #expect(!native.window.isVisible)
+        #expect(native.window.frame == frame)
+        #expect(window.events.isEmpty)
+    }
+
+    @Test func theDisplayStateIsWhatTheWindowWasLastTold() throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = DisplayStateWindow()
+        Desktop.shared.attach(window)
+        let native = try #require(window.native)
+
+        native.windowDidMiniaturize(Notification(name: NSWindow.didMiniaturizeNotification))
+        #expect(window.isMinimized)
+        #expect(!window.isMaximized)
+        #expect(window.events == ["minimize"])
+
+        // The window is small, so it comes back restored.
+        native.windowDidDeminiaturize(Notification(name: NSWindow.didDeminiaturizeNotification))
+        #expect(!window.isMinimized)
+        #expect(!window.isMaximized)
+        #expect(window.events == ["minimize", "restore"])
+
+        native.windowDidMiniaturize(Notification(name: NSWindow.didMiniaturizeNotification))
+        window.close()
+        #expect(!window.isMinimized)
+    }
+
     @Test func visualEffectsAreBehindThePage() throws {
         Desktop.shared.terminatesAfterLastWindowClosed = false
         let window = LoggingWindow("window", log: CloseLog(), configuration: .normal.appKit {
@@ -1368,6 +1424,34 @@ final class MouseWindow: Window {
 
     override func mouseDidLeave() {
         events.append("leave")
+    }
+}
+
+/// A window that stays hidden and records when it's minimised, maximised and restored.
+final class DisplayStateWindow: Window {
+    private(set) var events: [String] = []
+
+    override var page: any Page {
+        LiteralPage(html: "")
+    }
+
+    init() {
+        super.init(size: Size(width: 200, height: 100))
+    }
+
+    override func didLoad() {
+    }
+
+    override func didMinimize() {
+        events.append("minimize")
+    }
+
+    override func didMaximize() {
+        events.append("maximize")
+    }
+
+    override func didRestore() {
+        events.append("restore")
     }
 }
 

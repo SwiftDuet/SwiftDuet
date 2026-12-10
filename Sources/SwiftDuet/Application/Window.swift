@@ -181,6 +181,26 @@ open class Window {
         native?.isShown ?? false
     }
 
+    /// A Boolean value that indicates whether the window is minimised.
+    ///
+    /// The property changes when the window is told, just before ``didMinimize()``, ``didMaximize()`` or
+    /// ``didRestore()`` is called. So it doesn't change as soon as ``minimize()`` returns: the system minimises the
+    /// window a moment later, after its animation. A window that isn't attached isn't minimised.
+    public var isMinimized: Bool {
+        displayState == .minimized
+    }
+
+    /// A Boolean value that indicates whether the window is maximised.
+    ///
+    /// A minimised window isn't maximised, even if it comes back maximised. On macOS, a window counts as maximised when
+    /// it's in full screen, or when its area is greater than 90% of the available area of its screen; see
+    /// ``didMaximize()``. As ``isMinimized``, the property changes when the window is told, just before
+    /// ``didMaximize()`` or ``didRestore()`` is called, a moment after ``maximize()`` returns. A window that isn't
+    /// attached isn't maximised.
+    public var isMaximized: Bool {
+        displayState == .maximized
+    }
+
     /// The size to use while the window is detached.
     private var storedSize: Size
     /// Where the window goes when it's attached. After it's attached, the point where it was, or the centre.
@@ -204,6 +224,8 @@ open class Window {
     private var reloadsWhenShown = false
     /// When the page was loaded again after its process ended, while the window is attached.
     private var contentProcessRestarts = ContentProcessRestarts()
+    /// Whether the window is minimised, maximised or neither, as the native window last reported, while it's attached.
+    private var displayState = WindowDisplayState.normal
     /// Shows the window's file, print and modal dialogs, one at a time.
     let dialogs = DialogPresenter()
     /// The identifiers of the items of the window's menu bar, while it's attached.
@@ -367,6 +389,91 @@ open class Window {
     public func hide() {
         native?.cancelAttentionRequest()
         native?.hide()
+    }
+
+    /// Minimises the window, as its minimise button does.
+    ///
+    /// Use it, with ``maximize()`` and ``restore()``, when the page draws the window's buttons itself, as a window
+    /// without a frame must:
+    ///
+    /// ```swift
+    /// @Invocable func minimizeWindow() {
+    ///     minimize()
+    /// }
+    ///
+    /// @Invocable func zoomWindow() {
+    ///     if isMaximized {
+    ///         restore()
+    ///     }
+    ///     else {
+    ///         maximize()
+    ///     }
+    /// }
+    /// ```
+    ///
+    /// The window goes to the Dock on macOS, to the taskbar on Windows, and to wherever the desktop keeps minimised
+    /// windows on Linux, where the desktop may refuse. When it's minimised, ``isMinimized`` becomes `true` and
+    /// ``didMinimize()`` is called, a moment after this method returns.
+    ///
+    /// Nothing happens if the window is already minimised, if it's hidden, if it's a ``StatusItem``'s, or if its
+    /// configuration takes away the button to minimise it, with ``WindowConfiguration/minimizable(_:)``; a window
+    /// without a frame keeps it. The window must be attached.
+    public func minimize() {
+        guard let native else {
+            programmingError("\(type(of: self)).minimize() was called on a window that is not attached")
+            return
+        }
+        guard native.isShown, statusItem == nil else {
+            return
+        }
+        native.minimize()
+    }
+
+    /// Maximises the window, so that it fills the screen's area that the menu bar, the Dock, the taskbar or the panels
+    /// leave, as far as its largest size allows.
+    ///
+    /// A minimised window comes back maximised. When the window is maximised, ``isMaximized`` becomes `true` and
+    /// ``didMaximize()`` is called, a moment after this method returns. ``restore()`` gives it back its earlier size
+    /// and place.
+    ///
+    /// On macOS, the window is zoomed, as double-clicking its title bar does, and not put in full screen. It counts as
+    /// maximised only if it then covers more than 90% of its screen's available area, which a window with a smaller
+    /// largest size doesn't. On Linux, the desktop may refuse.
+    ///
+    /// Nothing happens if the window is already maximised, if it's hidden, if it's a ``StatusItem``'s, or if the user
+    /// can't resize it, because of ``WindowConfiguration/resizable(_:)``. The window must be attached.
+    public func maximize() {
+        guard let native else {
+            programmingError("\(type(of: self)).maximize() was called on a window that is not attached")
+            return
+        }
+        guard native.isShown, statusItem == nil else {
+            return
+        }
+        native.maximize()
+    }
+
+    /// Brings back a minimised window, or gives a maximised window back its earlier size and place.
+    ///
+    /// A minimised window comes back as it was before, maximised or not; the system may also make it the active window.
+    /// A maximised window, or one in full screen, gets back the size and place it had before. Either way, when it's
+    /// done, ``isMinimized`` or ``isMaximized`` becomes `false` and ``didRestore()`` is called, or
+    /// ``didMaximize()`` for a window that comes back maximised, a moment after this method returns.
+    ///
+    /// On macOS, a window that counts as maximised because the user made it as large as the screen, without zooming it,
+    /// has no earlier frame to go back to, and stays as it is. On Linux, the desktop may refuse.
+    ///
+    /// Nothing happens if the window is neither minimised nor maximised, if it's hidden, or if it's a ``StatusItem``'s.
+    /// The window must be attached.
+    public func restore() {
+        guard let native else {
+            programmingError("\(type(of: self)).restore() was called on a window that is not attached")
+            return
+        }
+        guard native.isShown, statusItem == nil else {
+            return
+        }
+        native.restore()
     }
 
     /// Closes the window without asking ``shouldClose()``.
@@ -680,7 +787,7 @@ open class Window {
 
     /// Tells the window that it was minimised.
     ///
-    /// The default implementation does nothing.
+    /// ``isMinimized`` is already `true`. The default implementation does nothing.
     open func didMinimize() {
     }
 
@@ -688,14 +795,14 @@ open class Window {
     ///
     /// On macOS, a window counts as maximised when it's in full screen, or when its area is greater than 90% of the
     /// available area of its screen, excluding the menu bar and the Dock. The rule is evaluated when a resize ends and
-    /// when the window moves to another screen, and this method is called only when the state changes. The default
-    /// implementation does nothing.
+    /// when the window moves to another screen, and this method is called only when the state changes. ``isMaximized``
+    /// is already `true`. The default implementation does nothing.
     open func didMaximize() {
     }
 
     /// Tells the window that it's no longer minimised or maximised.
     ///
-    /// The default implementation does nothing.
+    /// ``isMinimized`` and ``isMaximized`` are already `false`. The default implementation does nothing.
     open func didRestore() {
     }
 
@@ -959,7 +1066,22 @@ open class Window {
         location = nil
         reloadsWhenShown = false
         contentProcessRestarts = ContentProcessRestarts()
+        displayState = .normal
         menuIdentities.reset()
+    }
+
+    /// The native window reported that the window was minimised, maximised or restored: notes it, then calls
+    /// ``didMinimize()``, ``didMaximize()`` or ``didRestore()``.
+    func displayStateDidChange(to state: WindowDisplayState) {
+        guard native != nil else {
+            return
+        }
+        displayState = state
+        switch state {
+        case .minimized: didMinimize()
+        case .maximized: didMaximize()
+        case .normal: didRestore()
+        }
     }
 
     /// The webview shows a page at another address, or none: calls ``didChangeLocation(to:)`` if it changed.

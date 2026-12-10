@@ -11,13 +11,6 @@ import AppKit
 /// the content size is the popover's.
 @MainActor
 final class NativeWindow: NSObject {
-    /// Whether the window is minimised, maximised or neither, to report only changes.
-    private enum DisplayState {
-        case normal
-        case minimized
-        case maximized
-    }
-
     /// The window this native window belongs to.
     private weak var owner: Window?
     /// AppKit's window: a ``ContentWindow`` or a ``ContentPanel``.
@@ -25,7 +18,7 @@ final class NativeWindow: NSObject {
     /// The webview that shows the page.
     let webView: AppleWebView
     /// The last display state reported to the owner.
-    private var displayState = DisplayState.normal
+    private var displayState = WindowDisplayState.normal
     /// The last size reported to the owner.
     private var reportedSize: Size
     /// The last position reported to the owner.
@@ -351,6 +344,45 @@ final class NativeWindow: NSObject {
         window.orderOut(nil)
     }
 
+    /// Minimises the window into the Dock, if it can be minimised. A status item's window can't.
+    func minimize() {
+        guard popover == nil, window.styleMask.contains(.miniaturizable), !window.isMiniaturized else {
+            return
+        }
+        window.miniaturize(nil)
+    }
+
+    /// Zooms the window to fill its screen, as far as its largest size allows, bringing it back from the Dock first if
+    /// it's minimised, unless the user can't resize it. A window that already counts as maximised stays as it is.
+    func maximize() {
+        guard popover == nil, window.styleMask.contains(.resizable) else {
+            return
+        }
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
+        }
+        if !isMaximized, !window.isZoomed {
+            window.zoom(nil)
+        }
+    }
+
+    /// Brings the window back from the Dock as it was, or takes it out of full screen, or zooms a maximised window back
+    /// to its earlier frame.
+    func restore() {
+        guard popover == nil else {
+            return
+        }
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
+        }
+        else if window.styleMask.contains(.fullScreen) {
+            window.toggleFullScreen(nil)
+        }
+        else if isMaximized, window.isZoomed {
+            window.zoom(nil)
+        }
+    }
+
     /// Makes the application's icon in the Dock bounce, once or until the application is activated, replacing the
     /// window's last request. AppKit does nothing while the application is active.
     func requestAttention(_ request: AttentionRequest) {
@@ -510,11 +542,11 @@ final class NativeWindow: NSObject {
         let maximized = isMaximized
         if maximized, displayState == .normal {
             displayState = .maximized
-            owner?.didMaximize()
+            owner?.displayStateDidChange(to: .maximized)
         }
         else if !maximized, displayState == .maximized {
             displayState = .normal
-            owner?.didRestore()
+            owner?.displayStateDidChange(to: .normal)
         }
     }
 }
@@ -584,19 +616,13 @@ extension NativeWindow: NSWindowDelegate {
     /// Reports that the window was minimised.
     func windowDidMiniaturize(_ notification: Notification) {
         displayState = .minimized
-        owner?.didMinimize()
+        owner?.displayStateDidChange(to: .minimized)
     }
 
     /// Reports that the window is back, maximised or restored.
     func windowDidDeminiaturize(_ notification: Notification) {
-        if isMaximized {
-            displayState = .maximized
-            owner?.didMaximize()
-        }
-        else {
-            displayState = .normal
-            owner?.didRestore()
-        }
+        displayState = isMaximized ? .maximized : .normal
+        owner?.displayStateDidChange(to: displayState)
     }
 
     /// Reports that the mouse left a window that can no longer be seen: AppKit may not report it.

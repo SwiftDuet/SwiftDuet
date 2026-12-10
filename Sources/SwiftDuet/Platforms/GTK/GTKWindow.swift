@@ -394,13 +394,53 @@ final class GTKWindow: @unchecked Sendable {
             gtk_window_present(window)
             return
         }
-        let isMinimized = gdk_toplevel_get_state(surface).rawValue & GDK_TOPLEVEL_STATE_MINIMIZED.rawValue != 0
         let isOnScreen = gtk_widget_get_visible(widget) != 0 && !isMinimized
         if isActive || (isOnScreen && (Self.isWayland || Self.activeWindow == nil)) {
             return
         }
         gtk_window_unminimize(window)
         gtk_window_present(window)
+    }
+
+    /// Whether the window's surface is minimised.
+    private var isMinimized: Bool {
+        gdk_toplevel_get_state(surface).rawValue & GDK_TOPLEVEL_STATE_MINIMIZED.rawValue != 0
+    }
+
+    /// Minimises the window. The desktop may refuse, and on Wayland GTK doesn't learn that it did.
+    func minimize() {
+        guard !isDestroyed else {
+            return
+        }
+        gtk_window_minimize(window)
+    }
+
+    /// Maximises the window, bringing it back first if it's minimised, unless the user can't resize it.
+    func maximize() {
+        guard !isDestroyed, gtk_window_get_resizable(window) != 0 else {
+            return
+        }
+        if isMinimized {
+            gtk_window_unminimize(window)
+        }
+        gtk_window_maximize(window)
+    }
+
+    /// Brings back a minimised window as it was, or takes a window out of full screen, or gives a maximised window its
+    /// earlier size.
+    func restore() {
+        guard !isDestroyed else {
+            return
+        }
+        if isMinimized {
+            gtk_window_unminimize(window)
+        }
+        else if gtk_window_is_fullscreen(window) != 0 {
+            gtk_window_unfullscreen(window)
+        }
+        else if gtk_window_is_maximized(window) != 0 {
+            gtk_window_unmaximize(window)
+        }
     }
 
     /// Hides the window without destroying it.
@@ -598,7 +638,7 @@ final class GTKWindow: @unchecked Sendable {
         blockColumn(true)
         gtk_window_set_default_widget(window, defaultWidget)
         // Unminimising presents the surface again, which a window on the screen doesn't need.
-        if gdk_toplevel_get_state(surface).rawValue & GDK_TOPLEVEL_STATE_MINIMIZED.rawValue != 0 {
+        if isMinimized {
             gtk_window_unminimize(window)
         }
         if let focus {

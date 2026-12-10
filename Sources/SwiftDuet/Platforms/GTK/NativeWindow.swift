@@ -110,9 +110,9 @@ final class NativeWindow {
         switch event {
         case .closeRequested: owner.requestClose()
         case let .resized(size): owner.didResize(to: size)
-        case .minimized: owner.didMinimize()
-        case .maximized: owner.didMaximize()
-        case .restored: owner.didRestore()
+        case .minimized: owner.displayStateDidChange(to: .minimized)
+        case .maximized: owner.displayStateDidChange(to: .maximized)
+        case .restored: owner.displayStateDidChange(to: .normal)
         case .focused: owner.didGainFocus()
         case .unfocused:
             hideFromStatusItem()
@@ -275,6 +275,31 @@ final class NativeWindow {
         let window = window
         GTKThread.post {
             window.hide()
+        }
+    }
+
+    /// Minimises the window, as the desktop allows.
+    func minimize() {
+        let window = window
+        GTKThread.post {
+            window.minimize()
+        }
+    }
+
+    /// Maximises the window, if the user can resize it, as the desktop allows.
+    func maximize() {
+        let window = window
+        GTKThread.post {
+            window.maximize()
+        }
+    }
+
+    /// Brings the window back from the panel, or gives a maximised or full screen window its earlier size, as the
+    /// desktop allows.
+    func restore() {
+        let window = window
+        GTKThread.post {
+            window.restore()
         }
     }
 
