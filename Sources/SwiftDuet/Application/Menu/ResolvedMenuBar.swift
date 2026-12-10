@@ -10,9 +10,9 @@ typealias MenuItemID = UInt16
 
 /// An item of a menu bar as the platform draws it: only what the platform has, with its identifier and a checked
 /// shortcut.
-struct ResolvedMenuItem: Sendable {
+struct ResolvedMenuItem: Sendable, Equatable {
     /// What the item is.
-    enum Kind: Sendable {
+    enum Kind: Sendable, Equatable {
         /// An item of the application's, which runs its action.
         case action
         /// A standard item, which does what the system does.

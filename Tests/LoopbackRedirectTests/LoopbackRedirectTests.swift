@@ -35,7 +35,7 @@ struct LoopbackRedirectTests {
     @Test func redirect() async throws {
         let listener = try LoopbackRedirectListener()
         let port = try #require(listener.redirectURI.port)
-        let browser = Task.detached { request(port: port, "GET /?code=4%2F0Ab&state=xyz HTTP/1.1\r\nHost: x\r\n\r\n") }
+        let browser = browsing { request(port: port, "GET /?code=4%2F0Ab&state=xyz HTTP/1.1\r\nHost: x\r\n\r\n") }
 
         let redirect = try await listener.waitForRedirect(respondingWith: "<p>Done.</p>", timeout: .seconds(10))
         #expect(redirect.absoluteString == "http://127.0.0.1:\(port)/?code=4%2F0Ab&state=xyz")
@@ -51,7 +51,7 @@ struct LoopbackRedirectTests {
     @Test func otherPath() async throws {
         let listener = try LoopbackRedirectListener(path: "/callback")
         let port = try #require(listener.redirectURI.port)
-        let browser = Task.detached {
+        let browser = browsing {
             let favicon = request(port: port, "GET /favicon.ico HTTP/1.1\r\n\r\n")
             let callback = request(port: port, "GET /callback?code=c HTTP/1.1\r\n\r\n")
             return (favicon, callback)
@@ -68,7 +68,7 @@ struct LoopbackRedirectTests {
     @Test func otherMethod() async throws {
         let listener = try LoopbackRedirectListener()
         let port = try #require(listener.redirectURI.port)
-        let browser = Task.detached {
+        let browser = browsing {
             let post = request(port: port, "POST /?code=p HTTP/1.1\r\nContent-Length: 0\r\n\r\n")
             _ = request(port: port, "GET /?code=g HTTP/1.1\r\n\r\n")
             return post
@@ -104,11 +104,11 @@ struct LoopbackRedirectTests {
     @Test func closesAfterRedirect() async throws {
         let listener = try LoopbackRedirectListener()
         let port = try #require(listener.redirectURI.port)
-        let browser = Task.detached { request(port: port, "GET / HTTP/1.1\r\n\r\n") }
+        let browser = browsing { request(port: port, "GET / HTTP/1.1\r\n\r\n") }
 
         _ = try await listener.waitForRedirect(respondingWith: "ok", timeout: .seconds(10))
         #expect(await browser.value.hasPrefix("HTTP/1.1 200 OK\r\n"))
-        #expect(await Task.detached { request(port: port, "GET / HTTP/1.1\r\n\r\n") }.value.isEmpty)
+        #expect(await browsing { request(port: port, "GET / HTTP/1.1\r\n\r\n") }.value.isEmpty)
     }
 
     /// The socket is closed when the wait ends at the timeout, too.
@@ -123,7 +123,7 @@ struct LoopbackRedirectTests {
         catch {
             #expect(error as? LoopbackRedirectError == .timedOut)
         }
-        #expect(await Task.detached { request(port: port, "GET / HTTP/1.1\r\n\r\n") }.value.isEmpty)
+        #expect(await browsing { request(port: port, "GET / HTTP/1.1\r\n\r\n") }.value.isEmpty)
     }
 
     /// A listener that is never waited for closes its socket at the end of its scope.
@@ -133,7 +133,7 @@ struct LoopbackRedirectTests {
             let listener = try LoopbackRedirectListener()
             port = try #require(listener.redirectURI.port)
         }
-        #expect(await Task.detached { request(port: port, "GET / HTTP/1.1\r\n\r\n") }.value.isEmpty)
+        #expect(await browsing { request(port: port, "GET / HTTP/1.1\r\n\r\n") }.value.isEmpty)
     }
 
     /// The request line gives the method and the target, and nothing for what isn't one.
@@ -148,6 +148,20 @@ struct LoopbackRedirectTests {
 }
 
 // MARK: - A browser
+
+/// Runs a blocking function, such as ``request(port:_:)``, on a thread of its own, and gives a task that finishes with
+/// its result.
+///
+/// The tests run in parallel, and a blocking call in a task would take one of the few threads of Swift's concurrency
+/// pool, which has as many as the computer has cores. With enough of them blocked, the listener's wait, which would
+/// end their connections, would have no thread to run on, and every test would wait for another.
+private func browsing<Result: Sendable>(_ body: @escaping @Sendable () -> Result) -> Task<Result, Never> {
+    Task {
+        await withCheckedContinuation { continuation in
+            Thread.detachNewThread { continuation.resume(returning: body()) }
+        }
+    }
+}
 
 /// Sends a request to 127.0.0.1 at a port, as a browser would, and returns the whole response, read until the server
 /// closes the connection. It blocks, so tests call it in a detached task.

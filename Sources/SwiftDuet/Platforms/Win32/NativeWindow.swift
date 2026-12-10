@@ -1,12 +1,13 @@
 import Foundation
-import WindowsLayerBindings
+import WindowsLayer
 
 // MARK: - NativeWindow
 
-/// The Win32 window of an attached ``Window``, which shows its ``WebView2``.
+/// The layer's window of an attached ``Window``, which shows its ``WebView2``.
 ///
 /// It turns the window's events, which arrive a moment after they happen, into the owner's, and passes page operations
-/// to the webview.
+/// to the webview. Sizes and positions are in points, and positions are measured from the top-left corner of the main
+/// screen.
 ///
 /// A ``StatusItem``'s window is shown without a frame beside the item's icon instead, as the notification area's own
 /// windows are: above the other windows, without a button in the taskbar, and hidden when it loses the focus. Its
@@ -15,8 +16,8 @@ import WindowsLayerBindings
 final class NativeWindow {
     /// The window this native window belongs to.
     private weak var owner: Window?
-    /// Win32's window.
-    let window: Win32Window
+    /// The layer's window, or `nil` once it's destroyed.
+    private(set) var layerWindow: OpaquePointer?
     /// The webview that shows the page.
     let webView: WebView2
     /// Whether the window was shown and not hidden since.
@@ -26,7 +27,7 @@ final class NativeWindow {
     /// The menu bar that the window shows: its own, the application's, or none.
     private var shownMenuBar: ResolvedMenuBar?
     /// The menus last given to the layer's window, so that a menu bar that didn't change isn't made again.
-    private var shownMenus: [Win32Window.MenuItem] = []
+    private var shownMenus: [ResolvedMenuItem] = []
     /// Whether the window can be closed, without which Close is disabled.
     private let canClose: Bool
 
@@ -52,91 +53,165 @@ final class NativeWindow {
                 )
             }
         #endif
+        let settings = configuration.win32
         ownMenuBar = menuBar
-        canClose = configuration.win32.isCloseEnabled
-        if configuration.win32.isOwnedByActiveWindow, configuration.win32.owner != nil {
+        canClose = settings.isCloseEnabled
+        if settings.isOwnedByActiveWindow, settings.owner != nil {
             programmingError(
                 "\(type(of: owner)) has both an owner and isOwnedByActiveWindow in its configuration's win32 settings; "
                     + "it keeps the owner"
             )
         }
-        var options = owner.statusItem == nil ? Self.options(of: configuration.win32) : Self.statusItemWindowOptions
-        options.title = owner.title
-        options.contentSize = CGSize(size)
-        do {
-            window = try Win32Window(options) { [weak owner] event in
-                Self.pass(event, to: owner)
+        let context = WindowContext()
+        let memory = LayerMemory()
+        var options = Self.layerOptions(title: memory.text(owner.title))
+        options.contentSize = WLSize(size)
+        if owner.statusItem == nil {
+            options.minimumContentSize = WLSize(settings.minimumClientSize)
+            options.maximumContentSize = WLSize(settings.maximumClientSize)
+            options.owner = settings.owner?.native?.layerWindow
+            options.followsActiveWindow = settings.isOwnedByActiveWindow && settings.owner == nil
+            options.hasFrame = settings.style.contains(.caption)
+            options.canResize = settings.style.contains(.thickFrame)
+            options.canMinimize = settings.style.contains(.minimizeBox)
+            options.canMaximize = settings.style.contains(.maximizeBox)
+            options.canClose = settings.isCloseEnabled
+            options.isToolWindow = settings.extendedStyle.contains(.toolWindow)
+            options.isTopmost = settings.extendedStyle.contains(.topmost)
+            options.isOpaque = settings.isOpaque
+            options.iconPath = memory.text(settings.icon?.windowsPath)
+            if let png = settings.pngIcon {
+                options.iconPNG = memory.bytes(png)
+                options.iconPNGLength = png.count
             }
+        }
+        else {
+            // As the windows that the notification area's icons show.
+            options.hasFrame = false
+            options.canResize = false
+            options.canMinimize = false
+            options.canMaximize = false
+            options.isToolWindow = true
+            options.isTopmost = true
+        }
+        let window: OpaquePointer
+        do {
+            // The texts and the image must live until the window is created, which the call waits for.
+            defer { withExtendedLifetime(memory) {
+            } }
+            window = try Self.createLayerWindow(&options, context: context)
         }
         catch {
             preconditionFailure("SwiftDuet: could not create a window: \(error)")
         }
-        webView = WebView2(
-            owner: owner,
-            window: window,
-            drawsBackground: configuration.win32.webViewDrawsBackground
-        )
+        layerWindow = window
+        webView = WebView2(owner: owner, window: window, drawsBackground: settings.webViewDrawsBackground)
+        context.window = self
         if owner.statusItem == nil {
             // Before the window is placed, because the menu bar makes its frame taller.
             Desktop.shared.platform.windowWillAttach(owner)
             showMenuBar()
             setPosition(place(self))
         }
-        window.startReporting()
+        WLWindowStartReporting(window)
         webView.openExternally = { url in
-            SystemShell.open(url)
+            Desktop.shared.platform.openExternally(url)
         }
     }
 
-    /// What a window with `settings` is like.
-    private static func options(of settings: Win32WindowConfiguration) -> Win32Window.Options {
-        var options = Win32Window.Options()
-        options.minimumContentSize = settings.minimumClientSize.map { CGSize($0) }
-        options.maximumContentSize = settings.maximumClientSize.map { CGSize($0) }
-        options.owner = settings.owner?.native?.window
-        options.followsActiveWindow = settings.isOwnedByActiveWindow && settings.owner == nil
-        options.hasFrame = settings.style.contains(.caption)
-        options.canResize = settings.style.contains(.thickFrame)
-        options.canMinimize = settings.style.contains(.minimizeBox)
-        options.canMaximize = settings.style.contains(.maximizeBox)
-        options.canClose = settings.isCloseEnabled
-        options.isToolWindow = settings.extendedStyle.contains(.toolWindow)
-        options.isTopmost = settings.extendedStyle.contains(.topmost)
-        options.isOpaque = settings.isOpaque
-        options.iconPath = settings.icon?.windowsPath
-        options.iconPNG = settings.pngIcon
-        return options
+    isolated deinit {
+        destroyLayerWindow()
     }
 
-    /// What a status item's window is like: without a frame or a button in the taskbar, above the other windows, as the
-    /// windows that the notification area's icons show.
-    private static var statusItemWindowOptions: Win32Window.Options {
-        var options = Win32Window.Options()
-        options.hasFrame = false
-        options.canResize = false
-        options.canMinimize = false
-        options.canMaximize = false
-        options.isToolWindow = true
-        options.isTopmost = true
-        return options
+    // MARK: The layer's windows
+
+    /// What an ordinary window is like, with a title and an 800 × 600 content area.
+    ///
+    /// - Parameter title: The title, which must live until the window is created.
+    static func layerOptions(title: UnsafePointer<UInt16>) -> WLWindowOptions {
+        .init(
+            title: title,
+            contentSize: WLSize(width: 800, height: 600),
+            minimumContentSize: WLSize(nil),
+            maximumContentSize: WLSize(nil),
+            owner: nil,
+            followsActiveWindow: false,
+            hasFrame: true,
+            canResize: true,
+            canMinimize: true,
+            canMaximize: true,
+            canClose: true,
+            isToolWindow: false,
+            isTopmost: false,
+            isOpaque: true,
+            iconPath: nil,
+            iconPNG: nil,
+            iconPNGLength: 0
+        )
     }
 
-    /// Passes an event to the window it belongs to.
-    private static func pass(_ event: Win32Window.Event, to owner: Window?) {
-        switch event {
+    /// Creates a hidden window of the layer's, whose events go to the native window of `context`, once it has one.
+    ///
+    /// - Throws: The system's error, if the window can't be created.
+    private static func createLayerWindow(
+        _ options: inout WLWindowOptions,
+        context: WindowContext
+    ) throws(WindowsError) -> OpaquePointer {
+        let reference = Unmanaged.passRetained(context)
+        var window: OpaquePointer?
+        let result = WLWindowCreate(&options, receiveWindowEvent, reference.toOpaque(), &window)
+        guard result >= 0, let window else {
+            reference.release()
+            throw WindowsError(result: result)
+        }
+        return window
+    }
+
+    /// Creates a hidden window of the layer's that doesn't belong to a ``Window``, whose events are ignored, such as
+    /// the one in which ``PrintWebView2`` loads a document. It's destroyed with `WLWindowDestroy`.
+    ///
+    /// - Parameter change: Changes what the window is like: an ordinary one, without a title, by default.
+    /// - Throws: The system's error, if the window can't be created.
+    static func createLayerWindow(_ change: (inout WLWindowOptions) -> Void = { _ in }) throws(WindowsError)
+        -> OpaquePointer {
+        let memory = LayerMemory()
+        var options = layerOptions(title: memory.text(""))
+        change(&options)
+        defer { withExtendedLifetime(memory) {
+        } }
+        return try createLayerWindow(&options, context: WindowContext())
+    }
+
+    /// Destroys the layer's window and its webview, if they still exist.
+    private func destroyLayerWindow() {
+        if let layerWindow {
+            self.layerWindow = nil
+            WLWindowDestroy(layerWindow)
+        }
+    }
+
+    /// Where the layer's window is; all zero once it's destroyed.
+    private var geometry: WLWindowGeometry {
+        layerWindow.map(WLWindowGetGeometry) ?? WLWindowGeometry()
+    }
+
+    /// Handles an event of the layer's window.
+    fileprivate func receive(_ event: WLWindowEvent) {
+        switch event.kind {
         case .closeRequested: owner?.requestClose()
-        case let .resized(size): owner?.didResize(to: Size(size))
-        case let .moved(position): owner?.didMove(to: Point(position))
+        case .resized: owner?.didResize(to: Size(event.size))
+        case .moved: owner?.didMove(to: Point(event.position))
         case .minimized: owner?.didMinimize()
         case .maximized: owner?.didMaximize()
         case .restored: owner?.didRestore()
         case .focused: owner?.didGainFocus()
         case .unfocused:
-            owner?.native?.hideFromStatusItem()
+            hideFromStatusItem()
             owner?.didLoseFocus()
         case .mouseEntered: owner?.mouseDidEnter()
         case .mouseLeft: owner?.mouseDidLeave()
-        case let .menuItemChosen(id): owner?.native?.menuItemChosen(id)
+        case .menuItemChosen: menuItemChosen(event.item)
+        case .destroyed: break
         }
     }
 
@@ -153,12 +228,17 @@ final class NativeWindow {
         let platform = Desktop.shared.platform
         let bar = ownMenuBar ?? owner.flatMap { platform.showsMenuBar(in: $0) ? platform.menuBar : nil }
         shownMenuBar = bar
-        let menus = bar?.menus.map { Win32Window.MenuItem($0, canClose: canClose) } ?? []
-        guard menus != shownMenus else {
+        let menus = bar?.menus ?? []
+        guard menus != shownMenus, let layerWindow else {
             return
         }
         shownMenus = menus
-        window.setMenuBar(menus)
+        let memory = LayerMemory()
+        let items = ResolvedMenuItem.layerItems(menus, canClose: canClose, memory: memory)
+        // The layer copies the items and their texts before it returns.
+        withExtendedLifetime(memory) {
+            items.withUnsafeBufferPointer { WLWindowSetMenuBar(layerWindow, $0.baseAddress, $0.count) }
+        }
     }
 
     /// Does what an item of the menu bar shown does. An item that is no longer there does nothing.
@@ -188,7 +268,7 @@ final class NativeWindow {
 
     /// The size of the content area.
     var contentSize: Size {
-        Size(window.geometry.contentSize)
+        Size(geometry.contentSize)
     }
 
     /// The top-left corner of the frame, measured from the top-left corner of the main screen.
@@ -199,28 +279,34 @@ final class NativeWindow {
     /// The window's frame, including its title bar, measured from the top-left corner of the main screen. The frame of
     /// a minimised window is the one it goes back to.
     var frame: Rect {
-        Rect(window.geometry.frame)
+        Rect(geometry.frame)
     }
 
     /// The visible area of the window's screen, without the taskbar, measured from the top-left corner of the main
     /// screen.
     var screenArea: Rect {
-        Rect(window.geometry.screenArea)
+        Rect(geometry.screenArea)
     }
 
     /// Sets the title bar's text.
     func setTitle(_ title: String) {
-        window.setTitle(title)
+        if let layerWindow {
+            title.withUTF16Text { WLWindowSetTitle(layerWindow, $0) }
+        }
     }
 
     /// Resizes the window's content area, keeping its top-left corner in place.
     func setContentSize(_ size: Size) {
-        window.setContentSize(CGSize(size))
+        if let layerWindow {
+            WLWindowSetContentSize(layerWindow, WLSize(size))
+        }
     }
 
     /// Moves the window's top-left corner, including its frame, to `position`.
     func setPosition(_ position: Point) {
-        window.setPosition(CGPoint(x: position.x, y: position.y))
+        if let layerWindow {
+            WLWindowSetPosition(layerWindow, WLPoint(position))
+        }
     }
 
     /// Shows the window and makes it the active one; a status item's, beside the item's icon, in front of the others.
@@ -230,7 +316,9 @@ final class NativeWindow {
             showBeside(statusItem)
             return
         }
-        window.show()
+        if let layerWindow {
+            WLWindowShow(layerWindow)
+        }
     }
 
     /// Shows the window, even if it's minimised, makes it the active one, and brings the application to the front, if
@@ -241,14 +329,19 @@ final class NativeWindow {
             showBeside(statusItem)
             return
         }
-        window.activate()
+        if let layerWindow {
+            WLWindowActivate(layerWindow)
+        }
     }
 
     /// Shows a status item's window beside the item's icon, and activates it, so that the page receives the keyboard
     /// and a click elsewhere hides it. The click on the icon lets the application come to the front.
     private func showBeside(_ statusItem: StatusItem) {
-        statusItem.native?.place(window)
-        window.activate()
+        guard let layerWindow else {
+            return
+        }
+        statusItem.native?.place(layerWindow)
+        WLWindowActivate(layerWindow)
     }
 
     /// Hides a status item's window that lost the focus, as a click elsewhere does, and tells the item, in case the
@@ -264,25 +357,35 @@ final class NativeWindow {
     /// Hides the window without closing it.
     func hide() {
         isShown = false
-        window.hide()
+        if let layerWindow {
+            WLWindowHide(layerWindow)
+        }
     }
 
     /// Flashes the window's button in the taskbar, or its owner's, and for a critical request its title bar too,
     /// replacing the window's last request. Nothing happens while the window is the active one.
+    ///
+    /// A window that is owned has no button in the taskbar: the button of the owner at the top of its owners stands for
+    /// it. The request ends when the window is activated or closed, and, for each window that flashes, when that window
+    /// is activated.
     func requestAttention(_ request: AttentionRequest) {
-        window.requestAttention(request == .critical ? .critical : .informational)
+        if let layerWindow {
+            WLWindowRequestAttention(layerWindow, request == .critical ? .critical : .informational)
+        }
     }
 
     /// Ends the window's request for the user's attention, if it has one.
     func cancelAttentionRequest() {
-        window.cancelAttentionRequest()
+        if let layerWindow {
+            WLWindowRequestAttention(layerWindow, .none)
+        }
     }
 
     /// Destroys the native objects. The window cannot be used afterwards.
     func tearDown() {
         isShown = false
         webView.tearDown()
-        window.close()
+        destroyLayerWindow()
     }
 
     // MARK: Page
@@ -295,7 +398,7 @@ final class NativeWindow {
     /// Measures the size of the content area that fits the page, as a best effort, within the screen and
     /// `largest`.
     func measurePage(minimum: Size, maximum largest: Size?, completion: @escaping @MainActor (Size?) -> Void) {
-        var maximum = Size(window.geometry.largestContentSize)
+        var maximum = Size(geometry.largestContentSize)
         if let largest {
             maximum.width = min(maximum.width, largest.width)
             maximum.height = min(maximum.height, largest.height)
@@ -306,36 +409,33 @@ final class NativeWindow {
     /// The page pressed one of its drag regions: one click moves the window, and two do what double-clicking a title
     /// bar does. Only a real press in this window counts, so a script can't move the window on its own.
     func dragRegionPressed(clicks: Int) {
-        window.pressTitleBar(clicks: clicks)
+        if let layerWindow {
+            WLWindowPressTitleBar(layerWindow, Int32(clamping: clicks))
+        }
     }
 }
 
-// MARK: - Conversions
+// MARK: - WindowContext
 
-extension CGSize {
-    /// Creates Foundation's form of a size.
-    init(_ size: Size) {
-        self.init(width: size.width, height: size.height)
-    }
+/// What the events of a layer's window pass through, which lives as long as that window.
+private final class WindowContext: @unchecked Sendable {
+    /// The native window the events are of, if any.
+    @MainActor weak var window: NativeWindow?
 }
 
-extension Size {
-    /// Creates a size from Foundation's form.
-    init(_ size: CGSize) {
-        self.init(width: size.width, height: size.height)
+/// Receives the events of the layer's windows, on the windows' thread, and passes them on to their native windows.
+private func receiveWindowEvent(_ context: UnsafeMutableRawPointer, _ event: UnsafePointer<WLWindowEvent>) {
+    let event = event.pointee
+    let reference = Unmanaged<WindowContext>.fromOpaque(context)
+    if event.kind == .destroyed {
+        reference.release()
+        return
     }
-}
-
-extension Point {
-    /// Creates a point from Foundation's form.
-    init(_ point: CGPoint) {
-        self.init(x: point.x, y: point.y)
-    }
-}
-
-extension Rect {
-    /// Creates a rectangle from Foundation's form.
-    init(_ rectangle: CGRect) {
-        self.init(origin: Point(rectangle.origin), size: Size(rectangle.size))
+    let context = reference.takeUnretainedValue()
+    onMainActor {
+        // It may have been destroyed meanwhile.
+        if let window = context.window, window.layerWindow != nil {
+            window.receive(event)
+        }
     }
 }

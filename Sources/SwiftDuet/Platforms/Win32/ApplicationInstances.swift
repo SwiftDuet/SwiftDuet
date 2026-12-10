@@ -6,7 +6,7 @@ import WindowsLayer
 
 /// The instances of an application in the user's session, which find each other by the application's name, so that a
 /// later instance can give the first one what it was launched to open, and end.
-public enum ApplicationInstances {
+enum ApplicationInstances {
     /// What receives the messages of later instances.
     private static let receiver = Mutex<(@MainActor @Sendable (String) -> Void)?>(nil)
 
@@ -21,8 +21,8 @@ public enum ApplicationInstances {
     ///   - receive: What receives each message of a later instance, on the main actor, in order.
     /// - Returns: Whether this process is the first instance.
     /// - Throws: ``WindowsError`` if the claim failed; then this process isn't the first instance, and no other knows
-    ///   about it.
-    public static func claim(
+    /// about it.
+    static func claim(
         name: String,
         receive: @escaping @MainActor @Sendable (String) -> Void
     ) throws(WindowsError) -> Bool {
@@ -43,7 +43,7 @@ public enum ApplicationInstances {
     ///   - name: The application's name, as the first instance claimed it.
     ///   - timeout: How long to wait for the first instance, which may still be starting, and then for its answer.
     /// - Throws: ``WindowsError`` if the message didn't arrive.
-    public static func send(
+    static func send(
         _ message: String,
         toFirstInstanceNamed name: String,
         timeout: Duration = .seconds(10)

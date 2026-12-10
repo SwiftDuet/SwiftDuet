@@ -1,7 +1,6 @@
 @testable import SwiftDuet
 import Foundation
 import Testing
-import WindowsLayerBindings
 import WinSDK
 
 /// The settings on Windows, in keys of the registry of the tests' own, under `Software\SwiftDuetTests`.

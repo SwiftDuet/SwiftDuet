@@ -1,7 +1,7 @@
 @testable import SwiftDuet
 import Foundation
 import Testing
-import WindowsLayerBindings
+import WindowsLayer
 import WinSDK
 
 /// An argument of a method of ``PageWindow``.
@@ -490,7 +490,7 @@ extension ScreenTests {
 
         @Test func messagesThatAreNotTextArriveInJSON() async throws {
             Session.prepare()
-            let window = try Win32Window(Win32Window.Options()) { _ in }
+            let window = try LayerWindow()
             defer { window.close() }
             let html = """
             <!doctype html>
@@ -499,36 +499,11 @@ extension ScreenTests {
               chrome.webview.postMessage("text");
             </script>
             """
-            var messages: [WebView2Control.Message] = []
-            let control = WebView2Control(
-                in: window,
-                options: WebView2Control.Options(
-                    dataFolder: WebView2.dataFolder.windowsPath,
-                    servedURLs: "https://be.localhost/*",
-                    drawsBackground: true
-                ),
-                allowsNavigation: { _ in true },
-                receive: { event in
-                    switch event {
-                    case let .resourceRequested(request):
-                        request.respond(
-                            status: 200,
-                            reason: "OK",
-                            headers: ["Content-Type": "text/html"],
-                            body: Data(html.utf8)
-                        )
-                    case let .messageReceived(message, _):
-                        messages.append(message)
-                    default:
-                        break
-                    }
-                }
-            )
-            control.load("https://be.localhost/", script: nil)
-            #expect(await wait { messages.count == 2 })
-            #expect(messages == [.json(#"{"t":"hello"}"#), .text("text")])
-            withExtendedLifetime(control) {
-            }
+            let layerWindow = try #require(window.pointer)
+            let recorder = try #require(MessageRecorder(in: layerWindow, serving: html))
+            recorder.load("https://be.localhost/")
+            #expect(await wait { recorder.messages.count == 2 })
+            #expect(recorder.messages == [.json(#"{"t":"hello"}"#), .text("text")])
         }
 
         // MARK: Pages
@@ -646,7 +621,7 @@ extension ScreenTests {
             try await withWindow(page) { window in
                 #expect(await report(of: window) == " 0")
                 window.count = 5
-                window.native?.webView.control?.execute("location.reload()") { _ in }
+                window.native?.webView.execute("location.reload()") { _ in }
                 #expect(await report(of: window, number: 2) == " 5")
                 #expect(await wait { window.loads == 2 })
             }
@@ -884,6 +859,49 @@ extension ScreenTests {
                 _ = await wait(atMost: .milliseconds(500)) { false }
                 #expect(window.position == position)
             }
+        }
+    }
+}
+
+/// A webview of the layer's that serves one page and records the messages that it sends.
+@MainActor
+private final class MessageRecorder: LayerWebViewOwner {
+    /// The page's HTML.
+    private let html: String
+    /// The layer's webview.
+    private(set) var layerView: OpaquePointer?
+    /// The number of the page loaded last.
+    private(set) var page: UInt64 = 0
+    /// The page's messages, in order.
+    private(set) var messages: [LayerWebViewEvent.Message] = []
+
+    /// Creates the webview of a layer's window, or `nil` if it can't be created.
+    init?(in window: OpaquePointer, serving html: String) {
+        self.html = html
+        layerView = createLayerView(in: window, drawsBackground: true) { _ in true }
+        if layerView == nil {
+            return nil
+        }
+    }
+
+    /// Loads a URL.
+    func load(_ url: String) {
+        guard let layerView else {
+            return
+        }
+        page += 1
+        url.withUTF16Text { WLWebViewLoad(layerView, $0, nil, page) }
+    }
+
+    /// Serves the page, and records its messages.
+    func receive(_ event: LayerWebViewEvent) {
+        switch event {
+        case let .resourceRequested(request):
+            request.respond(status: 200, reason: "OK", headers: ["Content-Type": "text/html"], body: Data(html.utf8))
+        case let .messageReceived(message, _):
+            messages.append(message)
+        default:
+            break
         }
     }
 }

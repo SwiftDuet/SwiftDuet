@@ -1,6 +1,6 @@
 import Foundation
 import Synchronization
-import WindowsLayerBindings
+import WindowsLayer
 
 // MARK: - WebView2
 
@@ -9,7 +9,7 @@ import WindowsLayerBindings
 /// It serves the page, injects `be.js`, carries the bridge's messages, applies the navigation policy, and tells the
 /// window when its page loads and where it is. It fills the content area of the platform's window.
 @MainActor
-final class WebView2 {
+final class WebView2: LayerWebViewOwner {
     /// A navigation of the main frame.
     private struct Navigation {
         /// WebView2's identifier.
@@ -63,8 +63,10 @@ final class WebView2 {
 
     /// The window whose page this webview shows.
     private weak var owner: Window?
-    /// WebView2's webview.
-    private(set) var control: WebView2Control?
+    /// The layer's webview, or `nil` if it couldn't be created or is torn down.
+    private(set) var layerView: OpaquePointer?
+    /// The number of the page loaded last, to ignore what arrives late for a page that another replaced.
+    private(set) var page: UInt64 = 0
     /// What the windows' thread asks about navigations.
     private let gate = Gate()
     /// The page to show.
@@ -82,27 +84,16 @@ final class WebView2 {
         owner.map { String(describing: type(of: $0)) } ?? "Window"
     }
 
-    /// Starts creating the webview of `owner`, which fills the content area of `window`, drawing a background under the
-    /// page or not.
-    init(owner: Window, window: Win32Window, drawsBackground: Bool) {
+    /// Starts creating the webview of `owner`, which fills the content area of `window`, a layer's window, drawing a
+    /// background under the page or not.
+    init(owner: Window, window: OpaquePointer, drawsBackground: Bool) {
         self.owner = owner
         let gate = gate
-        control = WebView2Control(
-            in: window,
-            options: WebView2Control.Options(
-                dataFolder: Self.dataFolder.windowsPath,
-                servedURLs: "\(Origin.app)/*",
-                drawsBackground: drawsBackground
-            ),
-            allowsNavigation: { gate.allows($0) },
-            receive: { [weak self] event in
-                self?.receive(event)
-            }
-        )
+        layerView = createLayerView(in: window, drawsBackground: drawsBackground) { gate.allows($0) }
     }
 
     /// Handles an event.
-    private func receive(_ event: WebView2Control.Event) {
+    func receive(_ event: LayerWebViewEvent) {
         switch event {
         case let .failed(error):
             fail(error)
@@ -177,30 +168,54 @@ final class WebView2 {
             return
         }
         guard source.hasBridge else {
-            control?.load(source.url.absoluteString, script: nil)
+            load(source.url, script: nil)
             return
         }
         owner.bridge = Bridge(window: owner) { [weak self] message in
-            self?.control?.post(json: message)
+            if let view = self?.layerView {
+                message.withUTF16Text { WLWebViewPostMessage(view, $0) }
+            }
         }
-        control?.load(source.url.absoluteString, script: BeScript.source(channel: Self.channel))
+        load(source.url, script: BeScript.source(channel: Self.channel))
     }
 
-    /// Has the page do an edit command as if the user pressed its key.
-    func performEdit(_ command: WebView2Control.EditCommand) {
-        control?.performEdit(command)
+    /// Loads a URL in the webview, with a script that runs in every frame before any of the page's own, as a new page.
+    private func load(_ url: URL, script: String?) {
+        guard let layerView else {
+            return
+        }
+        page += 1
+        let memory = LayerMemory()
+        withExtendedLifetime(memory) {
+            WLWebViewLoad(layerView, memory.text(url.absoluteString), memory.text(script), page)
+        }
+    }
+
+    /// Has the page do an edit command as if the user pressed its key, such as Ctrl+C to copy: the page receives the
+    /// key, and the webview does the command, unless the page prevents it.
+    func performEdit(_ command: WLEditCommand) {
+        if let layerView {
+            WLWebViewPerformEdit(layerView, command)
+        }
+    }
+
+    /// Runs a script in the page, and passes its result, in JSON, to `completion`, or `nil` if there's none. The
+    /// completion is always called, once.
+    func execute(_ script: String, completion: @escaping @MainActor @Sendable (String?) -> Void) {
+        let answer = Completion(completion)
+        guard let layerView else {
+            answer.finish(with: nil)
+            return
+        }
+        script.withUTF16Text { WLWebViewExecuteScript(layerView, $0, finishScript, answer.context) }
     }
 
     /// Measures the size of the content area that fits the page, with ``MeasureScript``. The result is `nil` if the
     /// page can't be measured.
     func measurePage(minimum: Size, maximum: Size, completion: @escaping @MainActor (Size?) -> Void) {
-        guard let control else {
-            completion(nil)
-            return
-        }
         let script = "((minimumWidth, maximumWidth) => {\n" + MeasureScript.body
             + "\n})(\(minimum.width), \(maximum.width))"
-        control.execute(script) { json in
+        execute(script) { json in
             guard let json, let numbers = try? JSONDecoder().decode([Double].self, from: Data(json.utf8)) else {
                 completion(nil)
                 return
@@ -210,7 +225,7 @@ final class WebView2 {
     }
 
     /// Passes a message from the page to the bridge, if it comes from the page's origin.
-    private func messageReceived(_ message: WebView2Control.Message, from sender: String?) {
+    private func messageReceived(_ message: LayerWebViewEvent.Message, from sender: String?) {
         let sender = sender.flatMap { URL(string: $0) }.flatMap { Origin($0) }
         guard let sender, sender == source?.origin, let bridge = owner?.bridge else {
             let name = sender.map { String(describing: $0) } ?? "an unknown origin"
@@ -234,9 +249,11 @@ final class WebView2 {
         )
     }
 
-    /// Stops what the webview still does for its page, before the window is destroyed.
+    /// Stops what the webview still does for its page, before the window is destroyed with it. Afterwards, the webview
+    /// does nothing.
     func tearDown() {
         requests.cancelAll()
+        layerView = nil
     }
 
     // MARK: Navigation
@@ -330,4 +347,9 @@ final class WebView2 {
             SDLogger.swiftDuet.warning("\(ownerName): one of the webview's processes failed: WebView2's kind \(code)")
         }
     }
+}
+
+/// Receives the result of a script, in JSON, or `nil` if there's none.
+private func finishScript(_ context: UnsafeMutableRawPointer, _ json: UnsafePointer<UInt16>?) {
+    Completion<String?>.finish(context, with: String(utf16: json))
 }

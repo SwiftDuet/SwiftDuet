@@ -1,7 +1,7 @@
 @testable import SwiftDuet
 import Foundation
 import Testing
-import WindowsLayerBindings
+import WindowsLayer
 import WinSDK
 
 extension ScreenTests {
@@ -12,9 +12,57 @@ extension ScreenTests {
         private let images = FileType("Images", extensions: ["png", "jpg"])
         private let text = FileType("Text", extensions: ["txt"])
 
+        /// What the system's dialog for a request is like, read from what the layer is given.
+        private struct Options {
+            var isSaving: Bool
+            var choosesDirectories: Bool
+            var allowsMultipleSelection: Bool
+            var showsHidden: Bool
+            var followsLinks: Bool
+            var addsToRecent: Bool
+            var isStrictAboutFileTypes: Bool
+            var folder: String?
+            var fileName: String?
+            var fileNameLabel: String?
+            var defaultExtension: String?
+            var identifier: Foundation.UUID?
+            var fileTypes: [(name: String, pattern: String)]
+
+            init(_ options: WLFileDialogOptions) {
+                isSaving = options.isSaving
+                choosesDirectories = options.choosesDirectories
+                allowsMultipleSelection = options.allowsMultipleSelection
+                showsHidden = options.showsHidden
+                followsLinks = options.followsLinks
+                addsToRecent = options.addsToRecent
+                isStrictAboutFileTypes = options.isStrictAboutFileTypes
+                folder = String(utf16: options.folder)
+                fileName = String(utf16: options.fileName)
+                fileNameLabel = String(utf16: options.fileNameLabel)
+                defaultExtension = String(utf16: options.defaultExtension)
+                identifier = options.identifier.map { bytes in
+                    let uuid = UnsafeRawPointer(bytes).loadUnaligned(as: uuid_t.self)
+                    return Foundation.UUID(uuid: uuid)
+                }
+                fileTypes = UnsafeBufferPointer(start: options.fileTypes, count: options.fileTypeCount).map {
+                    (String(utf16: $0.name), String(utf16: $0.pattern))
+                }
+            }
+        }
+
         /// What the system's dialog for a request is like.
-        private func options(_ dialog: FileDialog<some Sendable>) -> Win32FileDialog.Options {
-            NativeFileDialog.options(of: dialog.request)
+        private func options(_ dialog: FileDialog<some Sendable>) -> Options {
+            NativeFileDialog.withLayerOptions(of: dialog.request) { Options($0.pointee) }
+        }
+
+        /// The result of creating the system's dialog for a request, which is released at once.
+        private func creationResult(_ dialog: FileDialog<some Sendable>) -> WLResult {
+            var created: OpaquePointer?
+            let result = NativeFileDialog.withLayerOptions(of: dialog.request) { WLFileDialogCreate($0, &created) }
+            if let created {
+                WLFileDialogRelease(created)
+            }
+            return result
         }
 
         @Test func presetsChooseFilesOrDirectories() {
@@ -89,10 +137,10 @@ extension ScreenTests {
                     $0.addsToRecent = false
                     $0.isStrictAboutFileTypes = true
                 }
-            _ = try Win32FileDialog(options(save))
-            _ = try Win32FileDialog(options(FileDialog.openFiles.types([images, text])))
+            #expect(creationResult(save) >= 0)
+            #expect(creationResult(FileDialog.openFiles.types([images, text])) >= 0)
             let folder = FileManager.default.temporaryDirectory
-            _ = try Win32FileDialog(options(FileDialog.openDirectories.directory(folder)))
+            #expect(creationResult(FileDialog.openDirectories.directory(folder)) >= 0)
             #expect(problems.messages.isEmpty, "\(problems.messages)")
         }
 
@@ -110,7 +158,7 @@ extension ScreenTests {
         func aDialogDismissedBeforeItIsShownAnswersOnce() async throws {
             let dialog = NativeFileDialog(FileDialog.openFile.request)
             // The thread is busy, so the dialog waits for its turn.
-            let window = try Win32Window(Win32Window.Options()) { _ in }
+            let window = try LayerWindow()
             defer { window.close() }
             var answers: [[URL]] = []
             dialog.run(on: nil) { answers.append($0) }
@@ -157,15 +205,15 @@ extension ScreenTests {
             .enabled(if: Session.hasSystemFileDialog, "another application replaces Windows's dialog")
         )
         func aDialogThatIsShownIsDismissed() async throws {
-            let window = try Win32Window(Win32Window.Options()) { _ in }
+            let window = try LayerWindow()
             defer { window.close() }
-            let handle = window.handle?.assumingMemoryBound(to: HWND__.self)
+            let handle = window.handle
             let dialog = NativeFileDialog(FileDialog.openFile.title("SwiftDuet").request)
             var answers: [[URL]] = []
             dialog.run(on: nil) { answers.append($0) }
             // The main actor goes on while the dialog is open, and the windows still answer.
             #expect(await wait { !openDialogs(onThreadOf: handle).isEmpty })
-            #expect(window.geometry.frame.width > 0)
+            #expect(window.geometry.frame.size.width > 0)
             #expect(answers.isEmpty)
             dialog.cancel()
             #expect(answers == [[]])
@@ -180,9 +228,9 @@ extension ScreenTests {
         )
         func aWindowThatClosesDismissesItsDialog() async throws {
             Session.prepare()
-            let anchor = try Win32Window(Win32Window.Options()) { _ in }
+            let anchor = try LayerWindow()
             defer { anchor.close() }
-            let anchorHandle = anchor.handle?.assumingMemoryBound(to: HWND__.self)
+            let anchorHandle = anchor.handle
             let window = PageWindow(page: LiteralPage(html: ""), size: Size(width: 400, height: 300))
             Desktop.shared.attach(window)
             window.show()

@@ -1,7 +1,6 @@
 @testable import SwiftDuet
 import Foundation
 import Testing
-import WindowsLayerBindings
 import WinSDK
 
 extension ScreenTests {

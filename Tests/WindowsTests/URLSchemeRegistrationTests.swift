@@ -1,7 +1,6 @@
 @testable import SwiftDuet
 import Foundation
 import Testing
-import WindowsLayerBindings
 import WinSDK
 
 /// The registration of the application's URL schemes on Windows, with schemes of the tests' own, which are deleted

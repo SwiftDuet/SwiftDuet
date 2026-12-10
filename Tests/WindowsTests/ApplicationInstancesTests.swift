@@ -1,6 +1,6 @@
+@testable import SwiftDuet
 import Foundation
 import Testing
-import WindowsLayerBindings
 import WinSDK
 
 /// How the instances of an application find each other on Windows, by a mutex of the session's and a window that only

@@ -12,7 +12,7 @@ let swiftSettings: [SwiftSetting] = [
 #if os(Windows)
     let otherPlatforms = ["Platforms/AppKit", "Platforms/AppleWK", "Platforms/GTK", "Platforms/WebKitGTK"]
     let otherPlatformsTests = ["macOS", "Linux"]
-    let platformDependencies: [Target.Dependency] = ["WindowsLayerBindings"]
+    let platformDependencies: [Target.Dependency] = ["WindowsLayer"]
 #elseif os(Linux)
     let otherPlatforms = ["Platforms/AppKit", "Platforms/AppleWK", "Platforms/Win32", "Platforms/WebView2"]
     let otherPlatformsTests = ["macOS", "Windows"]
@@ -288,15 +288,10 @@ let package = Package(
             name: "WindowsLayer",
             exclude: ["WebView2/LICENSE.txt", "WebView2/Loader"]
         ),
-        .target(
-            name: "WindowsLayerBindings",
-            dependencies: ["WindowsLayer"],
-            swiftSettings: swiftSettings
-        ),
         // The tests of Windows that need no graphical session.
         .testTarget(
             name: "WindowsTests",
-            dependencies: ["SwiftDuet", "WindowsLayerBindings"],
+            dependencies: ["SwiftDuet", "WindowsLayer"],
             swiftSettings: swiftSettings
         ),
     ]
