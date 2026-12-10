@@ -105,6 +105,62 @@ struct InfoPlistTests {
             )
         }
     }
+
+    @Test func `The minimum version is the profile's, else the package's, else SwiftDuet's`() throws {
+        var swiftDuetReads = 0
+        func swiftDuet(_ version: String?) -> () throws(BundlerError) -> String? {
+            { () throws(BundlerError) -> String? in
+                swiftDuetReads += 1
+                return version
+            }
+        }
+        #expect(
+            try MacOSAppBundle.minimumSystemVersion(profile: "15.0", package: "14.0", swiftDuet: swiftDuet("13.0"))
+                == "15.0"
+        )
+        #expect(
+            try MacOSAppBundle.minimumSystemVersion(profile: nil, package: "14.0", swiftDuet: swiftDuet("13.0"))
+                == "14.0"
+        )
+        #expect(swiftDuetReads == 0)
+        #expect(
+            try MacOSAppBundle.minimumSystemVersion(profile: nil, package: nil, swiftDuet: swiftDuet("13.0")) == "13.0"
+        )
+        #expect(swiftDuetReads == 1)
+        #expect(throws: BundlerError.self) {
+            try MacOSAppBundle.minimumSystemVersion(profile: nil, package: nil, swiftDuet: swiftDuet(nil))
+        }
+    }
+
+    @Test func `A manifest's macOS platform is read without writing in the package's directory`() throws {
+        let root = try FileSystem.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(atPath: root) }
+        let swift = try Toolbox(finding: [.swift]).path(of: .swift)
+        func minimumVersion(platforms: String) throws -> String? {
+            let package = root.appendingPathComponent("Package")
+            try? FileManager.default.removeItem(atPath: package)
+            try FileSystem.createDirectory(package)
+            try FileSystem.write(
+                Data("""
+                // swift-tools-version: 6.0
+                import PackageDescription
+                
+                let package = Package(name: "Package", \(platforms)products: [], targets: [])
+                """.utf8),
+                to: package.appendingPathComponent("Package.swift")
+            )
+            let version = try PackageGraph.declaredMinimumMacOSVersion(
+                ofPackageAt: package,
+                swift: swift,
+                extraArguments: ["--scratch-path", root.appendingPathComponent("Scratch")]
+            )
+            #expect(try FileManager.default.contentsOfDirectory(atPath: package) == ["Package.swift"])
+            return version
+        }
+        #expect(try minimumVersion(platforms: "platforms: [.macOS(.v13), .iOS(.v16)], ") == "13.0")
+        #expect(try minimumVersion(platforms: "platforms: [.iOS(.v16)], ") == nil)
+        #expect(try minimumVersion(platforms: "") == nil)
+    }
 }
 
 /// A repository for versions without macros.

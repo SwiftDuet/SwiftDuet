@@ -120,7 +120,8 @@ private final class ApplicationAdapter: NSObject, NSApplicationDelegate {
     /// Activates the application, unless it has no icon in the Dock, and tells the delegate that launching finished.
     func applicationDidFinishLaunching(_ notification: Notification) {
         if Desktop.shared.showsDockIcon {
-            NSApplication.shared.activate()
+            // The user has just launched the application.
+            NSApplication.shared.requestActivation(overOtherApplications: true)
         }
         Desktop.shared.delegate?.didFinishLaunching()
     }
@@ -153,5 +154,28 @@ private final class ApplicationAdapter: NSObject, NSApplicationDelegate {
     /// Opts in to secure state restoration, as AppKit expects.
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {
         true
+    }
+}
+
+// MARK: - Activation
+
+extension NSApplication {
+    /// Asks the system to activate the application, which it may refuse while another application is active.
+    ///
+    /// On macOS 14 and later, the system decides, with `activate()`, and usually agrees only when the user has just
+    /// interacted with the application. On macOS 13, the application decides, with `activate(ignoringOtherApps:)`: it
+    /// is activated over another application only when `overOtherApplications` says so, which should be only just after
+    /// the user launched it, or interacted with it in a way that doesn't activate it, such as clicking its status item;
+    /// otherwise, only while no other application is active.
+    ///
+    /// - Parameter overOtherApplications: Whether, on macOS 13, to activate the application even if another one is
+    /// active.
+    func requestActivation(overOtherApplications: Bool) {
+        if #available(macOS 14, *) {
+            activate()
+        }
+        else {
+            activate(ignoringOtherApps: overOtherApplications)
+        }
     }
 }

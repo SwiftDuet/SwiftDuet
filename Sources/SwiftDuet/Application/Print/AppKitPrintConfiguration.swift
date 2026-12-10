@@ -40,6 +40,9 @@ public struct AppKitPrintConfiguration: Sendable {
 
     /// A Boolean value that indicates whether the backgrounds of a page are printed, like `WKPreferences`'s
     /// `shouldPrintBackgrounds`. The default is `true`.
+    ///
+    /// macOS 13.0 to 13.2 have no such setting, so there it's ignored, and a page's backgrounds are left out, unless
+    /// its style asks for them with `print-color-adjust: exact`.
     public var printsBackgrounds = true
 
     /// How a PDF document's pages fit the paper. The default is ``PDFScaling/downToFit``.

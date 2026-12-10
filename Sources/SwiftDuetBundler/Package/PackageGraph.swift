@@ -7,7 +7,7 @@ import Foundation
 public struct PackageGraph: Sendable {
     /// The root package's name, which prefixes its resource bundles.
     public let name: String
-    /// The oldest macOS the package supports, such as `14.0`, or `nil`.
+    /// The oldest macOS that the package's manifest declares, such as `13.0`, or `nil` if it declares none.
     public let minimumMacOSVersion: String?
     /// The package's products: their names, whether they're executables, and their targets.
     public let products: [Product]
@@ -96,22 +96,15 @@ public struct PackageGraph: Sendable {
         extraArguments: [String],
         traitArguments: [String]
     ) throws(BundlerError) -> PackageGraph {
+        /// The output of a `swift package` command, with the options of every one.
         func json<T: Decodable>(_ type: T.Type, _ arguments: [String]) throws(BundlerError) -> T {
-            let output = try Subprocess.run(
-                swift,
-                ["package"] + extraArguments + traitArguments + arguments,
-                in: directory
+            try packageJSON(
+                type,
+                arguments,
+                options: extraArguments + traitArguments,
+                directory: directory,
+                swift: swift
             )
-            // Warnings can come before the JSON.
-            let text = output.firstIndex(of: "{").map { output[$0...] } ?? output[...]
-            do {
-                return try JSONDecoder().decode(type, from: Data(text.utf8))
-            }
-            catch {
-                throw BundlerError(
-                    "can't read the output of swift package \(arguments.joined(separator: " ")): \(error)"
-                )
-            }
         }
 
         let description = try json(DescribeOutput.self, ["describe", "--type", "json"])
@@ -156,6 +149,62 @@ public struct PackageGraph: Sendable {
             targets: targets,
             dependencies: dependencies
         )
+    }
+
+    /// The oldest macOS that a package's manifest declares, such as `13.0`, from `swift package dump-package`.
+    ///
+    /// Only the manifest is read: the package's dependencies aren't resolved.
+    ///
+    /// - Parameters:
+    ///   - directory: The package's directory, such as a dependency's checkout.
+    ///   - swift: The `swift` program.
+    ///   - extraArguments: Options for `swift package`, such as a `--scratch-path` of its own, so that nothing is
+    /// written in the package's directory.
+    /// - Returns: The version, or `nil` if the manifest declares none for macOS.
+    /// - Throws: ``BundlerError`` if the command fails or its output can't be read.
+    static func declaredMinimumMacOSVersion(
+        ofPackageAt directory: String,
+        swift: String,
+        extraArguments: [String]
+    ) throws(BundlerError) -> String? {
+        let manifest = try packageJSON(
+            ManifestPlatforms.self,
+            ["dump-package"],
+            options: extraArguments,
+            directory: directory,
+            swift: swift
+        )
+        return manifest.platforms?.first { $0.platformName == "macos" }?.version
+    }
+
+    /// Runs a `swift package` command in a package's directory, and decodes its JSON output.
+    ///
+    /// - Parameters:
+    ///   - type: What the output is decoded as.
+    ///   - arguments: The command and its arguments, such as `dump-package`.
+    ///   - options: The options of `swift package` before the command, such as `--scratch-path`.
+    ///   - directory: The package's directory.
+    ///   - swift: The `swift` program.
+    /// - Returns: The decoded output.
+    /// - Throws: ``BundlerError`` if the command fails or its output can't be read.
+    private static func packageJSON<T: Decodable>(
+        _ type: T.Type,
+        _ arguments: [String],
+        options: [String],
+        directory: String,
+        swift: String
+    ) throws(BundlerError) -> T {
+        let output = try Subprocess.run(swift, ["package"] + options + arguments, in: directory)
+        // Warnings can come before the JSON.
+        let text = output.firstIndex(of: "{").map { output[$0...] } ?? output[...]
+        do {
+            return try JSONDecoder().decode(type, from: Data(text.utf8))
+        }
+        catch {
+            throw BundlerError(
+                "can't read the output of swift package \(arguments.joined(separator: " ")): \(error)"
+            )
+        }
     }
 
     // MARK: Products
@@ -339,6 +388,17 @@ private struct DumpPackageOutput: Decodable {
     }
 
     let targets: [Target]
+}
+
+/// The platforms of the output of `swift package dump-package`.
+private struct ManifestPlatforms: Decodable {
+    /// A platform the manifest declares.
+    struct Platform: Decodable {
+        let platformName: String
+        let version: String
+    }
+
+    let platforms: [Platform]?
 }
 
 /// A node of `swift package show-dependencies --format json`.

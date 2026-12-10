@@ -287,7 +287,8 @@ final class NativeWindow: NSObject {
         }
         isShown = true
         if !popover.isShown {
-            NSApp.activate()
+            // The user has just clicked the status item, which doesn't activate the application.
+            NSApp.requestActivation(overOtherApplications: true)
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             button.highlight(true)
             if let popoverWindow = contentView.window {
@@ -336,7 +337,7 @@ final class NativeWindow: NSObject {
             window.deminiaturize(nil)
         }
         show()
-        NSApp.activate()
+        NSApp.requestActivation(overOtherApplications: false)
     }
 
     /// Hides the window without closing it.

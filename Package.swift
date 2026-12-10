@@ -28,7 +28,7 @@ let swiftLogCondition: TargetDependencyCondition? = .when(platforms: [.linux, .w
 
 let package = Package(
     name: "SwiftDuet",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v13)],
     products: [
         .library(name: "SwiftDuet", targets: ["SwiftDuet"]),
         .library(name: "Cassette", targets: ["Cassette"]),

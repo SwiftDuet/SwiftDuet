@@ -20,7 +20,7 @@ final class PrintWebView: NSObject {
     private var completion: (@MainActor (Bool) -> Void)?
 
     /// Creates the webview that prints `source` for `owner`, with the given size, printing the page's backgrounds or
-    /// not.
+    /// not; before macOS 13.3, which has no setting for them, as WebKit does by default.
     init(source: PageSource, owner: Window, size: CGSize, printsBackgrounds: Bool) {
         self.source = source
         windowName = String(describing: type(of: owner))
@@ -28,7 +28,9 @@ final class PrintWebView: NSObject {
         schemeHandler.content = source.content
         let configuration = WKWebViewConfiguration()
         configuration.setURLSchemeHandler(schemeHandler, forURLScheme: Origin.app.scheme)
-        configuration.preferences.shouldPrintBackgrounds = printsBackgrounds
+        if #available(macOS 13.3, *) {
+            configuration.preferences.shouldPrintBackgrounds = printsBackgrounds
+        }
         webView = WKWebView(frame: CGRect(origin: .zero, size: size), configuration: configuration)
         super.init()
         webView.navigationDelegate = self
