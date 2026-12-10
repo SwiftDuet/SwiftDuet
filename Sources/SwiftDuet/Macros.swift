@@ -1,3 +1,5 @@
+import Foundation
+
 /// Exposes a window's state, methods and questions to its page.
 ///
 /// Apply this macro to a subclass of ``Window`` that publishes state with ``Tell(_:emit:)``, receives actions with
@@ -117,6 +119,7 @@ public macro Invocable(
 ///
 /// ```swift
 /// @Ask func canClose() async throws(AskError) -> Bool
+/// @Ask(timeout: 30) func pickColour() async throws(AskError) -> String
 /// @Ask(timeout: nil) func confirm(title: String, options: [String]) async throws(AskError) -> Choice
 ///
 /// override func shouldClose() async -> Bool {
@@ -147,13 +150,37 @@ public macro Invocable(
 /// `@Ask` methods. The default is the method's name.
 ///   - arguments: How the code that `sdgen` generates passes the arguments to the page's handler. The default is
 /// ``JavaScriptArguments/positional``. It doesn't change the messages, which always carry an object.
-///   - timeout: The longest time to wait for the answer, or `nil` to wait without limit, for example for a dialog that
-/// waits for the user. The default is 10 seconds.
+///   - timeout: The longest time to wait for the answer, in seconds, or `nil` to wait without limit, for example for a
+/// dialog that waits for the user. The default is 10 seconds. On macOS 13 and later, it can also be a `Duration`.
 @attached(body)
 public macro Ask(
     _ name: String? = nil,
     arguments: JavaScriptArguments = .positional,
-    timeout: Duration? = .seconds(10)
+    timeout: TimeInterval? = 10
+) = #externalMacro(module: "SwiftDuetMacros", type: "AskMacro")
+
+/// Declares a question that the window asks its page, with a time limit given as a `Duration`, and writes the method
+/// that asks it.
+///
+/// It's ``Ask(_:arguments:timeout:)-(_,_,TimeInterval?)``, whose time limit is in seconds, or `nil` for none, and which
+/// macOS 12 has too:
+///
+/// ```swift
+/// @Ask(timeout: .seconds(30)) func pickColour() async throws(AskError) -> String
+/// ```
+///
+/// - Parameters:
+///   - name: The question's name in JavaScript. It must be a valid JavaScript identifier, and unique among the class's
+/// `@Ask` methods. The default is the method's name.
+///   - arguments: How the code that `sdgen` generates passes the arguments to the page's handler. The default is
+/// ``JavaScriptArguments/positional``.
+///   - timeout: The longest time to wait for the answer.
+@available(macOS 13, *)
+@attached(body)
+public macro Ask(
+    _ name: String? = nil,
+    arguments: JavaScriptArguments = .positional,
+    timeout: Duration
 ) = #externalMacro(module: "SwiftDuetMacros", type: "AskMacro")
 
 /// How the code that `sdgen` generates passes the arguments of an ``Invocable(_:arguments:)`` method, or of an

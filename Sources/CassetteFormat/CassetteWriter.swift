@@ -73,7 +73,7 @@ package enum CassetteWriter {
         }
         var sources: [Source] = []
         try collect(directory, path: [], visited: [], into: &sources) { name in
-            let fileExtension = URL(filePath: name).pathExtension.lowercased()
+            let fileExtension = URL(fileURLWithPath: name, isDirectory: false).pathExtension.lowercased()
             return overrides[fileExtension] ?? MIMEType.forExtension(fileExtension)
         }
         sources.sort { CassetteFormat.precedes($0.path, $1.path) }
@@ -228,7 +228,7 @@ package enum CassetteWriter {
         header.append(.bigEndian(UInt64(offset)))
 
         let partial = destination.deletingLastPathComponent()
-            .appending(path: "." + destination.lastPathComponent + ".partial")
+            .appendingPathComponent("." + destination.lastPathComponent + ".partial", isDirectory: false)
         guard FileManager.default.createFile(atPath: partial.path, contents: nil) else {
             throw CassetteFormatError(.files, "\(partial.path) can't be created")
         }

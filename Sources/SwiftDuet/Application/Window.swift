@@ -815,14 +815,14 @@ open class Window {
     ///   - name: The name the page's handler is registered under.
     ///   - arguments: The arguments passed to the handler. They must encode as a JSON object.
     ///   - type: The type of the answer. It can be left out when it can be inferred from the context.
-    ///   - timeout: The longest time to wait for the answer, or `nil` to wait without limit.
+    ///   - timeout: The longest time to wait for the answer, in seconds, or `nil` to wait without limit.
     /// - Returns: The page's answer, decoded as `Answer`.
     /// - Throws: An ``AskError`` when there's no usable answer.
     public final func __swiftDuetAsk<Answer: Decodable>(
         _ name: String,
         _ arguments: some Encodable,
         as type: Answer.Type = Answer.self,
-        timeout: Duration?
+        timeout: TimeInterval?
     ) async throws(AskError) -> Answer {
         guard let bridge else {
             let reason = if !isAttached {
@@ -839,6 +839,34 @@ open class Window {
             throw .protocolError(problem)
         }
         return try await bridge.ask(name, arguments: arguments, as: type, timeout: timeout)
+    }
+
+    /// Asks the page a question and waits for its answer, with a time limit given as a `Duration`.
+    ///
+    /// Called by the code that ``Ask(_:arguments:timeout:)-(_,_,Duration)`` generates. Don't call this method yourself.
+    /// It's ``__swiftDuetAsk(_:_:as:timeout:)-(_,_,_,TimeInterval?)``, with the time limit in seconds.
+    ///
+    /// - Parameters:
+    ///   - name: The name the page's handler is registered under.
+    ///   - arguments: The arguments passed to the handler. They must encode as a JSON object.
+    ///   - type: The type of the answer. It can be left out when it can be inferred from the context.
+    ///   - timeout: The longest time to wait for the answer.
+    /// - Returns: The page's answer, decoded as `Answer`.
+    /// - Throws: An ``AskError`` when there's no usable answer.
+    @available(macOS 13, *)
+    public final func __swiftDuetAsk<Answer: Decodable>(
+        _ name: String,
+        _ arguments: some Encodable,
+        as type: Answer.Type = Answer.self,
+        timeout: Duration
+    ) async throws(AskError) -> Answer {
+        let (seconds, attoseconds) = timeout.components
+        return try await __swiftDuetAsk(
+            name,
+            arguments,
+            as: type,
+            timeout: TimeInterval(seconds) + TimeInterval(attoseconds) / 1e18
+        )
     }
 
     // MARK: Internal
@@ -986,11 +1014,10 @@ open class Window {
         guard let native else {
             return
         }
-        guard contentProcessRestarts.allowsRestart(at: .now) else {
+        guard contentProcessRestarts.allowsRestart(at: ProcessInfo.processInfo.systemUptime) else {
             SDLogger.swiftDuet.error(
                 "\(type(of: self)): the page isn't loaded again, because the process that showed it ended more than "
-                    + "\(ContentProcessRestarts.limit) times in \(ContentProcessRestarts.period.components.seconds) "
-                    + "seconds"
+                    + "\(ContentProcessRestarts.limit) times in \(Int(ContentProcessRestarts.period)) seconds"
             )
             return
         }

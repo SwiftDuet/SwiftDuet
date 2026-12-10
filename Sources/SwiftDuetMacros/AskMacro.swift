@@ -7,8 +7,9 @@ import SwiftSyntaxMacros
 /// The body gathers the parameters into an `Encodable` structure, whose keys are the arguments' names, and asks the
 /// page through `Window.__swiftDuetAsk(_:_:as:timeout:)`.
 public struct AskMacro: BodyMacro {
-    /// The time limit used when the attribute doesn't give one. It must match the default in `Macros.swift`.
-    static let defaultTimeout = ".seconds(10)"
+    /// The time limit used when the attribute doesn't give one, in seconds, which every macOS that SwiftDuet supports
+    /// can pass. It must match the default in `Macros.swift`.
+    static let defaultTimeout = "10"
 
     /// Writes the body that asks the question.
     ///

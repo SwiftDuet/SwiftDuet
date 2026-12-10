@@ -131,7 +131,7 @@ final class DialogsWindow: Window {
         let task = Task {
             if delay > 0 {
                 log("“\(name)” will be presented in \(delay.formatted()) s")
-                try? await Task.sleep(for: .seconds(delay))
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1e9))
             }
             log("Presenting “\(name)”")
             await present(dialog)
@@ -139,7 +139,7 @@ final class DialogsWindow: Window {
         }
         if let dismissAfter {
             Task {
-                try? await Task.sleep(for: .seconds(delay + dismissAfter))
+                try? await Task.sleep(nanoseconds: UInt64(max(0, delay + dismissAfter) * 1e9))
                 log("Cancelling the task of “\(name)”")
                 task.cancel()
             }

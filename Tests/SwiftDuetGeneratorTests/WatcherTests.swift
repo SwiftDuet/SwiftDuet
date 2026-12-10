@@ -50,7 +50,7 @@ struct WatcherTests {
             watcher = SourceWatcher(
                 inputs: ["Sources"],
                 currentDirectory: sandbox.root,
-                settleDelay: .milliseconds(100),
+                settleDelay: 0.1,
                 method: method
             ) { [unowned self] in
                 calls += 1
@@ -77,7 +77,7 @@ struct WatcherTests {
         }
     }
 
-    @Test(arguments: [SourceWatcher.Method.automatic, .polling(interval: .milliseconds(50))])
+    @Test(arguments: [SourceWatcher.Method.automatic, .polling(interval: 0.05)])
     func swiftChangesCallBackOnceTheySettle(method: SourceWatcher.Method) async throws {
         let probe = try Probe(method: method)
         defer { probe.watcher?.stop() }

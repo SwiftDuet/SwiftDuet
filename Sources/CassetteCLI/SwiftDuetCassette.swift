@@ -76,10 +76,13 @@ extension SwiftDuetCassette {
 
         /// Packs the directory, or prints the error and fails.
         func run() throws {
-            let source = URL(filePath: directory, directoryHint: .isDirectory)
-            let cassette = output.map { URL(filePath: $0) }
+            let source = URL(fileURLWithPath: directory, isDirectory: true)
+            let cassette = output.map { URL(fileURLWithPath: $0, isDirectory: false) }
                 ?? source.deletingLastPathComponent()
-                .appending(path: source.lastPathComponent + "." + CassetteFormat.fileExtension)
+                .appendingPathComponent(
+                    source.lastPathComponent + "." + CassetteFormat.fileExtension,
+                    isDirectory: false
+                )
             var mimeTypes: [String: String] = [:]
             for pair in mime {
                 let parts = pair.split(separator: "=", maxSplits: 1).map(String.init)
@@ -110,7 +113,10 @@ extension SwiftDuetCassette {
                 let cassetteName = name
                     ?? (fileName.hasSuffix(suffix) ? String(fileName.dropLast(suffix.count)) : fileName)
                 let text = try CassetteCSource.text(name: cassetteName, cassetteFileName: fileName)
-                let cFile = cassette.deletingLastPathComponent().appending(path: fileName + ".c")
+                let cFile = cassette.deletingLastPathComponent().appendingPathComponent(
+                    fileName + ".c",
+                    isDirectory: false
+                )
                 // Rewriting an unchanged file would make SwiftPM compile it again, with the whole cassette.
                 if (try? String(contentsOf: cFile, encoding: .utf8)) != text {
                     do {
@@ -199,8 +205,8 @@ extension SwiftDuetCassette {
 
         /// Writes the files, or prints the error and fails.
         func run() throws {
-            let file = URL(filePath: cassette)
-            let directory = output.map { URL(filePath: $0, directoryHint: .isDirectory) }
+            let file = URL(fileURLWithPath: cassette, isDirectory: false)
+            let directory = output.map { URL(fileURLWithPath: $0, isDirectory: true) }
                 ?? file.deletingPathExtension()
             try reportingFailure {
                 let data = try read(cassette)
@@ -228,7 +234,7 @@ private func reportingFailure(_ body: () throws -> Void) throws {
 /// The cassette at `path`, mapped into memory.
 private func read(_ path: String) throws -> Data {
     do {
-        return try Data(contentsOf: URL(filePath: path), options: .alwaysMapped)
+        return try Data(contentsOf: URL(fileURLWithPath: path, isDirectory: false), options: .alwaysMapped)
     }
     catch {
         throw CassetteFormatError(.files, "\(path) can't be read: \(error.localizedDescription)")

@@ -87,11 +87,11 @@ enum NavigationPolicy {
         guard origin == Origin(callback) else {
             return false
         }
-        var prefix = callback.path(percentEncoded: true)
+        var prefix = callback.encodedPath
         if prefix.hasSuffix("/") {
             prefix.removeLast()
         }
-        let path = url.path(percentEncoded: true)
+        let path = url.encodedPath
         return prefix.isEmpty || path == prefix || path.hasPrefix(prefix + "/")
     }
 }

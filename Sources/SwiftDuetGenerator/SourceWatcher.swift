@@ -46,13 +46,13 @@ package final class SourceWatcher {
     package enum Method: Sendable {
         /// The platform's notifications: FSEvents on macOS, inotify on Linux, or polling where there are none.
         case automatic
-        /// Comparing the files' modification dates every `interval`.
-        case polling(interval: Duration)
+        /// Comparing the files' modification dates every `interval`, in seconds.
+        case polling(interval: TimeInterval)
     }
 
     private let inputs: [String]
     private let currentDirectory: URL
-    private let settleDelay: Duration
+    private let settleDelay: TimeInterval
     private let method: Method
     private let onChange: @MainActor () -> Void
 
@@ -78,14 +78,14 @@ package final class SourceWatcher {
     ///   - inputs: The files and directories the generator reads.
     ///   - currentDirectory: The directory that relative inputs are relative to. The default is the process's current
     /// directory.
-    ///   - settleDelay: How long to wait after the last change before calling `onChange`, so that a burst of changes,
-    /// such as an editor saving several files, calls it once. The default is 200 milliseconds.
+    ///   - settleDelay: How long to wait after the last change before calling `onChange`, in seconds, so that a burst
+    /// of changes, such as an editor saving several files, calls it once. The default is 200 milliseconds.
     ///   - method: How to learn about changes. The default is ``Method/automatic``.
     ///   - onChange: The closure to call once the changes have settled.
     package init(
         inputs: [String],
         currentDirectory: URL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath),
-        settleDelay: Duration = .milliseconds(200),
+        settleDelay: TimeInterval = 0.2,
         method: Method = .automatic,
         onChange: @escaping @MainActor () -> Void
     ) {
@@ -104,7 +104,7 @@ package final class SourceWatcher {
             #if canImport(CoreServices) || (os(Linux) && canImport(Glibc))
                 break
             #else
-                startPolling(every: .milliseconds(500))
+                startPolling(every: 0.5)
             #endif
         case let .polling(interval):
             startPolling(every: interval)
@@ -130,7 +130,7 @@ package final class SourceWatcher {
                 }
                 if stream == nil {
                     // FSEvents can be unavailable, for example in the sandbox of a SwiftPM plugin.
-                    startPolling(every: .milliseconds(500))
+                    startPolling(every: 0.5)
                 }
             }
         #elseif os(Linux) && canImport(Glibc)
@@ -145,7 +145,7 @@ package final class SourceWatcher {
                 if stream?.watch(Self.watchedDirectories(of: collection), symbolicLinks: collection.symbolicLinks)
                     != true {
                     stream = nil
-                    startPolling(every: .milliseconds(500))
+                    startPolling(every: 0.5)
                 }
             }
         #else
@@ -187,7 +187,7 @@ package final class SourceWatcher {
         pending?.cancel()
         let delay = settleDelay
         pending = Task { [weak self] in
-            try? await Task.sleep(for: delay)
+            try? await Task.sleep(nanoseconds: Self.nanoseconds(delay))
             guard !Task.isCancelled, let self else {
                 return
             }
@@ -196,18 +196,24 @@ package final class SourceWatcher {
         }
     }
 
-    /// Starts comparing the inputs with what they were, every `interval`.
-    private func startPolling(every interval: Duration) {
+    /// Starts comparing the inputs with what they were, every `interval`, in seconds.
+    private func startPolling(every interval: TimeInterval) {
         snapshot = Snapshot(collection)
         polling = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: interval)
+                try? await Task.sleep(nanoseconds: Self.nanoseconds(interval))
                 guard !Task.isCancelled, let self else {
                     return
                 }
                 poll()
             }
         }
+    }
+
+    /// The nanoseconds of a time in seconds, for `Task.sleep(nanoseconds:)`: none for a negative time, and at most a
+    /// day.
+    private nonisolated static func nanoseconds(_ seconds: TimeInterval) -> UInt64 {
+        .init(min(max(seconds, 0), 86400) * 1e9)
     }
 
     /// Compares the inputs with the last poll, and schedules `onChange` if they differ.

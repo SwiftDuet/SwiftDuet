@@ -73,6 +73,6 @@ enum Paths {
 
     /// The file URL of an absolute path, for the Foundation APIs that take one.
     static func url(_ path: String) -> URL {
-        URL(filePath: path)
+        URL(fileURLWithPath: path)
     }
 }

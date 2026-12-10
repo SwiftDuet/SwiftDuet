@@ -235,7 +235,7 @@ struct MacroTests {
             }
         """))
         #expect(result.code.contains("""
-                return try await self.__swiftDuetAsk("canClose", __SwiftDuetArguments(), timeout: .seconds(10))
+                return try await self.__swiftDuetAsk("canClose", __SwiftDuetArguments(), timeout: 10)
         """))
         #expect(result.code.contains(#"registry.question("pick", method: "choose(_:in:)", of: W.self)"#))
         #expect(result.code.contains(#"registry.question("canClose", method: "canClose()", of: W.self)"#))

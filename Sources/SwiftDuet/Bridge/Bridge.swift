@@ -110,12 +110,12 @@ final class Bridge {
 
     /// Asks the page a question and waits for the answer (section 5.10 of the design).
     ///
-    /// If the page hasn't said `hello` yet, the question waits for it, within the time limit.
+    /// If the page hasn't said `hello` yet, the question waits for it, within the time limit, in seconds.
     func ask<Answer: Decodable>(
         _ name: String,
         arguments: some Encodable,
         as type: Answer.Type,
-        timeout: Duration?
+        timeout: TimeInterval?
     ) async throws(AskError) -> Answer {
         let question = "the question '\(name)' to \(windowName)"
         guard let json = JSON.encode(arguments, with: encoder, subject: "the arguments of \(question)") else {
@@ -156,12 +156,16 @@ final class Bridge {
         }
     }
 
-    /// Keeps a new question, starts its time limit, and sends it if the page is ready.
-    private func start(_ id: Int, _ question: Question, timeout: Duration?) {
+    /// Keeps a new question, starts its time limit, in seconds, and sends it if the page is ready.
+    ///
+    /// A time limit that isn't finite, such as `.infinity`, is no limit, as `nil` is.
+    private func start(_ id: Int, _ question: Question, timeout: TimeInterval?) {
         var question = question
-        if let timeout {
+        if let timeout, timeout.isFinite {
+            // Up to about 31 years, so that the nanoseconds fit.
+            let nanoseconds = UInt64(min(max(timeout, 0), 1e9) * 1e9)
             question.timeout = Task { [weak self] in
-                try? await Task.sleep(for: timeout)
+                try? await Task.sleep(nanoseconds: nanoseconds)
                 if !Task.isCancelled {
                     self?.finish(id, with: .failure(.timeout))
                 }

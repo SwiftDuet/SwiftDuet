@@ -89,7 +89,7 @@ Only the directories in `Platforms` may import AppKit, WebKit, `WindowsLayer` or
 
 ## Conventions
 
-- Swift 6.4, macOS 13, GTK 4.14 and WebKitGTK 2.40 on Linux, the `ApproachableConcurrency` upcoming feature. Windows and `Desktop` are `@MainActor`.
+- Swift 6.4, macOS 12, GTK 4.14 and WebKitGTK 2.40 on Linux, the `ApproachableConcurrency` upcoming feature. Windows and `Desktop` are `@MainActor`.
 - Documentation and code comments are in British English.
 - Every public declaration has documentation of Apple's quality: a one-sentence summary, a discussion, `- Parameters:`, `- Returns:` and examples where they help. Every internal or private function has at least one `///` line.
 - SwiftDuet's messages go to `SDLogger.swiftDuet`, never to `print`.
