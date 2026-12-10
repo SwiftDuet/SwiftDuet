@@ -250,7 +250,7 @@ public struct StatusItemIcon: Sendable, Hashable {
         }
         catch {
             SDLogger.swiftDuet
-                .warning("The status item icon in \(url.path(percentEncoded: false)) can't be read: \(error)")
+                .warning("The status item icon in \(url.decodedPath) can't be read: \(error)")
             return nil
         }
     }

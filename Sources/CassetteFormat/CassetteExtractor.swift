@@ -24,7 +24,7 @@ package enum CassetteExtractor {
         let reader = try CassetteReader(data)
         let root = directory.standardizedFileURL
         let files = try reader.entries.map { entry in
-            let file = root.appending(path: entry.path, directoryHint: .notDirectory).standardizedFileURL
+            let file = root.appendingPathComponent(entry.path, isDirectory: false).standardizedFileURL
             guard file.path.hasPrefix(root.path.hasSuffix("/") ? root.path : root.path + "/") else {
                 throw CassetteFormatError(.malformed, "the entry \(entry.path) is outside the directory")
             }

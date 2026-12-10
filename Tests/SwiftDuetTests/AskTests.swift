@@ -12,6 +12,7 @@ final class QuestionWindow: Window {
     @Ask func isPlaying(video: String) async throws(AskError) -> Bool
     @Ask("pick") func choose(_ options: [String], in place: String) async throws(AskError) -> String?
     @Ask(timeout: .milliseconds(20)) func slow() async throws(AskError) -> Bool
+    @Ask(timeout: 0.02) func quick() async throws(AskError) -> Bool
     @Ask(timeout: nil) func patient() async throws(AskError) -> Bool
 }
 
@@ -24,7 +25,7 @@ struct AskTests {
         _ name: String,
         _ arguments: [String: String] = [:],
         as type: Answer.Type,
-        timeout: Duration? = .seconds(10)
+        timeout: TimeInterval? = 10
     ) -> Task<Answer, any Error> {
         let window = connection.window
         return Task {
@@ -134,7 +135,7 @@ struct AskTests {
     @Test func lateAnswersAreIgnored() async {
         let connection = readyConnection()
         let recorder = ProgrammingErrorRecorder()
-        let task = ask(connection, "slow", as: Bool.self, timeout: .milliseconds(20))
+        let task = ask(connection, "slow", as: Bool.self, timeout: 0.02)
         guard case .timeout? = await askError(task) else {
             Issue.record("expected .timeout")
             return
@@ -277,10 +278,15 @@ struct AskTests {
             Issue.record("expected .timeout")
             return
         }
+        let quick = Task { try await window.quick() }
+        guard case .timeout? = await askError(quick) else {
+            Issue.record("expected .timeout")
+            return
+        }
 
         let patient = Task { try await window.patient() }
         try? await Task.sleep(for: .milliseconds(50))
-        connection.receive(#"{"t":"answer","id":2,"ok":true}"#)
+        connection.receive(#"{"t":"answer","id":3,"ok":true}"#)
         #expect(try await patient.value == true)
     }
 }

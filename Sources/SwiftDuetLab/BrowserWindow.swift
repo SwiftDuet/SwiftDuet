@@ -76,7 +76,7 @@ final class BrowserWindow: Window {
                 log("Listening at \(listener.redirectURI.absoluteString), for \(timeout.formatted()) s")
                 let redirect = try await listener.waitForRedirect(
                     respondingWith: Self.browserPage,
-                    timeout: .milliseconds(Int(timeout * 1000))
+                    timeout: timeout
                 )
                 log("waitForRedirect(respondingWith:timeout:) returned \(redirect.absoluteString)")
             }

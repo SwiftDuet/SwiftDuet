@@ -56,10 +56,10 @@ public struct AppVersion: Equatable, Sendable {
             guard Self.numericPrefix(of: version) != nil else {
                 throw BundlerError("the latest git tag, \(tag), doesn't start with X.Y.Z or vX.Y.Z")
             }
-            text = text.replacing(Self.gitTagMacro, with: version)
+            text = text.replacingOccurrences(of: Self.gitTagMacro, with: version)
         }
         if text.contains(Self.gitCommitMacro) {
-            text = try text.replacing(Self.gitCommitMacro, with: git.shortCommitHash())
+            text = try text.replacingOccurrences(of: Self.gitCommitMacro, with: git.shortCommitHash())
         }
         guard let numeric = Self.numericPrefix(of: text) else {
             throw BundlerError("the version, \(text), doesn't start with X.Y.Z, three numbers separated by full stops")
@@ -68,8 +68,24 @@ public struct AppVersion: Equatable, Sendable {
         self.numeric = numeric
     }
 
-    /// The `X.Y.Z` that a version starts with, or `nil`.
+    /// The `X.Y.Z` that a version starts with, three numbers of ASCII digits separated by full stops, or `nil`.
     static func numericPrefix(of version: String) -> String? {
-        version.prefixMatch(of: /\d+\.\d+\.\d+/).map { String($0.output) }
+        var rest = Substring(version)
+        var numbers: [Substring] = []
+        while numbers.count < 3 {
+            if !numbers.isEmpty {
+                guard rest.first == "." else {
+                    return nil
+                }
+                rest = rest.dropFirst()
+            }
+            let digits = rest.prefix { ("0" ... "9").contains($0) }
+            guard !digits.isEmpty else {
+                return nil
+            }
+            numbers.append(digits)
+            rest = rest.dropFirst(digits.count)
+        }
+        return numbers.joined(separator: ".")
     }
 }

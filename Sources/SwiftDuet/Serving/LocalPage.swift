@@ -108,7 +108,7 @@ actor LastFile {
     /// read is not found.
     func response(to request: PageRequest, in directory: LocalDirectory) -> PageResponse {
         let file: URL
-        switch directory.resolve(percentEncodedPath: request.url.path(percentEncoded: true)) {
+        switch directory.resolve(percentEncodedPath: request.url.encodedPath) {
         case let .file(found):
             file = found
         case .notFound:

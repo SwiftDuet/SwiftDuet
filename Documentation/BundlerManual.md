@@ -469,7 +469,7 @@ Errors are printed to standard error as `sdbundler: <message>`, and warnings as 
 | `the latest git tag, …, doesn't start with X.Y.Z or vX.Y.Z`, `#GitTag needs a git tag` | Tag the commit, as in `git tag v1.0.0`. |
 | `the version, …, doesn't start with X.Y.Z` | Give `Version` three numbers, such as `1.0.0`. |
 | `the package … has more than one executable, …: choose one with Product` | Add `Product` to the profile. |
-| `Package.swift declares no macOS platform, and the package doesn't depend on a SwiftDuet whose manifest does` | Declare one in the package's `platforms`, such as `.macOS(.v13)`, or give the profile `MinimumSystemVersion`. |
+| `Package.swift declares no macOS platform, and the package doesn't depend on a SwiftDuet whose manifest does` | Declare one in the package's `platforms`, such as `.macOS(.v12)`, or give the profile `MinimumSystemVersion`. |
 | `… isn't a key a .desktop file can have` | Use letters, digits and `-` in the keys of `DesktopEntry`, with a locale in brackets, as in `Comment[pt]`. |
 | `… loads …, which ldd doesn't find, and must come with the system` (a warning) | A library the executable loads isn't in the build, the toolchain or the system's directories; the system that runs it must have it. |
 | `… imports …, which isn't in the build, the toolchain or the system's directory, and must come with the system` (a warning) | The same on Windows: the system that runs it must have that DLL. |

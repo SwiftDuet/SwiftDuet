@@ -163,12 +163,12 @@ extension NSApplication {
     /// Asks the system to activate the application, which it may refuse while another application is active.
     ///
     /// On macOS 14 and later, the system decides, with `activate()`, and usually agrees only when the user has just
-    /// interacted with the application. On macOS 13, the application decides, with `activate(ignoringOtherApps:)`: it
-    /// is activated over another application only when `overOtherApplications` says so, which should be only just after
-    /// the user launched it, or interacted with it in a way that doesn't activate it, such as clicking its status item;
-    /// otherwise, only while no other application is active.
+    /// interacted with the application. On macOS 12 and 13, the application decides, with
+    /// `activate(ignoringOtherApps:)`: it is activated over another application only when `overOtherApplications` says
+    /// so, which should be only just after the user launched it, or interacted with it in a way that doesn't activate
+    /// it, such as clicking its status item; otherwise, only while no other application is active.
     ///
-    /// - Parameter overOtherApplications: Whether, on macOS 13, to activate the application even if another one is
+    /// - Parameter overOtherApplications: Whether, before macOS 14, to activate the application even if another one is
     /// active.
     func requestActivation(overOtherApplications: Bool) {
         if #available(macOS 14, *) {

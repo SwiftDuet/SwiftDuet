@@ -887,9 +887,11 @@ public struct CassetteError: Error, Hashable, CustomStringConvertible { public l
 public struct LoopbackRedirectListener: ~Copyable, Sendable {   // one listener, one redirect
     public let redirectURI: URL                // http://127.0.0.1:<port><path>
     public init(path: String = "/") throws(LoopbackRedirectError)   // listens at once, at a free port
-    public consuming func waitForRedirect(respondingWith page: String, timeout: Duration) async throws -> URL
+    public consuming func waitForRedirect(respondingWith page: String, timeout: TimeInterval) async throws -> URL
                                                // the GET of path; others get 404 or 405; CancellationError;
                                                // closes the socket when it ends
+    @available(macOS 13, *)
+    public consuming func waitForRedirect(respondingWith page: String, timeout: Duration) async throws -> URL
 }
 
 public enum LoopbackRedirectError: Error, Equatable, Sendable, CustomStringConvertible {
@@ -974,7 +976,11 @@ public struct SDLogger: Sendable {
 @attached(peer) public macro Invocable(_ name: String? = nil, arguments: JavaScriptArguments = .positional)
 @attached(body) public macro Ask(_ name: String? = nil,
                                  arguments: JavaScriptArguments = .positional,
-                                 timeout: Duration? = .seconds(10))
+                                 timeout: TimeInterval? = 10)      // seconds; nil waits without limit
+@available(macOS 13, *)
+@attached(body) public macro Ask(_ name: String? = nil,
+                                 arguments: JavaScriptArguments = .positional,
+                                 timeout: Duration)
 public enum TellEmission: Sendable { case onChange, always }
 public enum JavaScriptArguments: Sendable { case positional, object }
 ```

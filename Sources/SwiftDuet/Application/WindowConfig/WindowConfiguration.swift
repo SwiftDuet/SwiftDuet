@@ -353,7 +353,7 @@ public struct WindowConfiguration: Sendable {
             return try icon(png: Data(contentsOf: png))
         }
         catch {
-            SDLogger.swiftDuet.warning("The icon in \(png.path(percentEncoded: false)) can't be read: \(error)")
+            SDLogger.swiftDuet.warning("The icon in \(png.decodedPath) can't be read: \(error)")
             return self
         }
     }

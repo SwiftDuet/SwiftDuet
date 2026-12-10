@@ -31,7 +31,8 @@ struct LoopbackRedirectTests {
         #expect(first.redirectURI.port != second.redirectURI.port)
     }
 
-    /// A GET of the path ends the wait with the URL asked for, and the browser gets the page.
+    /// A GET of the path ends the wait with the URL asked for, and the browser gets the page, with a time limit given
+    /// as a `Duration`.
     @Test func redirect() async throws {
         let listener = try LoopbackRedirectListener()
         let port = try #require(listener.redirectURI.port)
@@ -57,7 +58,7 @@ struct LoopbackRedirectTests {
             return (favicon, callback)
         }
 
-        let redirect = try await listener.waitForRedirect(respondingWith: "ok", timeout: .seconds(10))
+        let redirect = try await listener.waitForRedirect(respondingWith: "ok", timeout: 10)
         #expect(redirect.query() == "code=c")
         let (favicon, callback) = await browser.value
         #expect(favicon.hasPrefix("HTTP/1.1 404 Not Found\r\n"))
@@ -74,24 +75,36 @@ struct LoopbackRedirectTests {
             return post
         }
 
-        let redirect = try await listener.waitForRedirect(respondingWith: "ok", timeout: .seconds(10))
+        let redirect = try await listener.waitForRedirect(respondingWith: "ok", timeout: 10)
         #expect(redirect.query() == "code=g")
         #expect(await browser.value.hasPrefix("HTTP/1.1 405 Method Not Allowed\r\n"))
     }
 
-    /// Without a redirect, the wait ends at the timeout.
+    /// Without a redirect, the wait ends at the timeout, given in seconds.
     @Test func timeout() async throws {
+        let start = Date()
+        await #expect(throws: LoopbackRedirectError.timedOut) {
+            let listener = try LoopbackRedirectListener()
+            return try await listener.waitForRedirect(respondingWith: "ok", timeout: 0.2)
+        }
+        #expect(Date().timeIntervalSince(start) >= 0.2)
+    }
+
+    /// Without a redirect, the wait ends at the timeout, given as a `Duration`.
+    @Test func timeoutAsDuration() async throws {
+        let start = Date()
         await #expect(throws: LoopbackRedirectError.timedOut) {
             let listener = try LoopbackRedirectListener()
             return try await listener.waitForRedirect(respondingWith: "ok", timeout: .milliseconds(200))
         }
+        #expect(Date().timeIntervalSince(start) >= 0.2)
     }
 
     /// Cancelling the task ends the wait with `CancellationError`.
     @Test func cancellation() async throws {
         let waiting = Task {
             let listener = try LoopbackRedirectListener()
-            return try await listener.waitForRedirect(respondingWith: "ok", timeout: .seconds(60))
+            return try await listener.waitForRedirect(respondingWith: "ok", timeout: 60)
         }
         try await Task.sleep(for: .milliseconds(100))
         waiting.cancel()
@@ -106,7 +119,7 @@ struct LoopbackRedirectTests {
         let port = try #require(listener.redirectURI.port)
         let browser = browsing { request(port: port, "GET / HTTP/1.1\r\n\r\n") }
 
-        _ = try await listener.waitForRedirect(respondingWith: "ok", timeout: .seconds(10))
+        _ = try await listener.waitForRedirect(respondingWith: "ok", timeout: 10)
         #expect(await browser.value.hasPrefix("HTTP/1.1 200 OK\r\n"))
         #expect(await browsing { request(port: port, "GET / HTTP/1.1\r\n\r\n") }.value.isEmpty)
     }
@@ -117,7 +130,7 @@ struct LoopbackRedirectTests {
         let port = try #require(listener.redirectURI.port)
         // The listener can't be used up inside #expect's closure, which only borrows what it captures.
         do {
-            let redirect = try await listener.waitForRedirect(respondingWith: "ok", timeout: .milliseconds(100))
+            let redirect = try await listener.waitForRedirect(respondingWith: "ok", timeout: 0.1)
             Issue.record("The wait returned \(redirect)")
         }
         catch {

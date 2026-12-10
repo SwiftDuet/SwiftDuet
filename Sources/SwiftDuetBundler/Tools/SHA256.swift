@@ -133,7 +133,7 @@ enum FolderDigest {
         }
         var files: [String] = []
         while let item = enumerator.nextObject() as? String {
-            let relative = item.replacing("\\", with: "/")
+            let relative = item.replacingOccurrences(of: "\\", with: "/")
             var isDirectory: ObjCBool = false
             let path = folder.appendingPathComponent(relative)
             if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), !isDirectory.boolValue {

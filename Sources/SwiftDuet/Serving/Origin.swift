@@ -22,7 +22,7 @@ struct Origin: Hashable, CustomStringConvertible {
 
     /// The origin of a URL, or `nil` if it has none (for example, `mailto:` and `about:` URLs).
     init?(_ url: URL) {
-        guard let scheme = url.scheme, let host = url.host(percentEncoded: false), !host.isEmpty else {
+        guard let scheme = url.scheme, let host = url.decodedHost, !host.isEmpty else {
             return nil
         }
         self.init(scheme: scheme, host: host, port: url.port)

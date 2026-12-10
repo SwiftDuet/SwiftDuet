@@ -65,8 +65,8 @@ public struct LinuxUserSettingsConfiguration: Sendable, Hashable {
         let configuration = environment["XDG_CONFIG_HOME"].flatMap { path in
             path.hasPrefix("/") ? URL(fileURLWithPath: path, isDirectory: true) : nil
         }
-        return (configuration ?? home.appending(path: ".config", directoryHint: .isDirectory))
-            .appending(path: directory, directoryHint: .isDirectory)
-            .appending(path: "settings.json", directoryHint: .notDirectory)
+        return (configuration ?? home.appendingPathComponent(".config", isDirectory: true))
+            .appendingPathComponent(directory, isDirectory: true)
+            .appendingPathComponent("settings.json", isDirectory: false)
     }
 }

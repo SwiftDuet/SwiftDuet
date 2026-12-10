@@ -169,7 +169,7 @@ public struct CassettePage: Page {
     /// with an encoding of `/` or of NUL.
     private func path(of request: PageRequest) -> String? {
         var components = directory
-        for component in request.url.path(percentEncoded: true).split(separator: "/") {
+        for component in request.url.encodedPath.split(separator: "/") {
             guard let decoded = component.removingPercentEncoding, !decoded.contains("/"),
                   !decoded.contains("\0") else {
                 return nil

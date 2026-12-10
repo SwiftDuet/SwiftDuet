@@ -35,13 +35,13 @@ struct LocalDirectory: Hashable {
             switch decoded {
             case ".": continue
             case "..": return .forbidden
-            default: url.append(path: decoded, directoryHint: .notDirectory)
+            default: url.appendPathComponent(decoded, isDirectory: false)
             }
         }
 
         let resolved = url.platformResolvingSymlinksInPath
-        let rootPath = root.path(percentEncoded: false)
-        let resolvedPath = resolved.path(percentEncoded: false)
+        let rootPath = root.decodedPath
+        let resolvedPath = resolved.decodedPath
         let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
         guard resolvedPath == rootPath || resolvedPath.hasPrefix(prefix) else {
             return .forbidden

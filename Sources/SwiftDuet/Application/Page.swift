@@ -154,7 +154,8 @@ public struct PageRequest: Sendable, Hashable {
     /// The path of the request, decoded, such as `/assets/main.js`; it always starts with `/`.
     ///
     /// Decoding turns `%2F` into `/`, so `/a%2Fb` and `/a/b` have the same path. When the difference matters, read the
-    /// path from ``url`` with `url.path(percentEncoded: true)`.
+    /// path from ``url`` with `url.path(percentEncoded: true)`, or, on macOS 12, with `URLComponents`'
+    /// `percentEncodedPath`.
     public let path: String
 
     /// The items of the request's query, in order, such as `v=2` in `/assets/main.js?v=2`.
@@ -176,7 +177,7 @@ public struct PageRequest: Sendable, Hashable {
     public init(url: URL, method: Method = .get, range: PageRange? = nil) {
         self.url = url
         self.method = method
-        let path = url.path(percentEncoded: false)
+        let path = url.decodedPath
         self.path = path.isEmpty ? "/" : path
         queryItems = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         self.range = range
