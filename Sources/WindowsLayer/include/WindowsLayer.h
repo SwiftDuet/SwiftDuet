@@ -1,8 +1,8 @@
 // What SwiftDuet needs from Windows: its windows and their menu bars, WebView2's webviews, its dialogs, and the thread
 // they live on.
 //
-// The layer is in C, the language of Win32's and WebView2's headers, which only its own files include. Swift uses it
-// through WindowsLayerBindings.
+// The layer is in C, the language of Win32's and WebView2's headers, which only its own files include. SwiftDuet's
+// Platforms/Win32 and Platforms/WebView2 use it directly.
 //
 // Windows belong to the thread that creates them, which must handle their messages. Here they all belong to a thread of
 // the layer's, the windows' thread, and so do the webviews and the dialogs. The system's own loops, such as while the

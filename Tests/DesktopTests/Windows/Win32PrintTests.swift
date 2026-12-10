@@ -1,7 +1,7 @@
 @testable import SwiftDuet
 import Foundation
 import Testing
-import WindowsLayerBindings
+import WindowsLayer
 
 extension ScreenTests {
     /// Loads documents in the hidden webview that prints, and prints them to PDF files.
@@ -30,11 +30,10 @@ extension ScreenTests {
         private func printedToPDF(_ document: PrintDocument) async throws -> Data {
             let webView = try #require(try await loaded(document), "the document didn't load")
             defer { webView.tearDown() }
-            let control = try #require(webView.control)
             let url = FileManager.default.temporaryDirectory.appending(path: "SwiftDuet-\(UUID()).pdf")
             defer { try? FileManager.default.removeItem(at: url) }
-            var status: Win32PrintStatus?
-            control.printToPDF(at: url.windowsPath, settings: Win32PrintSettings()) { status = $0 }
+            var status: WLPrintStatus?
+            webView.printToPDF(at: url.windowsPath, settings: PrintSettings()) { result, _ in status = result }
             #expect(await wait(atMost: .seconds(30)) { status != nil })
             #expect(status == .succeeded)
             return try Data(contentsOf: url)
@@ -86,10 +85,10 @@ extension ScreenTests {
         @Test func aPrinterThatDoesntExistIsUnavailable() async throws {
             let webView = try #require(try await loaded(.page(LiteralPage(html: Self.html))))
             defer { webView.tearDown() }
-            var settings = Win32PrintSettings()
+            var settings = PrintSettings()
             settings.printerName = "SwiftDuet's printer that doesn't exist"
-            var status: Win32PrintStatus?
-            try #require(webView.control).print(settings) { status = $0 }
+            var status: WLPrintStatus?
+            webView.print(settings) { result, _ in status = result }
             #expect(await wait(atMost: .seconds(30)) { status != nil })
             #expect(status == .printerUnavailable)
         }

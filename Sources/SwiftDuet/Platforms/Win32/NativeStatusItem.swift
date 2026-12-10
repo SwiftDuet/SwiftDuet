@@ -1,25 +1,26 @@
 import Foundation
-import WindowsLayerBindings
+import WindowsLayer
 
 // MARK: - NativeStatusItem
 
 /// The icon of a ``StatusItem`` in the notification area of the taskbar, with its menu.
 ///
 /// The layer opens the menu itself, on the windows' thread, so that it opens at once: without a window, with either
-/// button; with one, with the secondary button. A click that shows the window comes here, and the window, which
-/// ``NativeWindow`` shows without a frame beside the icon, hides when it loses the focus.
+/// button; with one, with the secondary button, or with either if there's no menu. A click that shows the window comes
+/// here, and the window, which ``NativeWindow`` shows without a frame beside the icon, hides when it loses the focus.
+/// The icon comes back by itself after Explorer restarts.
 @MainActor
 final class NativeStatusItem {
     /// The status item this native item belongs to.
     private weak var owner: StatusItem?
-    /// The item in the notification area, or `nil` if it couldn't be created.
-    private let statusItem: Win32StatusItem?
+    /// The layer's item, or `nil` if it couldn't be created or was removed.
+    fileprivate var layerItem: OpaquePointer?
     /// The settings whose images the icon shows.
     private var shownIcon = Win32StatusItemIcon()
     /// The tool tip given last.
     private var shownToolTip: String?
     /// The menu's items given last.
-    private var shownMenu: [Win32Window.MenuItem] = []
+    private var shownMenu: [ResolvedMenuItem] = []
     /// Whether a click showed the window, as given last.
     private var shownHasWindow = false
     /// The status item's menu, as it was given last.
@@ -37,55 +38,82 @@ final class NativeStatusItem {
     /// - Parameter owner: The status item.
     init(owner: StatusItem) {
         self.owner = owner
-        do {
-            statusItem = try Win32StatusItem { [weak owner] event in
-                owner?.native?.receive(event)
-            }
+        let context = StatusItemContext()
+        let reference = Unmanaged.passRetained(context)
+        var item: OpaquePointer?
+        let result = WLStatusItemCreate(receiveStatusItemEvent, reference.toOpaque(), &item)
+        guard result >= 0, let item else {
+            reference.release()
+            SDLogger.swiftDuet.warning(
+                "\(type(of: owner)) isn't shown: the notification area refused it: \(WindowsError(result: result))"
+            )
+            return
         }
-        catch {
-            SDLogger.swiftDuet.warning("\(type(of: owner)) isn't shown: the notification area refused it: \(error)")
-            statusItem = nil
-        }
+        layerItem = item
+        context.item = self
+    }
+
+    isolated deinit {
+        remove()
     }
 
     /// Changes the icon, the tool tip, the menu and what a click does to match the status item's, giving the layer only
     /// what changed.
     func update(_ item: ResolvedStatusItem) {
         menu = item.menu
-        guard let statusItem else {
+        guard let layerItem else {
             return
         }
         if item.icon.win32 != shownIcon {
             shownIcon = item.icon.win32
-            statusItem.setIcon(
-                shownIcon.image.map(Self.image),
-                light: shownIcon.lightImage.map(Self.image),
-                dark: shownIcon.darkImage.map(Self.image)
-            )
+            // The layer copies the images before it returns.
+            let memory = LayerMemory()
+            var images = [shownIcon.image, shownIcon.lightImage, shownIcon.darkImage].map {
+                Self.layerImage($0, memory: memory)
+            }
+            withExtendedLifetime(memory) {
+                WLStatusItemSetIcon(layerItem, &images[0], &images[1], &images[2])
+            }
         }
         if item.toolTip != shownToolTip {
             shownToolTip = item.toolTip
-            statusItem.setToolTip(item.toolTip)
+            if let toolTip = item.toolTip {
+                toolTip.withUTF16Text { WLStatusItemSetToolTip(layerItem, $0) }
+            }
+            else {
+                WLStatusItemSetToolTip(layerItem, nil)
+            }
         }
-        let items = item.menu?.menus.map { Win32Window.MenuItem($0, canClose: false) } ?? []
-        if items != shownMenu {
-            shownMenu = items
-            statusItem.setMenu(items)
+        let menus = item.menu?.menus ?? []
+        if menus != shownMenu {
+            shownMenu = menus
+            let memory = LayerMemory()
+            let items = ResolvedMenuItem.layerItems(menus, canClose: false, memory: memory)
+            // The layer copies the items and their texts before it returns.
+            withExtendedLifetime(memory) {
+                items.withUnsafeBufferPointer { WLStatusItemSetMenu(layerItem, $0.baseAddress, $0.count) }
+            }
         }
         if item.hasWindow != shownHasWindow {
             shownHasWindow = item.hasWindow
-            statusItem.setHasWindow(item.hasWindow)
+            WLStatusItemSetHasWindow(layerItem, item.hasWindow)
         }
     }
 
-    /// Removes the item from the notification area.
+    /// Removes the item from the notification area. Afterwards, it does nothing.
     func remove() {
-        statusItem?.close()
+        if let layerItem {
+            self.layerItem = nil
+            WLStatusItemDestroy(layerItem)
+        }
     }
 
-    /// Moves the item's window beside the icon.
-    func place(_ window: Win32Window) {
-        statusItem?.place(window)
+    /// Moves a window of the layer's, the item's, beside the icon, between the icon and the rest of the screen, within
+    /// the area that the taskbar leaves; or, if the system doesn't say where the icon is, beside the pointer.
+    func place(_ window: OpaquePointer) {
+        if let layerItem {
+            WLStatusItemPlaceWindow(layerItem, window)
+        }
     }
 
     /// The window hid because it lost the focus.
@@ -94,14 +122,14 @@ final class NativeStatusItem {
     /// which would then show it again; so, if the pointer is over the icon, the next click is ignored, unless it comes
     /// after the time a click takes.
     func windowDidHideOnLosingFocus() {
-        if statusItem?.containsPointer == true {
+        if let layerItem, WLStatusItemContainsPointer(layerItem) {
             ignoresClicksUntil = .now + .seconds(1)
         }
     }
 
     /// Does what the user asked with the icon or its menu.
-    private func receive(_ event: Win32StatusItem.Event) {
-        switch event {
+    fileprivate func receive(_ event: WLStatusItemEvent) {
+        switch event.kind {
         case .clicked:
             if let until = ignoresClicksUntil {
                 ignoresClicksUntil = nil
@@ -110,8 +138,10 @@ final class NativeStatusItem {
                 }
             }
             owner?.toggleWindow()
-        case let .menuItemChosen(id):
-            menuItemChosen(id)
+        case .menuItemChosen:
+            menuItemChosen(event.item)
+        case .destroyed:
+            break
         }
     }
 
@@ -131,11 +161,40 @@ final class NativeStatusItem {
         }
     }
 
-    /// The layer's form of an image.
-    private static func image(_ image: Win32StatusItemIcon.Image) -> Win32StatusItem.Image {
+    /// The layer's form of an image of the icon, with what it points to kept in `memory`.
+    private static func layerImage(_ image: Win32StatusItemIcon.Image?, memory: LayerMemory) -> WLIconImage {
         switch image {
-        case let .ico(url): .ico(path: url.windowsPath)
-        case let .png(data): .png(data)
+        case nil:
+            WLIconImage(kind: .none, path: nil, png: nil, pngLength: 0)
+        case let .ico(url):
+            WLIconImage(kind: .icoFile, path: memory.text(url.windowsPath), png: nil, pngLength: 0)
+        case let .png(data):
+            WLIconImage(kind: .PNG, path: nil, png: memory.bytes(data), pngLength: data.count)
+        }
+    }
+}
+
+// MARK: - StatusItemContext
+
+/// What the events of a layer's status item pass through, which lives as long as that item.
+private final class StatusItemContext: @unchecked Sendable {
+    /// The native item the events are of.
+    @MainActor weak var item: NativeStatusItem?
+}
+
+/// Receives the events of the layer's status items, on the windows' thread, and passes them on to their native items.
+private func receiveStatusItemEvent(_ context: UnsafeMutableRawPointer, _ event: UnsafePointer<WLStatusItemEvent>) {
+    let event = event.pointee
+    let reference = Unmanaged<StatusItemContext>.fromOpaque(context)
+    if event.kind == .destroyed {
+        reference.release()
+        return
+    }
+    let context = reference.takeUnretainedValue()
+    onMainActor {
+        // It may have been removed meanwhile.
+        if let item = context.item, item.layerItem != nil {
+            item.receive(event)
         }
     }
 }

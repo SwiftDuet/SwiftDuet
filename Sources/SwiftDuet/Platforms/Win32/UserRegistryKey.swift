@@ -6,9 +6,9 @@ import WindowsLayer
 /// A key of the current user's part of the registry, under `HKEY_CURRENT_USER`, and its values.
 ///
 /// It reads and writes on the calling thread, never on the windows' thread.
-public struct UserRegistryKey: Sendable, Hashable {
+struct UserRegistryKey: Sendable, Hashable {
     /// A value of a key, by its type in the registry.
-    public enum Value: Sendable, Equatable {
+    enum Value: Sendable, Equatable {
         /// `REG_SZ`: a text, which ends at its first zero, if it has one.
         case string(String)
 
@@ -32,12 +32,12 @@ public struct UserRegistryKey: Sendable, Hashable {
     }
 
     /// The path of the key, under `HKEY_CURRENT_USER`, such as `Software\Example\Clicker`.
-    public let path: String
+    let path: String
 
     /// Creates a key, which may not exist.
     ///
     /// - Parameter path: The path of the key, under `HKEY_CURRENT_USER`, such as `Software\Example\Clicker`.
-    public init(path: String) {
+    init(path: String) {
         self.path = path
     }
 
@@ -45,7 +45,7 @@ public struct UserRegistryKey: Sendable, Hashable {
     ///
     /// - Returns: The values, by name; none if the key doesn't exist.
     /// - Throws: ``WindowsError`` if the key can't be read.
-    public func values() throws(WindowsError) -> [String: Value] {
+    func values() throws(WindowsError) -> [String: Value] {
         var values: [String: Value] = [:]
         let result = path.withUTF16Text { path in
             withUnsafeMutablePointer(to: &values) { values in
@@ -65,7 +65,7 @@ public struct UserRegistryKey: Sendable, Hashable {
     ///   - value: The value.
     ///   - name: The value's name.
     /// - Throws: ``WindowsError`` if the value can't be set.
-    public func setValue(_ value: Value, named name: String) throws(WindowsError) {
+    func setValue(_ value: Value, named name: String) throws(WindowsError) {
         let (type, bytes) = value.registryBytes
         let result = path.withUTF16Text { path in
             name.withUTF16Text { name in
@@ -81,7 +81,7 @@ public struct UserRegistryKey: Sendable, Hashable {
     ///
     /// - Parameter name: The value's name.
     /// - Throws: ``WindowsError`` if the value can't be deleted.
-    public func removeValue(named name: String) throws(WindowsError) {
+    func removeValue(named name: String) throws(WindowsError) {
         let result = path.withUTF16Text { path in
             name.withUTF16Text { name in
                 WLDeleteRegistryValue(path, name)

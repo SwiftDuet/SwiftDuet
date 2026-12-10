@@ -1,7 +1,7 @@
 @testable import SwiftDuet
 import Foundation
 import Testing
-import WindowsLayerBindings
+import WindowsLayer
 import WinSDK
 
 extension ScreenTests {
@@ -608,8 +608,8 @@ extension ScreenTests {
         // MARK: Windows that follow the active one
 
         /// Win32's handle of a layer's window.
-        private func handle(of window: Win32Window) -> HWND? {
-            window.handle?.assumingMemoryBound(to: HWND__.self)
+        private func handle(of window: LayerWindow) -> HWND? {
+            window.handle
         }
 
         /// The owner of a window.
@@ -623,22 +623,20 @@ extension ScreenTests {
         }
 
         /// Creates a shown window, which a window that follows the active one can follow.
-        private func makeShownWindow() throws -> Win32Window {
-            let window = try Win32Window(Win32Window.Options()) { _ in }
-            window.show()
+        private func makeShownWindow() throws -> LayerWindow {
+            let window = try LayerWindow()
             // Shown before the messages that the tests send.
-            _ = window.geometry
+            window.show()
             return window
         }
 
         /// Creates a shown tool window that follows the active window.
-        private func makeFollower() throws -> Win32Window {
-            var options = Win32Window.Options()
-            options.isToolWindow = true
-            options.followsActiveWindow = true
-            let window = try Win32Window(options) { _ in }
+        private func makeFollower() throws -> LayerWindow {
+            let window = try LayerWindow {
+                $0.isToolWindow = true
+                $0.followsActiveWindow = true
+            }
             window.show()
-            _ = window.geometry
             return window
         }
 
@@ -660,12 +658,12 @@ extension ScreenTests {
 
             // When its owner closes, it goes to the window activated before.
             second.close()
-            _ = follower.geometry
+            follower.settle()
             #expect(IsWindow(followerHandle))
             #expect(owner(of: followerHandle) == firstHandle)
 
             first.close()
-            _ = follower.geometry
+            follower.settle()
             #expect(IsWindow(followerHandle))
             #expect(owner(of: followerHandle) == nil)
         }
@@ -685,7 +683,7 @@ extension ScreenTests {
             #expect(owner(of: followerHandle) == firstHandle)
 
             ShowWindow(firstHandle, SW_MINIMIZE)
-            _ = follower.geometry
+            follower.settle()
             #expect(!isShowing(followerHandle))
 
             activate(secondHandle)
@@ -709,17 +707,17 @@ extension ScreenTests {
             // The second was activated after the first, but it's minimised.
             ShowWindow(secondHandle, SW_SHOWMINNOACTIVE)
             third.close()
-            _ = follower.geometry
+            follower.settle()
             #expect(owner(of: followerHandle) == firstHandle)
             #expect(isShowing(followerHandle))
 
             // With only a minimised window left, it goes to that one, and hides with it until it's restored.
             first.close()
-            _ = follower.geometry
+            follower.settle()
             #expect(owner(of: followerHandle) == secondHandle)
             #expect(!isShowing(followerHandle))
             ShowWindow(secondHandle, SW_SHOWNOACTIVATE)
-            _ = follower.geometry
+            follower.settle()
             #expect(isShowing(followerHandle))
             second.close()
         }
@@ -731,11 +729,11 @@ extension ScreenTests {
                 first.close()
                 second.close()
             }
-            var options = Win32Window.Options()
-            options.isToolWindow = true
-            options.owner = first
-            options.followsActiveWindow = true
-            let owned = try Win32Window(options) { _ in }
+            let owned = try LayerWindow {
+                $0.isToolWindow = true
+                $0.owner = first.pointer
+                $0.followsActiveWindow = true
+            }
             defer { owned.close() }
             activate(handle(of: second))
             #expect(owner(of: handle(of: owned)) == handle(of: first))

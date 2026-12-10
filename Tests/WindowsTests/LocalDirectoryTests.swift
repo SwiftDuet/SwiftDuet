@@ -1,7 +1,6 @@
 @testable import SwiftDuet
 import Foundation
 import Testing
-import WindowsLayerBindings
 
 /// The `.local` pages of directories on the network, which Foundation's own resolution of paths loses.
 @MainActor
@@ -20,7 +19,7 @@ struct LocalDirectoryTests {
         try body(local, network)
     }
 
-    @Test(.enabled(if: FileSystem.finalPath(of: #"\\localhost\C$\Windows"#) != nil, "\\\\localhost\\C$ is shared"))
+    @Test(.enabled(if: URL.finalWindowsPath(of: #"\\localhost\C$\Windows"#) != nil, "\\\\localhost\\C$ is shared"))
     func filesOnTheNetworkAreFound() throws {
         try withNetworkDirectory { (local: URL, network: URL) throws in
             let directory = LocalDirectory(root: network)
@@ -38,9 +37,9 @@ struct LocalDirectoryTests {
 
     @Test func finalPathsHaveNoLongPrefix() throws {
         let temporary = FileManager.default.temporaryDirectory.windowsPath
-        let final = try #require(FileSystem.finalPath(of: temporary))
+        let final = try #require(URL.finalWindowsPath(of: temporary))
         #expect(!final.hasPrefix(#"\\?\"#))
         #expect(final.dropFirst().hasPrefix(":"))
-        #expect(FileSystem.finalPath(of: #"C:\SwiftDuet\does not exist"#) == nil)
+        #expect(URL.finalWindowsPath(of: #"C:\SwiftDuet\does not exist"#) == nil)
     }
 }

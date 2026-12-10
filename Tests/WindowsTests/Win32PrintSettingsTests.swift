@@ -1,7 +1,7 @@
 @testable import SwiftDuet
 import Foundation
 import Testing
-import WindowsLayerBindings
+import WindowsLayer
 
 /// What the print dialog asks of WebView2, without printing.
 @MainActor

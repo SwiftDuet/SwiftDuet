@@ -1,4 +1,4 @@
-import WindowsLayerBindings
+import WindowsLayer
 
 // MARK: - StandardMenuItem + Win32
 
@@ -54,7 +54,7 @@ extension StandardMenuItem {
     }
 
     /// The command with which the webview does an editing item, or `nil` for the others.
-    var editCommand: WebView2Control.EditCommand? {
+    var editCommand: WLEditCommand? {
         switch self {
         case .undo: .undo
         case .redo: .redo
@@ -89,74 +89,101 @@ extension MenuBar {
     }
 }
 
-// MARK: - Win32Window.MenuItem + ResolvedMenuItem
+// MARK: - ResolvedMenuItem + WLMenuItem
 
-extension Win32Window.MenuItem {
-    /// Creates the layer's form of an item.
+extension ResolvedMenuItem {
+    /// The layer's form of menus, in order: each item followed by its submenu's, with texts that live as long as
+    /// `memory`.
     ///
     /// - Parameters:
-    ///   - item: The item.
+    ///   - menus: The menus along a menu bar, or the items of a menu shown on its own.
     ///   - canClose: Whether the window can be closed, without which Close is disabled.
-    init(_ item: ResolvedMenuItem, canClose: Bool) {
-        switch item.kind {
-        case .separator:
-            self = .separator
-        case let .submenu(children, _):
-            self.init(
-                kind: .submenu(children.map { Win32Window.MenuItem($0, canClose: canClose) }),
-                identifier: item.id,
-                title: item.title,
-                isEnabled: item.isEnabled
-            )
-        case let .standard(standard):
-            self.init(
-                kind: .command,
-                identifier: item.id,
-                title: item.title,
-                isEnabled: item.isEnabled && (standard != .close || canClose),
-                isChecked: item.isChecked,
-                shortcut: item.shortcut.map(Win32Window.Shortcut.init),
-                interceptsShortcut: item.takesShortcutFirst
-            )
-        case .action:
-            self.init(
-                kind: .command,
-                identifier: item.id,
-                title: item.title,
-                isEnabled: item.isEnabled,
-                isChecked: item.isChecked,
-                shortcut: item.shortcut.map(Win32Window.Shortcut.init),
-                interceptsShortcut: item.takesShortcutFirst
-            )
+    ///   - memory: What keeps the texts.
+    static func layerItems(_ menus: [ResolvedMenuItem], canClose: Bool, memory: LayerMemory) -> [WLMenuItem] {
+        var items: [WLMenuItem] = []
+        /// Adds the items of a level, each followed by its submenu's.
+        func add(_ level: [ResolvedMenuItem]) {
+            for item in level {
+                var layerItem = WLMenuItem()
+                layerItem.identifier = item.id
+                layerItem.isEnabled = true
+                layerItem.interceptsShortcut = true
+                switch item.kind {
+                case .separator:
+                    layerItem.kind = .separator
+                    items.append(layerItem)
+                case let .submenu(children, _):
+                    layerItem.kind = .submenu
+                    layerItem.title = memory.text(item.title)
+                    layerItem.isEnabled = item.isEnabled
+                    layerItem.count = children.count
+                    items.append(layerItem)
+                    add(children)
+                case let .standard(standard):
+                    layerItem.isEnabled = item.isEnabled && (standard != .close || canClose)
+                    items.append(item.layerCommand(layerItem, memory: memory))
+                case .action:
+                    layerItem.isEnabled = item.isEnabled
+                    items.append(item.layerCommand(layerItem, memory: memory))
+                }
+            }
         }
+        add(menus)
+        return items
+    }
+
+    /// The layer's form of an item that the user chooses, from what `item` already has.
+    private func layerCommand(_ item: WLMenuItem, memory: LayerMemory) -> WLMenuItem {
+        var item = item
+        item.kind = .command
+        item.title = memory.text(title)
+        item.isChecked = isChecked
+        if let shortcut, let layerShortcut = WLShortcut(shortcut) {
+            item.hasShortcut = true
+            item.shortcut = layerShortcut
+        }
+        item.interceptsShortcut = takesShortcutFirst
+        return item
     }
 }
 
-// MARK: - Win32Window.Shortcut + KeyboardShortcut
+// MARK: - WLShortcut + KeyboardShortcut
 
-extension Win32Window.Shortcut {
-    /// Creates the layer's form of a shortcut: ⌘ and ⌃ are both Ctrl, and ⌥ is Alt.
-    init(_ shortcut: KeyboardShortcut) {
-        let key: Key = switch shortcut.key {
-        case let .character(character): .character(character)
-        case .delete, .forwardDelete: .delete
-        case .backspace: .backspace
-        case .escape: .escape
-        case .return: .return
-        case .tab: .tab
-        case .space: .space
-        case .upArrow: .upArrow
-        case .downArrow: .downArrow
-        case .leftArrow: .leftArrow
-        case .rightArrow: .rightArrow
-        case .home: .home
-        case .end: .end
-        case .pageUp: .pageUp
-        case .pageDown: .pageDown
-        case let .function(number): .function(number)
+extension WLShortcut {
+    /// Creates the layer's form of a shortcut, in which ⌘ and ⌃ are both Ctrl, and ⌥ is Alt; `nil` for a character that
+    /// isn't a single UTF-16 unit, or a function key that Windows doesn't have.
+    init?(_ shortcut: KeyboardShortcut) {
+        var virtualKey: UInt16 = 0
+        var character: UInt16 = 0
+        switch shortcut.key {
+        case let .character(value):
+            guard value.utf16.count == 1, let unit = value.utf16.first else {
+                return nil
+            }
+            character = unit
+        case .backspace: virtualKey = 0x08 // VK_BACK
+        case .tab: virtualKey = 0x09 // VK_TAB
+        case .return: virtualKey = 0x0D // VK_RETURN
+        case .escape: virtualKey = 0x1B // VK_ESCAPE
+        case .space: virtualKey = 0x20 // VK_SPACE
+        case .pageUp: virtualKey = 0x21 // VK_PRIOR
+        case .pageDown: virtualKey = 0x22 // VK_NEXT
+        case .end: virtualKey = 0x23 // VK_END
+        case .home: virtualKey = 0x24 // VK_HOME
+        case .leftArrow: virtualKey = 0x25 // VK_LEFT
+        case .upArrow: virtualKey = 0x26 // VK_UP
+        case .rightArrow: virtualKey = 0x27 // VK_RIGHT
+        case .downArrow: virtualKey = 0x28 // VK_DOWN
+        case .delete, .forwardDelete: virtualKey = 0x2E // VK_DELETE
+        case let .function(number):
+            guard (1 ... 24).contains(number) else {
+                return nil
+            }
+            virtualKey = 0x70 + UInt16(number - 1) // VK_F1…VK_F24
         }
         self.init(
-            key,
+            virtualKey: virtualKey,
+            character: character,
             control: !shortcut.modifiers.isDisjoint(with: [.command, .control]),
             shift: shortcut.modifiers.contains(.shift),
             alt: shortcut.modifiers.contains(.option)

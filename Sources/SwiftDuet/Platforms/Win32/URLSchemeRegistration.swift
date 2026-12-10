@@ -1,5 +1,4 @@
 import Foundation
-import WindowsLayerBindings
 
 // MARK: - URLSchemeRegistration
 
@@ -16,8 +15,8 @@ enum URLSchemeRegistration {
     }
 
     /// Registers each scheme for the executable that runs, unless it already is, so that a scheme registered for
-    /// another executable, such as an earlier copy of the application, or another application, is taken over. A
-    /// scheme that can't be registered gives a warning.
+    /// another executable, such as an earlier copy of the application, or another application, is taken over. A scheme
+    /// that can't be registered gives a warning.
     ///
     /// - Parameter schemes: The schemes, which are valid.
     static func register(_ schemes: [String]) {

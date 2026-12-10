@@ -1,5 +1,5 @@
 import Foundation
-import WindowsLayerBindings
+import WindowsLayer
 
 // MARK: - PlatformApplication
 
@@ -99,7 +99,7 @@ final class PlatformApplication {
 
     /// Opens a URL in the application that the user chose for it, through the shell.
     func openExternally(_ url: URL) {
-        SystemShell.open(url)
+        url.absoluteString.withUTF16Text { WLOpenURL($0) }
     }
 
     /// Changes the application's menu bar, or takes it away for `nil`, in the window that shows it.
@@ -124,11 +124,21 @@ final class PlatformApplication {
     /// Tells the user about a problem that keeps the application from working, offering to open a page that may solve
     /// it, and terminates without asking anyone.
     func fail(_ problem: String, help: URL?) {
-        SystemShell.showError(problem, title: Self.name, isQuestion: help != nil) { [self] isAccepted in
+        let completion = Completion<Bool> { [self] isAccepted in
             if isAccepted, let help {
-                SystemShell.open(help)
+                openExternally(help)
             }
             terminate(status: EXIT_FAILURE)
+        }
+        let memory = LayerMemory()
+        withExtendedLifetime(memory) {
+            WLShowError(
+                memory.text(problem),
+                memory.text(Self.name),
+                help != nil,
+                finishErrorMessage,
+                completion.context
+            )
         }
     }
 
@@ -145,4 +155,9 @@ final class PlatformApplication {
             window.dialogs.cancel()
         }
     }
+}
+
+/// Receives the answer to a message about an error.
+private func finishErrorMessage(_ context: UnsafeMutableRawPointer, _ isAccepted: Bool) {
+    Completion<Bool>.finish(context, with: isAccepted)
 }

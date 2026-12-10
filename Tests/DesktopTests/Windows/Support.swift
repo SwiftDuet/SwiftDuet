@@ -2,7 +2,7 @@
 import Foundation
 import Synchronization
 import Testing
-import WindowsLayerBindings
+import WindowsLayer
 import WinSDK
 
 /// What the tests need to know about the session they run in.
@@ -74,14 +74,61 @@ func wait(atMost limit: Duration = .seconds(20), until condition: () -> Bool) as
 extension NativeWindow {
     /// Win32's handle of the window.
     var handle: HWND? {
-        window.handle?.assumingMemoryBound(to: HWND__.self)
+        layerWindow.flatMap(WLWindowGetHandle)?.assumingMemoryBound(to: HWND__.self)
     }
 
     /// Waits for what was asked of the window, and for its events.
     func settle() async {
-        _ = window.geometry
+        _ = contentSize
         await Task(priority: .userInitiated) { @MainActor in
         }.value
+    }
+}
+
+/// A window of the layer's that belongs to no ``Window``, whose events are ignored, for the tests of the layer itself.
+@MainActor
+final class LayerWindow {
+    /// The layer's window, or `nil` once it's closed.
+    private(set) var pointer: OpaquePointer?
+
+    /// Creates a hidden window: an ordinary one, unless `change` says otherwise.
+    init(_ change: (inout WLWindowOptions) -> Void = { _ in }) throws {
+        pointer = try NativeWindow.createLayerWindow(change)
+    }
+
+    isolated deinit {
+        close()
+    }
+
+    /// Win32's handle of the window.
+    var handle: HWND? {
+        pointer.flatMap(WLWindowGetHandle)?.assumingMemoryBound(to: HWND__.self)
+    }
+
+    /// Where the window is, with what was asked before taken into account; all zero once it's closed.
+    var geometry: WLWindowGeometry {
+        pointer.map(WLWindowGetGeometry) ?? WLWindowGeometry()
+    }
+
+    /// Shows the window and makes it the active one, and waits until it's shown.
+    func show() {
+        if let pointer {
+            WLWindowShow(pointer)
+        }
+        _ = geometry
+    }
+
+    /// Waits until the windows' thread has done what was asked before.
+    func settle() {
+        _ = geometry
+    }
+
+    /// Destroys the window.
+    func close() {
+        if let pointer {
+            self.pointer = nil
+            WLWindowDestroy(pointer)
+        }
     }
 }
 

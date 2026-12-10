@@ -1,11 +1,12 @@
 @testable import SwiftDuet
 import Foundation
 import Testing
-import WindowsLayerBindings
+import WindowsLayer
 import WinSDK
 
 extension ScreenTests {
-    /// Shows SwiftDuet's own modal dialogs over windows, and answers them as the user would, with the system's messages.
+    /// Shows SwiftDuet's own modal dialogs over windows, and answers them as the user would, with the system's
+    /// messages.
     @MainActor
     @Suite(.serialized, .enabled(if: Session.hasScreen, "dialogs need a session with a screen, unlike SSH's"))
     struct Win32ModalDialogTests {
@@ -67,11 +68,26 @@ extension ScreenTests {
         private func shownDialog(of record: Record) async throws -> HWND {
             var handle: HWND?
             let isShown = await wait {
-                handle = record.dialogs.first?.dialog.handle?.assumingMemoryBound(to: HWND__.self)
+                handle = record.dialogs.first?.handle?.assumingMemoryBound(to: HWND__.self)
                 return handle.map { IsWindowVisible($0) } ?? false
             }
             #expect(isShown, "the dialog was not shown")
             return try #require(handle)
+        }
+
+        /// The identifier of a button's control.
+        private func buttonIdentifier(_ index: Int) -> Int32 {
+            WLModalDialogButtonID + Int32(index)
+        }
+
+        /// The identifier of a field's control.
+        private func fieldIdentifier(_ index: Int) -> Int32 {
+            WLModalDialogFieldID + Int32(index)
+        }
+
+        /// The identifier of a field's title.
+        private func fieldTitleIdentifier(_ index: Int) -> Int32 {
+            WLModalDialogFieldTitleID + Int32(index)
         }
 
         /// A control of a dialog.
@@ -81,7 +97,7 @@ extension ScreenTests {
 
         /// Clicks a button of a dialog.
         private func click(button index: Int, of dialog: HWND) {
-            PostMessageW(control(Win32ModalDialog.buttonIdentifier(index), of: dialog), UINT(BM_CLICK), 0, 0)
+            PostMessageW(control(buttonIdentifier(index), of: dialog), UINT(BM_CLICK), 0, 0)
         }
 
         /// Presses a key in the control of a dialog that has the keyboard.
@@ -103,13 +119,13 @@ extension ScreenTests {
         private func text(of window: HWND?) -> String {
             var buffer = [WCHAR](repeating: 0, count: 256)
             let length = GetWindowTextW(window, &buffer, Int32(buffer.count))
-            return String(decoding: buffer.prefix(Int(length)), as: UTF16.self)
+            return .init(decoding: buffer.prefix(Int(length)), as: UTF16.self)
         }
 
         /// Sets the text of a field of a dialog.
         private func setText(_ text: String, field index: Int, of dialog: HWND) {
             let units = Array(text.utf16) + [0]
-            SetWindowTextW(control(Win32ModalDialog.fieldIdentifier(index), of: dialog), units)
+            SetWindowTextW(control(fieldIdentifier(index), of: dialog), units)
         }
 
         // MARK: Layout
@@ -124,10 +140,10 @@ extension ScreenTests {
                 let dialog = try await shownDialog(of: record)
                 let frames = (0 ..< 3).map { index in
                     var frame = RECT()
-                    GetWindowRect(control(Win32ModalDialog.buttonIdentifier(index), of: dialog), &frame)
+                    GetWindowRect(control(buttonIdentifier(index), of: dialog), &frame)
                     return frame
                 }
-                #expect((0 ..< 3).map { text(of: control(Win32ModalDialog.buttonIdentifier($0), of: dialog)) } == [
+                #expect((0 ..< 3).map { text(of: control(buttonIdentifier($0), of: dialog)) } == [
                     "Cancel",
                     "Don't Save",
                     "Save",
@@ -146,8 +162,8 @@ extension ScreenTests {
                 async let presented: Void = window.present(dialog(record))
                 let dialog = try await shownDialog(of: record)
                 let defaultButton = SendMessageW(dialog, UINT(DM_GETDEFID), 0, 0)
-                #expect(Int32(defaultButton & 0xFFFF) == Win32ModalDialog.buttonIdentifier(1))
-                #expect(focusedControl(of: dialog) == control(Win32ModalDialog.buttonIdentifier(1), of: dialog))
+                #expect(Int32(defaultButton & 0xFFFF) == buttonIdentifier(1))
+                #expect(focusedControl(of: dialog) == control(buttonIdentifier(1), of: dialog))
                 press(VK_RETURN, in: dialog)
                 await presented
                 #expect(record.actions == ["Delete []"])
@@ -159,7 +175,7 @@ extension ScreenTests {
                 let fields = [ModalDialogField("Name", initialValue: "Album"), ModalDialogField("Owner")]
                 async let presented: Void = window.present(dialog(record, inputs: fields))
                 let dialog = try await shownDialog(of: record)
-                #expect(focusedControl(of: dialog) == control(Win32ModalDialog.fieldIdentifier(0), of: dialog))
+                #expect(focusedControl(of: dialog) == control(fieldIdentifier(0), of: dialog))
                 press(VK_RETURN, in: dialog)
                 await presented
                 #expect(record.actions == [#"Delete ["Album", ""]"#])
@@ -175,10 +191,10 @@ extension ScreenTests {
                 ]
                 async let presented: Void = window.present(dialog(record, inputs: fields))
                 let dialog = try await shownDialog(of: record)
-                let titles = (0 ..< 3).map { text(of: control(Win32ModalDialog.fieldTitleIdentifier($0), of: dialog)) }
-                let texts = (0 ..< 3).map { text(of: control(Win32ModalDialog.fieldIdentifier($0), of: dialog)) }
+                let titles = (0 ..< 3).map { text(of: control(fieldTitleIdentifier($0), of: dialog)) }
+                let texts = (0 ..< 3).map { text(of: control(fieldIdentifier($0), of: dialog)) }
                 let hidden = (0 ..< 3).map { index in
-                    let style = GetWindowLongW(control(Win32ModalDialog.fieldIdentifier(index), of: dialog), GWL_STYLE)
+                    let style = GetWindowLongW(control(fieldIdentifier(index), of: dialog), GWL_STYLE)
                     return style & Int32(ES_PASSWORD) != 0
                 }
                 #expect(titles == ["Name", "", "Password"])
