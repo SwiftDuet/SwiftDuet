@@ -1132,6 +1132,49 @@ void WLWindowHide(WLWindow *window) {
     post(hide, window, 0, 0, NULL);
 }
 
+/// Whether a window is on the screen or minimised: shown, and not hidden while its owner is minimised.
+static bool isShownOrMinimized(const WLWindow *window) {
+    return window->isShown && !window->isHiddenWithOwner;
+}
+
+/// Minimises a window that is shown and has a button to minimise it.
+static void minimize(void *payload) {
+    WLWindow *window = take(payload).window;
+    bool canMinimize = GetWindowLongPtrW(window->handle, GWL_STYLE) & WS_MINIMIZEBOX;
+    if (isShownOrMinimized(window) && canMinimize && !IsIconic(window->handle)) {
+        ShowWindow(window->handle, SW_MINIMIZE);
+    }
+}
+
+void WLWindowMinimize(WLWindow *window) {
+    post(minimize, window, 0, 0, NULL);
+}
+
+/// Maximises a window that is shown and has a button to maximise it, bringing it back first if it's minimised.
+static void maximize(void *payload) {
+    WLWindow *window = take(payload).window;
+    bool canMaximize = GetWindowLongPtrW(window->handle, GWL_STYLE) & WS_MAXIMIZEBOX;
+    if (isShownOrMinimized(window) && canMaximize && !IsZoomed(window->handle)) {
+        ShowWindow(window->handle, SW_MAXIMIZE);
+    }
+}
+
+void WLWindowMaximize(WLWindow *window) {
+    post(maximize, window, 0, 0, NULL);
+}
+
+/// Brings back a minimised window as it was, maximised or not, or gives a maximised one its earlier size and place.
+static void restore(void *payload) {
+    WLWindow *window = take(payload).window;
+    if (isShownOrMinimized(window) && (IsIconic(window->handle) || IsZoomed(window->handle))) {
+        ShowWindow(window->handle, SW_RESTORE);
+    }
+}
+
+void WLWindowRestore(WLWindow *window) {
+    post(restore, window, 0, 0, NULL);
+}
+
 /// Asks for the user's attention, or stops asking.
 static void requestAttention(void *payload) {
     Call call = take(payload);

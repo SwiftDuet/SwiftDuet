@@ -221,6 +221,69 @@ extension ScreenTests {
             }
         }
 
+        @Test func theWindowMinimisesMaximisesAndRestoresItself() async throws {
+            try await withWindow { window, native in
+                window.show()
+                await native.settle()
+                window.events = []
+
+                window.minimize()
+                await native.settle()
+                #expect(IsIconic(native.handle))
+                #expect(window.isMinimized)
+                #expect(!window.isMaximized)
+                #expect(window.events.filter { $0 == "minimize" }.count == 1)
+
+                // A minimised window comes back maximised.
+                window.events = []
+                window.maximize()
+                await native.settle()
+                #expect(IsZoomed(native.handle))
+                #expect(!window.isMinimized)
+                #expect(window.isMaximized)
+                #expect(window.events.filter { $0 == "maximize" }.count == 1)
+
+                window.events = []
+                window.restore()
+                await native.settle()
+                #expect(!IsZoomed(native.handle))
+                #expect(!window.isMaximized)
+                #expect(window.events.filter { $0 == "restore" }.count == 1)
+                #expect(isClose(native.contentSize.width, 400))
+                #expect(isClose(native.contentSize.height, 300))
+
+                // A window that is neither stays as it is.
+                window.events = []
+                window.restore()
+                await native.settle()
+                #expect(window.events.isEmpty)
+            }
+        }
+
+        @Test func aWindowWithoutTheButtonsOrHiddenIsNeitherMinimisedNorMaximised() async throws {
+            let fixed = WindowConfiguration.normal.resizable(false).minimizable(false)
+            try await withWindow(configuration: fixed) { window, native in
+                window.show()
+                await native.settle()
+                window.events = []
+                window.minimize()
+                window.maximize()
+                await native.settle()
+                #expect(!IsIconic(native.handle))
+                #expect(!IsZoomed(native.handle))
+                #expect(window.events.isEmpty)
+            }
+            try await withWindow { window, native in
+                window.minimize()
+                window.maximize()
+                await native.settle()
+                #expect(!isShowing(native.handle))
+                #expect(!window.isMinimized)
+                #expect(!window.isMaximized)
+                #expect(window.events.isEmpty)
+            }
+        }
+
         @Test func focusIsReportedOnlyWhenItChanges() async throws {
             try await withWindow { window, native in
                 SendMessageW(native.handle, UINT(WM_ACTIVATE), WPARAM(WA_ACTIVE), 0)

@@ -201,9 +201,9 @@ final class NativeWindow {
         case .closeRequested: owner?.requestClose()
         case .resized: owner?.didResize(to: Size(event.size))
         case .moved: owner?.didMove(to: Point(event.position))
-        case .minimized: owner?.didMinimize()
-        case .maximized: owner?.didMaximize()
-        case .restored: owner?.didRestore()
+        case .minimized: owner?.displayStateDidChange(to: .minimized)
+        case .maximized: owner?.displayStateDidChange(to: .maximized)
+        case .restored: owner?.displayStateDidChange(to: .normal)
         case .focused: owner?.didGainFocus()
         case .unfocused:
             hideFromStatusItem()
@@ -359,6 +359,27 @@ final class NativeWindow {
         isShown = false
         if let layerWindow {
             WLWindowHide(layerWindow)
+        }
+    }
+
+    /// Minimises the window, if it has a button to minimise it.
+    func minimize() {
+        if let layerWindow {
+            WLWindowMinimize(layerWindow)
+        }
+    }
+
+    /// Maximises the window, if it has a button to maximise it, which only a window that the user can resize has.
+    func maximize() {
+        if let layerWindow {
+            WLWindowMaximize(layerWindow)
+        }
+    }
+
+    /// Brings the window back from the taskbar as it was, or gives a maximised window its earlier size and place.
+    func restore() {
+        if let layerWindow {
+            WLWindowRestore(layerWindow)
         }
     }
 
