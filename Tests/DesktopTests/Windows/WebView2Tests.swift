@@ -109,7 +109,7 @@ extension ScreenTests {
         }
 
         /// A literal page with the given HTML.
-        private func literal(_ html: String) -> Page {
+        private func literal(_ html: String) -> any Page {
             LiteralPage(html: Data(("<!doctype html>" + html).utf8))
         }
 
