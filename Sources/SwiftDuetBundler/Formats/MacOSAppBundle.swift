@@ -41,7 +41,31 @@ struct MacOSAppBundle: DistributableFormat {
                 tools.append(.security)
             }
         }
+        if let notarization = options.notarization {
+            tools += [.ditto, .notarytool]
+            if notarization.staples {
+                tools.append(.stapler)
+            }
+        }
         return tools
+    }
+
+    /// A warning when the signing identity is named, and its name isn't a Developer ID Application certificate's, the
+    /// only one that Apple's notary service accepts outside the App Store.
+    var warnings: [String] {
+        guard options.notarization != nil, let identity = options.signature?.identity,
+              !identity.hasPrefix("Developer ID Application"), !Self.isCertificateHash(identity) else {
+            return []
+        }
+        return ["""
+        \(profile.name).MacOSAppBundle.Notarization needs a Developer ID Application certificate, and the signing \
+        identity is "\(identity)", which Apple's notary service will likely refuse
+        """]
+    }
+
+    /// Whether an identity is a certificate's SHA-1 hash, 40 hexadecimal digits, which doesn't tell its kind.
+    static func isCertificateHash(_ identity: String) -> Bool {
+        identity.count == 40 && identity.allSatisfy(\.isHexDigit)
     }
 
     /// The arguments for `swift build` that the format adds: an `--arch` for each architecture, and the run-path search
@@ -71,18 +95,38 @@ struct MacOSAppBundle: DistributableFormat {
         if let entitlements = options.signature?.entitlements {
             files.append(("\(FormatKey.macOSAppBundle.rawValue).Signature.Entitlements", entitlements))
         }
+        switch options.notarization?.credentials {
+        case let .keychainProfile(_, keychain?):
+            files.append(("\(FormatKey.macOSAppBundle.rawValue).Notarization.Keychain", keychain))
+        case let .apiKey(path, _, _):
+            files.append(("\(FormatKey.macOSAppBundle.rawValue).Notarization.APIKey", path))
+        default:
+            break
+        }
         return files
     }
 
-    /// Checks that the signing identity is in the keychain.
+    /// Checks that the signing identity is in the keychain, and that the notary service accepts the credentials.
     ///
     /// - Parameters:
-    ///   - toolbox: The tools, with `security`.
+    ///   - toolbox: The tools, with `security`, and `notarytool` with `Notarization`.
     ///   - version: The version, which this format doesn't check.
-    /// - Throws: ``BundlerError`` if it isn't.
+    /// - Throws: ``BundlerError`` if the identity isn't there, or the notary service refuses the credentials.
     func checkBeforeBuilding(toolbox: Toolbox, version _: AppVersion) throws(BundlerError) {
         guard let signature = options.signature, !signature.isAdHoc else {
             return
+        }
+        if let notarization = options.notarization {
+            let outcome = try Subprocess.complete(
+                toolbox.path(of: .notarytool),
+                ["history"] + notarization.credentials.arguments(resolve: resolve) + ["--output-format", "json"]
+            )
+            guard outcome.succeeded else {
+                throw BundlerError("""
+                Apple's notary service doesn't accept the credentials of Notarization; notarytool says:
+                \(outcome.errors.isEmpty ? outcome.output.trimmingWhitespace() : outcome.errors)
+                """)
+            }
         }
         let identities = try Subprocess.run(
             toolbox.path(of: .security),
@@ -142,6 +186,9 @@ struct MacOSAppBundle: DistributableFormat {
             try sign(destination, with: signature, toolbox: context.toolbox)
             context
                 .report(.progress("Signed \(destination.lastPathComponent ?? destination) with \(signature.identity)"))
+        }
+        if let notarization = options.notarization {
+            try notarize(destination, with: notarization, context: context)
         }
     }
 
@@ -459,5 +506,120 @@ struct MacOSAppBundle: DistributableFormat {
         }
         try Subprocess.run(codesign, arguments + [bundle])
         try Subprocess.run(codesign, ["--verify", "--strict", bundle])
+    }
+
+    // MARK: Notarisation
+
+    /// What `notarytool submit` and `notarytool wait` write with `--output-format json`.
+    private struct Submission: Decodable {
+        /// The submission's ID.
+        let id: String
+        /// `Accepted`, `Invalid`, `Rejected` or `In Progress`; `submit` without `--wait` gives none.
+        let status: String?
+    }
+
+    /// What `notarytool log` writes: the issues the notary service found, if any.
+    private struct NotaryLog: Decodable {
+        /// An issue.
+        struct Issue: Decodable {
+            /// `error` or `warning`.
+            let severity: String?
+            /// The file in the archive.
+            let path: String?
+            /// What's wrong.
+            let message: String?
+            /// The architecture of the binary, if it's one.
+            let architecture: String?
+        }
+
+        /// The issues.
+        let issues: [Issue]?
+    }
+
+    /// Zips the signed bundle with `ditto`, sends it to Apple's notary service with `notarytool`, waits for its answer,
+    /// and staples the ticket to the bundle with `stapler`, unless `Staple` is `false`.
+    ///
+    /// - Throws: ``BundlerError`` if the bundle can't be sent, the service rejects it, with the issues of its log, or
+    /// doesn't answer within `Timeout`.
+    private func notarize(
+        _ bundle: String,
+        with notarization: MacOSAppBundleOptions.Notarization,
+        context: AssemblyContext
+    ) throws(BundlerError) {
+        let notarytool = context.toolbox.path(of: .notarytool)
+        let credentials = notarization.credentials.arguments(resolve: resolve)
+        let name = bundle.lastPathComponent ?? bundle
+        let archive = context.temporaryDirectory.appendingPathComponent(name.separateExtension.base + ".zip")
+        try Subprocess.run(context.toolbox.path(of: .ditto), ["-c", "-k", "--keepParent", bundle, archive])
+
+        context.report(.progress("Sending \(name) to Apple's notary service"))
+        let submitted = try Subprocess.run(
+            notarytool,
+            ["submit", archive] + credentials + ["--output-format", "json"]
+        )
+        guard let id = Self.submission(in: submitted)?.id else {
+            throw BundlerError("notarytool submit didn't give the submission's ID:\n\(submitted.trimmingWhitespace())")
+        }
+        context.report(.progress("Waiting for the notary service's answer about the submission \(id)"))
+        let waited = try Subprocess.complete(
+            notarytool,
+            ["wait", id] + credentials + ["--output-format", "json"]
+                + (notarization.timeout.map { ["--timeout", $0] } ?? [])
+        )
+        switch Self.submission(in: waited.output)?.status {
+        case "Accepted":
+            context.report(.progress("Notarised \(name): the submission \(id) was accepted"))
+        case "In Progress":
+            throw BundlerError("""
+            the notary service hadn't answered about the submission \(id) when the Timeout of Notarization ran out; \
+            xcrun notarytool wait \(id) waits for it, and xcrun stapler staple staples the ticket once it's accepted
+            """)
+        case let status?:
+            let log = try? Subprocess.run(notarytool, ["log", id] + credentials)
+            throw BundlerError("""
+            the notary service didn't accept \(name): the submission \(id) is \(status)\
+            \(log.map(Self.issues(inLog:)) ?? "; xcrun notarytool log \(id) shows why")
+            """)
+        case nil:
+            throw waited.succeeded
+                ? BundlerError("notarytool wait didn't give the submission's status:\n\(waited.output)")
+                : waited.failure
+        }
+
+        guard notarization.staples else {
+            return
+        }
+        try Subprocess.run(context.toolbox.path(of: .stapler), ["staple", bundle])
+        context.report(.progress("Stapled the notary service's ticket to \(name)"))
+    }
+
+    /// The submission that `notarytool` describes in JSON, or `nil` if its output isn't one.
+    private static func submission(in output: String) -> Submission? {
+        try? JSONDecoder().decode(Submission.self, from: Data(output.utf8))
+    }
+
+    /// The issues of a notary log, one per line after a colon, for the error; or the log itself if it can't be read.
+    ///
+    /// - Parameter log: What `notarytool log` writes, in JSON.
+    /// - Returns: The text that follows the error's first sentence.
+    static func issues(inLog log: String) -> String {
+        guard let notaryLog = try? JSONDecoder().decode(NotaryLog.self, from: Data(log.utf8)) else {
+            return ":\n" + log.trimmingWhitespace()
+        }
+        let lines = (notaryLog.issues ?? []).map { issue in
+            var line = "- "
+            if let path = issue.path {
+                line += path
+                if let architecture = issue.architecture {
+                    line += " (\(architecture))"
+                }
+                line += ": "
+            }
+            if let severity = issue.severity, severity != "error" {
+                line += "\(severity): "
+            }
+            return line + (issue.message ?? "no message")
+        }
+        return lines.isEmpty ? ", with no issues in its log" : ":\n" + lines.joined(separator: "\n")
     }
 }

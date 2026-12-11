@@ -19,6 +19,12 @@ public enum Tool: String, CaseIterable, Sendable {
     case codesign
     /// macOS's keychain tool, which lists the signing identities.
     case security
+    /// macOS's archiving tool, which zips the bundle for the notary service.
+    case ditto
+    /// The client of Apple's notary service, through `xcrun`.
+    case notarytool
+    /// The tool that staples the notary service's ticket to the bundle, through `xcrun`.
+    case stapler
     /// The tool of Xcode's Command Line Tools that shows a Mach-O binary's load commands, and the libraries it links.
     case otool
     /// The C library's tool that lists the shared libraries an ELF binary loads, and where it finds them.
@@ -51,7 +57,9 @@ public enum Tool: String, CaseIterable, Sendable {
         case .sips, .iconutil: "it comes with macOS, in /usr/bin"
         case .actool:
             "AppIcon needs Xcode, not only the Command Line Tools: install Xcode and choose it with xcode-select"
-        case .codesign, .security: "it comes with macOS, in /usr/bin"
+        case .codesign, .security, .ditto: "it comes with macOS, in /usr/bin"
+        case .notarytool, .stapler:
+            "Notarization needs it, from Xcode or its Command Line Tools: install them with xcode-select --install"
         case .otool: "it comes with Xcode's Command Line Tools: install them with xcode-select --install"
         case .ldd: "it comes with the GNU C Library: install your distribution's package of it, such as libc-bin"
         case .magick:
@@ -118,9 +126,9 @@ public struct Toolbox: Sendable {
         if tool == .rc {
             return onPath(tool.programName) ?? WindowsSDK.resourceCompiler()
         }
-        if tool == .actool {
+        if [.actool, .notarytool, .stapler].contains(tool) {
             guard let xcrun = onPath("xcrun"),
-                  let path = try? Subprocess.run(xcrun, ["--find", "actool"]).trimmingWhitespace(),
+                  let path = try? Subprocess.run(xcrun, ["--find", tool.rawValue]).trimmingWhitespace(),
                   !path.isEmpty else {
                 return nil
             }

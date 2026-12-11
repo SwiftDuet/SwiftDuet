@@ -2,7 +2,7 @@
 
 `sdbundler` turns a SwiftDuet application into something to distribute. It reads the package's `Package.swift` and a configuration file, `Distribute.yaml`, builds the product with the Swift toolchain, and puts the executable, the dynamic libraries it links, its resource bundles, its icon and SwiftDuet's licences where the platform expects them, with the application's identity: its ID, its name and its version. This manual explains the configuration file, its profiles and keys, how to run the tool, and what its errors mean.
 
-sdbundler makes application bundles for macOS and folders for Windows and Linux. Installers, code signing with notarisation, Linux packages, Homebrew, winget and the app stores come later.
+sdbundler makes application bundles for macOS, signed and notarised if you ask, and folders for Windows and Linux. Installers, disk images, Linux packages, Homebrew, winget and the app stores come later.
 
 ## 1. What it does
 
@@ -173,6 +173,7 @@ A value of the wrong type, such as text where `true` or `false` goes, is an erro
 | `Category` | | The App Store's category, `LSApplicationCategoryType`, such as `public.app-category.productivity`. |
 | `InfoPlist` | | A dictionary of keys for `Info.plist`, which go over those sdbundler writes. YAML's strings, numbers, Booleans, lists and dictionaries become the property list's. |
 | `Signature` | not signed | How to sign the bundle (section 4.2). |
+| `Notarization` | not notarised | How to notarise the signed bundle (section 4.2). |
 
 sdbundler writes these keys in `Info.plist`: `CFBundleIdentifier`, `CFBundleName`, `CFBundleDisplayName`, `CFBundleExecutable`, `CFBundlePackageType` (`APPL`), `CFBundleShortVersionString`, `CFBundleVersion`, `CFBundleDevelopmentRegion` (`en`), `CFBundleInfoDictionaryVersion`, `LSMinimumSystemVersion`, `NSHighResolutionCapable`, `NSPrincipalClass` (`NSApplication`), and, when the profile gives them, `NSHumanReadableCopyright`, `LSApplicationCategoryType`, `CFBundleIconFile`, `CFBundleIconName` and `CFBundleURLTypes`, with one type named after the `AppID` that has the `URLSchemes`. `InfoPlist` adds keys and replaces any of them:
 
@@ -184,7 +185,7 @@ MacOSAppBundle:
       NSAllowsLocalNetworking: true
 ```
 
-### 4.2 `Signature`
+### 4.2 `Signature` and `Notarization`
 
 Without `Signature`, the bundle isn't signed, which is enough to run it on the Mac it was made on: the linker already signs the executable and the libraries, ad hoc. With it, sdbundler signs the libraries in `Contents/Frameworks` and then the bundle with `codesign` when it's complete, and checks the signature with `codesign --verify --strict`. The entitlements are the executable's only.
 
@@ -203,7 +204,40 @@ Without `Signature`, the bundle isn't signed, which is enough to run it on the M
       Entitlements: App.entitlements
 ```
 
-Notarisation, and a disk image to carry the bundle, come later.
+With `Notarization`, sdbundler then notarises the signed bundle: it zips it with `ditto`, sends it to Apple's notary service with `notarytool`, waits for the answer, and staples the ticket to the bundle with `stapler`, so that Gatekeeper opens it on other Macs without asking Apple's server. Notarisation needs a signature that Apple accepts: a `Developer ID Application` certificate, which sdbundler warns about when the identity is named otherwise, with the hardened runtime and a secure timestamp, which are the defaults with a certificate; an ad-hoc signature, `HardenedRuntime: false` or `Timestamp: false` are errors.
+
+The credentials never go in the file. They're a profile of the keychain, which you make once on each Mac with `xcrun notarytool store-credentials`, or an App Store Connect API key, whose `.p8` file stays out of the repository, as on a CI machine, which writes it from a secret before running sdbundler. sdbundler checks them with `notarytool history` before building.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `KeychainProfile` | | The name of the profile that `xcrun notarytool store-credentials` made, with an Apple ID and an app-specific password, or with an API key. |
+| `Keychain` | the default keychain | With `KeychainProfile`, the keychain file that holds it. |
+| `APIKey` | | An App Store Connect API key's `.p8` file, instead of `KeychainProfile`. |
+| `APIKeyID` | required with `APIKey` | The key's ID. |
+| `APIIssuer` | | The issuer's ID, a UUID, which a team's key needs and an individual key doesn't have. |
+| `Timeout` | as long as it takes | How long to wait for the service's answer, in seconds, or followed by `s`, `m` or `h`, such as `30m`. The submission goes on after it, and sdbundler stops with its ID. |
+| `Staple` | `true` | Whether to staple the ticket to the bundle. Without it, Gatekeeper asks Apple's server the first time the application opens. |
+
+```yaml
+"Signed: Mac":
+  MacOSAppBundle:
+    Signature:
+      Identity: "Developer ID Application: Example (ABCDE12345)"
+
+"Release: Signed":
+  MacOSAppBundle:
+    Notarization:
+      KeychainProfile: Example           # xcrun notarytool store-credentials Example
+
+"CI: Signed":
+  MacOSAppBundle:
+    Notarization:
+      APIKey: AuthKey.p8                 # written from a secret, never committed
+      APIKeyID: ABCDE12345
+      APIIssuer: 69a6de7e-0000-47e3-e053-5b8c7c11a4d1
+```
+
+When the service doesn't accept the bundle, sdbundler stops with the issues of its log, each with its file. A disk image to carry the bundle comes later.
 
 ### 4.3 Traits
 
@@ -447,6 +481,9 @@ sdbundler finds the tools on the `PATH`, and checks every one the profile needs 
 | `actool` | `MacOSAppBundle` with `AppIcon` | Xcode, found with `xcrun`. |
 | `codesign` | `MacOSAppBundle` with `Signature` | macOS. |
 | `security` | `Signature` with a certificate | macOS. |
+| `ditto` | `Notarization`, to zip the bundle | macOS. |
+| `notarytool` | `Notarization` | Xcode or its Command Line Tools, found with `xcrun`. |
+| `stapler` | `Notarization` with `Staple: true` | Xcode or its Command Line Tools, found with `xcrun`. |
 
 ## 11. Errors
 
@@ -476,4 +513,9 @@ Errors are printed to standard error as `sdbundler: <message>`, and warnings as 
 | `the version, …, and BuildNumber, …, must be numbers of 65535 or less on Windows` | Windows's executables hold four numbers of 16 bits: give smaller ones. |
 | `… can't take its resources: error …` | Windows couldn't change the executable, which another program, such as an antivirus or the application itself, may have open: try again. |
 | `the signing identity "…" isn't in the keychain` | Install the certificate, or correct its name; `security find-identity -v -p codesigning` lists those that can sign. |
+| `… Notarization needs credentials`, `… has KeychainProfile and APIKey`, `… APIKey needs APIKeyID` | Give a `KeychainProfile`, or an `APIKey` with its `APIKeyID`, but not both. |
+| `… Notarization needs Signature with a Developer ID Application certificate`, `… needs the hardened runtime`, `… needs a secure timestamp` | Sign with a certificate, and leave `HardenedRuntime` and `Timestamp` at their defaults. |
+| `Apple's notary service doesn't accept the credentials of Notarization` | Make the keychain's profile again with `xcrun notarytool store-credentials`, or check the API key, its ID and its issuer. |
+| `the notary service didn't accept …: the submission … is Invalid`, with its issues | Fix what the issues say, usually a binary signed without the hardened runtime or a timestamp, and make the bundle again. |
+| `the notary service hadn't answered about the submission … when the Timeout of Notarization ran out` | Wait with `xcrun notarytool wait <ID>`, and staple with `xcrun stapler staple`, or give a longer `Timeout`. |
 | `swift build … failed` | The product doesn't build; the compiler's errors are above. |
