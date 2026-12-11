@@ -69,6 +69,11 @@ struct LinuxElfFolder: DistributableFormat {
         profile.appID + ".desktop"
     }
 
+    /// The tar archive of `TapeArchive`, made with `tar`, or `nil`.
+    var archive: Archive? {
+        options.tapeArchive.map(Archive.tar)
+    }
+
     /// The folder's location: the output directory itself.
     func destination(in output: String) -> String {
         output

@@ -212,29 +212,37 @@ public struct Bundler {
     /// The tools and the files the profile names are checked before anything is built, and an existing distributable
     /// stops it, unless ``Options/force`` is set. A format made in the output directory itself, such as
     /// `LinuxElfFolder` or `WindowsExeFolder`, writes its files there, replacing those of the same names, and leaves
-    /// the others.
+    /// the others. A format with an archive, such as one with `ZipArchive`, is made in a temporary directory instead,
+    /// and the output directory gets only the archive, which replaces one of the same name.
     ///
-    /// - Returns: The absolute path of the distributable.
+    /// - Returns: The absolute path of the distributable, or of its archive.
     /// - Throws: ``BundlerError`` at the first thing that goes wrong.
     @discardableResult
     public func makeDistributable() throws(BundlerError) -> String {
         let output = options.output
         let profile = try loadProfile()
         let format = try format(of: profile)
-        for warning in format.warnings {
+        let archive = format.archive
+        for warning in format.warnings + (archive?.fileNameWarning(profile: profile.name).map { [$0] } ?? []) {
             report(.warning(warning))
         }
 
         let destination = format.destination(in: output)
         let isMadeInOutput = destination == output
-        if !isMadeInOutput, FileSystem.exists(destination), !options.force {
+        if let archive {
+            let path = output.appendingPathComponent(archive.fileName)
+            if FileSystem.exists(path), !options.force {
+                throw BundlerError("\(path) already exists: remove it, or replace it with --force")
+            }
+        }
+        else if !isMadeInOutput, FileSystem.exists(destination), !options.force {
             throw BundlerError("\(destination) already exists: remove it, or replace it with --force")
         }
         for (key, path) in format.namedFiles where !FileSystem.exists(format.resolve(path)) {
             throw BundlerError("\(profile.name).\(key) names \(format.resolve(path)), which doesn't exist")
         }
 
-        var tools = [Tool.swift] + format.requiredTools
+        var tools = [Tool.swift] + format.requiredTools + (archive?.requiredTools ?? [])
         if AppVersion.usesMacros(profile.version) {
             tools.append(.git)
         }
@@ -256,7 +264,7 @@ public struct Bundler {
             traitArguments: profile.traits.arguments
         )
         let product = try package.executableProduct(named: profile.product)
-        if let marker = format.outputMarker(for: product),
+        if archive == nil, let marker = format.outputMarker(for: product),
            FileSystem.exists(output.appendingPathComponent(marker)), !options.force {
             throw BundlerError("\(output) already holds a distributable: replace it with --force")
         }
@@ -270,30 +278,37 @@ public struct Bundler {
         )
         let binDirectory = try build(product, of: package, profile: profile, format: format, swift: swift)
 
-        if !isMadeInOutput, FileSystem.exists(destination) {
+        if archive == nil, !isMadeInOutput, FileSystem.exists(destination) {
             try FileSystem.remove(destination)
         }
         try FileSystem.createDirectory(output)
         let temporaryDirectory = try FileSystem.temporaryDirectory()
         defer { try? FileManager.default.removeItem(atPath: temporaryDirectory) }
-        try format.assemble(
-            AssemblyContext(
-                package: package,
-                product: product,
-                binDirectory: binDirectory,
-                version: version,
-                toolbox: toolbox,
-                temporaryDirectory: temporaryDirectory,
-                sandboxArguments: sandboxArguments,
-                report: report
-            ),
-            at: destination
+        let context = AssemblyContext(
+            package: package,
+            product: product,
+            binDirectory: binDirectory,
+            version: version,
+            toolbox: toolbox,
+            temporaryDirectory: temporaryDirectory,
+            sandboxArguments: sandboxArguments,
+            report: report
         )
-        report(.progress("Made \(destination), version \(version.text)"))
+        let made: String
+        if let archive {
+            made = try archive.make(in: output, toolbox: toolbox, report: report) { folder throws(BundlerError) in
+                try format.assemble(context, at: format.destination(in: folder))
+            }
+        }
+        else {
+            try format.assemble(context, at: destination)
+            made = destination
+        }
+        report(.progress("Made \(made), version \(version.text)"))
         if options.cleansUp {
             removeScratchDirectory()
         }
-        return destination
+        return made
     }
 
     /// Removes `.bundlerBuild`. A directory that can't be removed is only a warning: the distributable is made.

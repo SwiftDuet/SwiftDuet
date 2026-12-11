@@ -19,7 +19,7 @@ public enum Tool: String, CaseIterable, Sendable {
     case codesign
     /// macOS's keychain tool, which lists the signing identities.
     case security
-    /// macOS's archiving tool, which zips the bundle for the notary service.
+    /// macOS's archiving tool, which zips the bundle for the notary service and for `ZipArchive`.
     case ditto
     /// The client of Apple's notary service, through `xcrun`.
     case notarytool
@@ -39,6 +39,15 @@ public enum Tool: String, CaseIterable, Sendable {
     case wrappe
     /// GNU coreutils' tool that computes SHA-256 digests, for the directory that wrappe unpacks into on Linux.
     case sha256sum
+    /// PowerShell 7, whose `Compress-Archive` zips the folder for `ZipArchive` on Windows. Windows PowerShell 5.1's
+    /// writes the paths in the archive with `\`, which other systems' tools don't take for folders.
+    case pwsh
+    /// GNU tar, which packs the folder for `TapeArchive` on Linux.
+    case tar
+    /// XZ Utils' compressor, for `TapeArchive` with `Compressor: Xz`.
+    case xz
+    /// GNU gzip, for `TapeArchive` with `Compressor: Gz`.
+    case gzip
 
     /// The program's name on the `PATH`.
     var programName: String {
@@ -72,6 +81,10 @@ public enum Tool: String, CaseIterable, Sendable {
         case .rc: "it comes with the Windows SDK, which Swift needs: install it with Visual Studio's installer"
         case .wrappe: "Packaging: wrappe needs wrappe: install Rust, and then wrappe with cargo install wrappe"
         case .sha256sum: "it comes with GNU coreutils: install your distribution's package of it, such as coreutils"
+        case .pwsh: "ZipArchive needs PowerShell 7: install it with winget install Microsoft.PowerShell"
+        case .tar: "TapeArchive needs GNU tar: install your distribution's package of it, such as tar"
+        case .xz: "Compressor: Xz needs xz: install your distribution's package of it, such as xz-utils"
+        case .gzip: "Compressor: Gz needs gzip: install your distribution's package of it, such as gzip"
         }
     }
 }

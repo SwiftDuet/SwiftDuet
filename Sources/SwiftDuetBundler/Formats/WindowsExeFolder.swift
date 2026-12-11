@@ -97,6 +97,11 @@ struct WindowsExeFolder: DistributableFormat {
         executableName(of: product) + ".exe"
     }
 
+    /// The zip archive of `ZipArchive`, made with `Compress-Archive`, or `nil`.
+    var archive: Archive? {
+        options.zipArchive.map(Archive.compressArchive)
+    }
+
     /// The folder's location: the output directory itself.
     func destination(in output: String) -> String {
         output
