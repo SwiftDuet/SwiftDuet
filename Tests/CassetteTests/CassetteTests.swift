@@ -535,9 +535,14 @@ struct EmbeddedCassetteTests {
     private func register(_ data: Data, as name: String) {
         let bytes = UnsafeMutableRawBufferPointer.allocate(byteCount: data.count, alignment: 16)
         _ = data.copyBytes(to: bytes.bindMemory(to: UInt8.self))
+        #if os(Windows)
+            let copiedName = _strdup(name)
+        #else
+            let copiedName = strdup(name)
+        #endif
         let node = UnsafeMutablePointer<swiftduet_cassette_node>.allocate(capacity: 1)
         node.initialize(to: swiftduet_cassette_node(
-            name: UnsafePointer(strdup(name)),
+            name: UnsafePointer(copiedName),
             bytes: UnsafePointer(bytes.baseAddress!.assumingMemoryBound(to: UInt8.self)),
             length: data.count,
             next: nil

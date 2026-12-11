@@ -90,7 +90,7 @@ struct SwiftDuetBundlerCommand: ParsableCommand {
         do {
             try bundler.makeDistributable()
         }
-        catch let error as BundlerError {
+        catch {
             FileHandle.standardError.write(Data("sdbundler: \(error.message)\n".utf8))
             throw ExitCode.failure
         }

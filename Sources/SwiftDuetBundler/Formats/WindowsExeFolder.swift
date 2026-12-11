@@ -544,7 +544,9 @@ struct WindowsExeFolder: DistributableFormat {
                     continue
                 }
                 switch dll.origin {
-                case .build, .swift where copiesSwiftLibraries:
+                case .build:
+                    fallthrough
+                case .swift where copiesSwiftLibraries:
                     copied.append(dll)
                     pending.append(dll.path)
                 case .visualCPlusPlusRuntime where copiesSwiftLibraries && copiesVisualCPlusPlusRuntime:
