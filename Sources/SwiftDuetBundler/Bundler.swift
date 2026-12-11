@@ -181,7 +181,11 @@ public struct Bundler {
             ConfigMapping.parsing(yaml: text, file: options.configuration.lastPathComponent ?? "")
         )
         var warnings: [String] = []
-        let profile = try document.profile(named: options.profile, warnings: &warnings)
+        let profile = try document.profile(
+            named: options.profile,
+            warnings: &warnings,
+            git: Git(directory: packageDirectory)
+        )
         for warning in warnings {
             report(.warning(warning))
         }
@@ -242,17 +246,8 @@ public struct Bundler {
             throw BundlerError("\(profile.name).\(key) names \(format.resolve(path)), which doesn't exist")
         }
 
-        var tools = [Tool.swift] + format.requiredTools + (archive?.requiredTools ?? [])
-        if AppVersion.usesMacros(profile.version) {
-            tools.append(.git)
-        }
-        let toolbox = try Toolbox(finding: tools)
-        let version: AppVersion = if AppVersion.usesMacros(profile.version) {
-            try AppVersion(profile.version, git: Git(executable: toolbox.path(of: .git), directory: packageDirectory))
-        }
-        else {
-            try AppVersion(profile.version, git: NoGit())
-        }
+        let toolbox = try Toolbox(finding: [Tool.swift] + format.requiredTools + (archive?.requiredTools ?? []))
+        let version = try AppVersion(profile.version)
         try format.checkBeforeBuilding(toolbox: toolbox, version: version)
 
         let swift = toolbox.path(of: .swift)
@@ -362,20 +357,5 @@ public struct Bundler {
         for bundle in try package.resourceBundles(among: FileSystem.contents(of: binDirectory), of: product) {
             try FileSystem.remove(binDirectory.appendingPathComponent(bundle))
         }
-    }
-}
-
-// MARK: - NoGit
-
-/// The repository of a version without macros, which never reads it.
-private struct NoGit: GitRepository {
-    /// Never called.
-    func latestTag() throws(BundlerError) -> String {
-        throw BundlerError("git isn't available")
-    }
-
-    /// Never called.
-    func shortCommitHash() throws(BundlerError) -> String {
-        throw BundlerError("git isn't available")
     }
 }

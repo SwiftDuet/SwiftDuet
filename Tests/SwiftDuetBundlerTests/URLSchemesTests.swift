@@ -86,7 +86,7 @@ struct URLSchemesTests {
             return try MacOSAppBundle.infoPlist(
                 profile: profile,
                 options: options,
-                version: AppVersion("1.2.3", git: Unused()),
+                version: AppVersion("1.2.3"),
                 executableName: "Example",
                 minimumSystemVersion: "14.0",
                 iconKeys: [:]
@@ -114,7 +114,7 @@ struct URLSchemesTests {
         let text = try LinuxElfFolder.desktopEntry(
             profile: profile,
             options: options,
-            version: AppVersion("1.2.3", git: Unused()),
+            version: AppVersion("1.2.3"),
             executableName: "Example App"
         )
         #expect(text == """
@@ -136,7 +136,7 @@ struct URLSchemesTests {
             return try LinuxElfFolder.desktopEntry(
                 profile: profile,
                 options: options,
-                version: AppVersion("1.2.3", git: Unused()),
+                version: AppVersion("1.2.3"),
                 executableName: "example"
             ).split(separator: "\n")
         }
@@ -194,7 +194,7 @@ struct URLSchemesTests {
         let entry = try LinuxElfFolder.desktopEntry(
             profile: profile,
             options: options,
-            version: AppVersion("1.2.3", git: Unused()),
+            version: AppVersion("1.2.3"),
             executableName: "example"
         )
         try FileSystem.write(Data(entry.utf8), to: folder.appendingPathComponent("org.example.app.desktop"))
@@ -238,7 +238,7 @@ struct URLSchemesTests {
     // MARK: The mailbox
 
     @Test func `AppIdentity has the schemes, an empty array without them`() throws {
-        let version = try AppVersion("1.2.3", git: Unused())
+        let version = try AppVersion("1.2.3")
         let (withSchemes, _) = try linuxProfile("[myapp, other]")
         let text = Mailbox.source(for: withSchemes, version: version)
         #expect(text.contains(#"public static let urlSchemes: [String] = ["myapp", "other"]"#))
@@ -246,16 +246,5 @@ struct URLSchemesTests {
         let (withoutSchemes, _) = try linuxProfile("[]")
         let empty = Mailbox.source(for: withoutSchemes, version: version)
         #expect(empty.contains("public static let urlSchemes: [String] = []"))
-    }
-}
-
-/// A repository that versions without macros never read.
-private struct Unused: GitRepository {
-    func latestTag() throws(BundlerError) -> String {
-        throw BundlerError("unused")
-    }
-
-    func shortCommitHash() throws(BundlerError) -> String {
-        throw BundlerError("unused")
     }
 }

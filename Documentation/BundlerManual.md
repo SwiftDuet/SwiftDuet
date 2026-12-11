@@ -146,7 +146,7 @@ A value of the wrong type, such as text where `true` or `false` goes, is an erro
 |---|---|---|---|
 | `AppID` | yes | | The application's identifier, in reverse DNS: `org.example.Editor`. On macOS, `CFBundleIdentifier`, which also names the domain of the user defaults. On Windows and Linux, with `Packaging: wrappe`, the name of the directory the executable unpacks into. On Linux, the name of the `.desktop` file, of the icons and of the directory `install.sh` installs into. |
 | `Name` | yes | | The name people see. On macOS, the bundle's name, `Name.app`, and `CFBundleName`. On Windows, the executable's `ProductName` and, by default, its `FileDescription`, which the taskbar and the Task Manager show. On Linux, the `.desktop` file's `Name`. |
-| `Version` | yes | | The version, which must start with three numbers, `X.Y.Z` (section 5). |
+| `Version` | yes | | The version, which must start with three numbers, `X.Y.Z`, and can have git's macros (section 5). |
 | `BuildNumber` | no | | An integer. On macOS, `CFBundleVersion`; without it, `CFBundleVersion` is the whole version. On Windows, the fourth number of the executable's version, 0 without it. |
 | `Product` | when the package has more than one executable | the package's only executable | The executable product to build. |
 | `Configuration` | no | `release` | `release` or `debug`. |
@@ -365,8 +365,8 @@ An archive packs the distributable into one file, which is all that the output d
 "Linux: Base":
   LinuxElfFolder:
     TapeArchive:
-      FileName: UUIDBar.tar.xz
-      RootDirectory: UUIDBar
+      FileName: UUIDBar-#GitTag.tar.xz       # UUIDBar-3.5.2.tar.xz, with git's macros (section 5)
+      RootDirectory: UUIDBar-#GitTag
       Compress:
         Compressor: Xz
 ```
@@ -379,22 +379,25 @@ On Windows, the zip is made with PowerShell 7, `pwsh`, and not with the Windows 
 
 On Linux, the tar's files are owned by root, user and group 0, without the names of who made it, and keep their permissions, such as the executable's and `install.sh`'s. `xz` or `gzip` then compresses it, and `gzip` keeps neither the tar's name nor its time inside.
 
-## 5. The version
+## 5. The version and git's macros
 
 `Version` must start with three numbers separated by full stops, `X.Y.Z`; anything can follow, such as `-beta.1`. The fields of the system that take only numbers, such as `CFBundleShortVersionString`, get the `X.Y.Z`, and the others the whole version.
 
-Two macros read the version from git, in the package's directory, wherever they appear:
+Two macros read from git, in the package's directory, wherever they appear in any string of the profile: `Version`, and every other, such as `Name`, `Copyright`, an archive's `FileName`, the values of `InfoPlist` and `DesktopEntry`, at any depth, and the elements of lists, such as `SwiftBuildFlags`. Keys, such as those of `InfoPlist`, keep them as they are.
 
 | Macro | Replaced by |
 |---|---|
-| `#GitTag` | The latest tag reachable from the current commit, from `git describe --tags --abbrev=0`, without a leading `v`: `v3.5.2` gives `3.5.2`. The tag must start with `X.Y.Z` or `vX.Y.Z`. |
+| `#GitTag` | The latest tag reachable from the current commit, from `git describe --tags --abbrev=0`, without the `v` before its first number: `v3.5.2` gives `3.5.2`, and `release-3` stays as it is. In `Version`, the result must start with `X.Y.Z`. |
 | `#GitCommit` | The short hash of the current commit, 12 characters, from `git rev-parse --short=12 HEAD`. |
 
 ```yaml
-Version: "#GitTag-#GitCommit"    # 3.5.2-d5487fbb2c65
+Version: "#GitTag-#GitCommit"         # 3.5.2-d5487fbb2c65
+MacOSAppBundle:
+  ZipArchive:
+    FileName: UUIDBar-#GitTag.zip     # UUIDBar-3.5.2.zip
 ```
 
-The quotes are required, because in YAML `#` after a space starts a comment. Git is needed only when the version uses a macro.
+A value that starts with a macro, or has one after a space, needs quotes, because there YAML's `#` starts a comment: `"#GitTag-#GitCommit"` and `"Built from #GitCommit"` need them, and `UUIDBar-#GitTag.zip` doesn't. The macros are replaced after inheritance and before the values are checked, so a value that the tag makes wrong, such as a `FileName` with the `/` of `release/3`, is an error. git is asked about each macro once, and is needed only when a string of the profile has one.
 
 ## 6. The icon
 
@@ -468,7 +471,7 @@ Desktop.shared.applicationID = AppIdentity.appID
 Desktop.shared.urlSchemes = AppIdentity.urlSchemes
 ```
 
-Its header says that sdbundler generated it and that it shouldn't be changed or deleted, after a directive that stops swiftformat's `fileHeader` rule, which `--header strip` would apply, from removing that comment. The file stays as sdbundler wrote it, and is committed with the package, so that you and the compiler see what the application gets, and the everyday build, which sdbundler doesn't touch, compiles. It's rewritten only when its text changes, so it changes in the repository only when the identity does; a version with `#GitCommit` changes it with every commit. The values are the same on every platform, inside the executable, with no file beside it. If the product doesn't depend on the target, sdbundler warns that `AppIdentity` doesn't reach it. A package without the target gets nothing.
+Its header says that sdbundler generated it and that it shouldn't be changed or deleted, after a directive that stops swiftformat's `fileHeader` rule, which `--header strip` would apply, from removing that comment. The file stays as sdbundler wrote it, and is committed with the package, so that you and the compiler see what the application gets, and the everyday build, which sdbundler doesn't touch, compiles. It's rewritten only when its text changes, so it changes in the repository only when the identity does; a value with `#GitCommit`, such as the version, changes it with every commit. The values are the same on every platform, inside the executable, with no file beside it. If the product doesn't depend on the target, sdbundler warns that `AppIdentity` doesn't reach it. A package without the target gets nothing.
 
 ## 9. Running it
 
@@ -525,7 +528,7 @@ sdbundler finds the tools on the `PATH`, and checks every one the profile needs 
 | `rc` | `WindowsExeFolder`, to compile the executable's resources | The Windows SDK, which Swift needs: on the `PATH`, as in a Developer Command Prompt, or else the newest version under the registry's `KitsRoot10`. |
 | `wrappe` | `Packaging: wrappe` | Rust's `cargo install wrappe`. |
 | `sha256sum` | `LinuxElfFolder` with `Packaging: wrappe`, for the folder's digest | GNU coreutils, such as Debian's `coreutils`. |
-| `git` | the version uses `#GitTag` or `#GitCommit` | Xcode's Command Line Tools, or git's own installer. |
+| `git` | a string of the profile uses `#GitTag` or `#GitCommit` | Xcode's Command Line Tools, or git's own installer. |
 | `sips`, `iconutil` | `MacOSAppBundle` with only `Icon` | macOS. |
 | `actool` | `MacOSAppBundle` with `AppIcon` | Xcode, found with `xcrun`. |
 | `codesign` | `MacOSAppBundle` with `Signature` | macOS. |
@@ -556,8 +559,8 @@ Errors are printed to standard error as `sdbundler: <message>`, and warnings as 
 | `Mac.URLSchemes has "…", which isn't a URL scheme` or `… which is the browser's, not the application's` | Give schemes of the application's own, such as `myapp`, made of ASCII letters, digits, `+`, `-` and `.`, starting with a letter. |
 | `… names …, which doesn't exist` | A path of the profile, such as `Icon`, is wrong; it's relative to the configuration file. |
 | `… already exists: remove it, or replace it with --force`, `… already holds a distributable: replace it with --force` | Add `--force`, or choose another output directory. |
-| `the latest git tag, …, doesn't start with X.Y.Z or vX.Y.Z`, `#GitTag needs a git tag` | Tag the commit, as in `git tag v1.0.0`. |
-| `the version, …, doesn't start with X.Y.Z` | Give `Version` three numbers, such as `1.0.0`. |
+| `#GitTag needs a git tag` | Tag the commit, as in `git tag v1.0.0`. |
+| `the version, …, doesn't start with X.Y.Z` | Give `Version` three numbers, such as `1.0.0`; with `#GitTag`, give them to the tag, as in `git tag v1.0.0`. |
 | `the package … has more than one executable, …: choose one with Product` | Add `Product` to the profile. |
 | `Package.swift declares no macOS platform, and the package doesn't depend on a SwiftDuet whose manifest does` | Declare one in the package's `platforms`, such as `.macOS(.v12)`, or give the profile `MinimumSystemVersion`. |
 | `… isn't a key a .desktop file can have` | Use letters, digits and `-` in the keys of `DesktopEntry`, with a locale in brackets, as in `Comment[pt]`. |

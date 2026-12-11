@@ -32,7 +32,7 @@ struct MailboxTests {
 
     /// A version without macros.
     private func version(_ text: String) throws -> AppVersion {
-        try AppVersion(text, git: Unused())
+        try AppVersion(text)
     }
 
     /// A package `App` whose executables `App` and `Other` depend on the given targets.
@@ -160,16 +160,5 @@ struct MailboxTests {
             report: { messages.append($0) }
         )
         #expect(messages.isEmpty)
-    }
-}
-
-/// A repository for versions without macros.
-private struct Unused: GitRepository {
-    func latestTag() throws(BundlerError) -> String {
-        throw BundlerError("unused")
-    }
-
-    func shortCommitHash() throws(BundlerError) -> String {
-        throw BundlerError("unused")
     }
 }

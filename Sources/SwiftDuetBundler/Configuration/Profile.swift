@@ -64,7 +64,8 @@ public enum FormatKey: String, CaseIterable, Sendable {
 
 // MARK: - Profile
 
-/// A profile after inheritance and validation: what to build, and the distributable to make of it.
+/// A profile after inheritance, the replacement of its macros and validation: what to build, and the distributable to
+/// make of it.
 public struct Profile: Equatable, Sendable {
     /// The profile's name.
     public var name: String
@@ -72,7 +73,7 @@ public struct Profile: Equatable, Sendable {
     public var appID: String
     /// The application's name, as people see it.
     public var displayName: String
-    /// The version as the file declares it, before its macros are replaced.
+    /// The version, with its macros replaced, which ``AppVersion`` checks.
     public var version: String
     /// The build number, or `nil`.
     public var buildNumber: Int?
@@ -420,17 +421,28 @@ public extension ProfileDocument {
 
     /// Resolves and checks the profile to make.
     ///
+    /// The macros of git, `#GitTag` and `#GitCommit`, are replaced in every string of the profile after inheritance,
+    /// so the values are checked as they'll be used, such as an archive's `FileName` with the tag in it.
+    ///
     /// - Parameters:
     ///   - name: The profile's name, or `nil` if none was chosen.
     ///   - warnings: Where the warnings about unknown keys go.
+    ///   - git: The repository that the macros read, only if a string has one.
     /// - Returns: The profile.
-    /// - Throws: ``BundlerError`` if no profile was chosen, it doesn't exist or makes nothing, or its values are wrong.
-    func profile(named name: String?, warnings: inout [String]) throws(BundlerError) -> Profile {
+    /// - Throws: ``BundlerError`` if no profile was chosen, it doesn't exist or makes nothing, a macro can't be
+    /// replaced, or its values are wrong.
+    func profile(
+        named name: String?,
+        warnings: inout [String],
+        git: any GitRepository = NoGitRepository()
+    ) throws(BundlerError) -> Profile {
         guard let name, declaration(named: name) != nil else {
             throw BundlerError("profile not selected or not found" + listOfProfiles)
         }
-        let values = try resolve(name)
+        var values = try resolve(name)
         try Schema.check(values, fields: Schema.profile, path: name, warnings: &warnings)
+        var macros = GitMacros(repository: git)
+        values = try macros.replacing(in: values)
 
         let formats = FormatKey.allCases.filter { values[$0.rawValue] != nil }
         guard formats.count <= 1 else {

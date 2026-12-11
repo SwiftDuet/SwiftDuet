@@ -7,7 +7,7 @@ import PathWorks
 public enum Tool: String, CaseIterable, Sendable {
     /// The Swift toolchain's driver, which builds the product and describes the package.
     case swift
-    /// git, for the version's macros.
+    /// git, for the profile's macros, `#GitTag` and `#GitCommit`.
     case git
     /// macOS's image tool, which resizes the icon's PNG.
     case sips
@@ -62,7 +62,7 @@ public enum Tool: String, CaseIterable, Sendable {
     var hint: String {
         switch self {
         case .swift: "install Swift from swift.org, and put it on the PATH"
-        case .git: "the version uses #GitTag or #GitCommit; install git, and put it on the PATH"
+        case .git: "a string of the profile uses #GitTag or #GitCommit; install git, and put it on the PATH"
         case .sips, .iconutil: "it comes with macOS, in /usr/bin"
         case .actool:
             "AppIcon needs Xcode, not only the Command Line Tools: install Xcode and choose it with xcode-select"
