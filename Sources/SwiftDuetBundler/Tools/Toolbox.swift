@@ -44,9 +44,9 @@ public enum Tool: String, CaseIterable, Sendable {
     case pwsh
     /// GNU tar, which packs the folder for `TapeArchive` on Linux.
     case tar
-    /// XZ Utils' compressor, for `TapeArchive` with `Compressor: Xz`.
+    /// XZ Utils' compressor, for `TapeArchive` with `Compressor: xz`.
     case xz
-    /// GNU gzip, for `TapeArchive` with `Compressor: Gz`.
+    /// GNU gzip, for `TapeArchive` with `Compressor: gz`.
     case gzip
 
     /// The program's name on the `PATH`.
@@ -83,8 +83,8 @@ public enum Tool: String, CaseIterable, Sendable {
         case .sha256sum: "it comes with GNU coreutils: install your distribution's package of it, such as coreutils"
         case .pwsh: "ZipArchive needs PowerShell 7: install it with winget install Microsoft.PowerShell"
         case .tar: "TapeArchive needs GNU tar: install your distribution's package of it, such as tar"
-        case .xz: "Compressor: Xz needs xz: install your distribution's package of it, such as xz-utils"
-        case .gzip: "Compressor: Gz needs gzip: install your distribution's package of it, such as gzip"
+        case .xz: "Compressor: xz needs xz: install your distribution's package of it, such as xz-utils"
+        case .gzip: "Compressor: gz needs gzip: install your distribution's package of it, such as gzip"
         }
     }
 }

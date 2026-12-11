@@ -132,7 +132,7 @@ A profile with a format after inheritance, `MacOSAppBundle`, `WindowsExeFolder` 
 
 ### 3.3 Keys
 
-Keys are in `PascalCase`, with acronyms in capitals (`AppID`). The words a key chooses from, such as `release`, `arm64`, `PerMonitorV2` or `Xz`, are written as the tables of section 4 give them. A key sdbundler doesn't know, such as a misspelt one, gives a warning with the closest key it knows, and is ignored:
+Keys are in `PascalCase`, with acronyms in capitals (`AppID`). The words a key chooses from, such as `release`, `arm64`, `PerMonitorV2` or `xz`, are written as the tables of section 4 give them. A key sdbundler doesn't know, such as a misspelt one, gives a warning with the closest key it knows, and is ignored:
 
 ```text
 sdbundler: warning: Mac.MacOSAppBundle.Architecture isn't a key sdbundler knows, and is ignored; did you mean Architectures?
@@ -348,7 +348,7 @@ An archive packs the distributable into one file, which is all that the output d
 | `FileName` | all | required | The archive's name in the output directory, with its extension, such as `MyApp.zip` or `MyApp.tar.xz`. |
 | `Level` | `ZipArchive` | `9` on macOS, `Optimal` on Windows | On macOS, zlib's level, from `0`, no compression, to `9`, the smallest. On Windows, one of `Compress-Archive`'s, which takes no numbers: `Optimal`, the smallest, `Fastest` or `NoCompression`. |
 | `RootDirectory` | `WindowsExeFolder`, `LinuxElfFolder` | the archive's root | A directory inside the archive that holds the folder's files, such as `MyApp-1.0.0`. A bundle is a directory itself, always at the root, so a macOS `ZipArchive` has no `RootDirectory`. |
-| `Compress` | `TapeArchive` | uncompressed | How the tar is compressed: `Compressor`, which it needs, `Xz` or `Gz`, and `Level`, from `0` to `9` with `Xz` and from `1` to `9` with `Gz`, `9` by default. |
+| `Compress` | `TapeArchive` | uncompressed | How the tar is compressed: `Compressor`, which it needs, `xz` or `gz`, and `Level`, from `0` to `9` with `xz` and from `1` to `9` with `gz`, `9` by default. |
 
 ```yaml
 "Mac: Base":
@@ -368,10 +368,10 @@ An archive packs the distributable into one file, which is all that the output d
       FileName: UUIDBar-#GitTag.tar.xz       # UUIDBar-3.5.2.tar.xz, with git's macros (section 5)
       RootDirectory: UUIDBar-#GitTag
       Compress:
-        Compressor: Xz
+        Compressor: xz
 ```
 
-`FileName` is taken as it is, so it gives the extension: one other than the archive's usual ones, `.zip`, `.tar`, `.tar.xz` or `.txz` with `Xz`, and `.tar.gz` or `.tgz` with `Gz`, gets a warning. It and `RootDirectory` are files' names, without `/`, and on Windows without `\ : * ? " < > |` either. The archive replaces one of the same name only with `--force`.
+`FileName` is taken as it is, so it gives the extension: one other than the archive's usual ones, `.zip`, `.tar`, `.tar.xz` or `.txz` with `xz`, and `.tar.gz` or `.tgz` with `gz`, gets a warning. It and `RootDirectory` are files' names, without `/`, and on Windows without `\ : * ? " < > |` either. The archive replaces one of the same name only with `--force`.
 
 On macOS, `ditto` zips the bundle without resource forks, extended attributes, ACLs or quarantine, `--norsrc --noextattr --noacl --noqtn`: macOS gives every file sdbundler writes the attribute `com.apple.provenance`, which the Finder's way of zipping, `--sequesterRsrc`, would keep in a `__MACOSX` directory of `._` files. A bundle needs none of them, because its signature and its stapled ticket are files.
 
@@ -538,8 +538,8 @@ sdbundler finds the tools on the `PATH`, and checks every one the profile needs 
 | `stapler` | `Notarization` with `Staple: true` | Xcode or its Command Line Tools, found with `xcrun`. |
 | `pwsh` | `ZipArchive` of `WindowsExeFolder` | PowerShell 7: `winget install Microsoft.PowerShell`. |
 | `tar` | `TapeArchive` | GNU tar, such as Debian's `tar`. |
-| `xz` | `TapeArchive` with `Compressor: Xz` | XZ Utils, such as Debian's `xz-utils`. |
-| `gzip` | `TapeArchive` with `Compressor: Gz` | GNU gzip, such as Debian's `gzip`. |
+| `xz` | `TapeArchive` with `Compressor: xz` | XZ Utils, such as Debian's `xz-utils`. |
+| `gzip` | `TapeArchive` with `Compressor: gz` | GNU gzip, such as Debian's `gzip`. |
 
 ## 11. Errors
 
@@ -576,7 +576,7 @@ Errors are printed to standard error as `sdbundler: <message>`, and warnings as 
 | `the notary service hadn't answered about the submission … when the Timeout of Notarization ran out` | Wait with `xcrun notarytool wait <ID>`, and staple with `xcrun stapler staple`, or give a longer `Timeout`. |
 | `… ZipArchive needs FileName`, `… TapeArchive needs FileName` | Give the archive's name, with its extension, such as `MyApp.zip`. |
 | `… FileName must be a file's name`, `… RootDirectory must be a file's name` | Give a name without `/`, and on Windows without `\ : * ? " < > \|` either, other than `.` and `..`. |
-| `… Compress needs Compressor: Xz or Gz` | Add `Compressor` to `Compress`. |
+| `… Compress needs Compressor: xz or gz` | Add `Compressor` to `Compress`. |
 | `… Level must be from … to …`, `… Level must be one of Optimal, Fastest, NoCompression` | Give a level the archive takes (section 4.7). |
-| `… FileName is …, which doesn't end in …` (a warning) | Give the archive the extension of its kind, such as `.tar.xz` with `Compressor: Xz`, unless the name is meant. |
+| `… FileName is …, which doesn't end in …` (a warning) | Give the archive the extension of its kind, such as `.tar.xz` with `Compressor: xz`, unless the name is meant. |
 | `swift build … failed` | The product doesn't build; the compiler's errors are above. |

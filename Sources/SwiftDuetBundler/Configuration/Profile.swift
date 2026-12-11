@@ -385,9 +385,9 @@ public struct LinuxElfFolderOptions: Equatable, Sendable {
         /// A compressor of tar archives.
         public enum Compressor: String, CaseIterable, Sendable {
             /// `xz`, whose archives are the smallest.
-            case xz = "Xz"
+            case xz
             /// `gzip`, which every system can read.
-            case gz = "Gz"
+            case gz
 
             /// The levels the compressor takes, from the quickest to the smallest.
             public var levels: ClosedRange<Int> {
@@ -835,7 +835,7 @@ enum ArchiveKeys {
     ///   - values: The dictionary.
     ///   - levels: The levels it can take.
     ///   - path: The dictionary's path, for the message.
-    ///   - condition: What the levels depend on, for the message, such as ` with Compressor: Gz`.
+    ///   - condition: What the levels depend on, for the message, such as ` with Compressor: gz`.
     /// - Returns: The level.
     /// - Throws: ``BundlerError`` if the level is outside `levels`.
     static func level(

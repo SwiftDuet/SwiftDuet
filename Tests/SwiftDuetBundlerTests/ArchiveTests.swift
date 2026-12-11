@@ -112,7 +112,7 @@ struct ArchiveTests {
         let xz = try archive(.linuxElfFolder, """
             TapeArchive:
               FileName: MyApp.tar.xz
-              Compress: { Compressor: Xz }
+              Compress: { Compressor: xz }
         """)
         #expect(xz == .tar(LinuxElfFolderOptions.TapeArchive(
             fileName: "MyApp.tar.xz",
@@ -124,7 +124,7 @@ struct ArchiveTests {
         let gz = try archive(.linuxElfFolder, """
             TapeArchive:
               FileName: MyApp.tgz
-              Compress: { Compressor: Gz, Level: 1 }
+              Compress: { Compressor: gz, Level: 1 }
         """)
         #expect(gz == .tar(LinuxElfFolderOptions.TapeArchive(
             fileName: "MyApp.tgz",
@@ -133,7 +133,7 @@ struct ArchiveTests {
         )))
         #expect(gz?.requiredTools == [.tar, .gzip])
         #expect(try archive(.linuxElfFolder, """
-            TapeArchive: { FileName: MyApp.tar.xz, Compress: { Compressor: Xz, Level: 0 } }
+            TapeArchive: { FileName: MyApp.tar.xz, Compress: { Compressor: xz, Level: 0 } }
         """) != nil)
     }
 
@@ -174,17 +174,17 @@ struct ArchiveTests {
         (
             .linuxElfFolder,
             "TapeArchive: { FileName: MyApp.tar.gz, Compress: { Level: 9 } }",
-            "Main.LinuxElfFolder.TapeArchive.Compress needs Compressor: Xz or Gz"
+            "Main.LinuxElfFolder.TapeArchive.Compress needs Compressor: xz or gz"
         ),
         (
             .linuxElfFolder,
-            "TapeArchive: { FileName: MyApp.tar.gz, Compress: { Compressor: Gz, Level: 0 } }",
-            "Main.LinuxElfFolder.TapeArchive.Compress.Level must be from 1 to 9 with Compressor: Gz"
+            "TapeArchive: { FileName: MyApp.tar.gz, Compress: { Compressor: gz, Level: 0 } }",
+            "Main.LinuxElfFolder.TapeArchive.Compress.Level must be from 1 to 9 with Compressor: gz"
         ),
         (
             .linuxElfFolder,
             "TapeArchive: { FileName: MyApp.tar.bz2, Compress: { Compressor: Bz2 } }",
-            "Main.LinuxElfFolder.TapeArchive.Compress.Compressor must be one of Xz, Gz"
+            "Main.LinuxElfFolder.TapeArchive.Compress.Compressor must be one of xz, gz"
         ),
     ])
     func `Names that aren't a file's, levels out of range and missing keys are errors`(
@@ -205,13 +205,13 @@ struct ArchiveTests {
             .fileNameWarning(profile: "Main") == nil)
 
         let xz = try archive(.linuxElfFolder, """
-            TapeArchive: { FileName: MyApp.tar.gz, Compress: { Compressor: Xz } }
+            TapeArchive: { FileName: MyApp.tar.gz, Compress: { Compressor: xz } }
         """)
         #expect(xz?.fileNameWarning(profile: "Main") == """
         Main.LinuxElfFolder.TapeArchive.FileName is MyApp.tar.gz, which doesn't end in .tar.xz or .txz, as a tar \
         compressed with xz usually does
         """)
-        #expect(try archive(.linuxElfFolder, "    TapeArchive: { FileName: MyApp.txz, Compress: { Compressor: Xz } }")?
+        #expect(try archive(.linuxElfFolder, "    TapeArchive: { FileName: MyApp.txz, Compress: { Compressor: xz } }")?
             .fileNameWarning(profile: "Main") == nil)
         #expect(try archive(.linuxElfFolder, "    TapeArchive: { FileName: MyApp.tar.xz }")?
             .fileNameWarning(profile: "Main")?.hasSuffix("as an uncompressed tar usually does") == true)
