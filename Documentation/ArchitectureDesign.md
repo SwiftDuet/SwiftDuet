@@ -1241,6 +1241,7 @@ Not supported, and reported as errors: types not declared in the files read, amb
 | Standard item | macOS | Windows | Linux | What it does |
 |---|---|---|---|---|
 | `.about` | About *name* | — | — | The standard About panel, from `Info.plist`. |
+| `.settings(action:)` | Settings… ⌘, (Preferences… on macOS 12) | &Settings… Ctrl+, | Pr&eferences Ctrl+, | Runs the action, as an item of the application's; only the title and the shortcut are the platform's. |
 | `.services` | Services ▸ | — | — | The system's services. |
 | `.hide` | Hide *name* ⌘H | — | — | Hides the application. |
 | `.hideOthers` | Hide Others ⌥⌘H | — | — | Hides the other applications. |
