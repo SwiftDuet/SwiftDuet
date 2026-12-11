@@ -268,7 +268,7 @@ public struct Bundler {
             version: version,
             report: report
         )
-        let binDirectory = try build(product, of: profile, format: format, swift: swift)
+        let binDirectory = try build(product, of: package, profile: profile, format: format, swift: swift)
 
         if !isMadeInOutput, FileSystem.exists(destination) {
             try FileSystem.remove(destination)
@@ -311,9 +311,14 @@ public struct Bundler {
     }
 
     /// Builds the product with `swift build`, showing its output, and returns the directory of the build's products.
+    ///
+    /// The product's resource bundles are removed from that directory first, so that those of targets that no longer
+    /// declare resources don't go into the distributable: SwiftPM never removes them, and makes again those that are
+    /// still declared.
     private func build(
         _ product: PackageGraph.Product,
-        of profile: Profile,
+        of package: PackageGraph,
+        profile: Profile,
         format: any DistributableFormat,
         swift: String
     ) throws(BundlerError) -> String {
@@ -321,11 +326,27 @@ public struct Bundler {
         arguments += format.buildArguments + swiftPMArguments
         arguments += profile.traits.arguments
         arguments += profile.swiftBuildFlags
-        report(.progress("Building \(product.name): swift \(arguments.joined(separator: " "))"))
-        try Subprocess.run(swift, arguments, in: packageDirectory, showsOutput: true)
         let path = try Subprocess.run(swift, arguments + ["--show-bin-path"], in: packageDirectory)
             .trimmingWhitespace()
-        return Paths.absolute(path, from: packageDirectory)
+        let binDirectory = Paths.absolute(path, from: packageDirectory)
+        try removeResourceBundles(of: product, of: package, in: binDirectory)
+        report(.progress("Building \(product.name): swift \(arguments.joined(separator: " "))"))
+        try Subprocess.run(swift, arguments, in: packageDirectory, showsOutput: true)
+        return binDirectory
+    }
+
+    /// Removes a product's resource bundles from the build's directory, if it exists.
+    private func removeResourceBundles(
+        of product: PackageGraph.Product,
+        of package: PackageGraph,
+        in binDirectory: String
+    ) throws(BundlerError) {
+        guard FileSystem.exists(binDirectory) else {
+            return
+        }
+        for bundle in try package.resourceBundles(among: FileSystem.contents(of: binDirectory), of: product) {
+            try FileSystem.remove(binDirectory.appendingPathComponent(bundle))
+        }
     }
 }
 
