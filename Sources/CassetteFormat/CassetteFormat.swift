@@ -36,8 +36,8 @@ import Foundation
 ///
 /// Each entry's CRC-32 is that of the file's original content, before any compression. With the paths, the lengths and
 /// the MIME types, it tells `sdcassette pack` that a cassette already holds a directory's files, so that it leaves the
-/// cassette as it is, and the compiler doesn't embed it again. A reader doesn't check it when it opens a cassette: that
-/// would mean reading every file. A compressed file's content is checked against it each time it's decompressed.
+/// cassette as it is, and the compiler doesn't embed it again. A reader doesn't check it, neither when it opens a
+/// cassette, which would mean reading every file, nor when it reads one; `sdcassette unpack` checks every file's.
 ///
 /// An entry is stored as it is, with ``CassetteMethod/stored``, or compressed into one LZ4 block, with
 /// ``CassetteMethod/lz4``. Every LZ4 block refers to the same dictionary, if the cassette has one, so that the many
@@ -62,14 +62,41 @@ package enum CassetteFormat {
 
     /// Whether `path` can be an entry's path: relative, with `/` between its components, in normalisation form C, with
     /// no empty component, `.` or `..`, and no `\` or NUL.
+    ///
+    /// The bytes are read once; only a path with bytes outside ASCII, which is always in normalisation form C, is
+    /// normalised to compare.
     package static func isValidPath(_ path: String) -> Bool {
-        guard !path.isEmpty, path.precomposedStringWithCanonicalMapping.utf8.elementsEqual(path.utf8) else {
+        /// Whether a component of `length` bytes, `dots` of them dots, is neither empty, `.` nor `..`.
+        func isValidComponent(length: Int, dots: Int) -> Bool {
+            length > 0 && !(length <= 2 && dots == length)
+        }
+        var isASCII = true
+        var length = 0
+        var dots = 0
+        for byte in path.utf8 {
+            switch byte {
+            case UInt8(ascii: "/"):
+                guard isValidComponent(length: length, dots: dots) else {
+                    return false
+                }
+                length = 0
+                dots = 0
+                continue
+            case UInt8(ascii: "\\"), 0:
+                return false
+            case UInt8(ascii: "."):
+                dots += 1
+            case 0x80...:
+                isASCII = false
+            default:
+                break
+            }
+            length += 1
+        }
+        guard isValidComponent(length: length, dots: dots) else {
             return false
         }
-        return path.split(separator: "/", omittingEmptySubsequences: false).allSatisfy { component in
-            !component.isEmpty && component != "." && component != ".." && !component.contains("\\")
-                && !component.contains("\0")
-        }
+        return isASCII || path.precomposedStringWithCanonicalMapping.utf8.elementsEqual(path.utf8)
     }
 
     /// Whether `type` can be an entry's MIME type: printable ASCII, not empty, and short enough for its record.
