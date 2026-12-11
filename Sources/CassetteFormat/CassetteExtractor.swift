@@ -64,6 +64,11 @@ package enum CassetteExtractor {
                     guard let content = reader.decompress(entry, in: data) else {
                         throw CassetteFormatError(.malformed, "the content of \(entry.path) is damaged")
                     }
+                    var crc = CRC32()
+                    content.withUnsafeBytes { crc.update($0) }
+                    guard crc.value == entry.checksum else {
+                        throw CassetteFormatError(.malformed, "the content of \(entry.path) is damaged")
+                    }
                     try output.write(contentsOf: content)
                 }
                 try output.close()

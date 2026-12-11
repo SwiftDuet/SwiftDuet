@@ -123,11 +123,12 @@ public final class Cassette: Sendable, Hashable, CustomStringConvertible {
         "Cassette(\(origin), \(paths.count) files)"
     }
 
-    /// Returns the content of the file at the given path, or `nil` if the cassette has none there, or its content is
-    /// damaged.
+    /// Returns the content of the file at the given path, or `nil` if the cassette has none there, or its compressed
+    /// content can't be decompressed.
     ///
-    /// The content is copied out of the cassette, or decompressed and checked against the CRC-32 that the cassette
-    /// records for it.
+    /// The content is copied out of the cassette, or decompressed. It isn't checked against the CRC-32 that the
+    /// cassette records for it, which is there to compare files: a damaged block that still decompresses to the file's
+    /// length gives what it decompresses to.
     ///
     /// ```swift
     /// let script = cassette.contents(at: "assets/app.js")
@@ -157,7 +158,7 @@ public final class Cassette: Sendable, Hashable, CustomStringConvertible {
     }
 
     /// The bytes `range` of `entry`'s content: copied out of the cassette, or, for a compressed entry, decompressed
-    /// whole and checked. `nil` if the entry's block is damaged.
+    /// whole. `nil` if the entry's block can't be decompressed to its length.
     func contents(of entry: CassetteEntry, in range: Range<Int>) -> Data? {
         switch entry.method {
         case .stored:

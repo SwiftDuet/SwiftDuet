@@ -73,6 +73,9 @@ package enum LZ4 {
 
     /// The content of `block`, which must decompress to exactly `length` bytes with `dictionary`, or `nil` if it's
     /// damaged.
+    ///
+    /// LZ4 writes the content into memory that isn't cleared first, since it writes every byte, and the content keeps
+    /// that memory without a copy.
     package static func decompress(
         _ block: UnsafeRawBufferPointer,
         length: Int,
@@ -82,17 +85,19 @@ package enum LZ4 {
               dictionary.count <= dictionaryLimit else {
             return nil
         }
-        var content = Data(count: length)
-        let decompressed = content.withUnsafeMutableBytes { output in
-            LZ4_decompress_safe_usingDict(
-                block.baseAddress?.assumingMemoryBound(to: CChar.self),
-                output.baseAddress?.assumingMemoryBound(to: CChar.self),
-                Int32(block.count),
-                Int32(length),
-                dictionary.baseAddress?.assumingMemoryBound(to: CChar.self),
-                Int32(dictionary.count)
-            )
+        let output = UnsafeMutableRawPointer.allocate(byteCount: length, alignment: 1)
+        let decompressed = LZ4_decompress_safe_usingDict(
+            block.baseAddress?.assumingMemoryBound(to: CChar.self),
+            output.bindMemory(to: CChar.self, capacity: length),
+            Int32(block.count),
+            Int32(length),
+            dictionary.baseAddress?.assumingMemoryBound(to: CChar.self),
+            Int32(dictionary.count)
+        )
+        guard decompressed == length else {
+            output.deallocate()
+            return nil
         }
-        return decompressed == length ? content : nil
+        return Data(bytesNoCopy: output, count: length, deallocator: .custom { bytes, _ in bytes.deallocate() })
     }
 }

@@ -27,8 +27,11 @@ import SwiftDuet
 /// Each file is served with the MIME type that the cassette records for it. A request for a file that isn't there is
 /// answered with `404 Not Found`, and one for a path that leaves the index file's directory, with `..` or an encoding
 /// of it or of `/`, with `403 Forbidden`. Audio and video are answered a part at a time, as ``LocalPage`` answers them,
-/// of at most a mebibyte each. A compressed file whose content is damaged is answered with
+/// of at most a mebibyte each. A compressed file whose block can't be decompressed is answered with
 /// `500 Internal Server Error`.
+///
+/// Each request is answered away from the main actor, so the files that a page asks for at once, such as its scripts,
+/// styles and fonts, are decompressed in parallel.
 public struct CassettePage: Page {
     /// The most bytes that a response to a range request carries: media ask for the rest with other requests.
     static let partLimit = 1 << 20
@@ -128,12 +131,13 @@ public struct CassettePage: Page {
         hasher.combine(startQueryItems)
     }
 
-    /// Returns the file at the request's path, a part of it, or an error.
+    /// Returns the file at the request's path, a part of it, or an error, read away from the main actor.
     ///
     /// - Parameter request: The request, at SwiftDuet's origin.
     /// - Returns: The file, the part of it that the request's range asks for, `403 Forbidden` for a path that leaves
-    /// the directory, ``PageResponse/notFound``, or `500 Internal Server Error` for a compressed file whose content is
-    /// damaged.
+    /// the directory, ``PageResponse/notFound``, or `500 Internal Server Error` for a compressed file whose block can't
+    /// be decompressed.
+    @concurrent
     public func response(to request: PageRequest) async throws -> PageResponse {
         guard let path = path(of: request) else {
             return .init(status: 403)
@@ -166,12 +170,13 @@ public struct CassettePage: Page {
     }
 
     /// The path in the cassette that `request` asks for, or `nil` if it tries to leave the directory: with `..`, or
-    /// with an encoding of `/` or of NUL.
+    /// with an encoding of `/` or of NUL. Only a component with a `%` is decoded.
     private func path(of request: PageRequest) -> String? {
         var components = directory
         for component in request.url.encodedPath.split(separator: "/") {
-            guard let decoded = component.removingPercentEncoding, !decoded.contains("/"),
-                  !decoded.contains("\0") else {
+            let isEncoded = component.utf8.contains(UInt8(ascii: "%"))
+            guard let decoded = isEncoded ? component.removingPercentEncoding : String(component),
+                  !decoded.utf8.contains(UInt8(ascii: "/")), !decoded.utf8.contains(0) else {
                 return nil
             }
             switch decoded {

@@ -242,6 +242,16 @@ struct CassetteFormatTests {
         }
     }
 
+    @Test(arguments: ["a", "a/b", ".a", "a.", "...", "a/.b/c..", "caf\u{E9}/\u{E9}.txt"])
+    func pathsCanHaveDotsInTheirNames(path: String) {
+        #expect(CassetteFormat.isValidPath(path))
+    }
+
+    @Test(arguments: ["", "/", "/a", "a/", "a//b", ".", "..", "./a", "a/./b", "a/..", "a\\b", "a\0b", "cafe\u{301}"])
+    func pathsThatCantBeEntries(path: String) {
+        #expect(!CassetteFormat.isValidPath(path))
+    }
+
     @Test func pathsAreInNormalisationFormC() throws {
         let fixture = try Fixture()
         // "é" as "e" and a combining accent.
@@ -330,6 +340,11 @@ struct CassetteFormatTests {
         ("empty component", rawCassette(entries: [RawEntry(path: "a//b")]), .malformed),
         ("backslash", rawCassette(entries: [RawEntry(path: "a\\b")]), .malformed),
         ("decomposed", rawCassette(entries: [RawEntry(path: "e\u{301}")]), .malformed),
+        (
+            "not UTF-8",
+            rawCassette(entries: [RawEntry(path: "a", omitted: [0x4301], extra: [record(0x4301, Data([0x61, 0xFF]))])]),
+            .malformed
+        ),
         ("empty MIME type", rawCassette(entries: [RawEntry(path: "a", mimeType: "")]), .malformed),
         ("MIME type", rawCassette(entries: [RawEntry(path: "a", mimeType: "text/\n")]), .malformed),
         ("past the end", rawCassette(entries: [RawEntry(path: "a", stored: 100, length: 100)]), .malformed),
@@ -660,8 +675,8 @@ struct CompressionTests {
         var data = try Data(contentsOf: fixture.pack())
         let entry = try #require(CassetteReader(data).entries.first { $0.path == "assets/big.js" })
         #expect(entry.method == .lz4)
-        let middle = entry.storedRange.lowerBound + entry.storedRange.count / 2
-        data[middle] ^= 0x5A
+        // Every token asks for more literals than the block has.
+        data.replaceSubrange(entry.storedRange, with: Data(repeating: 0xFF, count: entry.storedRange.count))
         let cassette = try Cassette(data: data)
         #expect(cassette.contents(at: "assets/big.js") == nil)
         #expect(cassette.contents(at: "index.html") == Data("<p>index</p>".utf8))
@@ -671,6 +686,22 @@ struct CompressionTests {
         #expect(response.status == 500)
         #expect(throws: CassetteFormatError.self) {
             try CassetteExtractor.extract(data, to: fixture.base.appending(path: "Unpacked"), replacing: false)
+        }
+    }
+
+    @Test func onlyUnpackingChecksTheCRC32() throws {
+        let original = Self.script(50)
+        let block = try #require(LZ4.Compressor().compress(original))
+        var other = original
+        other[10] ^= 0x01
+        // The entry's CRC-32 and length are those of another content of the same length.
+        let data = rawCassette(entries: [RawEntry(path: "a.js", method: 1, content: block, original: other)])
+        let cassette = try Cassette(data: data)
+        #expect(cassette.contents(at: "a.js") == original)
+        let output = FileManager.default.temporaryDirectory.appending(path: "CassetteTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: output) }
+        #expect(throws: CassetteFormatError.self) {
+            try CassetteExtractor.extract(data, to: output, replacing: false)
         }
     }
 

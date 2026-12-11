@@ -8,7 +8,7 @@ import Foundation
 /// wrongly later: that the records fit in their parents, the magic, the version, the table's length, that every entry's
 /// path and MIME type are valid and in order, and that every entry's content is within the data, after the entry before
 /// it. The files' content isn't read: the data record is skipped by its length. A damaged LZ4 block is found only when
-/// it's decompressed.
+/// it's decompressed, and only if LZ4 can't decompress it to the entry's length: the CRC-32s aren't checked.
 package struct CassetteReader: Sendable {
     /// The entries, in the order of the table: sorted by their paths' bytes. Their ranges count from the start of the
     /// data given to ``init(_:)``.
@@ -78,7 +78,9 @@ package struct CassetteReader: Sendable {
                 continue
             }
             let entry = try self.entry(record, in: buffer, number: pending.count + 1)
-            if let previous = pending.last, !CassetteFormat.precedes(previous.path, entry.path) {
+            // The bytes of the paths are those of the strings, compared as `CassetteFormat.precedes` compares them.
+            if let previous = pending.last,
+               !buffer[previous.pathBytes].lexicographicallyPrecedes(buffer[entry.pathBytes]) {
                 throw CassetteFormatError(.malformed, "the entries \(previous.path) and \(entry.path) are out of order")
             }
             pending.append(entry)
@@ -135,6 +137,8 @@ package struct CassetteReader: Sendable {
     /// An entry read from the table, before its content is checked against the data.
     private struct Pending {
         let path: String
+        /// The bytes of the path, in the whole buffer.
+        let pathBytes: Range<Int>
         let mimeType: String
         let method: CassetteMethod
         let offset: Int
@@ -145,19 +149,16 @@ package struct CassetteReader: Sendable {
 
     /// Reads the entry `record`, the `number`th of the table.
     private static func entry(_ record: Record, in buffer: UnsafeRawBufferPointer, number: Int) throws -> Pending {
-        let name = "entry \(number)"
-        let fields = try fields(of: record, in: buffer, named: "the " + name)
-        guard let pathRange = fields[.path], let path = String(bytes: buffer[pathRange], encoding: .utf8),
+        let fields = try fields(of: record, in: buffer, named: "the entry \(number)")
+        guard let pathRange = fields[.path], let path = string(buffer[pathRange]),
               CassetteFormat.isValidPath(path) else {
-            throw CassetteFormatError(.malformed, "\(name) has no path, or an invalid one")
+            throw CassetteFormatError(.malformed, "entry \(number) has no path, or an invalid one")
         }
-        guard let mimeRange = fields[.mimeType],
-              let mimeType = String(bytes: buffer[mimeRange], encoding: .utf8),
+        guard let mimeRange = fields[.mimeType], let mimeType = string(buffer[mimeRange]),
               CassetteFormat.isValidMIMEType(mimeType) else {
             throw CassetteFormatError(.malformed, "the entry \(path) has no MIME type, or an invalid one")
         }
-        let named = "the entry \(path)"
-        let methodByte = try integer(UInt8.self, fields, .method, in: buffer, named: named)
+        let methodByte = try integer(UInt8.self, fields, .method, in: buffer, named: "the entry \(path)")
         guard let method = CassetteMethod(rawValue: methodByte) else {
             throw CassetteFormatError(
                 .unsupported,
@@ -166,51 +167,61 @@ package struct CassetteReader: Sendable {
         }
         return try Pending(
             path: path,
+            pathBytes: pathRange,
             mimeType: mimeType,
             method: method,
-            offset: int(integer(UInt64.self, fields, .offset, in: buffer, named: named)),
-            stored: int(integer(UInt64.self, fields, .storedLength, in: buffer, named: named)),
-            length: int(integer(UInt64.self, fields, .length, in: buffer, named: named)),
-            checksum: integer(UInt32.self, fields, .checksum, in: buffer, named: named)
+            offset: int(integer(UInt64.self, fields, .offset, in: buffer, named: "the entry \(path)")),
+            stored: int(integer(UInt64.self, fields, .storedLength, in: buffer, named: "the entry \(path)")),
+            length: int(integer(UInt64.self, fields, .length, in: buffer, named: "the entry \(path)")),
+            checksum: integer(UInt32.self, fields, .checksum, in: buffer, named: "the entry \(path)")
         )
     }
 
-    /// The records inside `record`, by tag, each once. Unknown records are skipped, unless they're critical.
+    /// The string of the UTF-8 `bytes`, or `nil` if they aren't valid UTF-8.
+    private static func string(_ bytes: Slice<UnsafeRawBufferPointer>) -> String? {
+        let string = String(decoding: bytes, as: UTF8.self)
+        // Decoding replaces what isn't valid UTF-8, so the string has other bytes.
+        return string.utf8.elementsEqual(bytes) ? string : nil
+    }
+
+    /// The records inside `record`, by tag, each once. Unknown records are skipped, unless they're critical. `name` is
+    /// made only for a message.
     private static func fields(
         of record: Record,
         in buffer: UnsafeRawBufferPointer,
-        named name: String
-    ) throws -> [CassetteTag: Range<Int>] {
-        var fields: [CassetteTag: Range<Int>] = [:]
+        named name: @autoclosure () -> String
+    ) throws -> Fields {
+        var fields = Fields()
         var cursor = Cursor(buffer: buffer, range: record.value)
         while !cursor.isAtEnd {
             let field = try cursor.record()
             guard let tag = CassetteTag(rawValue: field.tag) else {
-                try skip(field, in: name)
+                try skip(field, in: name())
                 continue
             }
-            guard fields.updateValue(field.value, forKey: tag) == nil else {
-                throw CassetteFormatError(.malformed, "\(name) has two \(Self.name(of: tag.rawValue)) records")
+            guard fields.insert(field.value, for: tag) else {
+                throw CassetteFormatError(.malformed, "\(name()) has two \(Self.name(of: tag.rawValue)) records")
             }
         }
         return fields
     }
 
-    /// The integer in the record `tag` of `fields`, which must be there and have exactly its size.
+    /// The integer in the record `tag` of `fields`, which must be there and have exactly its size. `name` is made only
+    /// for a message.
     private static func integer<T: FixedWidthInteger>(
         _ type: T.Type,
-        _ fields: [CassetteTag: Range<Int>],
+        _ fields: Fields,
         _ tag: CassetteTag,
         in buffer: UnsafeRawBufferPointer,
-        named name: String
+        named name: @autoclosure () -> String
     ) throws -> T {
         guard let range = fields[tag] else {
-            throw CassetteFormatError(.malformed, "\(name) has no \(Self.name(of: tag.rawValue)) record")
+            throw CassetteFormatError(.malformed, "\(name()) has no \(Self.name(of: tag.rawValue)) record")
         }
         guard range.count == MemoryLayout<T>.size else {
             throw CassetteFormatError(
                 .malformed,
-                "the \(Self.name(of: tag.rawValue)) of \(name) has \(range.count) bytes, not \(MemoryLayout<T>.size)"
+                "the \(Self.name(of: tag.rawValue)) of \(name()) has \(range.count) bytes, not \(MemoryLayout<T>.size)"
             )
         }
         return T(bigEndian: buffer.loadUnaligned(fromByteOffset: range.lowerBound, as: T.self))
@@ -241,6 +252,34 @@ package struct CassetteReader: Sendable {
         }
         let hex = String(tag, radix: 16)
         return "0x" + String(repeating: "0", count: 4 - hex.count) + hex
+    }
+}
+
+// MARK: - Fields
+
+/// The records inside a record, such as an entry's, by tag, each once. A record has only a few, so they're kept in
+/// order and found by looking at each, without hashing.
+private struct Fields {
+    /// The tags and the bytes of their values, in the whole buffer.
+    private var values: [(tag: CassetteTag, value: Range<Int>)] = []
+
+    /// Creates an empty set of fields, with room for an entry's.
+    init() {
+        values.reserveCapacity(8)
+    }
+
+    /// The bytes of the value of the record `tag`, or `nil` if there's none.
+    subscript(tag: CassetteTag) -> Range<Int>? {
+        values.first { $0.tag == tag }?.value
+    }
+
+    /// Adds the record `tag` with the bytes `value`, unless there's one already: whether it was added.
+    mutating func insert(_ value: Range<Int>, for tag: CassetteTag) -> Bool {
+        guard self[tag] == nil else {
+            return false
+        }
+        values.append((tag, value))
+        return true
     }
 }
 
@@ -304,8 +343,11 @@ private struct Cursor {
 // MARK: - CassetteReader + Content
 
 package extension CassetteReader {
-    /// The content of the LZ4 entry `entry` of the cassette `data`, decompressed and checked against its CRC-32, or
-    /// `nil` if its block is damaged.
+    /// The content of the LZ4 entry `entry` of the cassette `data`, or `nil` if LZ4 finds its block damaged.
+    ///
+    /// The content isn't checked against the entry's CRC-32, which is there to compare a cassette with the files it was
+    /// packed from, not to check it on every read. LZ4 reads the block safely, never outside it or its output, and
+    /// refuses one that doesn't decompress to exactly the entry's length.
     ///
     /// - Parameters:
     ///   - entry: One of ``entries``, compressed with ``CassetteMethod/lz4``.
@@ -313,18 +355,12 @@ package extension CassetteReader {
     /// - Returns: The file's content, or `nil`.
     func decompress(_ entry: CassetteEntry, in data: Data) -> Data? {
         precondition(entry.method == .lz4)
-        let content = data.withUnsafeBytes { buffer in
+        return data.withUnsafeBytes { buffer in
             LZ4.decompress(
                 UnsafeRawBufferPointer(rebasing: buffer[entry.storedRange]),
                 length: entry.length,
                 dictionary: UnsafeRawBufferPointer(rebasing: buffer[dictionary])
             )
         }
-        guard let content else {
-            return nil
-        }
-        var crc = CRC32()
-        content.withUnsafeBytes { crc.update($0) }
-        return crc.value == entry.checksum ? content : nil
     }
 }

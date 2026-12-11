@@ -229,7 +229,8 @@ A `CassettePage` serves the directory of its index file within the cassette, wit
 - A path that leaves the index file's directory, with `..`, `%2e%2e`, an encoded `/` (`%2F`) or NUL (`%00`): `403 Forbidden`.
 - A `HEAD` gets no body, and copies nothing.
 - A range, as audio and video ask: `206 Partial Content` with at most 1 MiB, or `416 Range Not Satisfiable`. Only the part sent is copied out of the cassette, for a stored file; a compressed one, which is at most 16 MiB and not a medium, is decompressed whole.
-- A compressed file is checked against its CRC-32 each time it's decompressed. One whose content is damaged: `500 Internal Server Error`.
+- Each request is answered away from the main actor, so the files that a page asks for at once are decompressed in parallel.
+- A compressed file whose block LZ4 can't decompress to the file's length: `500 Internal Server Error`. Its CRC-32 isn't checked (section 7.7).
 - An index file that the cassette doesn't have, an index that isn't a relative path, and a name that no embedded cassette has are programming errors. Without a cassette, the page answers every request with 404.
 
 Paths are compared as Swift compares strings, so a request in another Unicode normalisation finds the same file.
@@ -350,7 +351,7 @@ The CRC-32s let `pack` tell that a cassette already holds a directory's files. I
 
 The first four need only the table and the file system: no file is read. The CRC-32s are read last, one file at a time, and stop at the first that differs. A renamed file is a new one and a removed one. How each file is stored isn't compared: packing the same files always gives the same bytes. The chance of missing a change in a file's content is one in about four billion, acceptable for skipping work; `--force` writes the cassette anyway.
 
-A reader doesn't check the CRC-32 when it opens a cassette: that would mean reading every file each time, such as at every launch. A compressed file's content is checked against it each time it's decompressed, since a damaged block may decompress to the right length; `unpack` checks every file's.
+The CRC-32s are there to compare files, not to check a cassette as it's read: a reader checks none, neither when it opens a cassette, which would mean reading every file at every launch, nor when it reads a file, which would take longer than decompressing it. LZ4 reads a block safely, never outside the block or the content, and refuses one that doesn't decompress to the file's length; a block damaged in a way that still gives that length is served as it decompresses. `unpack` checks every file's CRC-32.
 
 ### 7.8 What a reader checks
 
