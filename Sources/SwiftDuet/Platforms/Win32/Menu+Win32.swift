@@ -68,6 +68,20 @@ extension StandardMenuItem {
     }
 }
 
+// MARK: - MenuItem + Win32
+
+extension MenuItem {
+    /// The title of the Settings item on Windows, with its mnemonic.
+    static var platformSettingsTitle: String {
+        "&Settings…"
+    }
+
+    /// The shortcut of the Settings item on Windows, Ctrl+, as Windows Terminal and Visual Studio Code have it.
+    static var platformSettingsShortcut: KeyboardShortcut? {
+        ","
+    }
+}
+
 // MARK: - Menu.Role + Win32
 
 extension Menu.Role {

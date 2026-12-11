@@ -69,6 +69,20 @@ extension StandardMenuItem {
     }
 }
 
+// MARK: - MenuItem + GTK
+
+extension MenuItem {
+    /// The title of the Settings item on Linux, with its mnemonic: Preferences, as GNOME's applications have it.
+    static var platformSettingsTitle: String {
+        "Pr&eferences"
+    }
+
+    /// The shortcut of the Settings item on Linux, Ctrl+, as in GNOME's applications.
+    static var platformSettingsShortcut: KeyboardShortcut? {
+        ","
+    }
+}
+
 // MARK: - Menu.Role + GTK
 
 extension Menu.Role {

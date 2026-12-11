@@ -143,13 +143,13 @@ public struct Menu: Sendable {
 
     /// Creates the application menu, which only macOS has, with other items.
     ///
-    /// Use it to add the items of your own, such as Settings:
+    /// Use it to add other items, such as ``MenuItem/settings(action:)``:
     ///
     /// ```swift
     /// Menu.application {
     ///     MenuItem.about
     ///     MenuItem.separator
-    ///     MenuItem("Settings…", shortcut: ",") { self.showSettings() }
+    ///     MenuItem.settings { self.showSettings() }
     ///     MenuItem.separator
     ///     MenuItem.services
     ///     MenuItem.separator

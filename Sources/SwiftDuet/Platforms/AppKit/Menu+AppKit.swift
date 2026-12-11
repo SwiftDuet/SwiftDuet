@@ -79,6 +79,25 @@ extension StandardMenuItem {
     }
 }
 
+// MARK: - MenuItem + AppKit
+
+extension MenuItem {
+    /// The title of the Settings item on macOS: Settings…, as macOS 13 named it, or Preferences… before.
+    static var platformSettingsTitle: String {
+        if #available(macOS 13, *) {
+            "Settings…"
+        }
+        else {
+            "Preferences…"
+        }
+    }
+
+    /// The shortcut of the Settings item on macOS, ⌘,.
+    static var platformSettingsShortcut: KeyboardShortcut? {
+        ","
+    }
+}
+
 // MARK: - Menu.Role + AppKit
 
 extension Menu.Role {

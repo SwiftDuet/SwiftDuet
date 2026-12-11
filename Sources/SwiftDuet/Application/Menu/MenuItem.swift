@@ -129,6 +129,57 @@ public struct MenuItem: Sendable {
         .init(standard: .about)
     }
 
+    /// Creates the item that opens the application's settings, with the platform's title and shortcut.
+    ///
+    /// The system has no settings of its own to show, so the item runs your action, as an item made with
+    /// ``init(_:shortcut:action:)`` does; it takes from the platform only the title and the shortcut: Settings… with ⌘,
+    /// on macOS, or Preferences… on macOS 12, as the system named it then; &Settings… with Ctrl+, on Windows; and
+    /// Pr&eferences with Ctrl+, on Linux, as GNOME's applications have it. Their mnemonics are free in the Edit menu.
+    ///
+    /// On macOS, it belongs in the application menu, after About. Other platforms leave that menu out, with its items,
+    /// so give the item a place of its own there with `#if`, such as the Edit menu:
+    ///
+    /// ```swift
+    /// MenuBar {
+    ///     Menu.application {
+    ///         MenuItem.about
+    ///         MenuItem.separator
+    ///         MenuItem.settings { self.showSettings() }
+    ///         MenuItem.separator
+    ///         MenuItem.services
+    ///         MenuItem.separator
+    ///         MenuItem.hide
+    ///         MenuItem.hideOthers
+    ///         MenuItem.showAll
+    ///         MenuItem.separator
+    ///         MenuItem.quit
+    ///     }
+    ///     Menu("&Edit") {
+    ///         MenuItem.undo
+    ///         MenuItem.redo
+    ///         MenuItem.separator
+    ///         MenuItem.cut
+    ///         MenuItem.copy
+    ///         MenuItem.paste
+    ///         MenuItem.delete
+    ///         MenuItem.selectAll
+    ///         #if !os(macOS)
+    ///         MenuItem.separator
+    ///         MenuItem.settings { self.showSettings() }
+    ///         #endif
+    ///     }
+    ///     Menu.window
+    /// }
+    /// ```
+    ///
+    /// The modifiers change its title, to translate it, and its shortcut, as they do those of the standard items.
+    ///
+    /// - Parameter action: What the item does, on the main actor, usually showing the settings window.
+    /// - Returns: The Settings item.
+    public static func settings(action: @escaping @MainActor () -> Void) -> MenuItem {
+        .init(platformSettingsTitle, shortcut: platformSettingsShortcut, action: action)
+    }
+
     /// Services, on macOS: the system's submenu of services.
     public static var services: MenuItem {
         .init(standard: .services)

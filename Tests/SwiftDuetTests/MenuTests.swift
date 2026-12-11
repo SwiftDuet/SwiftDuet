@@ -91,6 +91,39 @@ struct MenuTests {
         #expect(MenuItem.copy.shortcut == "c")
     }
 
+    @Test func theSettingsItemRunsItsActionWithThePlatformsTitle() throws {
+        #if os(macOS)
+            if #available(macOS 13, *) {
+                #expect(MenuItem.settings {
+                }.title == "Settings…")
+            }
+            else {
+                #expect(MenuItem.settings {
+                }.title == "Preferences…")
+            }
+        #elseif os(Linux)
+            #expect(MenuItem.settings {
+            }.title == "Pr&eferences")
+        #else
+            #expect(MenuItem.settings {
+            }.title == "&Settings…")
+        #endif
+        #expect(MenuItem.settings {
+        }.shortcut == ",")
+        var opened = 0
+        let bar = resolve(MenuBar {
+            Menu("&Edit") {
+                MenuItem.settings { opened += 1 }
+            }
+        })
+        let item = try #require(bar.menus.first?.items.first)
+        #expect(item.kind == .action)
+        #expect(item.shortcut == ",")
+        #expect(item.takesShortcutFirst)
+        #expect(bar.performAction(of: item.id))
+        #expect(opened == 1)
+    }
+
     @Test func theStandardMenuBarHasWhatThePlatformHas() {
         let bar = resolve(.standard)
         #if os(macOS)
