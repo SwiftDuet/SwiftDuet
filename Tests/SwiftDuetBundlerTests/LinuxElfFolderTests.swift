@@ -125,7 +125,7 @@ struct LinuxElfFolderTests {
         let text = try LinuxElfFolder.desktopEntry(
             profile: profile,
             options: options,
-            version: AppVersion("1.2.3-beta", git: Unused()),
+            version: AppVersion("1.2.3-beta"),
             executableName: "example"
         )
         #expect(text == """
@@ -151,7 +151,7 @@ struct LinuxElfFolderTests {
         let text = try LinuxElfFolder.desktopEntry(
             profile: profile,
             options: options,
-            version: AppVersion("1.2.3", git: Unused()),
+            version: AppVersion("1.2.3"),
             executableName: "Example App"
         )
         #expect(text == """
@@ -198,7 +198,7 @@ struct LinuxElfFolderTests {
         let entry = try LinuxElfFolder.desktopEntry(
             profile: profile,
             options: options,
-            version: AppVersion("1.2.3", git: Unused()),
+            version: AppVersion("1.2.3"),
             executableName: executableName
         )
         try FileSystem.write(Data(entry.utf8), to: folder.appendingPathComponent("org.example.app.desktop"))
@@ -297,16 +297,5 @@ struct LinuxElfFolderTests {
             copiesSwiftLibraries: true
         )
         #expect(selection.copied.isEmpty)
-    }
-}
-
-/// The repository of a version without macros, which is never read.
-private struct Unused: GitRepository {
-    func latestTag() throws(BundlerError) -> String {
-        throw BundlerError("no repository")
-    }
-
-    func shortCommitHash() throws(BundlerError) -> String {
-        throw BundlerError("no repository")
     }
 }

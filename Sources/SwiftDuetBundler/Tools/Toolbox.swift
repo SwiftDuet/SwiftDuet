@@ -7,7 +7,7 @@ import PathWorks
 public enum Tool: String, CaseIterable, Sendable {
     /// The Swift toolchain's driver, which builds the product and describes the package.
     case swift
-    /// git, for the version's macros.
+    /// git, for the profile's macros, `#GitTag` and `#GitCommit`.
     case git
     /// macOS's image tool, which resizes the icon's PNG.
     case sips
@@ -19,7 +19,7 @@ public enum Tool: String, CaseIterable, Sendable {
     case codesign
     /// macOS's keychain tool, which lists the signing identities.
     case security
-    /// macOS's archiving tool, which zips the bundle for the notary service.
+    /// macOS's archiving tool, which zips the bundle for the notary service and for `ZipArchive`.
     case ditto
     /// The client of Apple's notary service, through `xcrun`.
     case notarytool
@@ -39,6 +39,15 @@ public enum Tool: String, CaseIterable, Sendable {
     case wrappe
     /// GNU coreutils' tool that computes SHA-256 digests, for the directory that wrappe unpacks into on Linux.
     case sha256sum
+    /// PowerShell 7, whose `Compress-Archive` zips the folder for `ZipArchive` on Windows. Windows PowerShell 5.1's
+    /// writes the paths in the archive with `\`, which other systems' tools don't take for folders.
+    case pwsh
+    /// GNU tar, which packs the folder for `TapeArchive` on Linux.
+    case tar
+    /// XZ Utils' compressor, for `TapeArchive` with `Compressor: xz`.
+    case xz
+    /// GNU gzip, for `TapeArchive` with `Compressor: gz`.
+    case gzip
 
     /// The program's name on the `PATH`.
     var programName: String {
@@ -53,7 +62,7 @@ public enum Tool: String, CaseIterable, Sendable {
     var hint: String {
         switch self {
         case .swift: "install Swift from swift.org, and put it on the PATH"
-        case .git: "the version uses #GitTag or #GitCommit; install git, and put it on the PATH"
+        case .git: "a string of the profile uses #GitTag or #GitCommit; install git, and put it on the PATH"
         case .sips, .iconutil: "it comes with macOS, in /usr/bin"
         case .actool:
             "AppIcon needs Xcode, not only the Command Line Tools: install Xcode and choose it with xcode-select"
@@ -72,6 +81,10 @@ public enum Tool: String, CaseIterable, Sendable {
         case .rc: "it comes with the Windows SDK, which Swift needs: install it with Visual Studio's installer"
         case .wrappe: "Packaging: wrappe needs wrappe: install Rust, and then wrappe with cargo install wrappe"
         case .sha256sum: "it comes with GNU coreutils: install your distribution's package of it, such as coreutils"
+        case .pwsh: "ZipArchive needs PowerShell 7: install it with winget install Microsoft.PowerShell"
+        case .tar: "TapeArchive needs GNU tar: install your distribution's package of it, such as tar"
+        case .xz: "Compressor: xz needs xz: install your distribution's package of it, such as xz-utils"
+        case .gzip: "Compressor: gz needs gzip: install your distribution's package of it, such as gzip"
         }
     }
 }

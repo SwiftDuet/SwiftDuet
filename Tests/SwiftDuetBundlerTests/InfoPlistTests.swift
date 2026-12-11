@@ -34,7 +34,7 @@ struct InfoPlistTests {
         let plist = try MacOSAppBundle.infoPlist(
             profile: profile,
             options: options,
-            version: AppVersion("1.2.3-abc", git: NoRepository()),
+            version: AppVersion("1.2.3-abc"),
             executableName: "Example",
             minimumSystemVersion: "14.0",
             iconKeys: ["CFBundleIconFile": "AppIcon"]
@@ -73,7 +73,7 @@ struct InfoPlistTests {
         let plist = try MacOSAppBundle.infoPlist(
             profile: profile,
             options: options,
-            version: AppVersion("1.0.0-beta.1", git: NoRepository()),
+            version: AppVersion("1.0.0-beta.1"),
             executableName: "b",
             minimumSystemVersion: "14.0",
             iconKeys: [:]
@@ -98,7 +98,7 @@ struct InfoPlistTests {
             try MacOSAppBundle.infoPlist(
                 profile: profile,
                 options: options,
-                version: AppVersion("1.0.0", git: NoRepository()),
+                version: AppVersion("1.0.0"),
                 executableName: "b",
                 minimumSystemVersion: "14.0",
                 iconKeys: [:]
@@ -160,16 +160,5 @@ struct InfoPlistTests {
         #expect(try minimumVersion(platforms: "platforms: [.macOS(.v13), .iOS(.v16)], ") == "13.0")
         #expect(try minimumVersion(platforms: "platforms: [.iOS(.v16)], ") == nil)
         #expect(try minimumVersion(platforms: "") == nil)
-    }
-}
-
-/// A repository for versions without macros.
-private struct NoRepository: GitRepository {
-    func latestTag() throws(BundlerError) -> String {
-        throw BundlerError("no repository")
-    }
-
-    func shortCommitHash() throws(BundlerError) -> String {
-        throw BundlerError("no repository")
     }
 }

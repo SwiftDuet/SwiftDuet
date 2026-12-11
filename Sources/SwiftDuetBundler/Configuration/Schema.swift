@@ -66,6 +66,10 @@ enum Schema {
             SchemaField("Timeout", .string),
             SchemaField("Staple", .bool),
         ])),
+        SchemaField("ZipArchive", .dictionary([
+            SchemaField("FileName", .string),
+            SchemaField("Level", .integer),
+        ])),
     ]
 
     /// The keys of a format, `WindowsExeFolder`.
@@ -79,6 +83,11 @@ enum Schema {
         SchemaField("DPIAwareness", .choice(WindowsExeFolderOptions.DPIAwareness.allCases.map(\.rawValue))),
         SchemaField("CompanyName", .string),
         SchemaField("FileDescription", .string),
+        SchemaField("ZipArchive", .dictionary([
+            SchemaField("FileName", .string),
+            SchemaField("Level", .choice(WindowsExeFolderOptions.ZipArchive.CompressionLevel.allCases.map(\.rawValue))),
+            SchemaField("RootDirectory", .string),
+        ])),
     ]
 
     /// The keys of a format, `LinuxElfFolder`.
@@ -88,6 +97,17 @@ enum Schema {
         SchemaField("WrappeCompressionLevel", .integer),
         SchemaField("Categories", .stringList),
         SchemaField("DesktopEntry", .freeform),
+        SchemaField("TapeArchive", .dictionary([
+            SchemaField("FileName", .string),
+            SchemaField("RootDirectory", .string),
+            SchemaField("Compress", .dictionary([
+                SchemaField(
+                    "Compressor",
+                    .choice(LinuxElfFolderOptions.TapeArchive.Compressor.allCases.map(\.rawValue))
+                ),
+                SchemaField("Level", .integer),
+            ])),
+        ])),
     ]
 
     /// The keys of a profile.

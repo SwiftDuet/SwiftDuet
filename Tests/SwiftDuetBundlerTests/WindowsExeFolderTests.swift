@@ -128,14 +128,14 @@ struct WindowsExeFolderTests {
     // MARK: Version information
 
     @Test func `The version information's numbers are X.Y.Z and the build number, each of 16 bits`() throws {
-        let version = try AppVersion("1.2.3-beta", git: Unused())
+        let version = try AppVersion("1.2.3-beta")
         #expect(try WindowsExeFolder.fileVersion(version, buildNumber: nil) == [1, 2, 3, 0])
         #expect(try WindowsExeFolder.fileVersion(version, buildNumber: 42) == [1, 2, 3, 42])
         #expect(error { () throws(BundlerError) in
             try WindowsExeFolder.fileVersion(version, buildNumber: 65536)
         }?.contains("must be numbers of 65535 or less on Windows") == true)
         #expect(error { () throws(BundlerError) in
-            try WindowsExeFolder.fileVersion(AppVersion("2026.70000.1", git: Unused()), buildNumber: nil)
+            try WindowsExeFolder.fileVersion(AppVersion("2026.70000.1"), buildNumber: nil)
         } != nil)
     }
 
@@ -154,7 +154,7 @@ struct WindowsExeFolderTests {
         let script = try WindowsExeFolder.resourceScript(
             profile: profile,
             options: options,
-            version: AppVersion("1.2.3-beta", git: Unused()),
+            version: AppVersion("1.2.3-beta"),
             originalFilename: "Example.exe",
             icon: "C:/Temp/Icon.ico",
             manifest: "C:/Temp/Application.manifest"
@@ -202,7 +202,7 @@ struct WindowsExeFolderTests {
         let script = try WindowsExeFolder.resourceScript(
             profile: profile,
             options: options,
-            version: AppVersion("1.2.3", git: Unused()),
+            version: AppVersion("1.2.3"),
             originalFilename: "App.exe",
             icon: nil,
             manifest: "C:/Temp/Application.manifest"
@@ -447,12 +447,12 @@ struct WindowsExeFolderTests {
     @Test func `The unpacked version has the version, the build number and the folder's digest`() throws {
         let digest = "0abc01ff" + String(repeating: "7", count: 56)
         #expect(try Wrappe.unpackVersion(
-            version: AppVersion("1.2.3", git: Unused()),
+            version: AppVersion("1.2.3"),
             buildNumber: 9,
             digest: digest
         ) == "1.2.3-9-0abc01ff")
         #expect(try Wrappe.unpackVersion(
-            version: AppVersion("1.2.3-beta/2:x", git: Unused()),
+            version: AppVersion("1.2.3-beta/2:x"),
             buildNumber: nil,
             digest: digest
         ) == "1.2.3-beta-2-x-0abc01ff")
@@ -503,15 +503,4 @@ struct WindowsExeFolderTests {
             #expect(try digest(root) != second)
         }
     #endif
-}
-
-/// The repository of a version without macros, which is never read.
-private struct Unused: GitRepository {
-    func latestTag() throws(BundlerError) -> String {
-        throw BundlerError("no repository")
-    }
-
-    func shortCommitHash() throws(BundlerError) -> String {
-        throw BundlerError("no repository")
-    }
 }

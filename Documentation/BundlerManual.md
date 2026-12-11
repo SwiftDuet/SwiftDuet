@@ -2,7 +2,7 @@
 
 `sdbundler` turns a SwiftDuet application into something to distribute. It reads the package's `Package.swift` and a configuration file, `Distribute.yaml`, builds the product with the Swift toolchain, and puts the executable, the dynamic libraries it links, its resource bundles, its icon and SwiftDuet's licences where the platform expects them, with the application's identity: its ID, its name and its version. This manual explains the configuration file, its profiles and keys, how to run the tool, and what its errors mean.
 
-sdbundler makes application bundles for macOS, signed and notarised if you ask, and folders for Windows and Linux. Installers, disk images, Linux packages, Homebrew, winget and the app stores come later.
+sdbundler makes application bundles for macOS, signed and notarised if you ask, and folders for Windows and Linux, and packs them into a zip or a tar if you ask. Installers, disk images, Linux packages, Homebrew, winget and the app stores come later.
 
 ## 1. What it does
 
@@ -128,11 +128,11 @@ Base:
 
 ### 3.2 Virtual and concrete profiles
 
-A profile with a format after inheritance, `MacOSAppBundle`, `WindowsExeFolder` or `LinuxElfFolder`, is concrete: it makes that distributable. A profile without one is virtual: it only gives values to the profiles that inherit from it, and choosing it with `-p` is an error. A concrete profile has exactly one format. The distributables made from another, such as a disk image made from an application bundle, will be dictionaries inside its format.
+A profile with a format after inheritance, `MacOSAppBundle`, `WindowsExeFolder` or `LinuxElfFolder`, is concrete: it makes that distributable. A profile without one is virtual: it only gives values to the profiles that inherit from it, and choosing it with `-p` is an error. A concrete profile has exactly one format. The distributables made from another are dictionaries inside its format, as the archives are (section 4.7); a disk image made from an application bundle will be one too.
 
 ### 3.3 Keys
 
-Keys are in `PascalCase`, with acronyms in capitals (`AppID`). The words a key chooses from, such as `release` or `arm64`, are in lower case. A key sdbundler doesn't know, such as a misspelt one, gives a warning with the closest key it knows, and is ignored:
+Keys are in `PascalCase`, with acronyms in capitals (`AppID`). The words a key chooses from, such as `release`, `arm64`, `PerMonitorV2` or `xz`, are written as the tables of section 4 give them. A key sdbundler doesn't know, such as a misspelt one, gives a warning with the closest key it knows, and is ignored:
 
 ```text
 sdbundler: warning: Mac.MacOSAppBundle.Architecture isn't a key sdbundler knows, and is ignored; did you mean Architectures?
@@ -146,7 +146,7 @@ A value of the wrong type, such as text where `true` or `false` goes, is an erro
 |---|---|---|---|
 | `AppID` | yes | | The application's identifier, in reverse DNS: `org.example.Editor`. On macOS, `CFBundleIdentifier`, which also names the domain of the user defaults. On Windows and Linux, with `Packaging: wrappe`, the name of the directory the executable unpacks into. On Linux, the name of the `.desktop` file, of the icons and of the directory `install.sh` installs into. |
 | `Name` | yes | | The name people see. On macOS, the bundle's name, `Name.app`, and `CFBundleName`. On Windows, the executable's `ProductName` and, by default, its `FileDescription`, which the taskbar and the Task Manager show. On Linux, the `.desktop` file's `Name`. |
-| `Version` | yes | | The version, which must start with three numbers, `X.Y.Z` (section 5). |
+| `Version` | yes | | The version, which must start with three numbers, `X.Y.Z`, and can have git's macros (section 5). |
 | `BuildNumber` | no | | An integer. On macOS, `CFBundleVersion`; without it, `CFBundleVersion` is the whole version. On Windows, the fourth number of the executable's version, 0 without it. |
 | `Product` | when the package has more than one executable | the package's only executable | The executable product to build. |
 | `Configuration` | no | `release` | `release` or `debug`. |
@@ -174,6 +174,7 @@ A value of the wrong type, such as text where `true` or `false` goes, is an erro
 | `InfoPlist` | | A dictionary of keys for `Info.plist`, which go over those sdbundler writes. YAML's strings, numbers, Booleans, lists and dictionaries become the property list's. |
 | `Signature` | not signed | How to sign the bundle (section 4.2). |
 | `Notarization` | not notarised | How to notarise the signed bundle (section 4.2). |
+| `ZipArchive` | not archived | A zip into which the finished bundle is packed, which the output directory holds instead of it (section 4.7). |
 
 sdbundler writes these keys in `Info.plist`: `CFBundleIdentifier`, `CFBundleName`, `CFBundleDisplayName`, `CFBundleExecutable`, `CFBundlePackageType` (`APPL`), `CFBundleShortVersionString`, `CFBundleVersion`, `CFBundleDevelopmentRegion` (`en`), `CFBundleInfoDictionaryVersion`, `LSMinimumSystemVersion`, `NSHighResolutionCapable`, `NSPrincipalClass` (`NSApplication`), and, when the profile gives them, `NSHumanReadableCopyright`, `LSApplicationCategoryType`, `CFBundleIconFile`, `CFBundleIconName` and `CFBundleURLTypes`, with one type named after the `AppID` that has the `URLSchemes`. `InfoPlist` adds keys and replaces any of them:
 
@@ -260,6 +261,7 @@ SwiftPM's own `--traits` replaces the default traits unless its list names `defa
 | `WrappeCompressionLevel` | `22` | The level of Zstandard's compression with which wrappe packs the folder, with `Packaging: wrappe`: from `0`, the fastest, to `22`, the smallest (section 4.6). |
 | `Categories` | | A list of the categories of the desktop's menu, such as `[Utility]` or `[Development, IDE]`, from freedesktop.org's menu specification. |
 | `DesktopEntry` | | A dictionary of keys for the `.desktop` file, which go over those sdbundler writes. A value is a string, a number, a Boolean or a list of them, which becomes a list separated by `;`. A key may have a locale, as in `Comment[pt]`. |
+| `TapeArchive` | not archived | A tar into which the folder is packed, compressed if you ask, which the output directory holds instead of it (section 4.7). |
 
 sdbundler writes these keys in the `[Desktop Entry]` group of `<AppID>.desktop`: `Type` (`Application`), `Name`, `Exec` (the executable's name, followed by `%U` when the profile has `URLSchemes`), `Icon` (the `AppID`, when the profile has `Icon`), `Terminal` (`false`), `Categories`, `StartupWMClass` (the executable's name), `X-AppVersion` (the whole version) and `MimeType` (`x-scheme-handler/<scheme>` for each of `URLSchemes`). `DesktopEntry` adds keys and replaces any of them, except that the handlers of `URLSchemes` are added to its `MimeType`, after its own types:
 
@@ -298,6 +300,7 @@ The folder runs from anywhere without being installed, but without its `.desktop
 | `DPIAwareness` | `PerMonitorV2` | How the executable handles the screens' scales, as its manifest declares it: `Unaware`, `System`, `PerMonitor` or `PerMonitorV2`. |
 | `CompanyName` | | The executable's `CompanyName`. |
 | `FileDescription` | the profile's `Name` | The executable's `FileDescription`, which the taskbar and the Task Manager show as the application's name. |
+| `ZipArchive` | not archived | A zip into which the folder is packed, which the output directory holds instead of it (section 4.7). |
 
 The executable that SwiftPM links gets its identity after the build, because `swift build`'s options reach every binary it links, the build's DLLs among them. sdbundler writes a resource script with the icon, the version information and the manifest, compiles it with the Windows SDK's `rc`, and puts the resources into the executable with Windows's `UpdateResourceW`; then, unless `Console` is `true`, it gives the executable the graphical subsystem, so that Windows starts it without a console window. The version information has:
 
@@ -330,22 +333,71 @@ With `static`, each binary has a copy of Swift's runtime of its own, so a packag
 
 With `wrappe`, sdbundler makes the folder as `copy` does, in a temporary directory, and packs it into one executable with [wrappe](https://github.com/Systemcluster/wrappe), named as the executable is, with Zstandard's compression at the level of `WrappeCompressionLevel`, the highest unless the profile says otherwise. The first time it runs, and after each new build, it unpacks the folder into the user's local application data, `%LOCALAPPDATA%\<AppID>\<version>` on Windows and `~/.local/share/<AppID>/<version>` on Linux, where `<version>` is the version, `BuildNumber` and the first 8 hexadecimal digits of the folder's SHA-256 digest, such as `1.0.0-5-0abc01ff`, and runs the executable there, with the current directory it was given; `Bundle.module` finds the resource bundles beside it. On Windows, wrappe's runner keeps the executable's icon, version information, manifest and subsystem. wrappe's licences, in `Wrappe.txt`, go with the application. Old versions stay in the application's directory until they're removed.
 
-## 5. The version
+### 4.7 `ZipArchive` and `TapeArchive`
+
+An archive packs the distributable into one file, which is all that the output directory then gets: no `.app`, and none of the folder's executable, libraries, resource bundles, `Licenses` or, on Linux, `.desktop` file, icons and `install.sh`. sdbundler makes the distributable in a temporary directory, as it would without the archive, and packs only what it made there, so the archive never has the output directory's other files, such as the `.gitignore` that keeps it empty in git, or what an earlier distributable left; those stay where they are. On macOS, the bundle is signed, notarised and stapled before it's zipped.
+
+| Format | Key | Made with | Default level |
+|---|---|---|---|
+| `MacOSAppBundle` | `ZipArchive` | `ditto` | `9` |
+| `WindowsExeFolder` | `ZipArchive` | PowerShell 7's `Compress-Archive` | `Optimal` |
+| `LinuxElfFolder` | `TapeArchive` | GNU tar, and `xz` or `gzip` with `Compress` | `9` |
+
+| Key | Formats | Default | Meaning |
+|---|---|---|---|
+| `FileName` | all | required | The archive's name in the output directory, with its extension, such as `MyApp.zip` or `MyApp.tar.xz`. |
+| `Level` | `ZipArchive` | `9` on macOS, `Optimal` on Windows | On macOS, zlib's level, from `0`, no compression, to `9`, the smallest. On Windows, one of `Compress-Archive`'s, which takes no numbers: `Optimal`, the smallest, `Fastest` or `NoCompression`. |
+| `RootDirectory` | `WindowsExeFolder`, `LinuxElfFolder` | the archive's root | A directory inside the archive that holds the folder's files, such as `MyApp-1.0.0`. A bundle is a directory itself, always at the root, so a macOS `ZipArchive` has no `RootDirectory`. |
+| `Compress` | `TapeArchive` | uncompressed | How the tar is compressed: `Compressor`, which it needs, `xz` or `gz`, and `Level`, from `0` to `9` with `xz` and from `1` to `9` with `gz`, `9` by default. |
+
+```yaml
+"Mac: Base":
+  MacOSAppBundle:
+    ZipArchive:
+      FileName: UUIDBar.zip
+
+"Windows: Base":
+  WindowsExeFolder:
+    ZipArchive:
+      FileName: UUIDBar.zip
+      RootDirectory: UUIDBar
+
+"Linux: Base":
+  LinuxElfFolder:
+    TapeArchive:
+      FileName: UUIDBar-#GitTag.tar.xz       # UUIDBar-3.5.2.tar.xz, with git's macros (section 5)
+      RootDirectory: UUIDBar-#GitTag
+      Compress:
+        Compressor: xz
+```
+
+`FileName` is taken as it is, so it gives the extension: one other than the archive's usual ones, `.zip`, `.tar`, `.tar.xz` or `.txz` with `xz`, and `.tar.gz` or `.tgz` with `gz`, gets a warning. It and `RootDirectory` are files' names, without `/`, and on Windows without `\ : * ? " < > |` either. The archive replaces one of the same name only with `--force`.
+
+On macOS, `ditto` zips the bundle without resource forks, extended attributes, ACLs or quarantine, `--norsrc --noextattr --noacl --noqtn`: macOS gives every file sdbundler writes the attribute `com.apple.provenance`, which the Finder's way of zipping, `--sequesterRsrc`, would keep in a `__MACOSX` directory of `._` files. A bundle needs none of them, because its signature and its stapled ticket are files.
+
+On Windows, the zip is made with PowerShell 7, `pwsh`, and not with the Windows PowerShell 5.1 that comes with Windows, whose `Compress-Archive` writes the paths in the archive with `\`, which the tools of other systems don't take for directories.
+
+On Linux, the tar's files are owned by root, user and group 0, without the names of who made it, and keep their permissions, such as the executable's and `install.sh`'s. `xz` or `gzip` then compresses it, and `gzip` keeps neither the tar's name nor its time inside.
+
+## 5. The version and git's macros
 
 `Version` must start with three numbers separated by full stops, `X.Y.Z`; anything can follow, such as `-beta.1`. The fields of the system that take only numbers, such as `CFBundleShortVersionString`, get the `X.Y.Z`, and the others the whole version.
 
-Two macros read the version from git, in the package's directory, wherever they appear:
+Two macros read from git, in the package's directory, wherever they appear in any string of the profile: `Version`, and every other, such as `Name`, `Copyright`, an archive's `FileName`, the values of `InfoPlist` and `DesktopEntry`, at any depth, and the elements of lists, such as `SwiftBuildFlags`. Keys, such as those of `InfoPlist`, keep them as they are.
 
 | Macro | Replaced by |
 |---|---|
-| `#GitTag` | The latest tag reachable from the current commit, from `git describe --tags --abbrev=0`, without a leading `v`: `v3.5.2` gives `3.5.2`. The tag must start with `X.Y.Z` or `vX.Y.Z`. |
+| `#GitTag` | The latest tag reachable from the current commit, from `git describe --tags --abbrev=0`, without the `v` before its first number: `v3.5.2` gives `3.5.2`, and `release-3` stays as it is. In `Version`, the result must start with `X.Y.Z`. |
 | `#GitCommit` | The short hash of the current commit, 12 characters, from `git rev-parse --short=12 HEAD`. |
 
 ```yaml
-Version: "#GitTag-#GitCommit"    # 3.5.2-d5487fbb2c65
+Version: "#GitTag-#GitCommit"         # 3.5.2-d5487fbb2c65
+MacOSAppBundle:
+  ZipArchive:
+    FileName: UUIDBar-#GitTag.zip     # UUIDBar-3.5.2.zip
 ```
 
-The quotes are required, because in YAML `#` after a space starts a comment. Git is needed only when the version uses a macro.
+A value that starts with a macro, or has one after a space, needs quotes, because there YAML's `#` starts a comment: `"#GitTag-#GitCommit"` and `"Built from #GitCommit"` need them, and `UUIDBar-#GitTag.zip` doesn't. The macros are replaced after inheritance and before the values are checked, so a value that the tag makes wrong, such as a `FileName` with the `/` of `release/3`, is an error. git is asked about each macro once, and is needed only when a string of the profile has one.
 
 ## 6. The icon
 
@@ -419,7 +471,7 @@ Desktop.shared.applicationID = AppIdentity.appID
 Desktop.shared.urlSchemes = AppIdentity.urlSchemes
 ```
 
-Its header says that sdbundler generated it and that it shouldn't be changed or deleted, after a directive that stops swiftformat's `fileHeader` rule, which `--header strip` would apply, from removing that comment. The file stays as sdbundler wrote it, and is committed with the package, so that you and the compiler see what the application gets, and the everyday build, which sdbundler doesn't touch, compiles. It's rewritten only when its text changes, so it changes in the repository only when the identity does; a version with `#GitCommit` changes it with every commit. The values are the same on every platform, inside the executable, with no file beside it. If the product doesn't depend on the target, sdbundler warns that `AppIdentity` doesn't reach it. A package without the target gets nothing.
+Its header says that sdbundler generated it and that it shouldn't be changed or deleted, after a directive that stops swiftformat's `fileHeader` rule, which `--header strip` would apply, from removing that comment. The file stays as sdbundler wrote it, and is committed with the package, so that you and the compiler see what the application gets, and the everyday build, which sdbundler doesn't touch, compiles. It's rewritten only when its text changes, so it changes in the repository only when the identity does; a value with `#GitCommit`, such as the version, changes it with every commit. The values are the same on every platform, inside the executable, with no file beside it. If the product doesn't depend on the target, sdbundler warns that `AppIdentity` doesn't reach it. A package without the target gets nothing.
 
 ## 9. Running it
 
@@ -433,8 +485,8 @@ sdbundler [Package.swift] [Distribute.yaml] -p <profile> -o <directory> [-f|--fo
 |---|---|
 | `Package.swift`, `Distribute.yaml` | The package's manifest and the configuration file, in either order, told apart by their extensions (`.swift`, and `.yaml` or `.yml`). The defaults are `Package.swift` and `Distribute.yaml` in the current directory. |
 | `-p`, `--profile` | The profile to make. |
-| `-o`, `--output` | The directory the distributable goes into, created if needed: `Distributables/UUIDBar.app` on macOS. On Windows and Linux, the folder is the directory itself: sdbundler writes its files there, and leaves the others. |
-| `-f`, `--force` | Replaces the distributable if it's already there; without it, that's an error, checked before building. On Windows, a distributable is there when the output directory has its `<ExecutableName>.exe`, and on Linux its `<AppID>.desktop`; its files are replaced, and those that the new one doesn't make, such as Swift's libraries after a change to `Packaging: static`, stay. |
+| `-o`, `--output` | The directory the distributable goes into, created if needed: `Distributables/UUIDBar.app` on macOS. On Windows and Linux, the folder is the directory itself: sdbundler writes its files there, and leaves the others. With an archive, the directory gets only the archive (section 4.7). |
+| `-f`, `--force` | Replaces the distributable if it's already there; without it, that's an error, checked before building. On Windows, a distributable is there when the output directory has its `<ExecutableName>.exe`, and on Linux its `<AppID>.desktop`; its files are replaced, and those that the new one doesn't make, such as Swift's libraries after a change to `Packaging: static`, stay. With an archive, it's there when the output directory has a file of its `FileName`. |
 | `-c`, `--clean` | Removes `.bundlerBuild` once the distributable is made, to free the disk it takes. A build that fails leaves it. The next run starts from nothing (section 9.3). |
 | `-h`, `--help` | Shows the options. |
 
@@ -476,14 +528,18 @@ sdbundler finds the tools on the `PATH`, and checks every one the profile needs 
 | `rc` | `WindowsExeFolder`, to compile the executable's resources | The Windows SDK, which Swift needs: on the `PATH`, as in a Developer Command Prompt, or else the newest version under the registry's `KitsRoot10`. |
 | `wrappe` | `Packaging: wrappe` | Rust's `cargo install wrappe`. |
 | `sha256sum` | `LinuxElfFolder` with `Packaging: wrappe`, for the folder's digest | GNU coreutils, such as Debian's `coreutils`. |
-| `git` | the version uses `#GitTag` or `#GitCommit` | Xcode's Command Line Tools, or git's own installer. |
+| `git` | a string of the profile uses `#GitTag` or `#GitCommit` | Xcode's Command Line Tools, or git's own installer. |
 | `sips`, `iconutil` | `MacOSAppBundle` with only `Icon` | macOS. |
 | `actool` | `MacOSAppBundle` with `AppIcon` | Xcode, found with `xcrun`. |
 | `codesign` | `MacOSAppBundle` with `Signature` | macOS. |
 | `security` | `Signature` with a certificate | macOS. |
-| `ditto` | `Notarization`, to zip the bundle | macOS. |
+| `ditto` | `Notarization` and `ZipArchive` of `MacOSAppBundle`, to zip the bundle | macOS. |
 | `notarytool` | `Notarization` | Xcode or its Command Line Tools, found with `xcrun`. |
 | `stapler` | `Notarization` with `Staple: true` | Xcode or its Command Line Tools, found with `xcrun`. |
+| `pwsh` | `ZipArchive` of `WindowsExeFolder` | PowerShell 7: `winget install Microsoft.PowerShell`. |
+| `tar` | `TapeArchive` | GNU tar, such as Debian's `tar`. |
+| `xz` | `TapeArchive` with `Compressor: xz` | XZ Utils, such as Debian's `xz-utils`. |
+| `gzip` | `TapeArchive` with `Compressor: gz` | GNU gzip, such as Debian's `gzip`. |
 
 ## 11. Errors
 
@@ -503,8 +559,8 @@ Errors are printed to standard error as `sdbundler: <message>`, and warnings as 
 | `Mac.URLSchemes has "…", which isn't a URL scheme` or `… which is the browser's, not the application's` | Give schemes of the application's own, such as `myapp`, made of ASCII letters, digits, `+`, `-` and `.`, starting with a letter. |
 | `… names …, which doesn't exist` | A path of the profile, such as `Icon`, is wrong; it's relative to the configuration file. |
 | `… already exists: remove it, or replace it with --force`, `… already holds a distributable: replace it with --force` | Add `--force`, or choose another output directory. |
-| `the latest git tag, …, doesn't start with X.Y.Z or vX.Y.Z`, `#GitTag needs a git tag` | Tag the commit, as in `git tag v1.0.0`. |
-| `the version, …, doesn't start with X.Y.Z` | Give `Version` three numbers, such as `1.0.0`. |
+| `#GitTag needs a git tag` | Tag the commit, as in `git tag v1.0.0`. |
+| `the version, …, doesn't start with X.Y.Z` | Give `Version` three numbers, such as `1.0.0`; with `#GitTag`, give them to the tag, as in `git tag v1.0.0`. |
 | `the package … has more than one executable, …: choose one with Product` | Add `Product` to the profile. |
 | `Package.swift declares no macOS platform, and the package doesn't depend on a SwiftDuet whose manifest does` | Declare one in the package's `platforms`, such as `.macOS(.v12)`, or give the profile `MinimumSystemVersion`. |
 | `… isn't a key a .desktop file can have` | Use letters, digits and `-` in the keys of `DesktopEntry`, with a locale in brackets, as in `Comment[pt]`. |
@@ -518,4 +574,9 @@ Errors are printed to standard error as `sdbundler: <message>`, and warnings as 
 | `Apple's notary service doesn't accept the credentials of Notarization` | Make the keychain's profile again with `xcrun notarytool store-credentials`, or check the API key, its ID and its issuer. |
 | `the notary service didn't accept …: the submission … is Invalid`, with its issues | Fix what the issues say, usually a binary signed without the hardened runtime or a timestamp, and make the bundle again. |
 | `the notary service hadn't answered about the submission … when the Timeout of Notarization ran out` | Wait with `xcrun notarytool wait <ID>`, and staple with `xcrun stapler staple`, or give a longer `Timeout`. |
+| `… ZipArchive needs FileName`, `… TapeArchive needs FileName` | Give the archive's name, with its extension, such as `MyApp.zip`. |
+| `… FileName must be a file's name`, `… RootDirectory must be a file's name` | Give a name without `/`, and on Windows without `\ : * ? " < > \|` either, other than `.` and `..`. |
+| `… Compress needs Compressor: xz or gz` | Add `Compressor` to `Compress`. |
+| `… Level must be from … to …`, `… Level must be one of Optimal, Fastest, NoCompression` | Give a level the archive takes (section 4.7). |
+| `… FileName is …, which doesn't end in …` (a warning) | Give the archive the extension of its kind, such as `.tar.xz` with `Compressor: xz`, unless the name is meant. |
 | `swift build … failed` | The product doesn't build; the compiler's errors are above. |

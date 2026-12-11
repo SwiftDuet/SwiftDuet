@@ -16,6 +16,9 @@ import PathWorks
 /// )
 /// let destination = format.destination(in: "/Projects/UUIDBar/Distributables")    // the directory itself
 /// ```
+///
+/// With an ``archive``, ``Bundler`` lets the format assemble the distributable in a temporary directory, which the
+/// archive packs into the output directory.
 protocol DistributableFormat {
     /// The profile.
     var profile: Profile { get }
@@ -29,6 +32,9 @@ protocol DistributableFormat {
     var namedFiles: [(key: String, path: String)] { get }
     /// What the format does differently from what the profile asks, because the platform can't, as warnings.
     var warnings: [String] { get }
+    /// The archive the distributable is packed into, which the output directory then holds instead of it, or `nil` to
+    /// leave the distributable there.
+    var archive: Archive? { get }
 
     /// The file that shows that the output directory holds a distributable of the profile, which only `--force`
     /// replaces, for a format made in the output directory itself, whose ``destination(in:)`` is that directory;

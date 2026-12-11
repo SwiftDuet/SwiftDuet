@@ -75,6 +75,11 @@ struct MacOSAppBundle: DistributableFormat {
             + ["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"]
     }
 
+    /// The zip archive of `ZipArchive`, made with `ditto`, or `nil`.
+    var archive: Archive? {
+        options.zipArchive.map(Archive.ditto)
+    }
+
     /// The bundle's location in an output directory.
     func destination(in output: String) -> String {
         output.appendingPathComponent(profile.displayName + ".app")

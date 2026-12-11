@@ -64,7 +64,8 @@ public enum FormatKey: String, CaseIterable, Sendable {
 
 // MARK: - Profile
 
-/// A profile after inheritance and validation: what to build, and the distributable to make of it.
+/// A profile after inheritance, the replacement of its macros and validation: what to build, and the distributable to
+/// make of it.
 public struct Profile: Equatable, Sendable {
     /// The profile's name.
     public var name: String
@@ -72,7 +73,7 @@ public struct Profile: Equatable, Sendable {
     public var appID: String
     /// The application's name, as people see it.
     public var displayName: String
-    /// The version as the file declares it, before its macros are replaced.
+    /// The version, with its macros replaced, which ``AppVersion`` checks.
     public var version: String
     /// The build number, or `nil`.
     public var buildNumber: Int?
@@ -186,6 +187,21 @@ public struct MacOSAppBundleOptions: Equatable, Sendable {
     public var signature: Signature?
     /// How to notarise the signed bundle, or `nil` to leave it unnotarised.
     public var notarization: Notarization?
+    /// The zip archive the bundle is packed into, which the output directory holds instead of it, or `nil` to leave
+    /// the bundle there.
+    public var zipArchive: ZipArchive?
+
+    /// A zip archive into which `ditto` packs the finished bundle, signed, notarised and stapled if the profile asks,
+    /// with the bundle at its root.
+    public struct ZipArchive: Equatable, Sendable {
+        /// The archive's name in the output directory, such as `MyApp.zip`.
+        public var fileName: String
+        /// The level of zlib's compression, in ``levels``: the highest by default.
+        public var level: Int
+
+        /// The levels of zlib's compression that `ditto` takes, from none to the smallest.
+        public static let levels = 0 ... 9
+    }
 
     /// How to sign an application bundle with `codesign`.
     public struct Signature: Equatable, Sendable {
@@ -291,6 +307,30 @@ public struct WindowsExeFolderOptions: Equatable, Sendable {
     public var companyName: String?
     /// The description in the executable's version information, or `nil` for the profile's `Name`.
     public var fileDescription: String?
+    /// The zip archive the folder is packed into, which the output directory holds instead of it, or `nil` to leave
+    /// the folder there.
+    public var zipArchive: ZipArchive?
+
+    /// A zip archive into which PowerShell 7's `Compress-Archive` packs the folder.
+    public struct ZipArchive: Equatable, Sendable {
+        /// The archive's name in the output directory, such as `MyApp.zip`.
+        public var fileName: String
+        /// The level of compression, one of `Compress-Archive`'s: ``CompressionLevel/optimal``, the smallest, by
+        /// default.
+        public var level: CompressionLevel
+        /// The directory that holds the folder's files in the archive, or `nil` to put them at its root.
+        public var rootDirectory: String?
+
+        /// The levels of compression that `Compress-Archive` takes, by their names.
+        public enum CompressionLevel: String, CaseIterable, Sendable {
+            /// The smallest archive.
+            case optimal = "Optimal"
+            /// The quickest compression.
+            case fastest = "Fastest"
+            /// The files stored as they are.
+            case noCompression = "NoCompression"
+        }
+    }
 
     /// How an executable for Windows handles the screens' scales, as its manifest declares it.
     public enum DPIAwareness: String, CaseIterable, Sendable {
@@ -321,6 +361,43 @@ public struct LinuxElfFolderOptions: Equatable, Sendable {
     /// Keys to add to the `[Desktop Entry]` group of the `.desktop` file, over the ones sdbundler writes: each a
     /// scalar, or a list of them.
     public var desktopEntry: ConfigMapping
+    /// The tar archive the folder is packed into, which the output directory holds instead of it, or `nil` to leave
+    /// the folder there.
+    public var tapeArchive: TapeArchive?
+
+    /// A tar archive into which `tar` packs the folder, which `xz` or `gzip` then compresses if the profile asks.
+    public struct TapeArchive: Equatable, Sendable {
+        /// The archive's name in the output directory, such as `MyApp.tar.xz`.
+        public var fileName: String
+        /// The directory that holds the folder's files in the archive, or `nil` to put them at its root.
+        public var rootDirectory: String?
+        /// How the tar is compressed, or `nil` to leave it uncompressed.
+        public var compression: Compression?
+
+        /// How a tar archive is compressed: the compressor, and its level.
+        public struct Compression: Equatable, Sendable {
+            /// The compressor.
+            public var compressor: Compressor
+            /// The level of compression, in the compressor's ``Compressor/levels``: the highest by default.
+            public var level: Int
+        }
+
+        /// A compressor of tar archives.
+        public enum Compressor: String, CaseIterable, Sendable {
+            /// `xz`, whose archives are the smallest.
+            case xz
+            /// `gzip`, which every system can read.
+            case gz
+
+            /// The levels the compressor takes, from the quickest to the smallest.
+            public var levels: ClosedRange<Int> {
+                switch self {
+                case .xz: 0 ... 9
+                case .gz: 1 ... 9
+                }
+            }
+        }
+    }
 }
 
 // MARK: - Reading profiles
@@ -344,17 +421,28 @@ public extension ProfileDocument {
 
     /// Resolves and checks the profile to make.
     ///
+    /// The macros of git, `#GitTag` and `#GitCommit`, are replaced in every string of the profile after inheritance,
+    /// so the values are checked as they'll be used, such as an archive's `FileName` with the tag in it.
+    ///
     /// - Parameters:
     ///   - name: The profile's name, or `nil` if none was chosen.
     ///   - warnings: Where the warnings about unknown keys go.
+    ///   - git: The repository that the macros read, only if a string has one.
     /// - Returns: The profile.
-    /// - Throws: ``BundlerError`` if no profile was chosen, it doesn't exist or makes nothing, or its values are wrong.
-    func profile(named name: String?, warnings: inout [String]) throws(BundlerError) -> Profile {
+    /// - Throws: ``BundlerError`` if no profile was chosen, it doesn't exist or makes nothing, a macro can't be
+    /// replaced, or its values are wrong.
+    func profile(
+        named name: String?,
+        warnings: inout [String],
+        git: any GitRepository = NoGitRepository()
+    ) throws(BundlerError) -> Profile {
         guard let name, declaration(named: name) != nil else {
             throw BundlerError("profile not selected or not found" + listOfProfiles)
         }
-        let values = try resolve(name)
+        var values = try resolve(name)
         try Schema.check(values, fields: Schema.profile, path: name, warnings: &warnings)
+        var macros = GitMacros(repository: git)
+        values = try macros.replacing(in: values)
 
         let formats = FormatKey.allCases.filter { values[$0.rawValue] != nil }
         guard formats.count <= 1 else {
@@ -481,6 +569,25 @@ extension MacOSAppBundleOptions {
         else {
             notarization = nil
         }
+        if let zipArchive = values["ZipArchive"]?.mapping {
+            self.zipArchive = try ZipArchive(zipArchive, path: "\(path).ZipArchive")
+        }
+        else {
+            zipArchive = nil
+        }
+    }
+}
+
+extension MacOSAppBundleOptions.ZipArchive {
+    /// Reads a checked `ZipArchive` dictionary of `MacOSAppBundle`.
+    ///
+    /// - Parameters:
+    ///   - values: The dictionary.
+    ///   - path: The dictionary's path, such as `Mac.MacOSAppBundle.ZipArchive`, for the messages.
+    /// - Throws: ``BundlerError`` if `FileName` is missing or isn't a file's name, or `Level` is outside ``levels``.
+    init(_ values: ConfigMapping, path: String) throws(BundlerError) {
+        fileName = try ArchiveKeys.fileName(of: values, path: path, platform: .macOS, example: "MyApp.zip")
+        level = try ArchiveKeys.level(of: values, in: Self.levels, path: path)
     }
 }
 
@@ -574,6 +681,26 @@ extension WindowsExeFolderOptions {
         dpiAwareness = values["DPIAwareness"]?.text.flatMap(DPIAwareness.init) ?? .perMonitorV2
         companyName = values["CompanyName"]?.text
         fileDescription = values["FileDescription"]?.text
+        if let zipArchive = values["ZipArchive"]?.mapping {
+            self.zipArchive = try ZipArchive(zipArchive, path: "\(path).ZipArchive")
+        }
+        else {
+            zipArchive = nil
+        }
+    }
+}
+
+extension WindowsExeFolderOptions.ZipArchive {
+    /// Reads a checked `ZipArchive` dictionary of `WindowsExeFolder`.
+    ///
+    /// - Parameters:
+    ///   - values: The dictionary.
+    ///   - path: The dictionary's path, such as `Windows.WindowsExeFolder.ZipArchive`, for the messages.
+    /// - Throws: ``BundlerError`` if `FileName` is missing, or it or `RootDirectory` isn't a file's name.
+    init(_ values: ConfigMapping, path: String) throws(BundlerError) {
+        fileName = try ArchiveKeys.fileName(of: values, path: path, platform: .windows, example: "MyApp.zip")
+        level = values["Level"]?.text.flatMap(CompressionLevel.init) ?? .optimal
+        rootDirectory = try ArchiveKeys.name("RootDirectory", of: values, path: path, platform: .windows)
     }
 }
 
@@ -608,6 +735,122 @@ extension LinuxElfFolderOptions {
                 throw BundlerError("\(entryPath) must be a string, a number, a Boolean or a list of them")
             }
         }
+        if let tapeArchive = values["TapeArchive"]?.mapping {
+            self.tapeArchive = try TapeArchive(tapeArchive, path: "\(path).TapeArchive")
+        }
+        else {
+            tapeArchive = nil
+        }
+    }
+}
+
+extension LinuxElfFolderOptions.TapeArchive {
+    /// Reads a checked `TapeArchive` dictionary of `LinuxElfFolder`.
+    ///
+    /// - Parameters:
+    ///   - values: The dictionary.
+    ///   - path: The dictionary's path, such as `Linux.LinuxElfFolder.TapeArchive`, for the messages.
+    /// - Throws: ``BundlerError`` if `FileName` is missing, it or `RootDirectory` isn't a file's name, or `Compress`
+    /// has no `Compressor`, or a `Level` outside the compressor's.
+    init(_ values: ConfigMapping, path: String) throws(BundlerError) {
+        fileName = try ArchiveKeys.fileName(of: values, path: path, platform: .linux, example: "MyApp.tar.xz")
+        rootDirectory = try ArchiveKeys.name("RootDirectory", of: values, path: path, platform: .linux)
+        if let compress = values["Compress"]?.mapping {
+            let compressPath = "\(path).Compress"
+            guard let compressor = compress["Compressor"]?.text.flatMap(Compressor.init) else {
+                let names = Compressor.allCases.map(\.rawValue).joined(separator: " or ")
+                throw BundlerError("\(compressPath) needs Compressor: \(names)")
+            }
+            compression = try Compression(
+                compressor: compressor,
+                level: ArchiveKeys.level(
+                    of: compress,
+                    in: compressor.levels,
+                    path: compressPath,
+                    condition: " with Compressor: \(compressor.rawValue)"
+                )
+            )
+        }
+        else {
+            compression = nil
+        }
+    }
+}
+
+// MARK: - ArchiveKeys
+
+/// Reads the keys that the archives of every format share: `FileName`, `RootDirectory` and `Level`.
+enum ArchiveKeys {
+    /// Reads a name of an archive's dictionary, such as its `RootDirectory`, which must be a file's name: not empty,
+    /// not `.` or `..`, and without `/`, nor, on Windows, the other characters that a file's name can't have there.
+    ///
+    /// - Parameters:
+    ///   - key: The key, such as `RootDirectory`.
+    ///   - values: The archive's dictionary.
+    ///   - path: The dictionary's path, such as `Linux.LinuxElfFolder.TapeArchive`, for the messages.
+    ///   - platform: The platform whose file names it must be.
+    /// - Returns: The name, or `nil` if the key isn't there.
+    /// - Throws: ``BundlerError`` if the name isn't a file's.
+    static func name(
+        _ key: String,
+        of values: ConfigMapping,
+        path: String,
+        platform: Platform
+    ) throws(BundlerError) -> String? {
+        guard let name = values[key]?.text else {
+            return nil
+        }
+        let forbidden = platform == .windows ? #"<>:"/\|?*"# : "/"
+        guard !name.isEmpty, name != ".", name != "..", !name.contains(where: forbidden.contains) else {
+            let characters = platform == .windows ? #"/ \ : * ? " < > |"# : "/"
+            throw BundlerError("\(path).\(key) must be a file's name, without \(characters)")
+        }
+        return name
+    }
+
+    /// Reads an archive's `FileName`, which it needs, as ``name(_:of:path:platform:)`` reads it.
+    ///
+    /// - Parameters:
+    ///   - values: The archive's dictionary.
+    ///   - path: The dictionary's path, for the messages.
+    ///   - platform: The platform whose file names it must be.
+    ///   - example: A name to show in the message when it's missing, such as `MyApp.zip`.
+    /// - Returns: The name.
+    /// - Throws: ``BundlerError`` if the name is missing or isn't a file's.
+    static func fileName(
+        of values: ConfigMapping,
+        path: String,
+        platform: Platform,
+        example: String
+    ) throws(BundlerError) -> String {
+        guard let name = try name("FileName", of: values, path: path, platform: platform) else {
+            throw BundlerError("\(path) needs FileName, the archive's name, such as \(example)")
+        }
+        return name
+    }
+
+    /// Reads the `Level` of a dictionary, or gives the highest of the levels when it isn't there.
+    ///
+    /// - Parameters:
+    ///   - values: The dictionary.
+    ///   - levels: The levels it can take.
+    ///   - path: The dictionary's path, for the message.
+    ///   - condition: What the levels depend on, for the message, such as ` with Compressor: gz`.
+    /// - Returns: The level.
+    /// - Throws: ``BundlerError`` if the level is outside `levels`.
+    static func level(
+        of values: ConfigMapping,
+        in levels: ClosedRange<Int>,
+        path: String,
+        condition: String = ""
+    ) throws(BundlerError) -> Int {
+        guard let level = values["Level"]?.text.flatMap({ Int($0) }) else {
+            return levels.upperBound
+        }
+        guard levels.contains(level) else {
+            throw BundlerError("\(path).Level must be from \(levels.lowerBound) to \(levels.upperBound)\(condition)")
+        }
+        return level
     }
 }
 
