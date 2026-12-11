@@ -184,6 +184,8 @@ public struct MacOSAppBundleOptions: Equatable, Sendable {
     public var infoPlist: ConfigMapping
     /// How to sign the bundle, or `nil` to leave it unsigned.
     public var signature: Signature?
+    /// How to notarise the signed bundle, or `nil` to leave it unnotarised.
+    public var notarization: Notarization?
 
     /// How to sign an application bundle with `codesign`.
     public struct Signature: Equatable, Sendable {
@@ -199,6 +201,40 @@ public struct MacOSAppBundleOptions: Equatable, Sendable {
         /// Whether the signature is ad-hoc, with no certificate.
         public var isAdHoc: Bool {
             identity == "-"
+        }
+    }
+
+    /// How to notarise an application bundle with `notarytool`, and staple the ticket to it with `stapler`.
+    ///
+    /// The credentials never go in the configuration file: they're a profile that `notarytool store-credentials` keeps
+    /// in the keychain, or the file of an App Store Connect API key.
+    public struct Notarization: Equatable, Sendable {
+        /// The credentials with which `notarytool` signs in to Apple's notary service.
+        public var credentials: Credentials
+        /// How long to wait for the service, such as `30m`, in `notarytool`'s form, or `nil` to wait as long as it
+        /// takes.
+        public var timeout: String?
+        /// Whether to staple the ticket to the bundle, so that Gatekeeper accepts it without asking Apple's server.
+        public var staples: Bool
+
+        /// The credentials of Apple's notary service.
+        public enum Credentials: Equatable, Sendable {
+            /// A profile of the keychain, made with `xcrun notarytool store-credentials`, and the keychain file that
+            /// holds it, relative to the configuration file, or `nil` for the default keychain.
+            case keychainProfile(String, keychain: String?)
+            /// An App Store Connect API key: its `.p8` file, relative to the configuration file, its ID, and the
+            /// issuer's ID, which a team's key has and an individual key doesn't.
+            case apiKey(path: String, id: String, issuer: String?)
+
+            /// The options of `notarytool` that give the credentials, with the paths resolved by `resolve`.
+            func arguments(resolve: (String) -> String) -> [String] {
+                switch self {
+                case let .keychainProfile(profile, keychain):
+                    ["--keychain-profile", profile] + (keychain.map { ["--keychain", resolve($0)] } ?? [])
+                case let .apiKey(path, id, issuer):
+                    ["--key", resolve(path), "--key-id", id] + (issuer.map { ["--issuer", $0] } ?? [])
+                }
+            }
         }
     }
 }
@@ -438,6 +474,81 @@ extension MacOSAppBundleOptions {
         }
         else {
             signature = nil
+        }
+        if let notarization = values["Notarization"]?.mapping {
+            self.notarization = try Notarization(notarization, signature: signature, path: "\(path).Notarization")
+        }
+        else {
+            notarization = nil
+        }
+    }
+}
+
+extension MacOSAppBundleOptions.Notarization {
+    /// Reads a checked `Notarization` dictionary, and checks that the bundle's signature is one that Apple's notary
+    /// service accepts: with a certificate, the hardened runtime and a secure timestamp.
+    ///
+    /// - Parameters:
+    ///   - values: The dictionary.
+    ///   - signature: The bundle's signature, or `nil`.
+    ///   - path: The dictionary's path, such as `Mac.MacOSAppBundle.Notarization`, for the messages.
+    /// - Throws: ``BundlerError`` if the credentials are missing, mixed or incomplete, the timeout isn't one that
+    /// `notarytool` takes, or the signature can't be notarised.
+    init(
+        _ values: ConfigMapping,
+        signature: MacOSAppBundleOptions.Signature?,
+        path: String
+    ) throws(BundlerError) {
+        let profile = values["KeychainProfile"]?.text
+        let keychain = values["Keychain"]?.text
+        let key = values["APIKey"]?.text
+        let keyID = values["APIKeyID"]?.text
+        let issuer = values["APIIssuer"]?.text
+        switch (profile, key) {
+        case let (profile?, nil):
+            guard keyID == nil, issuer == nil else {
+                throw BundlerError("\(path) has KeychainProfile, which can't go with APIKeyID or APIIssuer")
+            }
+            credentials = .keychainProfile(profile, keychain: keychain)
+        case let (nil, key?):
+            guard let keyID else {
+                throw BundlerError("\(path).APIKey needs APIKeyID, the key's ID in App Store Connect")
+            }
+            guard keychain == nil else {
+                throw BundlerError("\(path).Keychain goes only with KeychainProfile, not with APIKey")
+            }
+            credentials = .apiKey(path: key, id: keyID, issuer: issuer)
+        case (_?, _?):
+            throw BundlerError("\(path) has KeychainProfile and APIKey: give one of them")
+        case (nil, nil):
+            throw BundlerError("""
+            \(path) needs credentials: KeychainProfile, made with xcrun notarytool store-credentials, or APIKey \
+            and APIKeyID, an App Store Connect API key
+            """)
+        }
+
+        timeout = values["Timeout"]?.text
+        if let timeout {
+            let digits = timeout.last.map { "smh".contains($0) } == true ? timeout.dropLast() : Substring(timeout)
+            guard !digits.isEmpty, digits.allSatisfy(\.isASCII), digits.allSatisfy(\.isNumber) else {
+                throw BundlerError("""
+                \(path).Timeout must be a number of seconds, optionally followed by s, m or h, such as 30m
+                """)
+            }
+        }
+        staples = values["Staple"]?.bool ?? true
+
+        guard let signature, !signature.isAdHoc else {
+            throw BundlerError("""
+            \(path) needs Signature with a Developer ID Application certificate: Apple doesn't notarise what isn't \
+            signed with one
+            """)
+        }
+        guard signature.hardenedRuntime else {
+            throw BundlerError("\(path) needs the hardened runtime: remove HardenedRuntime: false from Signature")
+        }
+        guard signature.timestamp else {
+            throw BundlerError("\(path) needs a secure timestamp: remove Timestamp: false from Signature")
         }
     }
 }

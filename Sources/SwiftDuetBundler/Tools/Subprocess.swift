@@ -5,6 +5,23 @@ import PathWorks
 
 /// Runs the tools that sdbundler uses: the toolchain, git and the system's utilities.
 enum Subprocess {
+    /// How a program ended, and what it wrote.
+    struct Outcome {
+        /// The command, as the messages show it: the program's name and its arguments.
+        let command: String
+        /// Whether it ended with status 0.
+        let succeeded: Bool
+        /// What it wrote to the standard output.
+        let output: String
+        /// What it wrote to the standard error, without the whitespace around it.
+        let errors: String
+
+        /// The error of a program that failed, with what it wrote to the standard error.
+        var failure: BundlerError {
+            .init(errors.isEmpty ? "\(command) failed" : "\(command) failed:\n\(errors)")
+        }
+    }
+
     /// Runs a program and returns what it writes to the standard output.
     ///
     /// - Parameters:
@@ -25,6 +42,38 @@ enum Subprocess {
         environment: [String: String] = [:],
         showsOutput: Bool = false
     ) throws(BundlerError) -> String {
+        let outcome = try complete(
+            executable,
+            arguments,
+            in: directory,
+            environment: environment,
+            showsOutput: showsOutput
+        )
+        guard outcome.succeeded else {
+            throw outcome.failure
+        }
+        return outcome.output
+    }
+
+    /// Runs a program and returns how it ended, whatever its status, for a program whose output tells more than its
+    /// status, such as `notarytool`'s when Apple rejects what it's sent.
+    ///
+    /// - Parameters:
+    ///   - executable: The absolute path of the program.
+    ///   - arguments: Its arguments.
+    ///   - directory: The absolute path of the working directory, or `nil` for the current one.
+    ///   - environment: Variables to set for the program, over sdbundler's own environment.
+    ///   - showsOutput: Whether the program writes to sdbundler's own standard output and error; the outcome's texts
+    /// are then empty.
+    /// - Returns: How it ended.
+    /// - Throws: ``BundlerError`` only if the program can't start.
+    static func complete(
+        _ executable: String,
+        _ arguments: [String],
+        in directory: String? = nil,
+        environment: [String: String] = [:],
+        showsOutput: Bool = false
+    ) throws(BundlerError) -> Outcome {
         let process = Process()
         process.executableURL = Paths.url(executable)
         process.arguments = arguments
@@ -55,15 +104,12 @@ enum Subprocess {
         if !showsOutput {
             errorText.append(errors.fileHandleForReading.readDataToEndOfFile())
         }
-        guard process.terminationReason == .exit, process.terminationStatus == 0 else {
-            var message = "\(command) failed"
-            let details = String(decoding: errorText.data, as: UTF8.self).trimmingWhitespace()
-            if !details.isEmpty {
-                message += ":\n\(details)"
-            }
-            throw BundlerError(message)
-        }
-        return String(decoding: data, as: UTF8.self)
+        return .init(
+            command: command,
+            succeeded: process.terminationReason == .exit && process.terminationStatus == 0,
+            output: String(decoding: data, as: UTF8.self),
+            errors: String(decoding: errorText.data, as: UTF8.self).trimmingWhitespace()
+        )
     }
 }
 

@@ -57,6 +57,15 @@ enum Schema {
             SchemaField("HardenedRuntime", .bool),
             SchemaField("Timestamp", .bool),
         ])),
+        SchemaField("Notarization", .dictionary([
+            SchemaField("KeychainProfile", .string),
+            SchemaField("Keychain", .string),
+            SchemaField("APIKey", .string),
+            SchemaField("APIKeyID", .string),
+            SchemaField("APIIssuer", .string),
+            SchemaField("Timeout", .string),
+            SchemaField("Staple", .bool),
+        ])),
     ]
 
     /// The keys of a format, `WindowsExeFolder`.
