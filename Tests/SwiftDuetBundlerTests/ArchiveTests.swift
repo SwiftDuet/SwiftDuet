@@ -285,8 +285,12 @@ struct ArchiveTests {
 
     /// The paths of the files in an archive, as `tool` lists them with `arguments`, without those of directories. A
     /// path written with `\`, as Windows PowerShell 5.1's `Compress-Archive` writes them, stays as it is.
-    private func entries(_ tool: String, _ arguments: [String]) throws -> [String] {
-        try Subprocess.run(tool, arguments)
+    private func entries(
+        _ tool: String,
+        _ arguments: [String],
+        environment: [String: String] = [:]
+    ) throws -> [String] {
+        try Subprocess.run(tool, arguments, environment: environment)
             .split(whereSeparator: \.isNewline)
             .map(String.init)
             .filter { !$0.hasSuffix("/") }
@@ -332,13 +336,24 @@ struct ArchiveTests {
                 level: .optimal,
                 rootDirectory: "MyApp"
             ))
-            let toolbox = try Toolbox(finding: archive.requiredTools + [.tar])
+            let toolbox = try Toolbox(finding: archive.requiredTools)
             let path = try archive.make(in: output, toolbox: toolbox, report: { _ in }) { folder throws(BundlerError) in
                 try assemble(["MyApp.exe", "MyApp_MyApp.resources/a.txt", "Licenses/SwiftDuet.txt"], in: folder)
             }
             #expect(path == output.appendingPathComponent("MyApp"))
             #expect(try FileSystem.contents(of: output) == [".gitignore", "MyApp", "Old.txt"])
-            #expect(try entries(toolbox.path(of: .tar), ["-tf", path]) == [
+            // Listed by .NET, as the zip has them, and not by the tar on the PATH, which may be Git's GNU tar,
+            // which reads C: as a remote host.
+            let listing = """
+            Add-Type -AssemblyName System.IO.Compression.FileSystem; \
+            $zip = [System.IO.Compression.ZipFile]::OpenRead($env:SDBUNDLER_TEST_ZIP); \
+            $zip.Entries | ForEach-Object { $_.FullName }; $zip.Dispose()
+            """
+            #expect(try entries(
+                toolbox.path(of: .pwsh),
+                ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", listing],
+                environment: ["SDBUNDLER_TEST_ZIP": path]
+            ) == [
                 "MyApp/Licenses/SwiftDuet.txt",
                 "MyApp/MyApp.exe",
                 "MyApp/MyApp_MyApp.resources/a.txt",
