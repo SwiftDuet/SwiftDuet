@@ -111,7 +111,7 @@ final class MenuBarRenderer {
         as item: ResolvedMenuItem,
         into natives: inout [MenuItemID: NSMenuItem]
     ) {
-        native.title = item.plainTitle
+        native.title = item.title.wmm
         native.tag = Int(item.id)
         native.state = item.isChecked ? .on : .off
         let equivalent = item.shortcut?.appKitKeyEquivalent ?? (key: "", modifiers: [])
@@ -123,14 +123,14 @@ final class MenuBarRenderer {
             native.target = target
             native.action = #selector(MenuActionTarget.choose(_:))
         case .standard(.services):
-            servicesMenu = submenu(of: native, titled: item.plainTitle)
+            servicesMenu = submenu(of: native, titled: item.title.wmm)
         case let .standard(standard):
             native.submenu = nil
             // Without an action, AppKit disables the item.
             native.target = nil
             native.action = item.isEnabled ? standard.appKitAction : nil
         case let .submenu(children, role):
-            let submenu = submenu(of: native, titled: item.plainTitle)
+            let submenu = submenu(of: native, titled: item.title.wmm)
             reconcile(submenu, with: children, into: &natives)
             switch role {
             case .window: windowsMenu = submenu

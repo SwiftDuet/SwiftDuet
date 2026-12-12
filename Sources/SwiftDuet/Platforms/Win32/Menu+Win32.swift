@@ -13,30 +13,6 @@ extension StandardMenuItem {
         }
     }
 
-    /// The item's title on Windows, with its mnemonic.
-    var platformTitle: String {
-        switch self {
-        case .about: "&About \(PlatformApplication.name)"
-        case .services: "&Services"
-        case .hide: "&Hide \(PlatformApplication.name)"
-        case .hideOthers: "Hide &Others"
-        case .showAll: "Show &All"
-        case .quit: "E&xit"
-        case .undo: "&Undo"
-        case .redo: "&Redo"
-        case .cut: "Cu&t"
-        case .copy: "&Copy"
-        case .paste: "&Paste"
-        case .delete: "&Delete"
-        case .selectAll: "Select &All"
-        case .close: "&Close"
-        case .minimize: "Mi&nimize"
-        case .zoom: "&Zoom"
-        case .toggleFullScreen: "&Full Screen"
-        case .bringAllToFront: "&Bring All to Front"
-        }
-    }
-
     /// The item's shortcut on Windows, or `nil` for none. Exit has none: Alt+F4 closes a window.
     var platformShortcut: KeyboardShortcut? {
         switch self {
@@ -71,11 +47,6 @@ extension StandardMenuItem {
 // MARK: - MenuItem + Win32
 
 extension MenuItem {
-    /// The title of the Settings item on Windows, with its mnemonic.
-    static var platformSettingsTitle: String {
-        "&Settings…"
-    }
-
     /// The shortcut of the Settings item on Windows, Ctrl+, as Windows Terminal and Visual Studio Code have it.
     static var platformSettingsShortcut: KeyboardShortcut? {
         ","
@@ -96,6 +67,7 @@ extension Menu.Role {
 
 // MARK: - MenuBar + Win32
 
+@MainActor
 extension MenuBar {
     /// The application's menu bar when its delegate gives none: none, because a Windows window needs none.
     static var platformDefault: MenuBar? {

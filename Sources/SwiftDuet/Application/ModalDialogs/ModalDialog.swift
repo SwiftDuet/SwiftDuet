@@ -5,7 +5,7 @@ import Foundation
 /// What a modal dialog says: a title and a message.
 ///
 /// The title is short and in bold, such as a question; the message explains it. A dialog whose title is empty shows
-/// ``Desktop/defaultDialogTitle`` instead. The message may be empty.
+/// ``StandardTexts/dialogTitle``, of ``Desktop/standardTexts``, instead. The message may be empty.
 ///
 /// ```swift
 /// ModalDialogMessage("Delete “Holidays”?", "Its 214 photos are deleted with it.")
@@ -20,7 +20,7 @@ public struct ModalDialogMessage: Sendable, Hashable {
     ///
     /// - Parameters:
     ///   - title: The title, in bold, such as a question; if it's empty, the dialog shows
-    ///     ``Desktop/defaultDialogTitle``.
+    ///     ``StandardTexts/dialogTitle``.
     ///   - message: The text under the title; may be empty.
     public init(_ title: String, _ message: String) {
         self.title = title
@@ -189,18 +189,20 @@ public struct ModalDialog: Sendable {
     /// ```
     ///
     /// - Parameters:
-    ///   - title: The title, in bold; empty by default, which shows ``Desktop/defaultDialogTitle``.
+    ///   - title: The title, in bold; empty by default, which shows ``StandardTexts/dialogTitle``.
     ///   - message: The text under the title.
-    ///   - okButtonTitle: The button's title; “OK” by default.
+    ///   - okButtonTitle: The button's title; by default, ``StandardTexts/okButton``, “OK” unless the application
+    /// translates it.
     /// - Returns: The dialog.
+    @MainActor
     public static func acknowledgement(
         title: String = "",
         message: String,
-        okButtonTitle: String = "OK"
+        okButtonTitle: String? = nil
     ) -> ModalDialog {
         .init(
             message: ModalDialogMessage(title, message),
-            actions: [ModalDialogAction(okButtonTitle)]
+            actions: [ModalDialogAction(okButtonTitle ?? StandardTexts.inUse.okButton)]
         )
     }
 
@@ -218,30 +220,34 @@ public struct ModalDialog: Sendable {
     /// runs when the dialog ends without the user choosing a button.
     ///
     /// - Parameters:
-    ///   - title: The title, in bold; empty by default, which shows ``Desktop/defaultDialogTitle``.
+    ///   - title: The title, in bold; empty by default, which shows ``StandardTexts/dialogTitle``.
     ///   - message: The text under the title.
     ///   - beforeAnyAction: What runs before either action; by default, nothing.
-    ///   - secondaryTitle: The secondary button's title; “Cancel” by default.
+    ///   - secondaryTitle: The secondary button's title; by default, ``StandardTexts/cancelButton``, “Cancel” unless
+    /// the application translates it.
     ///   - secondaryAction: What the secondary button does; by default, nothing.
-    ///   - primaryTitle: The primary button's title; “OK” by default.
+    ///   - primaryTitle: The primary button's title; by default, ``StandardTexts/okButton``, “OK” unless the
+    /// application translates it.
     ///   - primaryAction: What the primary button does; by default, nothing.
     /// - Returns: The dialog.
+    @MainActor
     public static func binaryOption(
         title: String = "",
         message: String,
         beforeAnyAction: @escaping @MainActor () async -> Void = {
         },
-        secondaryTitle: String = "Cancel",
+        secondaryTitle: String? = nil,
         secondaryAction: @escaping @MainActor ([String]) async -> Void = { _ in },
-        primaryTitle: String = "OK",
+        primaryTitle: String? = nil,
         primaryAction: @escaping @MainActor ([String]) async -> Void = { _ in }
     ) -> ModalDialog {
-        .init(
+        let texts = StandardTexts.inUse
+        return .init(
             message: ModalDialogMessage(title, message),
             beforeAnyAction: beforeAnyAction,
             actions: [
-                ModalDialogAction(secondaryTitle, secondaryAction).cancel(),
-                ModalDialogAction(primaryTitle, primaryAction),
+                ModalDialogAction(secondaryTitle ?? texts.cancelButton, secondaryAction).cancel(),
+                ModalDialogAction(primaryTitle ?? texts.okButton, primaryAction),
             ]
         )
     }
@@ -287,7 +293,7 @@ extension ModalDialog {
         return indices.first
     }
 
-    /// Shows the dialog over `window` through `presenter`, with ``Desktop/defaultDialogTitle`` if its own title is
+    /// Shows the dialog over `window` through `presenter`, with ``StandardTexts/dialogTitle`` if its own title is
     /// empty, waits for the user, and runs the actions of the answer. `owner` names the window in the warnings.
     @MainActor
     func present(through presenter: DialogPresenter, on window: NativeWindow, owner: String) async {
@@ -297,7 +303,7 @@ extension ModalDialog {
         }
         let cancelIndex = cancelIndex
         let request = ModalDialogRequest(
-            title: message.title.isEmpty ? Desktop.shared.defaultDialogTitle : message.title,
+            title: message.title.isEmpty ? StandardTexts.inUse.dialogTitle : message.title,
             message: message.message,
             fields: inputs,
             buttons: actions.map(\.title),

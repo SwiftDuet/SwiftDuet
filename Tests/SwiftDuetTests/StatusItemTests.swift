@@ -89,9 +89,9 @@ struct StatusItemTests {
         }
         #expect(menu.title.isEmpty)
         let resolved = ResolvedMenuBar(items: menu, identities: MenuItemIdentities(), owner: "Test")
-        #expect(resolved.menus.map(\.plainTitle) == ["Pause", "", "More"])
+        #expect(resolved.menus.map(\.title.wmm) == ["Pause", "", "More"])
         #expect(resolved.menus[1].isSeparator)
-        #expect(resolved.menus[2].items.map(\.plainTitle) == ["Log"])
+        #expect(resolved.menus[2].items.map(\.title.wmm) == ["Log"])
 
         let disabled = ResolvedMenuBar(items: menu.enabled(false), identities: MenuItemIdentities(), owner: "Test")
         #expect(disabled.menus.allSatisfy { $0.isSeparator || !$0.isEnabled })
