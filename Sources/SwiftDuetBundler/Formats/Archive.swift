@@ -3,12 +3,12 @@ import PathWorks
 
 // MARK: - Archive
 
-/// An archive into which sdbundler packs a distributable, which the output directory then holds instead of it: a zip
-/// of the bundle on macOS, a zip of the folder on Windows, and a tar of the folder on Linux.
+/// An archive into which sd-cli bundle packs a distributable, which the output directory then holds instead of it: a
+/// zip of the bundle on macOS, a zip of the folder on Windows, and a tar of the folder on Linux.
 ///
 /// The format assembles the distributable in a temporary directory, and the archive takes only what's there, so it has
-/// what sdbundler made and none of the output directory's other files, such as the `.gitignore` that keeps it empty in
-/// git, or those that an earlier distributable left; the output directory gets the archive alone:
+/// what sd-cli bundle made and none of the output directory's other files, such as the `.gitignore` that keeps it empty
+/// in git, or those that an earlier distributable left; the output directory gets the archive alone:
 ///
 /// ```swift
 /// let archive = Archive.tar(tapeArchive)
@@ -213,9 +213,10 @@ enum Archive: Equatable, Sendable {
     /// The arguments of `ditto` that zip what's in a directory, at the archive's root, at a level of zlib's
     /// compression, without resource forks, extended attributes, ACLs or quarantine.
     ///
-    /// macOS gives every file that sdbundler writes the extended attribute `com.apple.provenance`, which the Finder's
-    /// way, `--sequesterRsrc`, would keep in a `._` file of `__MACOSX` for each of the bundle's files. A bundle needs
-    /// none of them: its signature and its stapled ticket are files, and `codesign` refuses resource forks.
+    /// macOS gives every file that sd-cli bundle writes the extended attribute `com.apple.provenance`, which the
+    /// Finder's way, `--sequesterRsrc`, would keep in a `._` file of `__MACOSX` for each of the bundle's files. A
+    /// bundle needs none of them: its signature and its stapled ticket are files, and `codesign` refuses resource
+    /// forks.
     static func dittoArguments(source: String, archive: String, level: Int) -> [String] {
         [
             "-c",

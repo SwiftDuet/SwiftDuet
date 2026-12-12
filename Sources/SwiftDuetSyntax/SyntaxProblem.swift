@@ -2,7 +2,7 @@ import SwiftSyntax
 
 /// A mistake found while reading a SwiftDuet declaration.
 ///
-/// The macros report it as a compile-time error, and `sdgen` as an error with the file, line and column.
+/// The macros report it as a compile-time error, and `sd-cli generate` as an error with the file, line and column.
 package struct SyntaxProblem {
     /// The syntax the problem points at.
     package let node: Syntax

@@ -1,23 +1,20 @@
 import ArgumentParser
 import Foundation
 import SwiftDuetGenerator
-import SwiftDuetVersion
 #if os(Windows)
     import WinSDK
 #endif
 
-/// `sdgen`: generates the typed frontend code of the `@Exposed` windows in Swift files.
-@main
-struct SwiftDuetGen: ParsableCommand {
+/// `sd-cli generate`: generates the typed frontend code of the `@Exposed` windows in Swift files.
+struct GenerateCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
-        commandName: "sdgen",
+        commandName: "generate",
         abstract: "Generates TypeScript or JavaScript for the @Exposed windows in Swift files.",
         discussion: """
         Each class marked with @Exposed("path") gets a file at that path, with its state, methods and questions, \
         typed. A path is relative to the Swift file that declares the class, or, when it starts with "/", to the \
         emit root. Its extension is replaced with the emitted language's. Classes without a path generate nothing.
-        """,
-        version: swiftDuetVersion
+        """
     )
 
     @Argument(
@@ -197,12 +194,4 @@ struct SwiftDuetGen: ParsableCommand {
 }
 
 extension OutputLanguage: ExpressibleByArgument {
-}
-
-/// The process's standard error, as a place to print to.
-struct StandardError: TextOutputStream {
-    /// Writes `text` to standard error.
-    mutating func write(_ text: String) {
-        FileHandle.standardError.write(Data(text.utf8))
-    }
 }

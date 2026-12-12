@@ -1,25 +1,25 @@
 import Foundation
 import PackagePlugin
 
-/// The command plugin of `sdcassette`: packs each directory of the package's cassette targets into a cassette, with the
-/// C file that embeds it, beside it.
-///
-/// ```text
-/// swift package --allow-writing-to-package-directory sdcassette [--target <name>]... [--mime <ext>=<type>]...
-/// ```
+/// `swift package sd-cli cassette`: packs each directory of the package's cassette targets into a cassette, with the C
+/// file that embeds it, beside it. `pack` may follow `cassette`, as in `sd-cli cassette pack`.
 ///
 /// A cassette target is a C target that holds cassettes. Without `--target`, they're the C targets that depend on the
 /// `Cassette` product. In each, every directory at the top, except `include`, becomes a cassette named after it:
 /// `Main` gives `Main.cassette` and `Main.cassette.c`. A target without an `include` directory, which SwiftPM needs,
-/// gets one with an empty header. The other options go to `sdcassette pack`.
+/// gets one with an empty header. The other options go to `sd-cli cassette pack`.
 ///
 /// SwiftPM leaves out a C target that has no C file yet, so the first time, name it with `--target`: a name that isn't
 /// one of the package's targets is taken as the directory `Sources/<name>`.
-@main
-struct CassetteCommand: CommandPlugin {
+enum Cassette {
     /// Packs the directories of the chosen targets.
-    func performCommand(context: PluginContext, arguments: [String]) async throws {
-        var extractor = ArgumentExtractor(arguments)
+    ///
+    /// - Parameters:
+    ///   - context: The plugin's context.
+    ///   - tool: The executable of `sd-cli`.
+    ///   - arguments: The arguments after `cassette`.
+    static func perform(context: PluginContext, tool: URL, arguments: [String]) throws {
+        var extractor = ArgumentExtractor(arguments.first == "pack" ? Array(arguments.dropFirst()) : arguments)
         let targetNames = extractor.extractOption(named: "target")
         let options = extractor.remainingArguments
         let targets: [(name: String, directory: URL)] = if targetNames.isEmpty {
@@ -35,14 +35,14 @@ struct CassetteCommand: CommandPlugin {
                         directoryHint: .isDirectory
                     )
                     guard FileManager.default.fileExists(atPath: directory.path) else {
-                        throw CassetteCommandError(
+                        throw SwiftDuetCommandError(
                             "the package has no target \(name), and no directory Sources/\(name)"
                         )
                     }
                     return (name, directory)
                 }
                 guard let target = target as? ClangSourceModuleTarget else {
-                    throw CassetteCommandError("\(name) isn't a C target, which a cassette needs")
+                    throw SwiftDuetCommandError("\(name) isn't a C target, which a cassette needs")
                 }
                 return (target.name, target.directoryURL)
             }
@@ -55,7 +55,6 @@ struct CassetteCommand: CommandPlugin {
             return
         }
 
-        let tool = try context.tool(named: "sdcassette").url
         let fileManager = FileManager.default
         for target in targets {
             let root = target.directory
@@ -79,11 +78,12 @@ struct CassetteCommand: CommandPlugin {
                 let cassette = root.appending(path: directory.lastPathComponent + ".cassette")
                 let process = Process()
                 process.executableURL = tool
-                process.arguments = ["pack", directory.path, "--output", cassette.path, "--c-source"] + options
+                let packing = ["cassette", "pack", directory.path, "--output", cassette.path, "--c-source"]
+                process.arguments = packing + options
                 try process.run()
                 process.waitUntilExit()
                 guard process.terminationReason == .exit, process.terminationStatus == 0 else {
-                    throw CassetteCommandError("sdcassette couldn't pack \(directory.path)")
+                    throw SwiftDuetCommandError("sd-cli couldn't pack \(directory.path)")
                 }
             }
         }
@@ -101,16 +101,5 @@ private extension ClangSourceModuleTarget {
                 false
             }
         }
-    }
-}
-
-/// An error that stops the command, with its message.
-struct CassetteCommandError: Error, CustomStringConvertible {
-    /// The message.
-    let description: String
-
-    /// Creates an error with a message.
-    init(_ description: String) {
-        self.description = description
     }
 }

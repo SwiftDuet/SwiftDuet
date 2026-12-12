@@ -112,7 +112,7 @@ struct LinuxElfFolderTests {
 
     // MARK: The .desktop file
 
-    @Test func `The desktop entry has sdbundler's keys, and DesktopEntry's over them`() throws {
+    @Test func `The desktop entry has sd-cli bundle's keys, and DesktopEntry's over them`() throws {
         let (profile, options) = try profile(folder: """
             Categories: [Utility, Development]
             DesktopEntry:

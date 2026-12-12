@@ -11,7 +11,7 @@ import SwiftDuet
 /// format of SwiftDuet's own. Most files are compressed with LZ4, which decompresses faster than a disk reads; media
 /// are stored as they are. ``CassettePage`` serves a page from one.
 ///
-/// `sdcassette` packs a directory into a cassette, and writes a C file beside it that embeds it in the
+/// `sd-cli cassette` packs a directory into a cassette, and writes a C file beside it that embeds it in the
 /// executable with `#embed` and registers it under its name before `main` runs. The C compiler copies the bytes without
 /// reading them as code, so cassettes of hundreds of mebibytes are embedded in seconds. Keep the cassette and its C
 /// file in a C target of the package, which the application's target depends on:
@@ -19,8 +19,8 @@ import SwiftDuet
 /// ```text
 /// Sources/WebCassette/
 ///     Main/                  the page's files, excluded from the target
-///     Main.cassette          written by sdcassette
-///     Main.cassette.c        written by sdcassette
+///     Main.cassette          written by sd-cli cassette
+///     Main.cassette.c        written by sd-cli cassette
 ///     include/               needed by SwiftPM, even if empty
 /// ```
 ///
@@ -40,7 +40,7 @@ import SwiftDuet
 /// Pack the directories again whenever their files change, from the package's directory:
 ///
 /// ```text
-/// swift package --allow-writing-to-package-directory sdcassette
+/// swift package --allow-writing-to-package-directory sd-cli cassette
 /// ```
 ///
 /// The application then finds the cassette by its name:
@@ -142,7 +142,7 @@ public final class Cassette: Sendable, Hashable, CustomStringConvertible {
 
     /// Returns the MIME type of the file at the given path, or `nil` if the cassette has none there.
     ///
-    /// `sdcassette` records each file's type when it packs it, from its extension, as ``LocalPage`` would
+    /// `sd-cli cassette` records each file's type when it packs it, from its extension, as ``LocalPage`` would
     /// serve it, or as its `--mime` option says.
     ///
     /// - Parameter path: The file's path, such as `assets/app.js`, without a `/` at its start.
@@ -233,7 +233,7 @@ public extension Cassette {
     }
 
     /// Writes every file of the cassette into the given directory, creating it and the subdirectories that the paths
-    /// need, as `sdcassette unpack` does.
+    /// need, as `sd-cli cassette unpack` does.
     ///
     /// Each file's content is checked against its CRC-32 as it's written.
     ///
@@ -256,7 +256,7 @@ public extension Cassette {
         }
     }
 
-    /// Packs the files of a directory into a cassette file, as `sdcassette pack` does, unless the cassette there
+    /// Packs the files of a directory into a cassette file, as `sd-cli cassette pack` does, unless the cassette there
     /// already holds them.
     ///
     /// Every file in the directory and its subdirectories is packed, following symbolic links, except those whose names
@@ -304,8 +304,8 @@ public extension Cassette {
 
     /// The names of the cassettes embedded in the executable, sorted.
     ///
-    /// They're the names of the cassettes whose C files, written by `sdcassette`, are linked into the executable, such
-    /// as `Main` for `Main.cassette.c`.
+    /// They're the names of the cassettes whose C files, written by `sd-cli cassette`, are linked into the executable,
+    /// such as `Main` for `Main.cassette.c`.
     static var embeddedNames: [String] {
         embeddedCassettes.names
     }

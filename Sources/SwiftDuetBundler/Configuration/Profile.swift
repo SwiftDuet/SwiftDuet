@@ -9,7 +9,7 @@ public enum Platform: String, Sendable {
     /// Linux.
     case linux = "Linux"
 
-    /// The platform sdbundler runs on, the only one it can make distributables for until Swift cross-compiles.
+    /// The platform sd-cli bundle runs on, the only one it can make distributables for until Swift cross-compiles.
     public static var host: Platform {
         #if os(Windows)
             .windows
@@ -181,7 +181,7 @@ public struct MacOSAppBundleOptions: Equatable, Sendable {
     public var minimumSystemVersion: String?
     /// The App Store's category, such as `public.app-category.utilities`, or `nil`.
     public var category: String?
-    /// Keys to add to the `Info.plist`, over the ones sdbundler writes.
+    /// Keys to add to the `Info.plist`, over the ones sd-cli bundle writes.
     public var infoPlist: ConfigMapping
     /// How to sign the bundle, or `nil` to leave it unsigned.
     public var signature: Signature?
@@ -358,7 +358,7 @@ public struct LinuxElfFolderOptions: Equatable, Sendable {
     public var wrappeCompressionLevel: Int
     /// The categories of the desktop's menu, such as `Utility`, for the `.desktop` file's `Categories`.
     public var categories: [String]
-    /// Keys to add to the `[Desktop Entry]` group of the `.desktop` file, over the ones sdbundler writes: each a
+    /// Keys to add to the `[Desktop Entry]` group of the `.desktop` file, over the ones sd-cli bundle writes: each a
     /// scalar, or a list of them.
     public var desktopEntry: ConfigMapping
     /// The tar archive the folder is packed into, which the output directory holds instead of it, or `nil` to leave

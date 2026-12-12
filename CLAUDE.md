@@ -7,11 +7,11 @@ Read these before changing the design:
 - `Documentation/ArchitectureDesign.md`: the philosophy, the pieces and how they work, with a reference appendix. Keep it in step with the code whenever the architecture changes.
 - `Documentation/Decisions.md`: alternatives discarded and open questions. Add a row when a design decision is taken.
 
-`Documentation/GeneratorManual.md` is the user manual of `sdgen` and its plugins. Keep it in step with the generator's options, rules and messages.
+`Documentation/GeneratorManual.md` is the user manual of `sd-cli generate` and its plugins. Keep it in step with the generator's options, rules and messages.
 
-`Documentation/Cassete.md` introduces cassettes and specifies their file format. Keep it in step with the format, `sdcassette` and the `Cassette` module.
+`Documentation/Cassete.md` introduces cassettes and specifies their file format. Keep it in step with the format, `sd-cli cassette` and the `Cassette` module.
 
-`Documentation/BundlerManual.md` is the user manual of `sdbundler` and its command plugin. Keep it in step with the profiles' keys, the formats, the options and the messages.
+`Documentation/BundlerManual.md` is the user manual of `sd-cli bundle` and its command plugin. Keep it in step with the profiles' keys, the formats, the options and the messages.
 
 The layout that a project made with SwiftDuet follows, and that the sample apps follow, is `Documentation/ModelProjectOrganization.md` in CreateAppAssistant's repository, https://github.com/SwiftDuet/CreateAppAssistant, whose wizard makes projects with it.
 
@@ -34,32 +34,34 @@ git config core.hooksPath Scripts/Hooks                  # once per clone: the h
 
 `Scripts/Hooks/pre-commit`, in Python, refuses a commit in which a target would compile two Swift files of the same name on any platform, which Swift doesn't allow, reading what each platform leaves out from `Package.swift`; run it by hand to check without committing.
 
-SwiftDuet's version is that of its tools too, which print it with `--version`. It lives in `Sources/SwiftDuetVersion`, which only `Scripts/SetVersion.sh` changes; a release is the commit that sets it, tagged with the version without a `v` (`0.0.1`).
+SwiftDuet's version is that of its tool, `sd-cli`, too, which prints it with `--version`. It lives in `Sources/SwiftDuetVersion`, which only `Scripts/SetVersion.sh` changes; a release is the commit that sets it, tagged with the version without a `v` (`0.0.1`).
+
+SwiftDuet's tool is one executable, `sd-cli`, with the subcommands `generate`, `cassette` and `bundle`; its command plugin, `SwiftDuetCommand`, takes the same subcommands. `swift run sd-cli --version` prints the version.
 
 The generator, from the command line or as the package's command plugin:
 
 ```bash
-swift run sdgen <Swift files or directories> [-e ts|js] [-r <emit root>] [-w]
-swift package --allow-writing-to-package-directory sdgen [--target <name>] [-w]
+swift run sd-cli generate <Swift files or directories> [-e ts|js] [-r <emit root>] [-w]
+swift package --allow-writing-to-package-directory sd-cli generate [--target <name>] [-w]
 ```
 
-Cassettes, the archives of pages that an application embeds in its executable, with `sdcassette` or its command plugin, which packs each directory of the package's cassette targets (C targets that depend on the `Cassette` product; name a target with `--target` before it has C files):
+Cassettes, the archives of pages that an application embeds in its executable, with `sd-cli cassette` or its command plugin, which packs each directory of the package's cassette targets (C targets that depend on the `Cassette` product; name a target with `--target` before it has C files):
 
 ```bash
-swift run sdcassette pack <directory> [-o <x.cassette>] [--c-source] [--mime <ext>=<type>] [--force]
-swift run sdcassette list <x.cassette> [--long]
-swift run sdcassette unpack <x.cassette> [-o <directory>] [--force]
-swift package --allow-writing-to-package-directory sdcassette [--target <name>]
+swift run sd-cli cassette pack <directory> [-o <x.cassette>] [--c-source] [--mime <ext>=<type>] [--force]
+swift run sd-cli cassette list <x.cassette> [--long]
+swift run sd-cli cassette unpack <x.cassette> [-o <directory>] [--force]
+swift package --allow-writing-to-package-directory sd-cli cassette [pack] [--target <name>]
 ```
 
 The bundler, which builds a package's product and makes a distributable of it, as a profile of the package's `Distribute.yaml` says (an application bundle on macOS, a folder on Windows and Linux). From the package's directory, with the defaults `Package.swift` and `Distribute.yaml`, or with its command plugin; it builds in `.bundlerBuild`, beside `.build`:
 
 ```bash
-swift run --package-path <SwiftDuet> sdbundler [Package.swift] [Distribute.yaml] -p <profile> -o <directory> [-f]
-swift package --allow-writing-to-package-directory sdbundler -p <profile> -o <directory> [-f]
+swift run --package-path <SwiftDuet> sd-cli bundle [Package.swift] [Distribute.yaml] -p <profile> -o <directory> [-f]
+swift package --allow-writing-to-package-directory sd-cli bundle -p <profile> -o <directory> [-f]
 ```
 
-The sample apps, Clicker, DuetPaint, CassetteApp, UUIDBar and SampleOAuthLogin, are in repositories of their own, listed in `Documentation/SampleApps.md`, and not in this one. They depend on SwiftDuet by its URL, from the `main` branch, so a change here reaches them once it's pushed, except SampleOAuthLogin, which depends on a release, from 0.3.0, and gets a change once it's released; to try one before, run `swift package edit SwiftDuet --path <this checkout>` in its directory, and `swift package unedit SwiftDuet` afterwards.
+The sample apps, Clicker, DuetPaint, CassetteApp, UUIDBar and SampleOAuthLogin, are in repositories of their own, listed in `Documentation/SampleApps.md`, and not in this one. They depend on SwiftDuet by its URL, from the `main` branch, so a change here reaches them once it's pushed, except SampleOAuthLogin, which depends on a release, from 0.6.0, and gets a change once it's released; to try one before, run `swift package edit SwiftDuet --path <this checkout>` in its directory, and `swift package unedit SwiftDuet` afterwards.
 
 ## Layout
 
@@ -75,17 +77,18 @@ The sample apps, Clicker, DuetPaint, CassetteApp, UUIDBar and SampleOAuthLogin, 
 - `Sources/SwiftDuetMacros`: the `@Exposed`, `@Tell`, `@Invocable` and `@Ask` macros (swift-syntax).
 - `Sources/SwiftDuetSyntax`: the rules for reading those declarations, shared by the macros and the generator, so they never disagree.
 - `Sources/MIMETypes`: the MIME types of file name extensions, shared by `SwiftDuet` and `CassetteFormat`.
-- `Sources/Cassette`: the optional `Cassette` module, `Cassette` and `CassettePage`. `Sources/CassetteFormat`: the cassette format, read and written, shared with `sdcassette`. `Sources/CassetteRegistry`: in C, the registry of the cassettes that the generated C files embed with `#embed`. Cassettes are compressed with LZ4's library, 1.11.1, unchanged, from SwiftDuet's fork, https://github.com/SwiftDuet/lz4 (branch `release`), which adds a `Package.swift` with the `LZ4` module (`lz4.c` and `lz4hc.c`). `Sources/CassetteCLI` and `Plugins/CassetteCommand`: the tool and its command plugin. `SwiftDuet` doesn't depend on any of them.
+- `Sources/Cassette`: the optional `Cassette` module, `Cassette` and `CassettePage`. `Sources/CassetteFormat`: the cassette format, read and written, shared with `sd-cli cassette`. `Sources/CassetteRegistry`: in C, the registry of the cassettes that the generated C files embed with `#embed`. Cassettes are compressed with LZ4's library, 1.11.1, unchanged, from SwiftDuet's fork, https://github.com/SwiftDuet/lz4 (branch `release`), which adds a `Package.swift` with the `LZ4` module (`lz4.c` and `lz4hc.c`). `SwiftDuet` doesn't depend on any of them.
 - `Sources/LoopbackRedirect`: the optional `LoopbackRedirect` module, `LoopbackRedirectListener`, a minimal HTTP server on 127.0.0.1 that receives the redirect with which a login in the browser returns, over BSD sockets and Winsock (`Socket`). It doesn't depend on `SwiftDuet`, which doesn't depend on it.
-- `Sources/SwiftDuetGenerator`, `Sources/SwiftDuetGeneratorCLI`: `sdgen`, which writes typed TypeScript or JavaScript (JSDoc) for each `@Exposed("path")` window.
+- `Sources/SwiftDuetGenerator`: the generator, which writes typed TypeScript or JavaScript (JSDoc) for each `@Exposed("path")` window, run by `sd-cli generate`.
 - `Licenses`: for each platform (`macOS`, `Windows`, `Linux`), the licence texts that an application built with SwiftDuet must include with its own: SwiftDuet's and those of the third-party code that ends up in the application.
-- `Sources/SwiftDuetBundler`, `Sources/SwiftDuetBundlerCLI`: `sdbundler`. `Configuration`: the YAML file, read with Yams, its profiles, their inheritance and the schema of their keys, git's macros, replaced in every string of a profile, and the version; `Package`: the package, from `swift package describe`, `dump-package` and `show-dependencies`, with the resource bundles and licences a product needs, and the `SDBundlerMailbox` convention (`Mailbox`); `Tools`: the system's tools it runs; `Formats`: the distributables, `MacOSAppBundle`, `WindowsExeFolder` and `LinuxElfFolder`, through the `DistributableFormat` protocol, and the archives that can replace them (`Archive`). `Plugins/SwiftDuetBundlerCommand`: its command plugin, which runs it.
-- `Sources/SwiftDuetVersion`: SwiftDuet's version, `swiftDuetVersion`, which `sdgen`, `sdcassette` and `sdbundler` print with `--version`.
-- `Plugins/SwiftDuetGenPlugin`: the build-tool plugin, which generates JavaScript into the target's resource bundle on every build.
-- `Plugins/SwiftDuetGenCommand`: the command plugin, `swift package --allow-writing-to-package-directory sdgen`, which writes each file where its `@Exposed` path says.
+- `Sources/SwiftDuetBundler`: the bundler, run by `sd-cli bundle`. `Configuration`: the YAML file, read with Yams, its profiles, their inheritance and the schema of their keys, git's macros, replaced in every string of a profile, and the version; `Package`: the package, from `swift package describe`, `dump-package` and `show-dependencies`, with the resource bundles and licences a product needs, and the `SDBundlerMailbox` convention (`Mailbox`); `Tools`: the system's tools it runs; `Formats`: the distributables, `MacOSAppBundle`, `WindowsExeFolder` and `LinuxElfFolder`, through the `DistributableFormat` protocol, and the archives that can replace them (`Archive`).
+- `Sources/SwiftDuetVersion`: SwiftDuet's version, `swiftDuetVersion`, which `sd-cli` prints with `--version`.
+- `Sources/SwiftDuetCLI`: `sd-cli`, the executable: `SwiftDuetCLI.swift`, the root command, which prints the version, and `GenerateCommand.swift`, `CassetteCommand.swift` and `BundleCommand.swift`, the subcommands, over `SwiftDuetGenerator`, `CassetteFormat` and `SwiftDuetBundler`, with `ParentProcess.swift`, by which `generate --watch` stops when the process that started it ends.
+- `Plugins/SwiftDuetGenPlugin`: the build-tool plugin, which runs `sd-cli generate` to put JavaScript into the target's resource bundle on every build.
+- `Plugins/SwiftDuetCommand`: the command plugin, `swift package --allow-writing-to-package-directory sd-cli <generate|cassette|bundle>`, whose `SwiftDuetCommand.swift` dispatches on the first argument to `Generate.swift` (which writes each file where its `@Exposed` path says), `Cassette.swift` and `Bundle.swift`, with `ParentProcess.swift`.
 - `Sources/SwiftDuetLab`: the lab, an application in which to try SwiftDuet's features by hand, with a list of what happened in each window: the dialogs, modal dialogs made in its page, the standard texts, in English or in Portuguese, file dialogs and printing, in one; and, in another, `Desktop.openExternally(_:)` and the `LoopbackRedirect` module, whose listener it can send the browser to with a query of its own. Its pages are plain HTML and JavaScript in `Web`, at the root of its resource bundle, beside the JavaScript that the build-tool plugin generates. It's an executable target without a product, so the packages that depend on SwiftDuet don't see it.
 
-Only the directories in `Platforms` may import AppKit, WebKit, `WindowsLayer` or `CGTK`; the rest is platform-neutral. `WindowsLayer` doesn't know SwiftDuet. `sdcassette` and `CassetteFormat` don't depend on `SwiftDuet`. Neither does `sdbundler`, which uses only the system's tools and never carries one. The generator and its command plugin use WinSDK, for what needs the disk or other processes.
+Only the directories in `Platforms` may import AppKit, WebKit, `WindowsLayer` or `CGTK`; the rest is platform-neutral. `WindowsLayer` doesn't know SwiftDuet. `CassetteFormat` doesn't depend on `SwiftDuet`, and neither does `sd-cli`, whose `bundle` uses only the system's tools and never carries one. `sd-cli` and its command plugin use WinSDK, for what needs the disk or other processes.
 
 ## Conventions
 
@@ -103,8 +106,8 @@ Only the directories in `Platforms` may import AppKit, WebKit, `WindowsLayer` or
 ## Working on this project
 
 - Investigate by reading the code; don't create throwaway probe apps. The exception is checking how an SDK behaves, such as Foundation's on Windows: a small throwaway program is fine, outside the repository and deleted afterwards.
-- Keep `Licenses` up to date. When a dependency or bundled code is added, removed or updated, or the `LICENSE` changes, check which platforms it reaches the application on and change their directories and `Licenses/README.md`. Only what is distributed with the application counts, not the build tools. The licence files are copies, kept identical to their source: `Licenses/Windows/WebView2.txt` is `Sources/WindowsLayer/WebView2/LICENSE.txt`, `Licenses/macOS/LZ4.txt` and `Licenses/Windows/LZ4.txt` are the fork's `lib/LICENSE`, and `SwiftLog.txt` and `SwiftLogNotice.txt`, in `Licenses/Windows` and `Licenses/Linux`, are swift-log's `LICENSE.txt` and `NOTICE.txt`. `Wrappe.txt`, in `Licenses/Windows` and `Licenses/Linux`, puts together the licence files of wrappe and of the crates that its runner, `startpe`, links on that platform (`cargo tree -e normal --target x86_64-pc-windows-msvc` or `x86_64-unknown-linux-gnu` on its `Cargo.toml`, without the procedural macros), each as its crate has it; check it when sdbundler moves to another version of wrappe.
+- Keep `Licenses` up to date. When a dependency or bundled code is added, removed or updated, or the `LICENSE` changes, check which platforms it reaches the application on and change their directories and `Licenses/README.md`. Only what is distributed with the application counts, not the build tools. The licence files are copies, kept identical to their source: `Licenses/Windows/WebView2.txt` is `Sources/WindowsLayer/WebView2/LICENSE.txt`, `Licenses/macOS/LZ4.txt` and `Licenses/Windows/LZ4.txt` are the fork's `lib/LICENSE`, and `SwiftLog.txt` and `SwiftLogNotice.txt`, in `Licenses/Windows` and `Licenses/Linux`, are swift-log's `LICENSE.txt` and `NOTICE.txt`. `Wrappe.txt`, in `Licenses/Windows` and `Licenses/Linux`, puts together the licence files of wrappe and of the crates that its runner, `startpe`, links on that platform (`cargo tree -e normal --target x86_64-pc-windows-msvc` or `x86_64-unknown-linux-gnu` on its `Cargo.toml`, without the procedural macros), each as its crate has it; check it when `sd-cli bundle` moves to another version of wrappe.
 - Don't add sections to the documents that weren't asked for.
-- Commit messages follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/): `type(scope): summary`, with `type` one of `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `style`, `chore` or `revert`, and the summary in the imperative, starting in lower case and without a full stop. The scope, when it helps, is the part changed: a tool (`sdgen`, `sdcassette`, `sdbundler`), `bridge`, or a platform (`macos`, `windows`, `linux`). A breaking change of the public API takes `!` before the colon and a `BREAKING CHANGE:` footer saying what applications must change. A release, the commit of `Scripts/SetVersion.sh`, is `chore(release): X.Y.Z`. Earlier commits predate this; don't rewrite them.
+- Commit messages follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/en/v1.0.0/): `type(scope): summary`, with `type` one of `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `style`, `chore` or `revert`, and the summary in the imperative, starting in lower case and without a full stop. The scope, when it helps, is the part changed: the tool (`sd-cli`) or one of its subcommands (`generate`, `cassette`, `bundle`), `bridge`, or a platform (`macos`, `windows`, `linux`). A breaking change of the public API takes `!` before the colon and a `BREAKING CHANGE:` footer saying what applications must change. A release, the commit of `Scripts/SetVersion.sh`, is `chore(release): X.Y.Z`. Earlier commits predate this; don't rewrite them.
 - Don't open the Windows VM yourself. Connecting to it with `ssh vm-win` doesn't open it, so building and testing there over SSH is fine while it's open; if it isn't, say so and leave it to the user.
 - Commit and push only when asked.

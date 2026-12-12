@@ -274,7 +274,7 @@ struct WindowsExeFolder: DistributableFormat {
         strings.append(("ProductVersion", version.text))
 
         var lines = [
-            "// The resources of \(originalFilename), which sdbundler wrote.",
+            "// The resources of \(originalFilename), which sd-cli bundle wrote.",
             "#pragma code_page(65001)",
             "LANGUAGE 0x09, 0x01",
         ]
@@ -342,7 +342,7 @@ struct WindowsExeFolder: DistributableFormat {
         }
         return """
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-        <!-- The manifest of the executable, which sdbundler wrote. -->
+        <!-- The manifest of the executable, which sd-cli bundle wrote. -->
         <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
           <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
             <security>
@@ -643,7 +643,7 @@ enum ResourceFile {
 
 // MARK: - PortableExecutable
 
-/// What sdbundler changes in an executable's headers, in the Portable Executable format.
+/// What sd-cli bundle changes in an executable's headers, in the Portable Executable format.
 enum PortableExecutable {
     /// The graphical subsystem, `IMAGE_SUBSYSTEM_WINDOWS_GUI`, whose programs Windows starts without a console.
     static let graphicalSubsystem: UInt16 = 2

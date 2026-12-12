@@ -660,7 +660,7 @@ struct WebViewTests {
         #expect(report == MediaReport(duration: 10, time: 5))
     }
 
-    /// A page that talks to the backend only through the module that `sdgen` generates for `ProbeWindow`.
+    /// A page that talks to the backend only through the module that `sd-cli generate` generates for `ProbeWindow`.
     private static let moduleScript = """
     import { ProbeWindow } from "./ProbeWindow.js";
     

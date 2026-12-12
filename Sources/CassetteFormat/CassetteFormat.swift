@@ -35,9 +35,9 @@ import Foundation
 /// `text/javascript` or `text/html; charset=iso-8859-1`, is printable ASCII and not empty.
 ///
 /// Each entry's CRC-32 is that of the file's original content, before any compression. With the paths, the lengths and
-/// the MIME types, it tells `sdcassette pack` that a cassette already holds a directory's files, so that it leaves the
-/// cassette as it is, and the compiler doesn't embed it again. A reader doesn't check it, neither when it opens a
-/// cassette, which would mean reading every file, nor when it reads one; `sdcassette unpack` checks every file's.
+/// the MIME types, it tells `sd-cli cassette pack` that a cassette already holds a directory's files, so that it leaves
+/// the cassette as it is, and the compiler doesn't embed it again. A reader doesn't check it, neither when it opens a
+/// cassette, which would mean reading every file, nor when it reads one; `sd-cli cassette unpack` checks every file's.
 ///
 /// An entry is stored as it is, with ``CassetteMethod/stored``, or compressed into one LZ4 block, with
 /// ``CassetteMethod/lz4``. Every LZ4 block refers to the same dictionary, if the cassette has one, so that the many

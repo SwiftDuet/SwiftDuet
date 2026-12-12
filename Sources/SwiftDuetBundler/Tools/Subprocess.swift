@@ -3,7 +3,7 @@ import PathWorks
 
 // MARK: - Subprocess
 
-/// Runs the tools that sdbundler uses: the toolchain, git and the system's utilities.
+/// Runs the tools that sd-cli bundle uses: the toolchain, git and the system's utilities.
 enum Subprocess {
     /// How a program ended, and what it wrote.
     struct Outcome {
@@ -28,9 +28,9 @@ enum Subprocess {
     ///   - executable: The absolute path of the program.
     ///   - arguments: Its arguments.
     ///   - directory: The absolute path of the working directory, or `nil` for the current one.
-    ///   - environment: Variables to set for the program, over sdbundler's own environment.
-    ///   - showsOutput: Whether the program writes to sdbundler's own standard output and error, as `swift build` does
-    /// so that its progress shows; the returned text is then empty.
+    ///   - environment: Variables to set for the program, over sd-cli's own environment.
+    ///   - showsOutput: Whether the program writes to sd-cli's own standard output and error, as `swift build` does so
+    /// that its progress shows; the returned text is then empty.
     /// - Returns: The standard output.
     /// - Throws: ``BundlerError`` if the program can't start or doesn't end with status 0, with what it wrote to the
     /// standard error.
@@ -62,9 +62,9 @@ enum Subprocess {
     ///   - executable: The absolute path of the program.
     ///   - arguments: Its arguments.
     ///   - directory: The absolute path of the working directory, or `nil` for the current one.
-    ///   - environment: Variables to set for the program, over sdbundler's own environment.
-    ///   - showsOutput: Whether the program writes to sdbundler's own standard output and error; the outcome's texts
-    /// are then empty.
+    ///   - environment: Variables to set for the program, over sd-cli's own environment.
+    ///   - showsOutput: Whether the program writes to sd-cli's own standard output and error; the outcome's texts are
+    /// then empty.
     /// - Returns: How it ended.
     /// - Throws: ``BundlerError`` only if the program can't start.
     static func complete(

@@ -1,8 +1,8 @@
 // MARK: - BundlerError
 
-/// An error that stops `sdbundler`, with the message it prints.
+/// An error that stops `sd-cli bundle`, with the message it prints.
 ///
-/// The messages are sentences without the tool's name or a final full stop, as `sdbundler: <message>` prints them:
+/// The messages are sentences without the tool's name or a final full stop, as `sd-cli bundle: <message>` prints them:
 ///
 /// ```swift
 /// throw BundlerError("profile not selected or not found")

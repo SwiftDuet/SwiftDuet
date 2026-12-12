@@ -1,27 +1,25 @@
 import ArgumentParser
 import Foundation
 import SwiftDuetBundler
-import SwiftDuetVersion
 
-// MARK: - SwiftDuetBundlerCommand
+// MARK: - BundleCommand
 
-/// `sdbundler`: builds a product of a package and makes a distributable of it, as a profile of `Distribute.yaml` says.
-@main
-struct SwiftDuetBundlerCommand: ParsableCommand {
+/// `sd-cli bundle`: builds a product of a package and makes a distributable of it, as a profile of `Distribute.yaml`
+/// says.
+struct BundleCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
-        commandName: "sdbundler",
+        commandName: "bundle",
         abstract: "Builds a SwiftDuet application and makes a distributable of it, as a profile says.",
         discussion: """
         The configuration file is a dictionary of profiles. A profile's key is its name, or its name and the \
         profiles it inherits from, in quotes: "Mac: Base, Release". The parents' values are merged from left to \
         right, dictionaries key by key, and the profile's own go over them. A profile with a format, such as \
         MacOSAppBundle, makes a distributable; one without is virtual, and is only inherited from. \
-        sdbundler builds the product with swift build, in .bundlerBuild, apart from the build of every day, then \
+        It builds the product with swift build, in .bundlerBuild, apart from the build of every day, then \
         puts it, its resource bundles, its icon and SwiftDuet's licences into the distributable. It uses the tools of the system, and checks them all before building. \
         It makes the distributables of the platform it runs on only, until Swift cross-compiles. \
         Documentation/BundlerManual.md describes the profiles' keys.
-        """,
-        version: swiftDuetVersion
+        """
     )
 
     @Argument(
@@ -84,14 +82,14 @@ struct SwiftDuetBundlerCommand: ParsableCommand {
                 // Unbuffered, so that it comes in order with the output of swift build.
                 FileHandle.standardOutput.write(Data((text + "\n").utf8))
             case let .warning(text):
-                FileHandle.standardError.write(Data("sdbundler: warning: \(text)\n".utf8))
+                FileHandle.standardError.write(Data("sd-cli bundle: warning: \(text)\n".utf8))
             }
         }
         do {
             try bundler.makeDistributable()
         }
         catch {
-            FileHandle.standardError.write(Data("sdbundler: \(error.message)\n".utf8))
+            FileHandle.standardError.write(Data("sd-cli bundle: \(error.message)\n".utf8))
             throw ExitCode.failure
         }
     }

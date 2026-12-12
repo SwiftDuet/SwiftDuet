@@ -3,7 +3,7 @@ import PathWorks
 
 // MARK: - DistributableFormat
 
-/// A distributable that sdbundler makes, such as an application bundle for macOS or a folder for Windows or Linux.
+/// A distributable that sd-cli bundle makes, such as an application bundle for macOS or a folder for Windows or Linux.
 ///
 /// ``Bundler`` checks what the format needs before building, builds with the arguments the format adds, and then lets
 /// it assemble the distributable from the build's products:

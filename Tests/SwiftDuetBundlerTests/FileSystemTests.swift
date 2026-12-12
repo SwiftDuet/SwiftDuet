@@ -3,7 +3,7 @@ import Foundation
 import PathWorks
 import Testing
 
-/// sdbundler's file operations: the permissions of what it copies, and the files it leaves out.
+/// sd-cli bundle's file operations: the permissions of what it copies, and the files it leaves out.
 struct FileSystemTests {
     /// The permissions of a file or a directory.
     private func permissions(_ path: String) throws -> Int {

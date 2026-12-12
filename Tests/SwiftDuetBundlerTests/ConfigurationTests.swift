@@ -224,8 +224,8 @@ struct ConfigurationTests {
             .profile(named: "Typo", warnings: &warnings)
         // MacOSAppBundle keeps its place from Mac, before the keys that Typo adds.
         #expect(warnings == [
-            "Typo.MacOSAppBundle.Architecture isn't a key sdbundler knows, and is ignored; did you mean Architectures?",
-            "Typo.Copyrigth isn't a key sdbundler knows, and is ignored; did you mean Copyright?",
+            "Typo.MacOSAppBundle.Architecture isn't a key that sd-cli bundle knows, and is ignored; did you mean Architectures?",
+            "Typo.Copyrigth isn't a key that sd-cli bundle knows, and is ignored; did you mean Copyright?",
         ])
     }
 

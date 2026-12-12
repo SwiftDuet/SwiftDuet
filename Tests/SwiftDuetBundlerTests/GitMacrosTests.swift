@@ -100,7 +100,7 @@ struct GitMacrosTests {
         }
         var withoutRepository = GitMacros(repository: NoGitRepository())
         #expect(throws: BundlerError(
-            "#GitCommit needs the package's git repository, which sdbundler wasn't given"
+            "#GitCommit needs the package's git repository, which sd-cli bundle wasn't given"
         )) {
             try withoutRepository.replacing(in: "#GitCommit")
         }

@@ -107,7 +107,7 @@ public final class Desktop {
     /// give it.
     ///
     /// SwiftDuet needs it for ``DesktopDelegate/isSingleInstance``: on Windows and Linux, the instances of the
-    /// application find each other by it. Give it before ``run()``, usually from the `AppIdentity` that `sdbundler`
+    /// application find each other by it. Give it before ``run()``, usually from the `AppIdentity` that `sd-cli bundle`
     /// writes in the package's `SDBundlerMailbox` target, so that it's the identifier of the profile:
     ///
     /// ```swift
@@ -127,18 +127,18 @@ public final class Desktop {
     /// the system gives it to ``DesktopDelegate/open(urls:)``, launching the application first if it isn't running.
     /// Each platform learns the schemes in its own way:
     ///
-    /// - On macOS, from the bundle's `Info.plist`, `CFBundleURLTypes`, which `sdbundler` writes from the profile's
+    /// - On macOS, from the bundle's `Info.plist`, `CFBundleURLTypes`, which `sd-cli bundle` writes from the profile's
     ///   `URLSchemes`. This property changes nothing there.
     /// - On Linux, from the application's `.desktop` file, whose `MimeType` has `x-scheme-handler/myapp`, which
-    ///   `sdbundler` writes from the profile's `URLSchemes`; `install.sh` makes the application their handler. This
-    ///   property changes nothing there either.
+    ///   `sd-cli bundle` writes from the profile's `URLSchemes`; `install.sh` makes the application their handler.
+    ///   This property changes nothing there either.
     /// - On Windows, which has no file that declares them, from this property: ``run()`` registers each scheme for the
     ///   current user, under `HKEY_CURRENT_USER\Software\Classes`, to open with the executable that is running, and
     ///   registers it again when the executable has moved. A scheme registered by another application is taken over.
     ///
-    /// Give them before ``run()``, usually from the `AppIdentity` that `sdbundler` writes, as ``applicationID`` shows,
-    /// so that they're those of the profile. A scheme is an ASCII letter followed by ASCII letters, digits, `+`, `-`
-    /// and `.`; another is a programming error, and isn't registered. The default is none.
+    /// Give them before ``run()``, usually from the `AppIdentity` that `sd-cli bundle` writes, as ``applicationID``
+    /// shows, so that they're those of the profile. A scheme is an ASCII letter followed by ASCII letters, digits, `+`,
+    /// `-` and `.`; another is a programming error, and isn't registered. The default is none.
     ///
     /// On Windows and Linux, the system opens a URL by launching the application again, so an application that waits
     /// for one, as after a login in the browser, usually sets ``DesktopDelegate/isSingleInstance`` as well, so that the

@@ -224,7 +224,7 @@ extension ConfigValue {
             }
             self = .mapping(result)
         default:
-            throw BundlerError("\(path) uses an alias, which sdbundler doesn't read: use inheritance instead")
+            throw BundlerError("\(path) uses an alias, which sd-cli bundle doesn't read: use inheritance instead")
         }
     }
 

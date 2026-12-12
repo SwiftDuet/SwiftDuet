@@ -160,7 +160,7 @@ struct WindowsExeFolderTests {
             manifest: "C:/Temp/Application.manifest"
         )
         #expect(script == #"""
-        // The resources of Example.exe, which sdbundler wrote.
+        // The resources of Example.exe, which sd-cli bundle wrote.
         #pragma code_page(65001)
         LANGUAGE 0x09, 0x01
         1 ICON "C:/Temp/Icon.ico"

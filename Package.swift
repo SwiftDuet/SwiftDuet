@@ -33,13 +33,9 @@ let package = Package(
         .library(name: "SwiftDuet", targets: ["SwiftDuet"]),
         .library(name: "Cassette", targets: ["Cassette"]),
         .library(name: "LoopbackRedirect", targets: ["LoopbackRedirect"]),
-        .executable(name: "sdgen", targets: ["sdgen"]),
-        .executable(name: "sdcassette", targets: ["sdcassette"]),
-        .executable(name: "sdbundler", targets: ["sdbundler"]),
+        .executable(name: "sd-cli", targets: ["sd-cli"]),
         .plugin(name: "SwiftDuetGenPlugin", targets: ["SwiftDuetGenPlugin"]),
-        .plugin(name: "SwiftDuetGenCommand", targets: ["SwiftDuetGenCommand"]),
-        .plugin(name: "CassetteCommand", targets: ["CassetteCommand"]),
-        .plugin(name: "SwiftDuetBundlerCommand", targets: ["SwiftDuetBundlerCommand"]),
+        .plugin(name: "SwiftDuetCommand", targets: ["SwiftDuetCommand"]),
     ],
     traits: [
         .trait(
@@ -105,34 +101,6 @@ let package = Package(
             swiftSettings: swiftSettings
         ),
         .target(name: "SwiftDuetVersion", swiftSettings: swiftSettings),
-        .executableTarget(
-            name: "sdgen",
-            dependencies: [
-                "SwiftDuetGenerator",
-                "SwiftDuetVersion",
-                .product(name: "ArgumentParser", package: "swift-argument-parser"),
-            ],
-            path: "Sources/SwiftDuetGeneratorCLI",
-            swiftSettings: swiftSettings
-        ),
-        .plugin(
-            name: "SwiftDuetGenPlugin",
-            capability: .buildTool(),
-            dependencies: ["sdgen"]
-        ),
-        .plugin(
-            name: "SwiftDuetGenCommand",
-            capability: .command(
-                intent: .custom(
-                    verb: "sdgen",
-                    description: "Generates TypeScript or JavaScript for the @Exposed windows of the package."
-                ),
-                permissions: [
-                    .writeToPackageDirectory(reason: "sdgen writes each file where its @Exposed path says."),
-                ]
-            ),
-            dependencies: ["sdgen"]
-        ),
         .target(
             name: "CassetteFormat",
             dependencies: [
@@ -150,29 +118,6 @@ let package = Package(
             dependencies: ["SwiftDuet", "CassetteFormat", "CassetteRegistry"],
             swiftSettings: swiftSettings
         ),
-        .executableTarget(
-            name: "sdcassette",
-            dependencies: [
-                "CassetteFormat",
-                "SwiftDuetVersion",
-                .product(name: "ArgumentParser", package: "swift-argument-parser"),
-            ],
-            path: "Sources/CassetteCLI",
-            swiftSettings: swiftSettings
-        ),
-        .plugin(
-            name: "CassetteCommand",
-            capability: .command(
-                intent: .custom(
-                    verb: "sdcassette",
-                    description: "Packs each directory of the package's cassette targets into a cassette."
-                ),
-                permissions: [
-                    .writeToPackageDirectory(reason: "sdcassette writes each cassette beside its directory."),
-                ]
-            ),
-            dependencies: ["sdcassette"]
-        ),
         .target(
             name: "SwiftDuetBundler",
             dependencies: [
@@ -181,28 +126,41 @@ let package = Package(
             ],
             swiftSettings: swiftSettings
         ),
+        // sd-cli, SwiftDuet's tool: `generate`, the generator; `cassette`, the cassettes; `bundle`, the bundler.
         .executableTarget(
-            name: "sdbundler",
+            name: "sd-cli",
             dependencies: [
+                "SwiftDuetGenerator",
+                "CassetteFormat",
                 "SwiftDuetBundler",
                 "SwiftDuetVersion",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
-            path: "Sources/SwiftDuetBundlerCLI",
+            path: "Sources/SwiftDuetCLI",
             swiftSettings: swiftSettings
         ),
         .plugin(
-            name: "SwiftDuetBundlerCommand",
+            name: "SwiftDuetGenPlugin",
+            capability: .buildTool(),
+            dependencies: ["sd-cli"]
+        ),
+        .plugin(
+            name: "SwiftDuetCommand",
             capability: .command(
                 intent: .custom(
-                    verb: "sdbundler",
-                    description: "Builds a product of the package and makes a distributable of it, as a profile says."
+                    verb: "sd-cli",
+                    description: """
+                    Runs sd-cli on the package: generate, for the code of the @Exposed windows; cassette, which packs \
+                    the cassette targets' directories; bundle, which makes a distributable as a profile says.
+                    """
                 ),
                 permissions: [
-                    .writeToPackageDirectory(reason: "sdbundler writes the distributable into the output directory."),
+                    .writeToPackageDirectory(
+                        reason: "sd-cli writes the generated code, the cassettes and the distributables in the package."
+                    ),
                 ]
             ),
-            dependencies: ["sdbundler"]
+            dependencies: ["sd-cli"]
         ),
         // An application in which to try SwiftDuet's features by hand: `swift run SwiftDuetLab`. It isn't a product, so
         // the packages that depend on SwiftDuet don't see it.
