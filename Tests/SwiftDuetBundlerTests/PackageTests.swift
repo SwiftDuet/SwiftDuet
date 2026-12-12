@@ -3,7 +3,7 @@ import Foundation
 import PathWorks
 import Testing
 
-/// What sdbundler reads of the package: its products, the resource bundles and the licences they need.
+/// What sd-cli bundle reads of the package: its products, the resource bundles and the licences they need.
 struct PackageTests {
     /// A package `App` with two executables, a library target with resources, and SwiftDuet with its dependencies.
     private let package = PackageGraph(

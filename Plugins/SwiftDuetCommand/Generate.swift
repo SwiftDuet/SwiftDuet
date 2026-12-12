@@ -1,19 +1,19 @@
 import Foundation
 import PackagePlugin
 
-/// The command plugin of `sdgen`: generates the code of the package's `@Exposed` windows where their paths say, in
+/// `swift package sd-cli generate`: generates the code of the package's `@Exposed` windows where their paths say, in
 /// TypeScript or JavaScript.
 ///
-/// ```text
-/// swift package --allow-writing-to-package-directory sdgen [--target <name>]... [-e ts|js] [-r <dir>] [-w]
-/// ```
-///
 /// Without `--target`, it reads every target of the package except the tests. The other options go to
-/// `sdgen`; the emit root is the package's directory unless `-r` gives another.
-@main
-struct SwiftDuetGenCommand: CommandPlugin {
-    /// Runs `sdgen` over the chosen targets.
-    func performCommand(context: PluginContext, arguments: [String]) async throws {
+/// `sd-cli generate`; the emit root is the package's directory unless `-r` gives another.
+enum Generate {
+    /// Runs `sd-cli generate` over the chosen targets.
+    ///
+    /// - Parameters:
+    ///   - context: The plugin's context.
+    ///   - tool: The executable of `sd-cli`.
+    ///   - arguments: The arguments after `generate`.
+    static func perform(context: PluginContext, tool: URL, arguments: [String]) async throws {
         var extractor = ArgumentExtractor(arguments)
         let targetNames = extractor.extractOption(named: "target")
         let targets: [Target] = targetNames.isEmpty
@@ -28,8 +28,8 @@ struct SwiftDuetGenCommand: CommandPlugin {
         }
 
         let process = Process()
-        process.executableURL = try context.tool(named: "sdgen").url
-        process.arguments = options + inputs
+        process.executableURL = tool
+        process.arguments = ["generate"] + options + inputs
         let parent = ParentProcess()
         try process.run()
         // The generator runs in a process group of its own, so Ctrl+C reaches SwiftPM but not it. With --watch, it
@@ -43,7 +43,7 @@ struct SwiftDuetGenCommand: CommandPlugin {
         }
         process.waitUntilExit()
         guard process.terminationReason == .exit, process.terminationStatus == 0 else {
-            Diagnostics.error("sdgen failed")
+            Diagnostics.error("sd-cli generate failed")
             return
         }
     }

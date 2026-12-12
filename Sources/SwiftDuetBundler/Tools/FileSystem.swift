@@ -3,7 +3,7 @@ import PathWorks
 
 // MARK: - FileSystem
 
-/// The file operations of sdbundler, which throw ``BundlerError`` with the path in the message.
+/// The file operations of sd-cli bundle, which throw ``BundlerError`` with the path in the message.
 enum FileSystem {
     /// Whether something is at a location.
     static func exists(_ path: String) -> Bool {
@@ -23,7 +23,8 @@ enum FileSystem {
     /// Copies a file or a directory, with what's in it, replacing what's at the destination.
     ///
     /// The copy keeps the source's permissions, and its owner can write it unless `keepingPermissions` is `true`: what
-    /// sdbundler copies from a read-only place, such as a checkout of SwiftPM, isn't read-only in the distributable.
+    /// sd-cli bundle copies from a read-only place, such as a checkout of SwiftPM, isn't read-only in the
+    /// distributable.
     static func copy(_ source: String, to destination: String, keepingPermissions: Bool = false) throws(BundlerError) {
         guard exists(source) else {
             throw BundlerError("\(source) doesn't exist")
@@ -174,7 +175,7 @@ enum FileSystem {
     /// A new, empty temporary directory, which the caller removes.
     static func temporaryDirectory() throws(BundlerError) -> String {
         let path = Paths.absolute(FileManager.default.temporaryDirectory.path)
-            .appendingPathComponent("sdbundler-\(UUID().uuidString)")
+            .appendingPathComponent("sd-cli-bundle-\(UUID().uuidString)")
         try createDirectory(path)
         return path
     }

@@ -1,6 +1,6 @@
 #!/bin/zsh
 #
-# Sets the version of SwiftDuet, which its tools, sdgen, sdcassette and sdbundler, print with --version, everywhere it's
+# Sets the version of SwiftDuet, which its tool, sd-cli, prints with --version, everywhere it's
 # written. Usage: Scripts/SetVersion.sh X.Y.Z[-prerelease]
 # Without an argument, prints the current version.
 

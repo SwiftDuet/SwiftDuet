@@ -7,7 +7,7 @@ import SwiftSyntaxMacros
 ///
 /// The table is built by an override of `Window.__swiftDuetRegister(_:)`, which first calls the superclass's, so that
 /// tables chain through inheritance. Each `@Invocable` method also gets a `Decodable` structure for its arguments. The
-/// path given to the macro is only read by `sdgen`.
+/// path given to the macro is only read by `sd-cli generate`.
 public struct ExposedMacro: MemberMacro {
     /// Generates the arguments structures and the `__swiftDuetRegister(_:)` override of an exposed class.
     ///

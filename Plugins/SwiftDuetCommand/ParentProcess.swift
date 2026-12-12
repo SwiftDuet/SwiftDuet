@@ -7,7 +7,7 @@ import Foundation
 
 /// The process that started this one.
 ///
-/// It's the same as the generator's: a plugin can't share code with it.
+/// It's the same as sd-cli's: a plugin can't share code with it.
 struct ParentProcess {
     #if os(Windows)
         /// The process, or `nil` if it couldn't be found.

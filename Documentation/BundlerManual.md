@@ -1,12 +1,12 @@
-# sdbundler — User Manual
+# sd-cli bundle — User Manual
 
-`sdbundler` turns a SwiftDuet application into something to distribute. It reads the package's `Package.swift` and a configuration file, `Distribute.yaml`, builds the product with the Swift toolchain, and puts the executable, the dynamic libraries it links, its resource bundles, its icon and SwiftDuet's licences where the platform expects them, with the application's identity: its ID, its name and its version. This manual explains the configuration file, its profiles and keys, how to run the tool, and what its errors mean.
+`sd-cli bundle` turns a SwiftDuet application into something to distribute. It reads the package's `Package.swift` and a configuration file, `Distribute.yaml`, builds the product with the Swift toolchain, and puts the executable, the dynamic libraries it links, its resource bundles, its icon and SwiftDuet's licences where the platform expects them, with the application's identity: its ID, its name and its version. This manual explains the configuration file, its profiles and keys, how to run the tool, and what its errors mean.
 
-sdbundler makes application bundles for macOS, signed and notarised if you ask, and folders for Windows and Linux, and packs them into a zip or a tar if you ask. Installers, disk images, Linux packages, Homebrew, winget and the app stores come later.
+sd-cli bundle makes application bundles for macOS, signed and notarised if you ask, and folders for Windows and Linux, and packs them into a zip or a tar if you ask. Installers, disk images, Linux packages, Homebrew, winget and the app stores come later.
 
 ## 1. What it does
 
-`swift run` starts an application without an identity: on macOS, it has no bundle, so it has no icon, no name other than the executable's, no version in its About panel, and its user defaults go to a domain named after the executable. sdbundler makes the bundle:
+`swift run` starts an application without an identity: on macOS, it has no bundle, so it has no icon, no name other than the executable's, no version in its About panel, and its user defaults go to a domain named after the executable. sd-cli bundle makes the bundle:
 
 ```text
 UUIDBar.app/Contents/
@@ -20,7 +20,7 @@ UUIDBar.app/Contents/
         Licenses/SwiftDuet.txt     the licences of what SwiftDuet brings
 ```
 
-On Linux, the application has no `.desktop` file, so the desktop's menu doesn't know it, and the windows have no icon other than the one they set; the Swift libraries it loads are the toolchain's, which other machines don't have. sdbundler makes a folder that runs from anywhere, in the output directory itself:
+On Linux, the application has no `.desktop` file, so the desktop's menu doesn't know it, and the windows have no icon other than the one they set; the Swift libraries it loads are the toolchain's, which other machines don't have. sd-cli bundle makes a folder that runs from anywhere, in the output directory itself:
 
 ```text
 Distributables/
@@ -34,7 +34,7 @@ Distributables/
     Licenses/SwiftDuet.txt         the licences of what SwiftDuet brings
 ```
 
-On Windows, the executable that SwiftPM links has no icon, no version in its properties, no manifest, and opens a console window; the Swift DLLs it loads are the toolchain's, which other machines don't have. sdbundler makes a folder that runs from anywhere, in the output directory itself:
+On Windows, the executable that SwiftPM links has no icon, no version in its properties, no manifest, and opens a console window; the Swift DLLs it loads are the toolchain's, which other machines don't have. sd-cli bundle makes a folder that runs from anywhere, in the output directory itself:
 
 ```text
 Distributables/
@@ -45,9 +45,9 @@ Distributables/
     Licenses/SwiftDuet.txt         the licences of what SwiftDuet brings
 ```
 
-On macOS, the dynamic libraries are those the executable loads through `@rpath`, and those they load in turn, that are among the build's products: the products of type `.dynamic` of the packages it depends on, as dynamic libraries or frameworks. SwiftPM links a target statically when it's in the same package as the executable, even when a dynamic library product holds it, so a library that must stay dynamic goes in a package of its own. sdbundler links the executable with the run-path search path `@executable_path/../Frameworks`, so that it finds them in the bundle; Swift's own libraries come with macOS.
+On macOS, the dynamic libraries are those the executable loads through `@rpath`, and those they load in turn, that are among the build's products: the products of type `.dynamic` of the packages it depends on, as dynamic libraries or frameworks. SwiftPM links a target statically when it's in the same package as the executable, even when a dynamic library product holds it, so a library that must stay dynamic goes in a package of its own. sd-cli bundle links the executable with the run-path search path `@executable_path/../Frameworks`, so that it finds them in the bundle; Swift's own libraries come with macOS.
 
-The resource bundles go in as the build made them, without those of targets that no longer declare resources, which SwiftPM leaves in the build's directory and sdbundler removes before each build, and without the `.gitignore` files that SwiftPM's `.copy` brings with a directory of resources, such as the one that keeps a directory of compiled pages empty in git.
+The resource bundles go in as the build made them, without those of targets that no longer declare resources, which SwiftPM leaves in the build's directory and sd-cli bundle removes before each build, and without the `.gitignore` files that SwiftPM's `.copy` brings with a directory of resources, such as the one that keeps a directory of compiled pages empty in git.
 
 It builds the product itself, with `swift build`, and uses only the system's tools, such as `sips` and `codesign` on macOS, the Windows SDK's `rc` on Windows, or `ldd` and ImageMagick's `magick` on Linux. Before building, it checks that every tool the profile needs is there, and stops with a message that says which are missing and how to get them.
 
@@ -81,13 +81,13 @@ The file is a dictionary of profiles. `Base` gives what every platform shares; i
 From the package's directory:
 
 ```bash
-swift run --package-path <SwiftDuet's directory> sdbundler -p Mac -o Distributables
+swift run --package-path <SwiftDuet's directory> sd-cli bundle -p Mac -o Distributables
 ```
 
 or, in a package that depends on SwiftDuet, with the command plugin:
 
 ```bash
-swift package --allow-writing-to-package-directory sdbundler -p Mac -o Distributables
+swift package --allow-writing-to-package-directory sd-cli bundle -p Mac -o Distributables
 ```
 
 ```text
@@ -132,10 +132,10 @@ A profile with a format after inheritance, `MacOSAppBundle`, `WindowsExeFolder` 
 
 ### 3.3 Keys
 
-Keys are in `PascalCase`, with acronyms in capitals (`AppID`). The words a key chooses from, such as `release`, `arm64`, `PerMonitorV2` or `xz`, are written as the tables of section 4 give them. A key sdbundler doesn't know, such as a misspelt one, gives a warning with the closest key it knows, and is ignored:
+Keys are in `PascalCase`, with acronyms in capitals (`AppID`). The words a key chooses from, such as `release`, `arm64`, `PerMonitorV2` or `xz`, are written as the tables of section 4 give them. A key sd-cli bundle doesn't know, such as a misspelt one, gives a warning with the closest key it knows, and is ignored:
 
 ```text
-sdbundler: warning: Mac.MacOSAppBundle.Architecture isn't a key sdbundler knows, and is ignored; did you mean Architectures?
+sd-cli bundle: warning: Mac.MacOSAppBundle.Architecture isn't a key that sd-cli bundle knows, and is ignored; did you mean Architectures?
 ```
 
 A value of the wrong type, such as text where `true` or `false` goes, is an error. Paths are relative to the configuration file's directory.
@@ -171,12 +171,12 @@ A value of the wrong type, such as text where `true` or `false` goes, is an erro
 | `Architectures` | `[arm64, x86_64]` | `arm64`, `x86_64` or both, a universal executable. |
 | `MinimumSystemVersion` | the macOS platform of the package's `Package.swift`, or else that of the SwiftDuet it depends on | `LSMinimumSystemVersion`, and the oldest macOS for which `actool` compiles `AppIcon`. |
 | `Category` | | The App Store's category, `LSApplicationCategoryType`, such as `public.app-category.productivity`. |
-| `InfoPlist` | | A dictionary of keys for `Info.plist`, which go over those sdbundler writes. YAML's strings, numbers, Booleans, lists and dictionaries become the property list's. |
+| `InfoPlist` | | A dictionary of keys for `Info.plist`, which go over those sd-cli bundle writes. YAML's strings, numbers, Booleans, lists and dictionaries become the property list's. |
 | `Signature` | not signed | How to sign the bundle (section 4.2). |
 | `Notarization` | not notarised | How to notarise the signed bundle (section 4.2). |
 | `ZipArchive` | not archived | A zip into which the finished bundle is packed, which the output directory holds instead of it (section 4.7). |
 
-sdbundler writes these keys in `Info.plist`: `CFBundleIdentifier`, `CFBundleName`, `CFBundleDisplayName`, `CFBundleExecutable`, `CFBundlePackageType` (`APPL`), `CFBundleShortVersionString`, `CFBundleVersion`, `CFBundleDevelopmentRegion` (`en`), `CFBundleInfoDictionaryVersion`, `LSMinimumSystemVersion`, `NSHighResolutionCapable`, `NSPrincipalClass` (`NSApplication`), and, when the profile gives them, `NSHumanReadableCopyright`, `LSApplicationCategoryType`, `CFBundleIconFile`, `CFBundleIconName` and `CFBundleURLTypes`, with one type named after the `AppID` that has the `URLSchemes`. `InfoPlist` adds keys and replaces any of them:
+sd-cli bundle writes these keys in `Info.plist`: `CFBundleIdentifier`, `CFBundleName`, `CFBundleDisplayName`, `CFBundleExecutable`, `CFBundlePackageType` (`APPL`), `CFBundleShortVersionString`, `CFBundleVersion`, `CFBundleDevelopmentRegion` (`en`), `CFBundleInfoDictionaryVersion`, `LSMinimumSystemVersion`, `NSHighResolutionCapable`, `NSPrincipalClass` (`NSApplication`), and, when the profile gives them, `NSHumanReadableCopyright`, `LSApplicationCategoryType`, `CFBundleIconFile`, `CFBundleIconName` and `CFBundleURLTypes`, with one type named after the `AppID` that has the `URLSchemes`. `InfoPlist` adds keys and replaces any of them:
 
 ```yaml
 MacOSAppBundle:
@@ -188,11 +188,11 @@ MacOSAppBundle:
 
 ### 4.2 `Signature` and `Notarization`
 
-Without `Signature`, the bundle isn't signed, which is enough to run it on the Mac it was made on: the linker already signs the executable and the libraries, ad hoc. With it, sdbundler signs the libraries in `Contents/Frameworks` and then the bundle with `codesign` when it's complete, and checks the signature with `codesign --verify --strict`. The entitlements are the executable's only.
+Without `Signature`, the bundle isn't signed, which is enough to run it on the Mac it was made on: the linker already signs the executable and the libraries, ad hoc. With it, sd-cli bundle signs the libraries in `Contents/Frameworks` and then the bundle with `codesign` when it's complete, and checks the signature with `codesign --verify --strict`. The entitlements are the executable's only.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `Identity` | required | `-` for an ad-hoc signature, with no certificate; or the name or hash of a certificate in the keychain, such as `Developer ID Application: Example (TEAMID)`, which sdbundler checks with `security find-identity` before building. |
+| `Identity` | required | `-` for an ad-hoc signature, with no certificate; or the name or hash of a certificate in the keychain, such as `Developer ID Application: Example (TEAMID)`, which sd-cli bundle checks with `security find-identity` before building. |
 | `Entitlements` | | An `.entitlements` file. |
 | `HardenedRuntime` | `true` with a certificate, `false` ad hoc | Whether to sign with the hardened runtime, `--options runtime`, which notarisation requires. |
 | `Timestamp` | `true` with a certificate, `false` ad hoc | Whether to ask Apple's server for a secure timestamp. An ad-hoc signature can't have one. |
@@ -205,9 +205,9 @@ Without `Signature`, the bundle isn't signed, which is enough to run it on the M
       Entitlements: App.entitlements
 ```
 
-With `Notarization`, sdbundler then notarises the signed bundle: it zips it with `ditto`, sends it to Apple's notary service with `notarytool`, waits for the answer, and staples the ticket to the bundle with `stapler`, so that Gatekeeper opens it on other Macs without asking Apple's server. Notarisation needs a signature that Apple accepts: a `Developer ID Application` certificate, which sdbundler warns about when the identity is named otherwise, with the hardened runtime and a secure timestamp, which are the defaults with a certificate; an ad-hoc signature, `HardenedRuntime: false` or `Timestamp: false` are errors.
+With `Notarization`, sd-cli bundle then notarises the signed bundle: it zips it with `ditto`, sends it to Apple's notary service with `notarytool`, waits for the answer, and staples the ticket to the bundle with `stapler`, so that Gatekeeper opens it on other Macs without asking Apple's server. Notarisation needs a signature that Apple accepts: a `Developer ID Application` certificate, which sd-cli bundle warns about when the identity is named otherwise, with the hardened runtime and a secure timestamp, which are the defaults with a certificate; an ad-hoc signature, `HardenedRuntime: false` or `Timestamp: false` are errors.
 
-The credentials never go in the file. They're a profile of the keychain, which you make once on each Mac with `xcrun notarytool store-credentials`, or an App Store Connect API key, whose `.p8` file stays out of the repository, as on a CI machine, which writes it from a secret before running sdbundler. sdbundler checks them with `notarytool history` before building.
+The credentials never go in the file. They're a profile of the keychain, which you make once on each Mac with `xcrun notarytool store-credentials`, or an App Store Connect API key, whose `.p8` file stays out of the repository, as on a CI machine, which writes it from a secret before running sd-cli bundle. sd-cli bundle checks them with `notarytool history` before building.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -216,7 +216,7 @@ The credentials never go in the file. They're a profile of the keychain, which y
 | `APIKey` | | An App Store Connect API key's `.p8` file, instead of `KeychainProfile`. |
 | `APIKeyID` | required with `APIKey` | The key's ID. |
 | `APIIssuer` | | The issuer's ID, a UUID, which a team's key needs and an individual key doesn't have. |
-| `Timeout` | as long as it takes | How long to wait for the service's answer, in seconds, or followed by `s`, `m` or `h`, such as `30m`. The submission goes on after it, and sdbundler stops with its ID. |
+| `Timeout` | as long as it takes | How long to wait for the service's answer, in seconds, or followed by `s`, `m` or `h`, such as `30m`. The submission goes on after it, and sd-cli bundle stops with its ID. |
 | `Staple` | `true` | Whether to staple the ticket to the bundle. Without it, Gatekeeper asks Apple's server the first time the application opens. |
 
 ```yaml
@@ -238,7 +238,7 @@ The credentials never go in the file. They're a profile of the keychain, which y
       APIIssuer: 69a6de7e-0000-47e3-e053-5b8c7c11a4d1
 ```
 
-When the service doesn't accept the bundle, sdbundler stops with the issues of its log, each with its file. A disk image to carry the bundle comes later.
+When the service doesn't accept the bundle, sd-cli bundle stops with the issues of its log, each with its file. A disk image to carry the bundle comes later.
 
 ### 4.3 Traits
 
@@ -250,7 +250,7 @@ DefaultTraits: false        # without the default traits: only those of Traits
 Traits: all                 # every trait of the package
 ```
 
-SwiftPM's own `--traits` replaces the default traits unless its list names `defaults`; sdbundler names them for you while `DefaultTraits` is `true`, so `Traits: [HotReloadable]` builds with `--traits defaults,HotReloadable`. `Traits: all` with `DefaultTraits: false` is an error. sdbundler reads the dependencies with the same traits, so the licences it copies follow them: those of swift-log, on Windows and Linux, go only with SwiftDuet's `WithAppleSwiftLog` trait.
+SwiftPM's own `--traits` replaces the default traits unless its list names `defaults`; sd-cli bundle names them for you while `DefaultTraits` is `true`, so `Traits: [HotReloadable]` builds with `--traits defaults,HotReloadable`. `Traits: all` with `DefaultTraits: false` is an error. sd-cli bundle reads the dependencies with the same traits, so the licences it copies follow them: those of swift-log, on Windows and Linux, go only with SwiftDuet's `WithAppleSwiftLog` trait.
 
 ### 4.4 `LinuxElfFolder`
 
@@ -260,10 +260,10 @@ SwiftPM's own `--traits` replaces the default traits unless its list names `defa
 | `Packaging` | `copy` | How the folder carries Swift's own libraries, and whether it's packed into one executable: `system`, `copy`, `static` or `wrappe` (section 4.6). |
 | `WrappeCompressionLevel` | `22` | The level of Zstandard's compression with which wrappe packs the folder, with `Packaging: wrappe`: from `0`, the fastest, to `22`, the smallest (section 4.6). |
 | `Categories` | | A list of the categories of the desktop's menu, such as `[Utility]` or `[Development, IDE]`, from freedesktop.org's menu specification. |
-| `DesktopEntry` | | A dictionary of keys for the `.desktop` file, which go over those sdbundler writes. A value is a string, a number, a Boolean or a list of them, which becomes a list separated by `;`. A key may have a locale, as in `Comment[pt]`. |
+| `DesktopEntry` | | A dictionary of keys for the `.desktop` file, which go over those sd-cli bundle writes. A value is a string, a number, a Boolean or a list of them, which becomes a list separated by `;`. A key may have a locale, as in `Comment[pt]`. |
 | `TapeArchive` | not archived | A tar into which the folder is packed, compressed if you ask, which the output directory holds instead of it (section 4.7). |
 
-sdbundler writes these keys in the `[Desktop Entry]` group of `<AppID>.desktop`: `Type` (`Application`), `Name`, `Exec` (the executable's name, followed by `%U` when the profile has `URLSchemes`), `Icon` (the `AppID`, when the profile has `Icon`), `Terminal` (`false`), `Categories`, `StartupWMClass` (the executable's name), `X-AppVersion` (the whole version) and `MimeType` (`x-scheme-handler/<scheme>` for each of `URLSchemes`). `DesktopEntry` adds keys and replaces any of them, except that the handlers of `URLSchemes` are added to its `MimeType`, after its own types:
+sd-cli bundle writes these keys in the `[Desktop Entry]` group of `<AppID>.desktop`: `Type` (`Application`), `Name`, `Exec` (the executable's name, followed by `%U` when the profile has `URLSchemes`), `Icon` (the `AppID`, when the profile has `Icon`), `Terminal` (`false`), `Categories`, `StartupWMClass` (the executable's name), `X-AppVersion` (the whole version) and `MimeType` (`x-scheme-handler/<scheme>` for each of `URLSchemes`). `DesktopEntry` adds keys and replaces any of them, except that the handlers of `URLSchemes` are added to its `MimeType`, after its own types:
 
 ```yaml
 LinuxElfFolder:
@@ -275,9 +275,9 @@ LinuxElfFolder:
     MimeType: [text/plain]
 ```
 
-An `Exec` of your own must start with the executable's name, as sdbundler writes it, for `install.sh` to make it absolute. The values are written with the escapes of the file's strings, such as `\n` for a new line.
+An `Exec` of your own must start with the executable's name, as sd-cli bundle writes it, for `install.sh` to make it absolute. The values are written with the escapes of the file's strings, such as `\n` for a new line.
 
-The executable finds the libraries beside it through the run-path `$ORIGIN`, which sdbundler adds when linking, because SwiftPM doesn't always. The libraries are those `ldd` lists for it, which includes those they load in turn: the build's own, such as the products of type `.dynamic` of the packages it depends on, always; and the toolchain's, from its `lib/swift/linux`, with `Packaging: copy` or `wrappe`. GTK, WebKitGTK and the C library come with the system. The executable keeps the run-path of the toolchain's libraries too, which the compiler adds: it doesn't exist on other machines.
+The executable finds the libraries beside it through the run-path `$ORIGIN`, which sd-cli bundle adds when linking, because SwiftPM doesn't always. The libraries are those `ldd` lists for it, which includes those they load in turn: the build's own, such as the products of type `.dynamic` of the packages it depends on, always; and the toolchain's, from its `lib/swift/linux`, with `Packaging: copy` or `wrappe`. GTK, WebKitGTK and the C library come with the system. The executable keeps the run-path of the toolchain's libraries too, which the compiler adds: it doesn't exist on other machines.
 
 `install.sh` installs the folder for the user who runs it, without administrator's rights: it copies it to `~/.local/opt/<AppID>`, replacing what's there, the `.desktop` file to `~/.local/share/applications`, with `Exec` made absolute, and the icons to `~/.local/share/icons`, or to `$XDG_DATA_HOME` when it's set; then it refreshes the desktop's caches with `update-desktop-database` and `gtk-update-icon-cache`, when they're there, and, with `URLSchemes`, makes the application the default handler of its schemes with `xdg-mime default`, when it's there. The application then appears in the desktop's menu.
 
@@ -302,7 +302,7 @@ The folder runs from anywhere without being installed, but without its `.desktop
 | `FileDescription` | the profile's `Name` | The executable's `FileDescription`, which the taskbar and the Task Manager show as the application's name. |
 | `ZipArchive` | not archived | A zip into which the folder is packed, which the output directory holds instead of it (section 4.7). |
 
-The executable that SwiftPM links gets its identity after the build, because `swift build`'s options reach every binary it links, the build's DLLs among them. sdbundler writes a resource script with the icon, the version information and the manifest, compiles it with the Windows SDK's `rc`, and puts the resources into the executable with Windows's `UpdateResourceW`; then, unless `Console` is `true`, it gives the executable the graphical subsystem, so that Windows starts it without a console window. The version information has:
+The executable that SwiftPM links gets its identity after the build, because `swift build`'s options reach every binary it links, the build's DLLs among them. sd-cli bundle writes a resource script with the icon, the version information and the manifest, compiles it with the Windows SDK's `rc`, and puts the resources into the executable with Windows's `UpdateResourceW`; then, unless `Console` is `true`, it gives the executable the graphical subsystem, so that Windows starts it without a console window. The version information has:
 
 - `FILEVERSION` and `PRODUCTVERSION`: the version's `X.Y.Z` and `BuildNumber`, or 0, four numbers of 65535 or less;
 - `ProductVersion`: the whole version, such as `1.2.0-beta.1`; `FileVersion`: the four numbers;
@@ -316,7 +316,7 @@ WindowsExeFolder:
   FileDescription: Example Editor
 ```
 
-The executable finds the DLLs beside it, the first directory Windows searches. The DLLs are those it imports, and those they import in turn, from the toolchain's `llvm-objdump -p`: the build's own, such as the products of type `.dynamic` of the packages it depends on, always; and the toolchain's, from its `runtimeLibraryPaths`, unless `Packaging` is `system`. The Visual C++ runtime's, such as `vcruntime140.dll` and `msvcp140.dll`, which Swift's DLLs import, and the binaries too with `static`, are Microsoft's: by default the folder doesn't carry them, the system must have them from Microsoft's Visual C++ Redistributable, and sdbundler names those it left out. With `AddVisualC++Runtime: true`, and a `Packaging` other than `system`, they're copied too, found by name in the build's directory, the toolchain's or the system's, wherever they are first; one that isn't found gets a warning. Microsoft's terms for redistributing them, those of Visual Studio's licence, are then the application's to follow. WebView2's loader is linked into the executable, and the WebView2 Runtime comes with Windows 11.
+The executable finds the DLLs beside it, the first directory Windows searches. The DLLs are those it imports, and those they import in turn, from the toolchain's `llvm-objdump -p`: the build's own, such as the products of type `.dynamic` of the packages it depends on, always; and the toolchain's, from its `runtimeLibraryPaths`, unless `Packaging` is `system`. The Visual C++ runtime's, such as `vcruntime140.dll` and `msvcp140.dll`, which Swift's DLLs import, and the binaries too with `static`, are Microsoft's: by default the folder doesn't carry them, the system must have them from Microsoft's Visual C++ Redistributable, and sd-cli bundle names those it left out. With `AddVisualC++Runtime: true`, and a `Packaging` other than `system`, they're copied too, found by name in the build's directory, the toolchain's or the system's, wherever they are first; one that isn't found gets a warning. Microsoft's terms for redistributing them, those of Visual Studio's licence, are then the application's to follow. WebView2's loader is linked into the executable, and the WebView2 Runtime comes with Windows 11.
 
 ### 4.6 `Packaging`
 
@@ -329,13 +329,13 @@ The executable finds the DLLs beside it, the first directory Windows searches. T
 | `static` | Linked into the executable and into each dynamic library of the build, with `swift build --static-swift-stdlib`. | What `system` has. On Windows, the binaries still import the Visual C++ runtime's DLLs, which the system must have, or which `AddVisualC++Runtime` copies. |
 | `wrappe` | As with `copy`. | One executable, packed with wrappe, and `Licenses`; on Linux, the `.desktop` file, the icons and `install.sh` too. The folder of `copy`, resource bundles included, is inside it. |
 
-With `static`, each binary has a copy of Swift's runtime of its own, so a package whose dynamic libraries exchange Swift's types with the executable is better with `copy` or `wrappe`. On Windows, a debug build can't link Swift's runtime statically, because Swift's static Foundation clashes with `SwiftOnoneSupport`, which only debug builds link: with `Configuration: debug`, sdbundler warns, and packs the folder as `wrappe` does.
+With `static`, each binary has a copy of Swift's runtime of its own, so a package whose dynamic libraries exchange Swift's types with the executable is better with `copy` or `wrappe`. On Windows, a debug build can't link Swift's runtime statically, because Swift's static Foundation clashes with `SwiftOnoneSupport`, which only debug builds link: with `Configuration: debug`, sd-cli bundle warns, and packs the folder as `wrappe` does.
 
-With `wrappe`, sdbundler makes the folder as `copy` does, in a temporary directory, and packs it into one executable with [wrappe](https://github.com/Systemcluster/wrappe), named as the executable is, with Zstandard's compression at the level of `WrappeCompressionLevel`, the highest unless the profile says otherwise. The first time it runs, and after each new build, it unpacks the folder into the user's local application data, `%LOCALAPPDATA%\<AppID>\<version>` on Windows and `~/.local/share/<AppID>/<version>` on Linux, where `<version>` is the version, `BuildNumber` and the first 8 hexadecimal digits of the folder's SHA-256 digest, such as `1.0.0-5-0abc01ff`, and runs the executable there, with the current directory it was given; `Bundle.module` finds the resource bundles beside it. On Windows, wrappe's runner keeps the executable's icon, version information, manifest and subsystem. wrappe's licences, in `Wrappe.txt`, go with the application. Old versions stay in the application's directory until they're removed.
+With `wrappe`, sd-cli bundle makes the folder as `copy` does, in a temporary directory, and packs it into one executable with [wrappe](https://github.com/Systemcluster/wrappe), named as the executable is, with Zstandard's compression at the level of `WrappeCompressionLevel`, the highest unless the profile says otherwise. The first time it runs, and after each new build, it unpacks the folder into the user's local application data, `%LOCALAPPDATA%\<AppID>\<version>` on Windows and `~/.local/share/<AppID>/<version>` on Linux, where `<version>` is the version, `BuildNumber` and the first 8 hexadecimal digits of the folder's SHA-256 digest, such as `1.0.0-5-0abc01ff`, and runs the executable there, with the current directory it was given; `Bundle.module` finds the resource bundles beside it. On Windows, wrappe's runner keeps the executable's icon, version information, manifest and subsystem. wrappe's licences, in `Wrappe.txt`, go with the application. Old versions stay in the application's directory until they're removed.
 
 ### 4.7 `ZipArchive` and `TapeArchive`
 
-An archive packs the distributable into one file, which is all that the output directory then gets: no `.app`, and none of the folder's executable, libraries, resource bundles, `Licenses` or, on Linux, `.desktop` file, icons and `install.sh`. sdbundler makes the distributable in a temporary directory, as it would without the archive, and packs only what it made there, so the archive never has the output directory's other files, such as the `.gitignore` that keeps it empty in git, or what an earlier distributable left; those stay where they are. On macOS, the bundle is signed, notarised and stapled before it's zipped.
+An archive packs the distributable into one file, which is all that the output directory then gets: no `.app`, and none of the folder's executable, libraries, resource bundles, `Licenses` or, on Linux, `.desktop` file, icons and `install.sh`. sd-cli bundle makes the distributable in a temporary directory, as it would without the archive, and packs only what it made there, so the archive never has the output directory's other files, such as the `.gitignore` that keeps it empty in git, or what an earlier distributable left; those stay where they are. On macOS, the bundle is signed, notarised and stapled before it's zipped.
 
 | Format | Key | Made with | Default level |
 |---|---|---|---|
@@ -373,7 +373,7 @@ An archive packs the distributable into one file, which is all that the output d
 
 `FileName` is taken as it is, so it gives the extension: one other than the archive's usual ones, `.zip`, `.tar`, `.tar.xz` or `.txz` with `xz`, and `.tar.gz` or `.tgz` with `gz`, gets a warning. It and `RootDirectory` are files' names, without `/`, and on Windows without `\ : * ? " < > |` either. The archive replaces one of the same name only with `--force`.
 
-On macOS, `ditto` zips the bundle without resource forks, extended attributes, ACLs or quarantine, `--norsrc --noextattr --noacl --noqtn`: macOS gives every file sdbundler writes the attribute `com.apple.provenance`, which the Finder's way of zipping, `--sequesterRsrc`, would keep in a `__MACOSX` directory of `._` files. A bundle needs none of them, because its signature and its stapled ticket are files.
+On macOS, `ditto` zips the bundle without resource forks, extended attributes, ACLs or quarantine, `--norsrc --noextattr --noacl --noqtn`: macOS gives every file sd-cli bundle writes the attribute `com.apple.provenance`, which the Finder's way of zipping, `--sequesterRsrc`, would keep in a `__MACOSX` directory of `._` files. A bundle needs none of them, because its signature and its stapled ticket are files.
 
 On Windows, the zip is made with PowerShell 7, `pwsh`, and not with the Windows PowerShell 5.1 that comes with Windows, whose `Compress-Archive` writes the paths in the archive with `\`, which the tools of other systems don't take for directories.
 
@@ -413,7 +413,7 @@ Icon Composer's icons, with their layers and Liquid Glass, need Xcode's `actool`
 
 ## 7. Licences
 
-An application that uses SwiftDuet distributes code that isn't its own, whose licences require their text to travel with it: the files of SwiftDuet's `Licenses` directory, which its [README](../Licenses/README.md) describes. sdbundler copies those the application needs, from the SwiftDuet it was built with, into the distributable: on macOS, into `Contents/Resources/Licenses`, and on Windows and Linux into the folder's `Licenses`.
+An application that uses SwiftDuet distributes code that isn't its own, whose licences require their text to travel with it: the files of SwiftDuet's `Licenses` directory, which its [README](../Licenses/README.md) describes. sd-cli bundle copies those the application needs, from the SwiftDuet it was built with, into the distributable: on macOS, into `Contents/Resources/Licenses`, and on Windows and Linux into the folder's `Licenses`.
 
 - `SwiftDuet.txt`, always.
 - `WebView2.txt`, on Windows.
@@ -425,17 +425,17 @@ Set `Licenses: false` to show them some other way, such as in an About window, a
 
 ## 8. The identity in the application's code
 
-The profile's identity can reach the application's code as Swift, through a convention: a target of the package named `SDBundlerMailbox`. Before building, sdbundler writes `AppIdentity.swift` in that target's directory, or creates it, with the values of the profile:
+The profile's identity can reach the application's code as Swift, through a convention: a target of the package named `SDBundlerMailbox`. Before building, sd-cli bundle writes `AppIdentity.swift` in that target's directory, or creates it, with the values of the profile:
 
 ```swift
 // swiftformat:disable fileHeader
 
-// This file is generated by sdbundler. Don't change or delete it: sdbundler writes it again every time it makes a
+// This file is generated by sd-cli bundle. Don't change or delete it: sd-cli bundle writes it again every time it makes a
 // distributable, so changes to it are lost, and what imports SDBundlerMailbox needs it to compile.
 
 /// The application's identity, as the profile Mac of the configuration file gives it.
 ///
-/// sdbundler writes this file every time it makes a distributable, so changes to it are lost: change the profile
+/// sd-cli bundle writes this file every time it makes a distributable, so changes to it are lost: change the profile
 /// instead.
 public struct AppIdentity: Sendable {
     public static let appID = "org.swiftduet.uuidbar"
@@ -471,21 +471,21 @@ Desktop.shared.applicationID = AppIdentity.appID
 Desktop.shared.urlSchemes = AppIdentity.urlSchemes
 ```
 
-Its header says that sdbundler generated it and that it shouldn't be changed or deleted, after a directive that stops swiftformat's `fileHeader` rule, which `--header strip` would apply, from removing that comment. The file stays as sdbundler wrote it, and is committed with the package, so that you and the compiler see what the application gets, and the everyday build, which sdbundler doesn't touch, compiles. It's rewritten only when its text changes, so it changes in the repository only when the identity does; a value with `#GitCommit`, such as the version, changes it with every commit. The values are the same on every platform, inside the executable, with no file beside it. If the product doesn't depend on the target, sdbundler warns that `AppIdentity` doesn't reach it. A package without the target gets nothing.
+Its header says that sd-cli bundle generated it and that it shouldn't be changed or deleted, after a directive that stops swiftformat's `fileHeader` rule, which `--header strip` would apply, from removing that comment. The file stays as sd-cli bundle wrote it, and is committed with the package, so that you and the compiler see what the application gets, and the everyday build, which sd-cli bundle doesn't touch, compiles. It's rewritten only when its text changes, so it changes in the repository only when the identity does; a value with `#GitCommit`, such as the version, changes it with every commit. The values are the same on every platform, inside the executable, with no file beside it. If the product doesn't depend on the target, sd-cli bundle warns that `AppIdentity` doesn't reach it. A package without the target gets nothing.
 
 ## 9. Running it
 
 ### 9.1 The command line
 
 ```text
-sdbundler [Package.swift] [Distribute.yaml] -p <profile> -o <directory> [-f|--force] [-c|--clean]
+sd-cli bundle [Package.swift] [Distribute.yaml] -p <profile> -o <directory> [-f|--force] [-c|--clean]
 ```
 
 | Option | Meaning |
 |---|---|
 | `Package.swift`, `Distribute.yaml` | The package's manifest and the configuration file, in either order, told apart by their extensions (`.swift`, and `.yaml` or `.yml`). The defaults are `Package.swift` and `Distribute.yaml` in the current directory. |
 | `-p`, `--profile` | The profile to make. |
-| `-o`, `--output` | The directory the distributable goes into, created if needed: `Distributables/UUIDBar.app` on macOS. On Windows and Linux, the folder is the directory itself: sdbundler writes its files there, and leaves the others. With an archive, the directory gets only the archive (section 4.7). |
+| `-o`, `--output` | The directory the distributable goes into, created if needed: `Distributables/UUIDBar.app` on macOS. On Windows and Linux, the folder is the directory itself: sd-cli bundle writes its files there, and leaves the others. With an archive, the directory gets only the archive (section 4.7). |
 | `-f`, `--force` | Replaces the distributable if it's already there; without it, that's an error, checked before building. On Windows, a distributable is there when the output directory has its `<ExecutableName>.exe`, and on Linux its `<AppID>.desktop`; its files are replaced, and those that the new one doesn't make, such as Swift's libraries after a change to `Packaging: static`, stay. With an archive, it's there when the output directory has a file of its `FileName`. |
 | `-c`, `--clean` | Removes `.bundlerBuild` once the distributable is made, to free the disk it takes. A build that fails leaves it. The next run starts from nothing (section 9.3). |
 | `-h`, `--help` | Shows the options. |
@@ -497,16 +497,16 @@ It exits with status 0 when it has made the distributable, and 1 at the first er
 In a package that depends on SwiftDuet:
 
 ```text
-swift package --allow-writing-to-package-directory sdbundler [Distribute.yaml] -p <profile> -o <directory> [-f] [-c]
+swift package --allow-writing-to-package-directory sd-cli bundle [Distribute.yaml] -p <profile> -o <directory> [-f] [-c]
 ```
 
 The options are those of the command line, and relative paths are relative to the package's directory. `--allow-writing-to-package-directory` gives the plugin the permission to write the distributable; on macOS, SwiftPM's sandbox lets it write only inside the package's directory, so the output directory must be there.
 
-SwiftPM holds the lock of `.build` while a plugin runs, which doesn't stop sdbundler, because it builds in `.bundlerBuild` (section 9.3). Inside the plugin's sandbox, which can't hold another, sdbundler runs SwiftPM without its own.
+SwiftPM holds the lock of `.build` while a plugin runs, which doesn't stop sd-cli bundle, because it builds in `.bundlerBuild` (section 9.3). Inside the plugin's sandbox, which can't hold another, sd-cli bundle runs SwiftPM without its own.
 
 ### 9.3 Where it builds
 
-sdbundler builds in `.bundlerBuild`, at the root of the package, beside `.build`, never in `.build`. A build for a distributable has its own options, such as two architectures, which would make the build you make every day start again; apart, the two don't touch. The first build there starts from nothing, and takes as long as a first build does. Before it, sdbundler copies the dependencies that `.build` already has, so that SwiftPM doesn't fetch them again, which the command plugin's sandbox wouldn't allow.
+sd-cli bundle builds in `.bundlerBuild`, at the root of the package, beside `.build`, never in `.build`. A build for a distributable has its own options, such as two architectures, which would make the build you make every day start again; apart, the two don't touch. The first build there starts from nothing, and takes as long as a first build does. Before it, sd-cli bundle copies the dependencies that `.build` already has, so that SwiftPM doesn't fetch them again, which the command plugin's sandbox wouldn't allow.
 
 Add `.bundlerBuild` to the package's `.gitignore`, as `.build` is:
 
@@ -516,7 +516,7 @@ Add `.bundlerBuild` to the package's `.gitignore`, as `.build` is:
 
 ## 10. The tools it needs
 
-sdbundler finds the tools on the `PATH`, and checks every one the profile needs before building.
+sd-cli bundle finds the tools on the `PATH`, and checks every one the profile needs before building.
 
 | Tool | When | Where it comes from |
 |---|---|---|
@@ -524,7 +524,7 @@ sdbundler finds the tools on the `PATH`, and checks every one the profile needs 
 | `otool` | `MacOSAppBundle`, to find the libraries the executable links | Xcode's Command Line Tools. |
 | `ldd` | `LinuxElfFolder`, to find the libraries the executable loads | The GNU C Library, such as Debian's `libc-bin`. |
 | `magick` | `LinuxElfFolder` with `Icon`, `WindowsExeFolder` with `Icon` and without `Ico` | ImageMagick 7, such as Debian's `imagemagick`, or on Windows `winget install ImageMagick.ImageMagick`. |
-| `llvm-objdump` | `WindowsExeFolder`, to find the DLLs the executable imports | The Swift toolchain, beside `swift.exe`; sdbundler takes that one, and not another on the `PATH`. |
+| `llvm-objdump` | `WindowsExeFolder`, to find the DLLs the executable imports | The Swift toolchain, beside `swift.exe`; sd-cli bundle takes that one, and not another on the `PATH`. |
 | `rc` | `WindowsExeFolder`, to compile the executable's resources | The Windows SDK, which Swift needs: on the `PATH`, as in a Developer Command Prompt, or else the newest version under the registry's `KitsRoot10`. |
 | `wrappe` | `Packaging: wrappe` | Rust's `cargo install wrappe`. |
 | `sha256sum` | `LinuxElfFolder` with `Packaging: wrappe`, for the folder's digest | GNU coreutils, such as Debian's `coreutils`. |
@@ -543,7 +543,7 @@ sdbundler finds the tools on the `PATH`, and checks every one the profile needs 
 
 ## 11. Errors
 
-Errors are printed to standard error as `sdbundler: <message>`, and warnings as `sdbundler: warning: <message>`.
+Errors are printed to standard error as `sd-cli bundle: <message>`, and warnings as `sd-cli bundle: warning: <message>`.
 
 | Error | What to do |
 |---|---|
@@ -554,7 +554,7 @@ Errors are printed to standard error as `sdbundler: <message>`, and warnings as 
 | `the profile Mac needs AppID, in itself or in a parent` | Add the key, usually to the virtual profile they share. |
 | `the profile Mac has more than one format` | Make a profile for each format. |
 | `… must be true or false`, `… must be a list of …` and the like | Give the value the type the tables of section 4 say. |
-| `the profile Windows makes a WindowsExeFolder, which can only be made on Windows, until Swift cross-compiles` | Run sdbundler on that platform. |
+| `the profile Windows makes a WindowsExeFolder, which can only be made on Windows, until Swift cross-compiles` | Run sd-cli bundle on that platform. |
 | `the profile needs tools that aren't on this system` | Install the tools listed, as section 10 says. |
 | `Mac.URLSchemes has "…", which isn't a URL scheme` or `… which is the browser's, not the application's` | Give schemes of the application's own, such as `myapp`, made of ASCII letters, digits, `+`, `-` and `.`, starting with a letter. |
 | `… names …, which doesn't exist` | A path of the profile, such as `Icon`, is wrong; it's relative to the configuration file. |

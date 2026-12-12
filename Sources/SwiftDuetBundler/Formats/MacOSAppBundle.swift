@@ -226,8 +226,8 @@ struct MacOSAppBundle: DistributableFormat {
         )
     }
 
-    /// The `Info.plist` of the bundle: the keys sdbundler writes, those of the icon, and the profile's `InfoPlist` over
-    /// them.
+    /// The `Info.plist` of the bundle: the keys sd-cli bundle writes, those of the icon, and the profile's `InfoPlist`
+    /// over them.
     ///
     /// - Parameters:
     ///   - profile: The profile.

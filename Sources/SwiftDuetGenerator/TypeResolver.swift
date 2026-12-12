@@ -157,7 +157,7 @@ final class TypeResolver {
         let cannotInfer = ResolutionError(
             file: file,
             node: Syntax(expression),
-            message: "sdgen can't infer the type of \(subject); give it a type annotation"
+            message: "sd-cli generate can't infer the type of \(subject); give it a type annotation"
         )
         if expression.is(IntegerLiteralExprSyntax.self) || expression.is(FloatLiteralExprSyntax.self) {
             return .number
@@ -345,7 +345,7 @@ final class TypeResolver {
                 throw ResolutionError(
                     file: file,
                     node: node,
-                    message: "sdgen doesn't support generic type aliases such as '\(written)'"
+                    message: "sd-cli generate doesn't support generic type aliases such as '\(written)'"
                 )
             }
             guard following.insert(info.qualifiedName).inserted else {
@@ -441,7 +441,7 @@ final class TypeResolver {
                             throw ResolutionError(
                                 file: info.file,
                                 node: Syntax(rawValue),
-                                message: "sdgen can't read this raw value"
+                                message: "sd-cli generate can't read this raw value"
                             )
                         }
                         literals.append(ScriptLiteral.string(segment.content.text))
@@ -456,7 +456,7 @@ final class TypeResolver {
                             throw ResolutionError(
                                 file: info.file,
                                 node: Syntax(rawValue),
-                                message: "sdgen can't read this raw value"
+                                message: "sd-cli generate can't read this raw value"
                             )
                         }
                         next = value
@@ -584,7 +584,7 @@ final class TypeResolver {
         .init(
             file: file,
             node: node,
-            message: "'\(info.swiftName)' has its own \(method), so sdgen can't know its JSON"
+            message: "'\(info.swiftName)' has its own \(method), so sd-cli generate can't know its JSON"
         )
     }
 

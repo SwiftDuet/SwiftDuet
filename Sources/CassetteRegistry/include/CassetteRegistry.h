@@ -1,4 +1,4 @@
-// The cassettes embedded in the executable, which the C files that sdcassette generates register before
+// The cassettes embedded in the executable, which the C files that sd-cli cassette generates register before
 // main runs.
 //
 // The generated files declare the structure and the function themselves, so that the C targets that hold them need

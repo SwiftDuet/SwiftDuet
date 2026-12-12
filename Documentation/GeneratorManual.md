@@ -1,6 +1,6 @@
-# sdgen — User Manual
+# sd-cli generate — User Manual
 
-`sdgen` reads the Swift code of your windows and writes, for each one, a TypeScript file, or JavaScript with JSDoc types, through which the page talks to the window with types: its state, its methods and its questions. This manual explains how to mark the windows, how to run the generator, how to use what it writes, and what to do when it reports an error. The reasons behind the design are in [ArchitectureDesign.md](ArchitectureDesign.md), section 3.6.
+`sd-cli generate` reads the Swift code of your windows and writes, for each one, a TypeScript file, or JavaScript with JSDoc types, through which the page talks to the window with types: its state, its methods and its questions. This manual explains how to mark the windows, how to run the generator, how to use what it writes, and what to do when it reports an error. The reasons behind the design are in [ArchitectureDesign.md](ArchitectureDesign.md), section 3.6.
 
 ## 1. What it does
 
@@ -85,8 +85,8 @@ A class without a path, `@Exposed` alone, still works with the bridge, but the g
 
 | Way | Command | Language | Where the files go | Suits |
 |---|---|---|---|---|
-| Command line | `swift run sdgen Sources` | TypeScript or JavaScript | Where each path says | A frontend with its own build, such as Vite; scripts |
-| Command plugin | `swift package --allow-writing-to-package-directory sdgen` | TypeScript or JavaScript | Where each path says, inside the package | The same, without remembering the inputs |
+| Command line | `swift run sd-cli generate Sources` | TypeScript or JavaScript | Where each path says | A frontend with its own build, such as Vite; scripts |
+| Command plugin | `swift package --allow-writing-to-package-directory sd-cli generate` | TypeScript or JavaScript | Where each path says, inside the package | The same, without remembering the inputs |
 | Build-tool plugin | Added to the target in `Package.swift` | JavaScript only | The root of the target's resource bundle | Plain JavaScript pages bundled with the application, regenerated on every build |
 
 With the command line or the command plugin, the generated files live in the source tree: commit them with the frontend, and run the generator again after changing a window, or keep it running with `--watch` (section 6.4). With the build-tool plugin, they never appear in the source tree.
@@ -96,7 +96,7 @@ With the command line or the command plugin, the generated files live in the sou
 From the package's directory:
 
 ```bash
-swift run sdgen Sources
+swift run sd-cli generate Sources
 ```
 
 ```text
@@ -368,7 +368,7 @@ These are reported as errors:
 ### 6.1 The command line
 
 ```text
-sdgen <inputs>... [-e|--emit ts|js] [-r|--emit-root <directory>] [-o|--output-directory <directory>] [-w|--watch]
+sd-cli generate <inputs>... [-e|--emit ts|js] [-r|--emit-root <directory>] [-o|--output-directory <directory>] [-w|--watch]
 ```
 
 | Option | Meaning |
@@ -382,29 +382,29 @@ sdgen <inputs>... [-e|--emit ts|js] [-r|--emit-root <directory>] [-o|--output-di
 
 On Windows, the paths given to the command can be written with `\` or `/`.
 
-From the package's directory, `swift run sdgen` builds and runs it. Without `--watch`, it exits with status 0 when it has written the files, or there was nothing to write, and 1 when it found errors.
+From the package's directory, `swift run sd-cli generate` builds and runs it. Without `--watch`, it exits with status 0 when it has written the files, or there was nothing to write, and 1 when it found errors.
 
 ### 6.2 The command plugin
 
 The command plugin runs the generator over the targets of your package, so you don't have to give the inputs. In a package that depends on SwiftDuet:
 
 ```bash
-swift package --allow-writing-to-package-directory sdgen
+swift package --allow-writing-to-package-directory sd-cli generate
 ```
 
 ```text
-swift package --allow-writing-to-package-directory sdgen [--target <name>]... [-e ts|js] [-r <directory>] [-w]
+swift package --allow-writing-to-package-directory sd-cli generate [--target <name>]... [-e ts|js] [-r <directory>] [-w]
 ```
 
 - Without `--target`, it reads every target except the tests. `--target` can be repeated.
 - The emit root is the package's directory, so `@Exposed("/Web/Main.ts")` writes `Web/Main.ts` at the root of the package, unless `-r` gives another directory.
-- The other options go to `sdgen` as they are.
+- The other options go to `sd-cli generate` as they are.
 - `--allow-writing-to-package-directory` gives the plugin the permission it needs to write the files. On macOS, SwiftPM's sandbox lets it write only inside the package's directory, so every path must lead there.
 
 The [Clicker sample](SampleApps.md) uses it to regenerate its JavaScript modules, from its directory:
 
 ```bash
-swift package --allow-writing-to-package-directory sdgen -e js
+swift package --allow-writing-to-package-directory sd-cli generate -e js
 ```
 
 ### 6.3 The build-tool plugin
@@ -446,7 +446,7 @@ To generate TypeScript, or to write the files where their paths say, use the com
 With `--watch`, from the command line or the command plugin, the generator writes the files and then keeps running, generating them again whenever a Swift file, a directory or a symbolic link among its inputs is created, changed, removed or renamed:
 
 ```bash
-swift run sdgen Sources -w
+swift run sd-cli generate Sources -w
 ```
 
 ```text
@@ -467,7 +467,7 @@ Watching Sources for changes. Press Ctrl+C to stop.
 It can run next to the frontend's development server, for example in a second terminal while Vite serves the page:
 
 ```bash
-swift run sdgen Sources -w
+swift run sd-cli generate Sources -w
 ```
 
 ```bash
@@ -491,7 +491,7 @@ When there is any error, no file is written, not even those of the windows witho
 | `can't find the type '…' in the files read` | Add the file that declares the type, or, for a type from another module, declare a structure of your own (section 5.3). |
 | `'…' is ambiguous: it's declared in … and …` | Two files declare a type with the same name; rename one, or read fewer files. |
 | `the type '…' can't be used from JavaScript` | Use a `Codable` structure, an enum with a raw value, or a standard type (section 5.1). |
-| `sdgen can't infer the type of …; give it a type annotation` | Add a type annotation to the property (section 5.4). |
+| `sd-cli generate can't infer the type of …; give it a type annotation` | Add a type annotation to the property (section 5.4). |
 | `the enum '…' needs a String or integer raw value` | Give the enum a raw value, or use a structure. |
 | `'…' has its own encode(to:)` or `init(from:)` | The generator can't know the JSON such a type writes; use another type for what the page sees. |
 | `dictionaries used from JavaScript need String or Int keys` | Change the key type, or use an array of structures. |

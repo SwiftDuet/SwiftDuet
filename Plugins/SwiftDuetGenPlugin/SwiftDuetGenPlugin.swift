@@ -1,14 +1,14 @@
 import Foundation
 import PackagePlugin
 
-/// The build-tool plugin of `sdgen`: generates, on every build, the JavaScript of the target's `@Exposed` windows, and
-/// adds it to the target's resources.
+/// The build-tool plugin of `sd-cli generate`: generates, on every build, the JavaScript of the target's `@Exposed`
+/// windows, and adds it to the target's resources.
 ///
 /// A build command can only write inside the plugin's work directory, and SwiftPM puts the files it generates at the
 /// root of the target's resource bundle. So only the file name of each `@Exposed` path counts, the language is always
 /// JavaScript, and the pages that import the generated modules must be at the root of the bundle too, for example with
-/// `.process("Web")`. For TypeScript, or to write the files where their paths say, use the
-/// `sdgen` command plugin instead.
+/// `.process("Web")`. For TypeScript, or to write the files where their paths say, use
+/// `swift package sd-cli generate` instead.
 @main
 struct SwiftDuetGenPlugin: BuildToolPlugin {
     /// The command that generates the JavaScript of `target`'s windows, or none when it has no `@Exposed` path.
@@ -35,8 +35,8 @@ struct SwiftDuetGenPlugin: BuildToolPlugin {
         return try [
             .buildCommand(
                 displayName: "Generating the JavaScript of the windows of \(target.name)",
-                executable: context.tool(named: "sdgen").url,
-                arguments: ["--emit", "js", "--output-directory", output.path]
+                executable: context.tool(named: "sd-cli").url,
+                arguments: ["generate", "--emit", "js", "--output-directory", output.path]
                     + names.flatMap { ["--expected-file", $0] }
                     + sources.map(\.path),
                 inputFiles: sources,

@@ -7,8 +7,8 @@ import PathWorks
 // MARK: - SHA256
 
 /// The SHA-256 digest of bytes given in parts, computed by Windows's CryptoAPI (`CryptCreateHash` with
-/// `CALG_SHA_256`), which only Windows has; sdbundler needs it only there, and Swift's own would be slow in the debug
-/// build that `swift run` makes.
+/// `CALG_SHA_256`), which only Windows has; sd-cli bundle needs it only there, and Swift's own would be slow in the
+/// debug build that `swift run` makes.
 ///
 /// ```swift
 /// var hash = try SHA256()
@@ -43,7 +43,7 @@ struct SHA256: ~Copyable {
             self.provider = provider
             self.hash = hash
         #else
-            throw BundlerError("sdbundler computes SHA-256 digests only on Windows")
+            throw BundlerError("sd-cli bundle computes SHA-256 digests only on Windows")
         #endif
     }
 

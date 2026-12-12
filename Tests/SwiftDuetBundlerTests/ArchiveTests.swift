@@ -75,7 +75,7 @@ struct ArchiveTests {
         )
         #expect(archive?.rootDirectory == nil)
         #expect(warnings ==
-            ["Main.MacOSAppBundle.ZipArchive.RootDirectory isn't a key sdbundler knows, and is ignored"])
+            ["Main.MacOSAppBundle.ZipArchive.RootDirectory isn't a key that sd-cli bundle knows, and is ignored"])
     }
 
     @Test func `A Windows zip is Optimal by default, at the root, and needs PowerShell 7`() throws {

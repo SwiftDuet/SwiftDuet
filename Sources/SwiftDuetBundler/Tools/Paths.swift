@@ -3,7 +3,7 @@ import PathWorks
 
 // MARK: - Paths
 
-/// The paths of sdbundler: absolute texts, with `/` between their components.
+/// The paths of sd-cli bundle: absolute texts, with `/` between their components.
 ///
 /// Their text is handled by PathWorks, which resolves `.` and `..` without looking at the disk. Foundation is used only
 /// to ask the system for the current directory and, through ``FileSystem`` and ``Subprocess``, to touch the disk and

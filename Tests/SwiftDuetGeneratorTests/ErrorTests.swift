@@ -15,7 +15,7 @@ struct ErrorTests {
 
     @Test(arguments: [
         ("@Tell var a: Missing? = nil", "", "can't find the type 'Missing' in the files read"),
-        ("@Tell var a = make()", "", "sdgen can't infer the type of the @Tell property 'a'"),
+        ("@Tell var a = make()", "", "sd-cli generate can't infer the type of the @Tell property 'a'"),
         (
             "@Tell var a = Mode.on",
             "enum Mode: String, Codable { case on }",

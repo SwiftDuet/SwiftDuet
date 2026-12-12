@@ -144,11 +144,11 @@ public struct NoGitRepository: GitRepository {
 
     /// Throws: there's no tag to give.
     public func latestTag() throws(BundlerError) -> String {
-        throw BundlerError("#GitTag needs the package's git repository, which sdbundler wasn't given")
+        throw BundlerError("#GitTag needs the package's git repository, which sd-cli bundle wasn't given")
     }
 
     /// Throws: there's no commit to give.
     public func shortCommitHash() throws(BundlerError) -> String {
-        throw BundlerError("#GitCommit needs the package's git repository, which sdbundler wasn't given")
+        throw BundlerError("#GitCommit needs the package's git repository, which sd-cli bundle wasn't given")
     }
 }

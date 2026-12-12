@@ -22,9 +22,9 @@ import Foundation
 ///
 /// ### Generating the frontend's code
 ///
-/// Given a path, `sdgen` writes a TypeScript or JavaScript file there with the window's state, methods and questions,
-/// typed. The path is relative to the Swift file that declares the class, or, when it starts with `/`, to the
-/// generator's emit root. The macro itself only checks the path; it doesn't change what the class does.
+/// Given a path, `sd-cli generate` writes a TypeScript or JavaScript file there with the window's state, methods and
+/// questions, typed. The path is relative to the Swift file that declares the class, or, when it starts with `/`, to
+/// the generator's emit root. The macro itself only checks the path; it doesn't change what the class does.
 ///
 /// ```swift
 /// @Exposed("../Web/Clicker.ts") final class Clicker: Window { … }
@@ -37,8 +37,8 @@ import Foundation
 /// await Clicker.click("up")
 /// ```
 ///
-/// - Parameter path: The path of the file that `sdgen` writes, or `nil` to generate none. The generator replaces its
-/// extension with that of the language it emits.
+/// - Parameter path: The path of the file that `sd-cli generate` writes, or `nil` to generate none. The generator
+/// replaces its extension with that of the language it emits.
 @attached(member, names: named(__swiftDuetRegister), named(__SwiftDuetArguments))
 public macro Exposed(_ path: String? = nil) = #externalMacro(module: "SwiftDuetMacros", type: "ExposedMacro")
 
@@ -89,8 +89,8 @@ public macro Tell(_ name: String? = nil, emit: TellEmission = .onChange) = #exte
 /// The method must be synchronous. For asynchronous work, change the state and start a `Task`. Generic and static
 /// methods, and parameters that are `inout`, variadic, or have default values, aren't supported.
 ///
-/// The code that `sdgen` generates for the page calls the method with one JavaScript parameter per Swift parameter, or,
-/// with `arguments: .object`, with a single object:
+/// The code that `sd-cli generate` writes for the page calls the method with one JavaScript parameter per Swift
+/// parameter, or, with `arguments: .object`, with a single object:
 ///
 /// ```swift
 /// @Invocable func move(x: Int, y: Int) { … }                         // Window.move(10, 20)
@@ -148,7 +148,7 @@ public macro Invocable(
 /// - Parameters:
 ///   - name: The question's name in JavaScript. It must be a valid JavaScript identifier, and unique among the class's
 /// `@Ask` methods. The default is the method's name.
-///   - arguments: How the code that `sdgen` generates passes the arguments to the page's handler. The default is
+///   - arguments: How the code that `sd-cli generate` writes passes the arguments to the page's handler. The default is
 /// ``JavaScriptArguments/positional``. It doesn't change the messages, which always carry an object.
 ///   - timeout: The longest time to wait for the answer, in seconds, or `nil` to wait without limit, for example for a
 /// dialog that waits for the user. The default is 10 seconds. On macOS 13 and later, it can also be a `Duration`.
@@ -172,7 +172,7 @@ public macro Ask(
 /// - Parameters:
 ///   - name: The question's name in JavaScript. It must be a valid JavaScript identifier, and unique among the class's
 /// `@Ask` methods. The default is the method's name.
-///   - arguments: How the code that `sdgen` generates passes the arguments to the page's handler. The default is
+///   - arguments: How the code that `sd-cli generate` writes passes the arguments to the page's handler. The default is
 /// ``JavaScriptArguments/positional``.
 ///   - timeout: The longest time to wait for the answer.
 @available(macOS 13, *)
@@ -183,7 +183,7 @@ public macro Ask(
     timeout: Duration
 ) = #externalMacro(module: "SwiftDuetMacros", type: "AskMacro")
 
-/// How the code that `sdgen` generates passes the arguments of an ``Invocable(_:arguments:)`` method, or of an
+/// How the code that `sd-cli generate` writes passes the arguments of an ``Invocable(_:arguments:)`` method, or of an
 /// ``Ask(_:arguments:timeout:)`` question.
 ///
 /// The messages between Swift and the page always carry the arguments as an object. This option only changes the shape

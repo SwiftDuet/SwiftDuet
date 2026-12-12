@@ -18,9 +18,9 @@ import PathWorks
 /// ```
 ///
 /// `Bundle.module` finds the resource bundles beside the executable, which is where `Bundle.main` is on Linux. The
-/// executable finds the libraries there through the run-path `$ORIGIN`, which sdbundler links it with, because SwiftPM
-/// doesn't always. `install.sh` installs the folder for the user who runs it, with the `.desktop` file and the icons
-/// where the desktop's menu finds them.
+/// executable finds the libraries there through the run-path `$ORIGIN`, which sd-cli bundle links it with, because
+/// SwiftPM doesn't always. `install.sh` installs the folder for the user who runs it, with the `.desktop` file and the
+/// icons where the desktop's menu finds them.
 ///
 /// With `Packaging: wrappe`, the executable, the libraries and the resource bundles are packed into one executable,
 /// which unpacks them into `~/.local/share/<AppID>` the first time it runs; the `.desktop` file, the icons,
@@ -141,7 +141,7 @@ struct LinuxElfFolder: DistributableFormat {
 
     // MARK: The .desktop file
 
-    /// The `.desktop` file of the folder: the keys sdbundler writes, and the profile's `DesktopEntry` over them.
+    /// The `.desktop` file of the folder: the keys sd-cli bundle writes, and the profile's `DesktopEntry` over them.
     ///
     /// `Exec` names the executable alone, which `install.sh` makes absolute; `StartupWMClass` is the executable's
     /// name, which is the windows' `app_id` on Wayland and their class on X11 while GTK's application has no ID, so
@@ -221,7 +221,7 @@ struct LinuxElfFolder: DistributableFormat {
         # Installs \#(profile.displayName) for the user who runs this script, without administrator's rights:
         # the folder in ~/.local/opt/\#(profile.appID), and its .desktop file and icons where the desktop's menu
         # finds them.
-        # sdbundler wrote this script.
+        # sd-cli bundle wrote this script.
         
         set -eu
         

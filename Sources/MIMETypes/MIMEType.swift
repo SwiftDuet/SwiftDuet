@@ -2,8 +2,8 @@
     import UniformTypeIdentifiers
 #endif
 
-/// The MIME types of the files that SwiftDuet's `LocalPage` serves and that `sdcassette` records, so that both give a
-/// file the same type.
+/// The MIME types of the files that SwiftDuet's `LocalPage` serves and that `sd-cli cassette` records, so that both
+/// give a file the same type.
 package enum MIMEType {
     package static let html = "text/html"
 

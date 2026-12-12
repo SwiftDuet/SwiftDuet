@@ -18,7 +18,7 @@ indirect enum SchemaType: Sendable {
     case choiceList([String])
     /// A dictionary with the given keys.
     case dictionary([SchemaField])
-    /// A dictionary of anything, which sdbundler passes on without checking its keys, such as `InfoPlist`.
+    /// A dictionary of anything, which sd-cli bundle passes on without checking its keys, such as `InfoPlist`.
     case freeform
 }
 
@@ -148,7 +148,7 @@ enum Schema {
         for entry in mapping.entries {
             let entryPath = "\(path).\(entry.key)"
             guard let field = fields.first(where: { $0.name == entry.key }) else {
-                var warning = "\(entryPath) isn't a key sdbundler knows, and is ignored"
+                var warning = "\(entryPath) isn't a key that sd-cli bundle knows, and is ignored"
                 if let suggestion = closest(to: entry.key, among: fields.map(\.name)) {
                     warning += "; did you mean \(suggestion)?"
                 }

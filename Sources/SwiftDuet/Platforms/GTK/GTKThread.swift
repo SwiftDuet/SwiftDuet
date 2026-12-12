@@ -75,7 +75,7 @@ enum GTKThread {
         g_main_loop_run(loop)
     }
 
-    /// The executable's file name, without its directory, which is what `sdbundler` writes as `StartupWMClass`.
+    /// The executable's file name, without its directory, which is what `sd-cli bundle` writes as `StartupWMClass`.
     static var executableName: String? {
         let name = Bundle.main.executableURL?.lastPathComponent
             ?? CommandLine.arguments.first.map { URL(fileURLWithPath: $0).lastPathComponent }

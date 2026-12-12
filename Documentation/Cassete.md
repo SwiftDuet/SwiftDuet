@@ -14,7 +14,7 @@ flowchart LR
     cassette["Cassette.embedded(#quot;Main#quot;)"]
     window["CassettePage → Window"]
 
-    page -- "sdcassette pack" --> files
+    page -- "sd-cli cassette pack" --> files
     files -- "clang, #embed" --> binary
     binary -- "registered before main" --> cassette
     cassette --> window
@@ -42,8 +42,8 @@ The cassettes and their C files live in a C target of the application's package,
 Sources/WebCassette/
     Main/                  the files of a page, excluded from the target
     Settings/              another page, another cassette
-    Main.cassette          written by sdcassette
-    Main.cassette.c        written by sdcassette
+    Main.cassette          written by sd-cli cassette
+    Main.cassette.c        written by sd-cli cassette
     Settings.cassette
     Settings.cassette.c
     include/               SwiftPM needs it in a C target; created if missing
@@ -69,13 +69,13 @@ Excluding the directories of the pages keeps SwiftPM from compiling any `.c` or 
 The command plugin packs every directory of the package's cassette targets, which are the C targets that depend on the `Cassette` product:
 
 ```bash
-swift package --allow-writing-to-package-directory sdcassette
+swift package --allow-writing-to-package-directory sd-cli cassette
 ```
 
 SwiftPM leaves out a C target that has no C file yet, so the first time, before any cassette exists, name the target:
 
 ```bash
-swift package --allow-writing-to-package-directory sdcassette --target WebCassette
+swift package --allow-writing-to-package-directory sd-cli cassette --target WebCassette
 ```
 
 Pack again whenever a page changes, or let the frontend's own build do it, for example at the end of `npm run build`. A cassette whose files haven't changed is left as it is, so packing is cheap to run every time. SwiftPM 6.4 doesn't compile C files that a build-tool plugin generates, so packing can't happen on every build yet.
@@ -149,8 +149,8 @@ A cassette can hold several pages, each in a directory of its own, or each page 
 | `LZ4`, of the package `lz4` | library `LZ4` | — | LZ4's library, 1.11.1, unchanged, from SwiftDuet's fork: the block format and the high-compression compressor |
 | `CassetteRegistry` | — | — | in C, the list of the cassettes embedded in the executable |
 | `MIMETypes` | — | — | the MIME types of file name extensions, shared with `SwiftDuet`'s `LocalPage` |
-| `sdcassette` | executable | `CassetteFormat`, ArgumentParser | `pack`, `list` and `unpack` |
-| `CassetteCommand` | plugin | `sdcassette` | packs the directories of the package's cassette targets |
+| `sd-cli` | executable | `CassetteFormat`, `SwiftDuetGenerator`, `SwiftDuetBundler`, ArgumentParser | its `cassette` subcommand: `pack`, `list` and `unpack` |
+| `SwiftDuetCommand` | plugin | `sd-cli` | with `sd-cli cassette`, packs the directories of the package's cassette targets |
 
 The tool doesn't depend on `SwiftDuet`, so it builds without AppKit or WebView2.
 
@@ -186,7 +186,7 @@ public struct CassettePage: Page {
 
 ## 5. How embedding works
 
-`sdcassette pack --c-source` writes, beside `Main.cassette`, a C file named `Main.cassette.c` (not `Main.c`, which SwiftPM would take for an executable's entry point):
+`sd-cli cassette pack --c-source` writes, beside `Main.cassette`, a C file named `Main.cassette.c` (not `Main.c`, which SwiftPM would take for an executable's entry point):
 
 ```c
 #include <stddef.h>
@@ -402,12 +402,12 @@ A cassette of a directory with `app.js` (`go()`) and `index.html` (`<p>Hi</p>`),
 
 A change that a reader of version 1 would misread raises the version, or comes as a critical record. A field that a reader may ignore comes as a record that isn't critical, without a new version. A new method doesn't raise the version either: a reader that doesn't know it refuses its entries as unsupported.
 
-## 8. `sdcassette`
+## 8. `sd-cli cassette`
 
 ```bash
-sdcassette pack <directory> [-o <x.cassette>] [--c-source] [--name <name>] [--mime <ext>=<type>]... [-f]
-sdcassette list <x.cassette> [-l]
-sdcassette unpack <x.cassette> [-o <directory>] [-f]
+sd-cli cassette pack <directory> [-o <x.cassette>] [--c-source] [--name <name>] [--mime <ext>=<type>]... [-f]
+sd-cli cassette list <x.cassette> [-l]
+sd-cli cassette unpack <x.cassette> [-o <directory>] [-f]
 ```
 
 **`pack`** packs every file of the directory and its subdirectories, following symbolic links, except those whose names start with a dot, such as `.DS_Store`. The cassette is the directory's name with `.cassette`, beside it, unless `-o` gives another. Two names that differ only in their Unicode normalisation, a name that can't be a path (such as one with a backslash), and a symbolic link that makes a cycle stop it.
@@ -435,7 +435,7 @@ If the cassette there already holds the files, by the checks of section 7.7, it'
 
 Errors are printed to the standard error, naming the file, and the tool exits with status 1.
 
-**The command plugin**, `swift package --allow-writing-to-package-directory sdcassette [--target <name>]...`, runs `pack --c-source` for every directory of the chosen targets (section 3.2), and passes its other options, such as `--mime` and `--force`, on to `pack`.
+**The command plugin**, `swift package --allow-writing-to-package-directory sd-cli cassette [pack] [--target <name>]...`, runs `pack --c-source` for every directory of the chosen targets (section 3.2), and passes its other options, such as `--mime` and `--force`, on to `pack`.
 
 ## 9. Limits
 

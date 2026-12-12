@@ -2,8 +2,8 @@
 
 /// The CRC-32 of a sequence of bytes, as zlib, PNG and ZIP compute it: the reflected polynomial `0xEDB88320`.
 ///
-/// A cassette records the CRC-32 of each of its files, so that `sdcassette pack` can tell that a cassette already holds
-/// the files of a directory, and leave it as it is.
+/// A cassette records the CRC-32 of each of its files, so that `sd-cli cassette pack` can tell that a cassette already
+/// holds the files of a directory, and leave it as it is.
 ///
 /// ```swift
 /// var crc = CRC32()

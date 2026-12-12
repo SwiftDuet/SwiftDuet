@@ -2,8 +2,8 @@ import Foundation
 
 // MARK: - PackageGraph
 
-/// What sdbundler needs to know of the package and its dependencies, from `swift package describe`, `dump-package` and
-/// `show-dependencies`.
+/// What sd-cli bundle needs to know of the package and its dependencies, from `swift package describe`, `dump-package`
+/// and `show-dependencies`.
 public struct PackageGraph: Sendable {
     /// The root package's name, which prefixes its resource bundles.
     public let name: String

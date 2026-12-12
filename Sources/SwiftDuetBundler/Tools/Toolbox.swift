@@ -3,7 +3,7 @@ import PathWorks
 
 // MARK: - Tool
 
-/// A program that sdbundler needs, which it finds on the system and never carries.
+/// A program that sd-cli bundle needs, which it finds on the system and never carries.
 public enum Tool: String, CaseIterable, Sendable {
     /// The Swift toolchain's driver, which builds the product and describes the package.
     case swift
@@ -155,7 +155,7 @@ public struct Toolbox: Sendable {
     ///
     /// - Parameters:
     ///   - name: The variable's name.
-    ///   - environment: The environment; by default, sdbundler's.
+    ///   - environment: The environment; by default, sd-cli bundle's.
     /// - Returns: The value.
     static func environmentVariable(
         _ name: String,

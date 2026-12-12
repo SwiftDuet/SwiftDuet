@@ -1,25 +1,22 @@
 import ArgumentParser
 import CassetteFormat
 import Foundation
-import SwiftDuetVersion
 
-// MARK: - SwiftDuetCassette
+// MARK: - CassetteCommand
 
-/// `sdcassette`: packs directories into cassettes, lists them and unpacks them.
-@main
-struct SwiftDuetCassette: ParsableCommand {
+/// `sd-cli cassette`: packs directories into cassettes, lists them and unpacks them.
+struct CassetteCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
-        commandName: "sdcassette",
+        commandName: "cassette",
         abstract: "Packs the files of a page into a cassette, which an application can embed in its executable.",
-        version: swiftDuetVersion,
         subcommands: [Pack.self, List.self, Unpack.self]
     )
 }
 
 // MARK: - Pack
 
-extension SwiftDuetCassette {
-    /// `sdcassette pack`: packs a directory into a cassette, and writes the C file that embeds it.
+extension CassetteCommand {
+    /// `sd-cli cassette pack`: packs a directory into a cassette, and writes the C file that embeds it.
     struct Pack: ParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Packs a directory into a cassette.",
@@ -137,8 +134,8 @@ extension SwiftDuetCassette {
 
 // MARK: - List
 
-extension SwiftDuetCassette {
-    /// `sdcassette list`: lists the files of a cassette.
+extension CassetteCommand {
+    /// `sd-cli cassette list`: lists the files of a cassette.
     struct List: ParsableCommand {
         static let configuration = CommandConfiguration(abstract: "Lists the files of a cassette.")
 
@@ -183,8 +180,8 @@ extension SwiftDuetCassette {
 
 // MARK: - Unpack
 
-extension SwiftDuetCassette {
-    /// `sdcassette unpack`: writes the files of a cassette to a directory.
+extension CassetteCommand {
+    /// `sd-cli cassette unpack`: writes the files of a cassette to a directory.
     struct Unpack: ParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Writes the files of a cassette to a directory.",
@@ -226,7 +223,7 @@ private func reportingFailure(_ body: () throws -> Void) throws {
         try body()
     }
     catch let error as CassetteFormatError {
-        FileHandle.standardError.write(Data("sdcassette: \(error.message)\n".utf8))
+        FileHandle.standardError.write(Data("sd-cli cassette: \(error.message)\n".utf8))
         throw ExitCode.failure
     }
 }

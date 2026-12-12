@@ -3,7 +3,7 @@ import PathWorks
 
 // MARK: - BundlerMessage
 
-/// What sdbundler tells as it works.
+/// What sd-cli bundle tells as it works.
 public enum BundlerMessage: Equatable, Sendable {
     /// A step done.
     case progress(String)
@@ -27,8 +27,8 @@ struct AssemblyContext {
     let toolbox: Toolbox
     /// A directory for intermediate files, removed afterwards.
     let temporaryDirectory: String
-    /// The options that every `swift package` command needs where sdbundler runs: `--disable-sandbox` in the command
-    /// plugin's sandbox, or none.
+    /// The options that every `swift package` command needs where sd-cli bundle runs: `--disable-sandbox` in the
+    /// command plugin's sandbox, or none.
     let sandboxArguments: [String]
     /// Where messages go.
     let report: (BundlerMessage) -> Void
@@ -85,8 +85,8 @@ public struct Bundler {
         /// Whether to remove `.bundlerBuild` once the distributable is made. A build that fails leaves it, so that the
         /// next try doesn't start again.
         public var cleansUp = false
-        /// Whether sdbundler runs inside the command plugin, whose sandbox can't hold SwiftPM's own: SwiftPM's commands
-        /// then run without it.
+        /// Whether sd-cli bundle runs inside the command plugin, whose sandbox can't hold SwiftPM's own: SwiftPM's
+        /// commands then run without it.
         public var runsInPlugin = false
 
         /// Creates the options.
@@ -127,12 +127,12 @@ public struct Bundler {
         options.manifest.removingLastPathComponent
     }
 
-    /// sdbundler's scratch directory, `.bundlerBuild`.
+    /// sd-cli bundle's scratch directory, `.bundlerBuild`.
     private var scratchDirectory: String {
         packageDirectory.appendingPathComponent(".bundlerBuild")
     }
 
-    /// The options of every SwiftPM command: sdbundler's scratch directory, and no sandbox inside the plugin's.
+    /// The options of every SwiftPM command: sd-cli bundle's scratch directory, and no sandbox inside the plugin's.
     private var swiftPMArguments: [String] {
         ["--scratch-path", scratchDirectory] + sandboxArguments
     }
