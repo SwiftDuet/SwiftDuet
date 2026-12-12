@@ -13,30 +13,6 @@ extension StandardMenuItem {
         }
     }
 
-    /// The item's title on Linux, with its mnemonic.
-    var platformTitle: String {
-        switch self {
-        case .about: "&About \(PlatformApplication.name)"
-        case .services: "&Services"
-        case .hide: "&Hide \(PlatformApplication.name)"
-        case .hideOthers: "Hide &Others"
-        case .showAll: "Show &All"
-        case .quit: "&Quit"
-        case .undo: "&Undo"
-        case .redo: "&Redo"
-        case .cut: "Cu&t"
-        case .copy: "&Copy"
-        case .paste: "&Paste"
-        case .delete: "&Delete"
-        case .selectAll: "Select &All"
-        case .close: "&Close"
-        case .minimize: "Mi&nimize"
-        case .zoom: "&Maximize"
-        case .toggleFullScreen: "&Full Screen"
-        case .bringAllToFront: "&Bring All to Front"
-        }
-    }
-
     /// The item's shortcut on Linux, or `nil` for none, as GNOME's applications have them.
     var platformShortcut: KeyboardShortcut? {
         switch self {
@@ -72,11 +48,6 @@ extension StandardMenuItem {
 // MARK: - MenuItem + GTK
 
 extension MenuItem {
-    /// The title of the Settings item on Linux, with its mnemonic: Preferences, as GNOME's applications have it.
-    static var platformSettingsTitle: String {
-        "Pr&eferences"
-    }
-
     /// The shortcut of the Settings item on Linux, Ctrl+, as in GNOME's applications.
     static var platformSettingsShortcut: KeyboardShortcut? {
         ","
@@ -97,6 +68,7 @@ extension Menu.Role {
 
 // MARK: - MenuBar + GTK
 
+@MainActor
 extension MenuBar {
     /// The application's menu bar when its delegate gives none: none, because GNOME's windows have no menu bar, and the
     /// webview gives the page its editing keys by itself.

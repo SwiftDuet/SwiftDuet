@@ -163,17 +163,17 @@ struct ModalDialogTests {
         #expect(log.entries == ["before", "Delete []"])
     }
 
-    @Test func anEmptyTitleIsTheDesktopsDefaultDialogTitle() async throws {
+    @Test func anEmptyTitleIsTheDialogTitleOfTheStandardTexts() async throws {
         let window = attachedWindow()
         defer { window.close() }
         let dialogs = FakeModalDialogs(replacingThoseOf: window.dialogs)
-        let original = Desktop.shared.defaultDialogTitle
-        defer { Desktop.shared.defaultDialogTitle = original }
-        #expect(original == "Dialog")
+        let original = Desktop.shared.standardTexts
+        defer { Desktop.shared.standardTexts = original }
+        #expect(original.dialogTitle == "Dialog")
 
         for (index, (title, shown)) in [("", "Dialog"), ("Saved", "Saved"), ("", "Clicker")].enumerated() {
             if shown == "Clicker" {
-                Desktop.shared.defaultDialogTitle = "Clicker"
+                Desktop.shared.standardTexts.dialogTitle = "Clicker"
             }
             async let presented: Void = present(.acknowledgement(title: title, message: "Message"), over: window)
             let dialog = try await dialogs.dialog(index)

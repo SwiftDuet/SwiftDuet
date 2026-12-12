@@ -116,7 +116,7 @@ const presets = {
   },
   noTitle: {
     title: "",
-    message: "The title is Desktop.shared.defaultDialogTitle.",
+    message: "The title is Desktop.shared.standardTexts.dialogTitle.",
     buttons: ["Cancel", "OK"],
     cancel: 0,
   },
@@ -156,9 +156,15 @@ element("acknowledgement").onclick = () =>
 element("binaryOption").onclick = () =>
   DialogsWindow.presentBinaryOption(element("title").value, element("message").value)
 
-element("setDefaultTitle").onclick = () => DialogsWindow.setDefaultDialogTitle(element("defaultTitle").value)
-DialogsWindow.listen("defaultDialogTitle", (title) => {
-  element("defaultTitle").value = title
+element("standardTextsInPortuguese").onchange = () =>
+  DialogsWindow.setStandardTextsInPortuguese(element("standardTextsInPortuguese").checked)
+DialogsWindow.listen("standardTextsArePortuguese", (isPortuguese) => {
+  element("standardTextsInPortuguese").checked = isPortuguese
+})
+
+element("setDialogTitle").onclick = () => DialogsWindow.setDialogTitle(element("dialogTitle").value)
+DialogsWindow.listen("dialogTitle", (title) => {
+  element("dialogTitle").value = title
 })
 
 for (const name of ["openFile", "openFiles", "openDirectory", "saveFile", "printPage", "clearEvents"]) {

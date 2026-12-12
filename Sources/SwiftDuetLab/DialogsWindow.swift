@@ -18,8 +18,10 @@ struct LabField: Codable {
 final class DialogsWindow: Window {
     /// What happened, the latest last.
     @Tell var events: [String] = []
-    /// The title of the modal dialogs whose own title is empty.
-    @Tell var defaultDialogTitle = ""
+    /// The title of the modal dialogs whose own title is empty, ``StandardTexts/dialogTitle``.
+    @Tell var dialogTitle = ""
+    /// Whether ``Desktop/standardTexts`` has the lab's texts in Portuguese, rather than the platform's in English.
+    @Tell var standardTextsArePortuguese = false
 
     /// The page with the controls and the events.
     override var page: any Page {
@@ -29,7 +31,7 @@ final class DialogsWindow: Window {
     /// Creates the window.
     init() {
         super.init(title: "SwiftDuet Lab", size: Size(width: 760, height: 720))
-        defaultDialogTitle = Desktop.shared.defaultDialogTitle
+        dialogTitle = Desktop.shared.standardTexts.dialogTitle
     }
 
     /// Adds an event, with the time, keeping the last 200.
@@ -51,7 +53,7 @@ final class DialogsWindow: Window {
     /// Presents a modal dialog made in the page.
     ///
     /// - Parameters:
-    ///   - title: The title; empty for ``Desktop/defaultDialogTitle``.
+    ///   - title: The title; empty for ``StandardTexts/dialogTitle``.
     ///   - message: The message.
     ///   - fields: The text fields, in order.
     ///   - buttons: The buttons' titles, in order: the last is the primary one.
@@ -117,11 +119,60 @@ final class DialogsWindow: Window {
         present(dialog, named: title, after: 0, dismissAfter: nil)
     }
 
-    /// Sets ``Desktop/defaultDialogTitle``.
-    @Invocable func setDefaultDialogTitle(_ title: String) {
-        Desktop.shared.defaultDialogTitle = title
-        defaultDialogTitle = title
-        log("The default dialog title is “\(title)”")
+    // MARK: Standard texts
+
+    /// Gives ``Desktop/standardTexts`` the lab's texts in Portuguese, or the platform's in English, keeping the dialog
+    /// title, and reads the application's menu bar again.
+    @Invocable func setStandardTextsInPortuguese(_ isPortuguese: Bool) {
+        var texts = isPortuguese ? Self.portugueseTexts : StandardTexts()
+        texts.dialogTitle = Desktop.shared.standardTexts.dialogTitle
+        Desktop.shared.standardTexts = texts
+        Desktop.shared.updateMenuBar()
+        standardTextsArePortuguese = isPortuguese
+        log(isPortuguese ? "The standard texts are in Portuguese" : "The standard texts are the platform's, in English")
+    }
+
+    /// Sets ``StandardTexts/dialogTitle``.
+    @Invocable func setDialogTitle(_ title: String) {
+        Desktop.shared.standardTexts.dialogTitle = title
+        dialogTitle = title
+        log("The dialog title is “\(title)”")
+    }
+
+    /// The standard texts in European Portuguese, with macOS's Quit, which has the application's name.
+    private static var portugueseTexts: StandardTexts {
+        let name = ProcessInfo.processInfo.processName
+        var texts = StandardTexts()
+        texts.about = "&Acerca do \(name)"
+        texts.settings = "Defi&nições…"
+        texts.hide = "&Ocultar \(name)"
+        #if os(macOS)
+            texts.quit = "&Sair do \(name)"
+        #else
+            texts.quit = "&Sair"
+        #endif
+        texts.services = "Serviços"
+        texts.hideOthers = "Ocultar outras"
+        texts.showAll = "Mostrar todas"
+        texts.undo = "&Desfazer"
+        texts.redo = "&Refazer"
+        texts.cut = "Cor&tar"
+        texts.copy = "&Copiar"
+        texts.paste = "C&olar"
+        texts.delete = "&Apagar"
+        texts.selectAll = "&Selecionar tudo"
+        texts.close = "&Fechar"
+        texts.minimize = "Minimizar"
+        texts.zoom = "Zoom"
+        texts.toggleFullScreen = "Entrar em ecrã completo"
+        texts.bringAllToFront = "Passar tudo para a frente"
+        texts.fileMenu = "&Ficheiro"
+        texts.editMenu = "&Editar"
+        texts.windowMenu = "&Janela"
+        texts.helpMenu = "Aj&uda"
+        texts.okButton = "OK"
+        texts.cancelButton = "Cancelar"
+        return texts
     }
 
     /// Presents `dialog` after `delay` seconds, and cancels the task after `dismissAfter` seconds, if given, logging

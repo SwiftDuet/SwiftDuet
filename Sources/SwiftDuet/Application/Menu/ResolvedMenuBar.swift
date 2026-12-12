@@ -36,11 +36,6 @@ struct ResolvedMenuItem: Sendable, Equatable {
     /// Whether the item has a check mark.
     let isChecked: Bool
 
-    /// The title without the marks of the mnemonic, as macOS shows it.
-    var plainTitle: String {
-        MenuTitle.removingMnemonics(from: title)
-    }
-
     /// The items of a submenu; none for the other items.
     var items: [ResolvedMenuItem] {
         switch kind {
@@ -352,7 +347,7 @@ private struct Resolver {
 
     /// The titles of a path, for messages, such as "File › Save".
     private static func describe(_ path: [String]) -> String {
-        path.map { MenuTitle.removingMnemonics(from: $0.split(separator: "\u{1E}").first.map(String.init) ?? $0) }
+        path.map { ($0.split(separator: "\u{1E}").first.map(String.init) ?? $0).wmm }
             .joined(separator: " › ")
     }
 }
@@ -423,22 +418,24 @@ final class MenuItemIdentities {
     }
 }
 
-// MARK: - MenuTitle
+// MARK: - String + wmm
 
-/// The marks of the mnemonics in titles: `&` before the letter, and `&&` for an `&`.
-enum MenuTitle {
-    /// The title without the marks, as macOS shows it: `"Save &As…"` is "Save As…", and `"&&"` is "&".
-    static func removingMnemonics(from title: String) -> String {
-        var result = ""
-        var isEscaped = false
-        for character in title {
-            if character == "&", !isEscaped {
-                isEscaped = true
-                continue
-            }
-            isEscaped = false
-            result.append(character)
+extension String {
+    /// The title without its menu mnemonic, as macOS shows it: without its first `&`, which marks the mnemonic on
+    /// Windows and Linux.
+    ///
+    /// ```swift
+    /// "&Copy".wmm           // "Copy"
+    /// "Select &All".wmm     // "Select All"
+    /// ```
+    ///
+    /// Only the first `&` is left out, so on macOS a title can't have an `&` of its own before its mnemonic.
+    var wmm: String {
+        guard let mark = firstIndex(of: "&") else {
+            return self
         }
-        return result
+        var title = self
+        title.remove(at: mark)
+        return title
     }
 }

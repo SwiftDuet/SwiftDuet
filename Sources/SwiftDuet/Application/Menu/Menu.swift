@@ -20,11 +20,12 @@
 /// ```
 ///
 /// The presets are the menus that the system knows: ``application`` and ``window``, which only macOS has, ``edit`` and
-/// ``help(_:_:)``. A menu left without items, for example because its items are only for another platform, is left
-/// out.
+/// ``help(_:_:)``. Their titles, but the application menu's, which is the application's name, and those of the
+/// standard items, come from ``Desktop/standardTexts``. A menu left without items, for example because its items are
+/// only for another platform, is left out.
 ///
-/// In a title, `&` marks the mnemonic, the letter that Windows underlines, and `&&` is an `&`. macOS leaves the `&`
-/// out.
+/// In a title, `&` marks the mnemonic, the letter that Windows underlines, and `&&` is an `&` there. macOS leaves out
+/// the first `&` of a title.
 ///
 /// A menu that is disabled, with ``enabled(_:)``, can't be opened, and its items, with their shortcuts, are disabled
 /// too.
@@ -127,6 +128,7 @@ public struct Menu: Sendable {
     /// On macOS, the first menu of a menu bar is always the application's, and the system shows it with the
     /// application's name. Put this menu first, or one made with ``application(_:)``. Other platforms leave it out,
     /// with its items: on Windows, Exit belongs at the end of the File menu.
+    @MainActor
     public static var application: Menu {
         application {
             MenuItem.about
@@ -174,8 +176,11 @@ public struct Menu: Sendable {
     /// Its items edit the page's text, as in a browser. On macOS, a menu bar without them leaves the page without the
     /// shortcuts to copy and paste. An application that undoes on its own, rather than in the page's text, writes its
     /// own Undo and Redo instead.
+    ///
+    /// Its title is ``StandardTexts/editMenu``, and its items' are those of ``Desktop/standardTexts``.
+    @MainActor
     public static var edit: Menu {
-        Menu("&Edit") {
+        Menu(StandardTexts.inUse.editMenu) {
             MenuItem.undo
             MenuItem.redo
             MenuItem.separator
@@ -191,6 +196,7 @@ public struct Menu: Sendable {
     /// application's windows, which macOS lists by itself.
     ///
     /// Other platforms leave it out, with its items.
+    @MainActor
     public static var window: Menu {
         window {
             MenuItem.minimize
@@ -205,9 +211,10 @@ public struct Menu: Sendable {
     /// macOS lists the application's windows after the items. Other platforms leave it out, with its items.
     ///
     /// - Parameter items: The items, in order.
-    /// - Returns: The Window menu.
+    /// - Returns: The Window menu, titled with ``StandardTexts/windowMenu``.
+    @MainActor
     public static func window(@MenuBuilder _ items: () -> [MenuItem]) -> Menu {
-        Menu("&Window", items: items(), role: .window)
+        Menu(StandardTexts.inUse.windowMenu, items: items(), role: .window)
     }
 
     /// Creates the Help menu.
@@ -215,10 +222,11 @@ public struct Menu: Sendable {
     /// On macOS, the system adds to it a field that searches the help and the application's menus.
     ///
     /// - Parameters:
-    ///   - title: The text shown, in which `&` marks the mnemonic.
+    ///   - title: The text shown, in which `&` marks the mnemonic; by default, ``StandardTexts/helpMenu``.
     ///   - items: The items, in order.
     /// - Returns: The Help menu.
-    public static func help(_ title: String = "&Help", @MenuBuilder _ items: () -> [MenuItem]) -> Menu {
-        Menu(title, items: items(), role: .help)
+    @MainActor
+    public static func help(_ title: String? = nil, @MenuBuilder _ items: () -> [MenuItem]) -> Menu {
+        Menu(title ?? StandardTexts.inUse.helpMenu, items: items(), role: .help)
     }
 }

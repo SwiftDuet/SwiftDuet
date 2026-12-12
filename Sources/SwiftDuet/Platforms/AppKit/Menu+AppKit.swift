@@ -9,31 +9,6 @@ extension StandardMenuItem {
         true
     }
 
-    /// The item's title on macOS.
-    var platformTitle: String {
-        let name = PlatformApplication.name
-        return switch self {
-        case .about: "About \(name)"
-        case .services: "Services"
-        case .hide: "Hide \(name)"
-        case .hideOthers: "Hide Others"
-        case .showAll: "Show All"
-        case .quit: "Quit \(name)"
-        case .undo: "Undo"
-        case .redo: "Redo"
-        case .cut: "Cut"
-        case .copy: "Copy"
-        case .paste: "Paste"
-        case .delete: "Delete"
-        case .selectAll: "Select All"
-        case .close: "Close"
-        case .minimize: "Minimize"
-        case .zoom: "Zoom"
-        case .toggleFullScreen: "Enter Full Screen"
-        case .bringAllToFront: "Bring All to Front"
-        }
-    }
-
     /// The item's shortcut on macOS, or `nil` for none.
     var platformShortcut: KeyboardShortcut? {
         switch self {
@@ -82,16 +57,6 @@ extension StandardMenuItem {
 // MARK: - MenuItem + AppKit
 
 extension MenuItem {
-    /// The title of the Settings item on macOS: Settings…, as macOS 13 named it, or Preferences… before.
-    static var platformSettingsTitle: String {
-        if #available(macOS 13, *) {
-            "Settings…"
-        }
-        else {
-            "Preferences…"
-        }
-    }
-
     /// The shortcut of the Settings item on macOS, ⌘,.
     static var platformSettingsShortcut: KeyboardShortcut? {
         ","
@@ -109,6 +74,7 @@ extension Menu.Role {
 
 // MARK: - MenuBar + AppKit
 
+@MainActor
 extension MenuBar {
     /// The application's menu bar when its delegate gives none: the standard one, because a macOS application always
     /// has a menu bar, and the page needs the Edit menu's shortcuts.

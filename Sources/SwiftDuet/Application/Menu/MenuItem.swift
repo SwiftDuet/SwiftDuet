@@ -15,12 +15,13 @@
 /// `Task`. It can capture `self` strongly, because SwiftDuet keeps it only while the window, or the application, shows
 /// the menu bar.
 ///
-/// The standard items, such as ``quit``, ``copy`` or ``close``, do what the system does, with its titles and shortcuts.
-/// Each platform has its own: an item that a platform doesn't have, such as ``hide`` on Windows, is left out there.
-/// Modifiers change their titles, to translate them, and their shortcuts.
+/// The standard items, such as ``quit``, ``copy`` or ``close``, do what the system does, with its shortcuts and the
+/// titles of ``Desktop/standardTexts``, which start as the platform's, in English, and are where an application
+/// translates them. Each platform has its own items: an item that a platform doesn't have, such as ``hide`` on Windows,
+/// is left out there. Modifiers change the title and the shortcut of one item.
 ///
 /// In a title, `&` marks the letter that Windows underlines, its mnemonic, which chooses the item with Alt and that
-/// letter. Write `&&` for an `&`. macOS doesn't use mnemonics, and leaves the `&` out.
+/// letter. Write `&&` for an `&` there. macOS doesn't use mnemonics, and leaves out the first `&` of a title.
 public struct MenuItem: Sendable {
     /// What the item is.
     enum Content: Sendable {
@@ -102,9 +103,10 @@ public struct MenuItem: Sendable {
         content = .submenu(submenu)
     }
 
-    /// Creates a standard item, with the platform's title and shortcut.
+    /// Creates a standard item, with its title in ``Desktop/standardTexts`` and the platform's shortcut.
+    @MainActor
     init(standard: StandardMenuItem) {
-        title = standard.platformTitle
+        title = StandardTexts.inUse.title(of: standard)
         shortcut = standard.platformShortcut
         content = .standard(standard)
     }
@@ -125,16 +127,18 @@ public struct MenuItem: Sendable {
     }
 
     /// About, on macOS: shows the application's name, version and copyright, from its `Info.plist`.
-    public static var about: MenuItem {
+    @MainActor public static var about: MenuItem {
         .init(standard: .about)
     }
 
-    /// Creates the item that opens the application's settings, with the platform's title and shortcut.
+    /// Creates the item that opens the application's settings, with its title in ``Desktop/standardTexts`` and the
+    /// platform's shortcut.
     ///
     /// The system has no settings of its own to show, so the item runs your action, as an item made with
-    /// ``init(_:shortcut:action:)`` does; it takes from the platform only the title and the shortcut: Settings… with ⌘,
-    /// on macOS, or Preferences… on macOS 12, as the system named it then; &Settings… with Ctrl+, on Windows; and
-    /// Pr&eferences with Ctrl+, on Linux, as GNOME's applications have it. Their mnemonics are free in the Edit menu.
+    /// ``init(_:shortcut:action:)`` does. It takes from the platform only its shortcut, ⌘, on macOS and Ctrl+, on
+    /// Windows and Linux; its title is ``StandardTexts/settings``, which starts as the platform's: Settings… on macOS,
+    /// or Preferences… on macOS 12, as the system named it then; &Settings… on Windows; and Pr&eferences on Linux, as
+    /// GNOME's applications have it. Their mnemonics are free in the Edit menu.
     ///
     /// On macOS, it belongs in the application menu, after About. Other platforms leave that menu out, with its items,
     /// so give the item a place of its own there with `#if`, such as the Edit menu:
@@ -172,100 +176,101 @@ public struct MenuItem: Sendable {
     /// }
     /// ```
     ///
-    /// The modifiers change its title, to translate it, and its shortcut, as they do those of the standard items.
+    /// The modifiers change its title and its shortcut, as they do those of the standard items.
     ///
     /// - Parameter action: What the item does, on the main actor, usually showing the settings window.
     /// - Returns: The Settings item.
+    @MainActor
     public static func settings(action: @escaping @MainActor () -> Void) -> MenuItem {
-        .init(platformSettingsTitle, shortcut: platformSettingsShortcut, action: action)
+        .init(StandardTexts.inUse.settings, shortcut: platformSettingsShortcut, action: action)
     }
 
     /// Services, on macOS: the system's submenu of services.
-    public static var services: MenuItem {
+    @MainActor public static var services: MenuItem {
         .init(standard: .services)
     }
 
     /// Hide, on macOS: hides the application, with ⌘H.
-    public static var hide: MenuItem {
+    @MainActor public static var hide: MenuItem {
         .init(standard: .hide)
     }
 
     /// Hide Others, on macOS: hides the other applications, with ⌥⌘H.
-    public static var hideOthers: MenuItem {
+    @MainActor public static var hideOthers: MenuItem {
         .init(standard: .hideOthers)
     }
 
     /// Show All, on macOS: shows the applications that were hidden.
-    public static var showAll: MenuItem {
+    @MainActor public static var showAll: MenuItem {
         .init(standard: .showAll)
     }
 
     /// Quit, with ⌘Q on macOS, or Exit on Windows: asks the application to terminate, as ``Desktop/terminate()`` does.
     ///
     /// On Windows, it belongs at the end of the File menu, and has no shortcut: Alt+F4 closes a window instead.
-    public static var quit: MenuItem {
+    @MainActor public static var quit: MenuItem {
         .init(standard: .quit)
     }
 
     /// Undo, with ⌘Z or Ctrl+Z: undoes what the user last did in the page's text.
-    public static var undo: MenuItem {
+    @MainActor public static var undo: MenuItem {
         .init(standard: .undo)
     }
 
     /// Redo, with ⇧⌘Z on macOS or Ctrl+Y on Windows: does again what Undo undid in the page's text.
-    public static var redo: MenuItem {
+    @MainActor public static var redo: MenuItem {
         .init(standard: .redo)
     }
 
     /// Cut, with ⌘X or Ctrl+X: moves the page's selection to the clipboard.
-    public static var cut: MenuItem {
+    @MainActor public static var cut: MenuItem {
         .init(standard: .cut)
     }
 
     /// Copy, with ⌘C or Ctrl+C: copies the page's selection to the clipboard.
-    public static var copy: MenuItem {
+    @MainActor public static var copy: MenuItem {
         .init(standard: .copy)
     }
 
     /// Paste, with ⌘V or Ctrl+V: puts what the clipboard has in the page.
-    public static var paste: MenuItem {
+    @MainActor public static var paste: MenuItem {
         .init(standard: .paste)
     }
 
     /// Delete: deletes the page's selection. On Windows, its shortcut is Delete.
-    public static var delete: MenuItem {
+    @MainActor public static var delete: MenuItem {
         .init(standard: .delete)
     }
 
     /// Select All, with ⌘A or Ctrl+A: selects everything in the page, or in the field that has the keyboard.
-    public static var selectAll: MenuItem {
+    @MainActor public static var selectAll: MenuItem {
         .init(standard: .selectAll)
     }
 
     /// Close, with ⌘W or Ctrl+W: asks the window to close, as its close button does.
     ///
     /// On macOS, it's the key window that closes; on Windows, the window that shows the menu bar.
-    public static var close: MenuItem {
+    @MainActor public static var close: MenuItem {
         .init(standard: .close)
     }
 
     /// Minimize, on macOS: minimises the key window, with ⌘M.
-    public static var minimize: MenuItem {
+    @MainActor public static var minimize: MenuItem {
         .init(standard: .minimize)
     }
 
     /// Zoom, on macOS: zooms the key window, as double-clicking its title bar may.
-    public static var zoom: MenuItem {
+    @MainActor public static var zoom: MenuItem {
         .init(standard: .zoom)
     }
 
     /// Enter Full Screen, on macOS: puts the key window in full screen, or takes it out, with ⌃⌘F.
-    public static var toggleFullScreen: MenuItem {
+    @MainActor public static var toggleFullScreen: MenuItem {
         .init(standard: .toggleFullScreen)
     }
 
     /// Bring All to Front, on macOS: brings the application's windows in front of the others.
-    public static var bringAllToFront: MenuItem {
+    @MainActor public static var bringAllToFront: MenuItem {
         .init(standard: .bringAllToFront)
     }
 
@@ -273,10 +278,10 @@ public struct MenuItem: Sendable {
 
     /// Returns a copy with another title.
     ///
-    /// Use it to translate the standard items:
+    /// Use it to give a standard item a title of its own; to translate them all, use ``Desktop/standardTexts``:
     ///
     /// ```swift
-    /// MenuItem.copy.title("&Copiar")
+    /// MenuItem.close.title("Close &Album")
     /// ```
     ///
     /// - Parameter title: The text shown, in which `&` marks the mnemonic.

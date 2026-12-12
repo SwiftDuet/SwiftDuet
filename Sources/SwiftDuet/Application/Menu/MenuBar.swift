@@ -67,11 +67,13 @@ public struct MenuBar: Sendable {
     /// The standard menu bar: the application menu, File with Close, Edit and Window.
     ///
     /// On macOS, it's the application's menu bar when its delegate gives none of its own. The application menu and the
-    /// Window menu are only macOS's, so on Windows it has File and Edit.
+    /// Window menu are only macOS's, so on Windows it has File and Edit. Its titles are those of
+    /// ``Desktop/standardTexts``.
+    @MainActor
     public static var standard: MenuBar {
         MenuBar {
             Menu.application
-            Menu("&File") {
+            Menu(StandardTexts.inUse.fileMenu) {
                 MenuItem.close
             }
             Menu.edit

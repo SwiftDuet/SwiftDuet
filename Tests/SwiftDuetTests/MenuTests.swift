@@ -16,7 +16,7 @@ private func resolve(
 
 /// The plain titles of some items, with "—" for separators.
 private func titles(_ items: [ResolvedMenuItem]) -> [String] {
-    items.map { $0.isSeparator ? "—" : $0.plainTitle }
+    items.map { $0.isSeparator ? "—" : $0.title.wmm }
 }
 
 /// The titles of some items, with "—" for separators.
@@ -57,7 +57,7 @@ struct MenuTests {
             #endif
         }
         #if os(macOS)
-            #expect(titles(menu.items) == ["Zoom &In", "&Inspector", "—", "&Layout", "Enter Full Screen"])
+            #expect(titles(menu.items) == ["Zoom &In", "&Inspector", "—", "&Layout", "Enter &Full Screen"])
         #else
             #expect(titles(menu.items) == ["Zoom &In", "&Inspector", "—", "&Layout"])
         #endif
@@ -76,7 +76,7 @@ struct MenuTests {
 
     @Test func standardItemsFollowThePlatform() {
         #if os(macOS)
-            #expect(MenuItem.quit.title == "Quit \(PlatformApplication.name)")
+            #expect(MenuItem.quit.title == "&Quit \(PlatformApplication.name)")
             #expect(MenuItem.quit.shortcut == "q")
             #expect(MenuItem.redo.shortcut == KeyboardShortcut("z", modifiers: [.command, .shift]))
         #elseif os(Linux)
@@ -95,11 +95,11 @@ struct MenuTests {
         #if os(macOS)
             if #available(macOS 13, *) {
                 #expect(MenuItem.settings {
-                }.title == "Settings…")
+                }.title == "&Settings…")
             }
             else {
                 #expect(MenuItem.settings {
-                }.title == "Preferences…")
+                }.title == "&Preferences…")
             }
         #elseif os(Linux)
             #expect(MenuItem.settings {
@@ -143,7 +143,7 @@ struct MenuTests {
         #else
             #expect(titles(bar.menus) == ["File", "Edit"])
         #endif
-        #expect(titles(bar.menus.first { $0.plainTitle == "Edit" }?.items ?? []) == [
+        #expect(titles(bar.menus.first { $0.title.wmm == "Edit" }?.items ?? []) == [
             "Undo",
             "Redo",
             "—",
@@ -236,11 +236,12 @@ struct MenuTests {
         }.enabled(false).isEnabled == false)
     }
 
-    @Test func mnemonicsAreMarkedWithAmpersands() {
-        #expect(MenuTitle.removingMnemonics(from: "Save &As…") == "Save As…")
-        #expect(MenuTitle.removingMnemonics(from: "Tom && Jerry") == "Tom & Jerry")
-        #expect(MenuTitle.removingMnemonics(from: "&&&Fun") == "&Fun")
-        #expect(MenuTitle.removingMnemonics(from: "Plain") == "Plain")
+    @Test func macOSLeavesOutTheFirstAmpersandTheMnemonics() {
+        #expect("&Copy".wmm == "Copy")
+        #expect("Save &As…".wmm == "Save As…")
+        #expect("Mac&Cheese & Fries".wmm == "MacCheese & Fries")
+        #expect("Plain".wmm == "Plain")
+        #expect("".wmm == "")
     }
 
     @Test func itemsKeepTheirIdentifiersWhileTheirTitlesStay() throws {

@@ -77,17 +77,31 @@ public final class Desktop {
         }
     }
 
-    /// The title of the modal dialogs whose own title is empty.
+    /// The texts that SwiftDuet shows by itself: the titles of the standard menu items and menus, and the title and the
+    /// buttons of the modal dialogs that don't give their own.
     ///
-    /// The default is “Dialog”, in English. An application that doesn't want it sets its own, usually translated,
-    /// before it presents a dialog without a title:
+    /// They start as the platform's, in English. An application that translates its interface gives its own before
+    /// ``run()``:
     ///
     /// ```swift
-    /// Desktop.shared.defaultDialogTitle = "Clicker"
+    /// var texts = StandardTexts()
+    /// texts.copy = "&Copiar"
+    /// texts.dialogTitle = "Clicker"
+    /// Desktop.shared.standardTexts = texts
     /// ```
     ///
-    /// It's read when a dialog is presented, so a change reaches the next one. See ``ModalDialogMessage``.
-    public var defaultDialogTitle = "Dialog"
+    /// The standard items and menus read them when they're created, as when SwiftDuet reads a
+    /// ``DesktopDelegate/menuBar``; the modal dialogs read their buttons' when they're created, and their title when
+    /// they're presented. So a change reaches the menus when they're read again: after it, call ``updateMenuBar()``,
+    /// each window's ``Window/updateMenuBar()`` and each status item's ``StatusItem/update()``. See ``StandardTexts``.
+    public var standardTexts: StandardTexts {
+        get {
+            StandardTexts.inUse
+        }
+        set {
+            StandardTexts.inUse = newValue
+        }
+    }
 
     /// The application's identifier, in reverse DNS, such as `org.example.Editor`, or `nil` if the application doesn't
     /// give it.
