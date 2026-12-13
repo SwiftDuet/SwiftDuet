@@ -54,3 +54,6 @@ body.frameless {
 }
 .frameless main { flex: 1; align-content: center; justify-items: center; text-align: center; }
 .frameless .size { margin: 0; font: 600 28px ui-monospace, "Cascadia Mono", monospace; }
+
+/* The first window: a button for each of the others. */
+.start button { padding: 6px 12px; text-align: left; }
