@@ -36,3 +36,21 @@ button.primary { font-weight: 600; }
 input.wide { width: 320px; }
 code { font: 12px ui-monospace, "Cascadia Mono", monospace; -webkit-user-select: text; user-select: text; }
 button:disabled { opacity: 0.5; }
+
+/* The window without a frame: the border shows its edges, and the header is its drag region. */
+body.frameless {
+  height: 100vh;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+}
+.frameless header {
+  padding: 10px 20px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  -webkit-user-select: none;
+  user-select: none;
+}
+.frameless main { flex: 1; align-content: center; justify-items: center; text-align: center; }
+.frameless .size { margin: 0; font: 600 28px ui-monospace, "Cascadia Mono", monospace; }
