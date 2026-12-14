@@ -107,8 +107,9 @@ public final class Desktop {
     /// give it.
     ///
     /// SwiftDuet needs it for ``DesktopDelegate/isSingleInstance``: on Windows and Linux, the instances of the
-    /// application find each other by it. Give it before ``run()``, usually from the `AppIdentity` that `sd-cli bundle`
-    /// writes in the package's `SDBundlerMailbox` target, so that it's the identifier of the profile:
+    /// application find each other by it; and it names the application's ``secrets`` in the system's store. Give it
+    /// before ``run()``, usually from the `AppIdentity` that `sd-cli bundle` writes in the package's `SDBundlerMailbox`
+    /// target, so that it's the identifier of the profile:
     ///
     /// ```swift
     /// Desktop.shared.applicationID = AppIdentity.appID
@@ -169,6 +170,17 @@ public final class Desktop {
     /// Desktop.shared.userSettings["showConfirmDialog"] = false
     /// ```
     public var userSettings = UserSettings.unconfigured()
+
+    /// The application's secrets, such as the tokens of a login, which the system keeps encrypted for the user, under
+    /// ``applicationID``: in the keychain on macOS, the Credential Manager on Windows and the Secret Service on Linux.
+    ///
+    /// ```swift
+    /// try await Desktop.shared.secrets.set(refreshToken, for: "google.refresh-token")
+    /// let refreshToken = try await Desktop.shared.secrets.string(for: "google.refresh-token")
+    /// ```
+    ///
+    /// Using them without a valid ``applicationID`` is a programming error. See ``Secrets``.
+    public let secrets = Secrets(service: { Desktop.shared.applicationID }, store: Secrets.platformStore())
 
     /// The groups of windows whose pages share a web process, which have attached windows, in the order in which their
     /// first window was attached.

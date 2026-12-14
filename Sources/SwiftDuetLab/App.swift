@@ -18,6 +18,8 @@ struct SwiftDuetLab {
     /// Runs the application.
     @MainActor
     static func main() {
+        // The lab's identifier names its secrets, which the secrets' window keeps.
+        Desktop.shared.applicationID = "org.swiftduet.SwiftDuetLab"
         Desktop.shared.delegate = LabDelegate()
         Desktop.shared.run()
     }

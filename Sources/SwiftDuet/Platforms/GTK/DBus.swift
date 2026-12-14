@@ -158,7 +158,11 @@ enum DBusValue {
 
     /// A bytes array, `ay`.
     static func bytes(_ data: Data) -> OpaquePointer {
-        withType("y") { type in
+        // Empty bytes may have no address, which `g_variant_new_fixed_array` doesn't take.
+        guard !data.isEmpty else {
+            return array(of: "y", [])
+        }
+        return withType("y") { type in
             data.withUnsafeBytes { buffer in
                 g_variant_new_fixed_array(type, buffer.baseAddress, gsize(buffer.count), 1)
             }
@@ -193,6 +197,19 @@ enum DBusValue {
         array(of: "s", strings.map(string))
     }
 
+    /// An array of object paths, `ao`, each of which must be valid.
+    static func objectPaths(_ paths: [String]) -> OpaquePointer {
+        array(of: "o", paths.map(objectPath))
+    }
+
+    /// A dictionary of strings, `a{ss}`, in the order of its keys.
+    static func stringDictionary(_ entries: [String: String]) -> OpaquePointer {
+        array(
+            of: "{ss}",
+            entries.sorted { $0.key < $1.key }.map { g_variant_new_dict_entry(string($0.key), string($0.value)) }
+        )
+    }
+
     /// Calls `body` with a GVariant type made from its string, which lives until `body` returns.
     private static func withType<Result>(_ type: String, _ body: (OpaquePointer) -> Result) -> Result {
         guard let variantType = g_variant_type_new(type) else {
@@ -221,7 +238,7 @@ enum DBusValue {
         child(of: value, at: index) { g_variant_get_int32($0) }
     }
 
-    /// The string that a container has at `index`.
+    /// The string or object path that a container has at `index`.
     static func string(in value: OpaquePointer, at index: Int) -> String {
         child(of: value, at: index) { String(cString: g_variant_get_string($0, nil)) }
     }
@@ -231,7 +248,27 @@ enum DBusValue {
         child(of: value, at: index) { g_variant_get_uint32($0) }
     }
 
-    /// The strings of the array that a container has at `index`.
+    /// The bytes of an array of bytes, `ay`.
+    static func bytes(in value: OpaquePointer) -> Data {
+        let size = Int(g_variant_get_size(value))
+        guard size > 0, let bytes = g_variant_get_data(value) else {
+            return Data()
+        }
+        return Data(bytes: bytes, count: size)
+    }
+
+    /// The entries of a dictionary of strings, `a{ss}`.
+    static func stringDictionary(in value: OpaquePointer) -> [String: String] {
+        var entries: [String: String] = [:]
+        for index in 0 ..< count(of: value) {
+            child(of: value, at: index) { entry in
+                entries[string(in: entry, at: 0)] = string(in: entry, at: 1)
+            }
+        }
+        return entries
+    }
+
+    /// The strings or object paths of the array that a container has at `index`.
     static func strings(in value: OpaquePointer, at index: Int) -> [String] {
         child(of: value, at: index) { array in
             (0 ..< count(of: array)).map { string(in: array, at: $0) }
