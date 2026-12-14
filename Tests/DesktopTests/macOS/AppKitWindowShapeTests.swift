@@ -203,6 +203,51 @@ struct AppKitWindowShapeTests {
         #expect(window.mouseEvents == ["enter", "leave"])
     }
 
+    @Test func resizableWindowsKeepTheMouseInAMarginAlongTheirRectangle() throws {
+        let window = ShapedWindow()
+        window.nextShape = .roundedRectangle(cornerRadius: 40, style: .circular)
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        let shaper = try #require(window.native?.shaper)
+        // In the top-left corner, which the shape leaves out: the corner's margin, the edge's, and neither.
+        #expect(shaper.takesMouse(at: Point(x: 2, y: 2)))
+        #expect(shaper.takesMouse(at: Point(x: 7, y: 7)))
+        #expect(shaper.takesMouse(at: Point(x: 2, y: 15)))
+        #expect(!shaper.takesMouse(at: Point(x: 10, y: 10)))
+        #expect(!shaper.takesMouse(at: Point(x: 6, y: 15)))
+        // The bottom-right corner, measured from the bottom-right edges.
+        #expect(shaper.takesMouse(at: Point(x: 197, y: 97)))
+        #expect(!shaper.takesMouse(at: Point(x: 190, y: 90)))
+        #expect(shaper.takesMouse(at: Point(x: 100, y: 50)))
+    }
+
+    @Test func windowsThatCantBeResizedLetEveryClickOutsideTheShapeThrough() throws {
+        let window = ShapedWindow(configuration: .normal.frameless(true).resizable(false))
+        window.nextShape = .roundedRectangle(cornerRadius: 40, style: .circular)
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        let shaper = try #require(window.native?.shaper)
+        #expect(!shaper.takesMouse(at: Point(x: 2, y: 2)))
+        #expect(shaper.takesMouse(at: Point(x: 100, y: 50)))
+    }
+
+    @Test func thePageReceivesNoClicksOutsideTheShape() throws {
+        let window = ShapedWindow()
+        window.nextShape = .roundedRectangle(cornerRadius: 40, style: .circular)
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        let view = try #require(window.native?.window.contentView as? ShapedContentView)
+        let frameView = try #require(view.superview)
+        // In the view's coordinates, whose y grows upwards: the top-left corner and the middle.
+        #expect(view.hitTest(view.convert(NSPoint(x: 2, y: 98), to: frameView)) == nil)
+        #expect(view.hitTest(view.convert(NSPoint(x: 100, y: 50), to: frameView)) != nil)
+
+        // Without a shape, the whole view takes clicks.
+        window.nextShape = .rectangle
+        window.invalidateShape()
+        #expect(view.hitTest(view.convert(NSPoint(x: 2, y: 98), to: frameView)) != nil)
+    }
+
     /// The bytes of a PNG image of one opaque pixel.
     private func onePixelPNG() throws -> Data {
         let image = try #require(NSBitmapImageRep(

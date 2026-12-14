@@ -777,6 +777,10 @@ open class Window {
     /// drawn to fit it, and follows the window as it's resized. The method is called often, on the main actor, so it
     /// should be quick and change nothing. A shape equal to the last one costs nothing.
     ///
+    /// A window that the user can resize keeps the clicks in a narrow margin along its rectangle, 4 points wide and 8
+    /// at the corners, even outside the shape: AppKit resizes a window by the edges and corners of its rectangle, which
+    /// large rounded corners leave out. The page doesn't receive them.
+    ///
     /// In full screen, the window is a rectangle, as macOS's own windows are, and this method isn't called. Only a
     /// window without a frame, ``WindowConfiguration/frameless(_:)``, that isn't a ``StatusItem``'s can have another
     /// shape: for any other window, a shape other than ``WindowShape/rectangle`` is a programming error, and the window

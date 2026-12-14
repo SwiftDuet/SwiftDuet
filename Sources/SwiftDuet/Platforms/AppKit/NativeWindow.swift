@@ -39,7 +39,7 @@ final class NativeWindow: NSObject {
     /// The observers of the keyboard focus of the popover's window, while the popover is shown.
     private var popoverFocusObservers: [NSObjectProtocol] = []
     /// What cuts the window to its owner's shape, for a window without a frame that isn't a status item's, or `nil`.
-    private let shaper: WindowShaper?
+    let shaper: WindowShaper?
     /// Whether the owner was told that a window with a frame, or a status item's, can't have a shape, so that it's told
     /// once.
     private var hasReportedShapeOfFramedWindow = false

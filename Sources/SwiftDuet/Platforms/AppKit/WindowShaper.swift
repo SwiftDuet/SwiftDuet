@@ -6,6 +6,9 @@ import QuartzCore
 /// The content view of a window without a frame, which holds the page, or the visual effect under it, so that the
 /// window's shape can cut both: the shape is its layer's mask.
 final class ShapedContentView: NSView {
+    /// Whether a point of the view, in its own coordinates, is inside the window's shape. The window's shaper sets it.
+    var covers: (NSPoint) -> Bool = { _ in true }
+
     /// Creates a view the size of `content`, which it holds and keeps at its own size.
     init(content: NSView) {
         super.init(frame: content.frame)
@@ -18,6 +21,16 @@ final class ShapedContentView: NSView {
     /// Not used: the view is only made in code.
     required init?(coder: NSCoder) {
         nil
+    }
+
+    /// Leaves out the points outside the window's shape, so that the page, which isn't drawn there, never receives
+    /// their clicks: the window's frame view does, which resizes the window near its edges.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        // The point is in the superview's coordinates.
+        guard covers(convert(point, from: superview)) else {
+            return nil
+        }
+        return super.hitTest(point)
     }
 }
 
@@ -34,8 +47,22 @@ final class ShapedContentView: NSView {
 /// the application and outside it, and makes the window ignore the mouse while it's over a part that the shape leaves
 /// out. The monitors only watch the mouse's movements and releases; while a button is pressed, as when the user drags
 /// or resizes the window, nothing changes.
+///
+/// AppKit resizes a window by the edges and the corners of its rectangle, which a shape may leave out, as large rounded
+/// corners do. So, while the user can resize the window, it keeps the mouse in a narrow margin along its rectangle,
+/// ``resizeEdgeMargin`` points wide and ``resizeCornerMargin`` at the corners, as ordinary windows have an invisible
+/// margin to be resized by. The page doesn't receive the clicks there: the content view leaves out the points outside
+/// the shape, so they reach the window's frame view, which resizes the window.
 @MainActor
 final class WindowShaper {
+    /// The width, in points, of the margin along the window's edges in which a window that the user can resize keeps
+    /// the mouse outside its shape.
+    static let resizeEdgeMargin = 4.0
+
+    /// The width and the height, in points, of the margin in each corner of the window in which a window that the user
+    /// can resize keeps the mouse outside its shape.
+    static let resizeCornerMargin = 8.0
+
     /// The kinds of mask layer, each of which is reused while the shape keeps its kind.
     private enum MaskKind {
         /// A layer with a background and rounded corners.
@@ -87,6 +114,9 @@ final class WindowShaper {
         self.view = view
         self.effectView = effectView
         self.ownerName = ownerName
+        view.covers = { [weak self] point in
+            self?.covers(viewPoint: point) ?? true
+        }
     }
 
     // MARK: Applying
@@ -295,8 +325,38 @@ final class WindowShaper {
         return hitTest.contains(point)
     }
 
-    /// Makes the window ignore the mouse while it's over a part that the shape leaves out, and take it again over the
-    /// shape, unless a button is pressed.
+    /// Whether the shape covers `point`, in the content view's own coordinates.
+    private func covers(viewPoint point: NSPoint) -> Bool {
+        hitTest.contains(Point(x: point.x, y: view.isFlipped ? point.y : view.bounds.height - point.y))
+    }
+
+    /// Whether the window takes the mouse at `point` of its content area: over its shape, and, if the user can resize
+    /// it, in the margin along its rectangle where AppKit resizes it.
+    func takesMouse(at point: Point) -> Bool {
+        if hitTest.contains(point) {
+            return true
+        }
+        guard window.styleMask.contains(.resizable), !window.styleMask.contains(.fullScreen) else {
+            return false
+        }
+        return Self.isInResizeMargin(point, of: Size(width: view.bounds.width, height: view.bounds.height))
+    }
+
+    /// Whether `point` of a content area of `size` is in the margin along its edges, or in the larger one at its
+    /// corners, where a window that the user can resize keeps the mouse.
+    static func isInResizeMargin(_ point: Point, of size: Size) -> Bool {
+        let edge = resizeEdgeMargin
+        if point.x < edge || point.y < edge || point.x > size.width - edge || point.y > size.height - edge {
+            return true
+        }
+        let corner = resizeCornerMargin
+        let isNearASide = point.x < corner || point.x > size.width - corner
+        let isNearTopOrBottom = point.y < corner || point.y > size.height - corner
+        return isNearASide && isNearTopOrBottom
+    }
+
+    /// Makes the window ignore the mouse while it's over a part that the shape leaves out, outside the margin where the
+    /// window is resized, and take it again over the shape, unless a button is pressed.
     func followMouse() {
         guard !monitors.isEmpty, NSEvent.pressedMouseButtons == 0 else {
             return
@@ -310,11 +370,11 @@ final class WindowShaper {
             }
             return
         }
-        let isInside = hitTest.contains(point)
-        if window.ignoresMouseEvents == isInside {
-            window.ignoresMouseEvents = !isInside
+        let takesMouse = takesMouse(at: point)
+        if window.ignoresMouseEvents == takesMouse {
+            window.ignoresMouseEvents = !takesMouse
         }
-        if !isInside {
+        if !hitTest.contains(point) {
             mouseLeftShape()
         }
     }
