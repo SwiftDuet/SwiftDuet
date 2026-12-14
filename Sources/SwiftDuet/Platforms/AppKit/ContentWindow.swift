@@ -108,6 +108,45 @@ enum FramelessActions {
     }
 }
 
+// MARK: - PageContainerView
+
+/// The view that holds the webview of a ``NativeWindow`` and, above it, the window's overlays: the views of AppKit that
+/// the application adds with ``Window/addOverlay(_:)``.
+///
+/// The webview fills the container, and the overlays come after it, in the order in which they were added. Each overlay
+/// takes the clicks only within its frame, so the rest reach the page, without hit testing of the container's own. The
+/// container is flipped, so an overlay's frame is measured from the top-left corner of the content area, as the page
+/// measures its elements.
+final class PageContainerView: NSView {
+    /// The webview, the container's first subview.
+    let page: NSView
+
+    /// Creates the container with the frame of `page`, which fills it and follows its size.
+    init(page: NSView) {
+        self.page = page
+        super.init(frame: page.frame)
+        page.frame = bounds
+        page.autoresizingMask = [.width, .height]
+        addSubview(page)
+    }
+
+    /// Not available: the container is only made in code.
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("PageContainerView is only made in code")
+    }
+
+    /// Measures the subviews' frames from the top-left corner, with `y` growing downwards, as the page does.
+    override var isFlipped: Bool {
+        true
+    }
+
+    /// The overlays, from the bottom up: every subview but the webview.
+    var overlays: [NSView] {
+        subviews.filter { $0 !== page }
+    }
+}
+
 // MARK: - AppKitWindowConfiguration.VisualEffect.Material + AppKit
 
 extension AppKitWindowConfiguration.VisualEffect.Material {

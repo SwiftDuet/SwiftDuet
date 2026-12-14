@@ -34,6 +34,8 @@ final class NativeWindow: NSObject {
     private var attentionRequest: Int?
     /// The view that holds the page: the window's content view, or the popover's.
     private let contentView: NSView
+    /// The view that holds the webview and, above it, the overlays: the content view, or the visual effect's subview.
+    private let pageContainer: PageContainerView
     /// The popover that shows the page, for a status item's window, or `nil` for a window of its own.
     private let popover: NSPopover?
     /// The observers of the keyboard focus of the popover's window, while the popover is shown.
@@ -68,7 +70,8 @@ final class NativeWindow: NSObject {
         )
         reportedSize = size
         reportedPosition = Point(x: 0, y: 0)
-        contentView = Self.contentView(showing: webView.webView, with: settings, in: owner)
+        pageContainer = PageContainerView(page: webView.webView)
+        contentView = Self.contentView(showing: pageContainer, with: settings, in: owner)
         popover = owner.statusItem == nil ? nil : NSPopover()
         self.menuBar = menuBar.map { bar in
             let renderer = MenuBarRenderer()
@@ -228,10 +231,10 @@ final class NativeWindow: NSObject {
         return mask
     }
 
-    /// The window's content view: the page alone, or the page on top of a visual effect. A visual effect under a
-    /// webview that draws its background would never be seen; that's a programming error.
+    /// The window's content view: the page's container alone, or the container on top of a visual effect. A visual
+    /// effect under a webview that draws its background would never be seen; that's a programming error.
     private static func contentView(
-        showing page: NSView,
+        showing page: PageContainerView,
         with settings: AppKitWindowConfiguration,
         in owner: Window
     ) -> NSView {
@@ -398,10 +401,12 @@ final class NativeWindow: NSObject {
         }
     }
 
-    /// Destroys the native objects. The window cannot be used afterwards.
+    /// Destroys the native objects, after taking the overlays away, so that the application's views are left without a
+    /// superview. The window cannot be used afterwards.
     func tearDown() {
         isShown = false
         cancelAttentionRequest()
+        removeOverlays { _ in true }
         webView.tearDown()
         // Tracking areas don't hold their owner.
         for area in contentView.trackingAreas where area.owner === self {
@@ -422,6 +427,21 @@ final class NativeWindow: NSObject {
             Desktop.shared.platform.showMenuBar(of: NSApp.mainWindow)
         }
         menuBar = nil
+    }
+
+    // MARK: Overlays
+
+    /// Shows `view` above the page and the overlays added before it, or moves it to the top if it's one of them.
+    func addOverlay(_ view: NSView) {
+        pageContainer.addSubview(view)
+    }
+
+    /// Removes the overlays for which `shouldBeRemoved` returns `true`, asked from the bottom up. The webview is never
+    /// asked.
+    func removeOverlays(where shouldBeRemoved: (NSView) -> Bool) {
+        for view in pageContainer.overlays where shouldBeRemoved(view) {
+            view.removeFromSuperview()
+        }
     }
 
     // MARK: Page

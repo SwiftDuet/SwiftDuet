@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>SwiftDuet Lab: Native overlays</title>
+  <link rel="stylesheet" href="lab.css">
+</head>
+<body class="overlay">
+  <main>
+    <h2>Native overlays <small>AppKit above the page</small></h2>
+    <section id="supported" hidden>
+      <p class="note">The calendar is an <code>NSDatePicker</code> of AppKit, above the page. The page only leaves room
+        for it, the element with the dashed outline, and tells Swift where that element is. Resize the window: the
+        page keeps the element in the middle, and the calendar follows it.</p>
+      <p>Date chosen in the calendar: <strong id="date">—</strong></p>
+      <label class="inline"><input type="checkbox" id="shown" checked> Show the calendar
+        (<code>addOverlay</code>, <code>removeOverlays</code>)</label>
+    </section>
+    <p id="unsupported" class="note" hidden>Only macOS shows native views above the page.</p>
+  </main>
+  <div id="stage" class="stage" hidden>
+    <div id="slot" class="slot"></div>
+  </div>
+  <script type="module" src="overlay.js"></script>
+</body>
+</html>

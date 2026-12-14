@@ -57,3 +57,19 @@ body.frameless {
 
 /* The first window: a button for each of the others. */
 .start button { padding: 6px 12px; text-align: left; }
+
+/* The window with native overlays: the empty element in the middle of the stage, which the calendar of AppKit covers.
+   Its outline is drawn outside it, so it stays visible around the calendar. */
+body.overlay {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.overlay .stage { flex: 1; min-height: 0; display: grid; place-items: center; }
+.overlay .slot {
+  outline: 2px dashed color-mix(in srgb, currentColor 40%, transparent);
+  outline-offset: 6px;
+  border-radius: 2px;
+}
+.overlay [hidden] { display: none !important; }
