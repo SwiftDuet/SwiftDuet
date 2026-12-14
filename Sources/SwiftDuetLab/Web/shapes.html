@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>SwiftDuet Lab: Shapes</title>
+  <link rel="stylesheet" href="lab.css">
+</head>
+<body class="shapes">
+  <header data-be-drag>
+    <h2>Shapes <small>drag here to move</small></h2>
+  </header>
+  <main>
+    <p id="size" class="size"></p>
+    <fieldset id="kinds" class="row">
+      <label class="inline"><input type="radio" name="kind" value="rectangle"> Rectangle</label>
+      <label class="inline"><input type="radio" name="kind" value="circular"> Circular</label>
+      <label class="inline"><input type="radio" name="kind" value="continuous"> Continuous</label>
+      <label class="inline"><input type="radio" name="kind" value="superellipse"> Superellipse</label>
+      <label class="inline"><input type="radio" name="kind" value="ticket"> Ticket</label>
+    </fieldset>
+    <label class="inline">Radius <input id="radius" type="range" min="0" max="150" step="1"> <span id="radiusText"></span></label>
+    <p class="note">Drag an edge to resize; clicks outside the shape reach what is behind it. Shapes are drawn on macOS only.</p>
+  </main>
+  <script type="module" src="shapes.js"></script>
+</body>
+</html>
