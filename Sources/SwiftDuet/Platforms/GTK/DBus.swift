@@ -11,18 +11,17 @@ import Foundation
 enum DBus {
     /// The connection to the session bus that GLib shares in the process, or `nil` if there's none, as in a session
     /// without D-Bus.
+    ///
+    /// GLib holds the shared connection only weakly: once nothing in the process holds a reference to it, it closes and
+    /// is freed, and a caller that kept it would use freed memory. So SwiftDuet takes a reference of its own the first
+    /// time the connection is needed, on any thread, and keeps it for the whole process; a session without D-Bus is
+    /// reported then, once.
     static var sessionBus: OpaquePointer? {
-        var error: UnsafeMutablePointer<GError>?
-        guard let connection = g_bus_get_sync(G_BUS_TYPE_SESSION, nil, &error) else {
-            if let message = takeMessage(of: error) {
-                SDLogger.swiftDuet.warning("The session's D-Bus can't be reached: \(message)")
-            }
-            return nil
-        }
-        // GLib keeps the shared connection for the whole process.
-        g_object_unref(UnsafeMutableRawPointer(connection))
-        return connection
+        sharedSessionBus.connection
     }
+
+    /// The connection to the session bus, with SwiftDuet's reference, taken the first time it's needed.
+    private static let sharedSessionBus = SessionBusConnection()
 
     /// The description of an interface, read from D-Bus's introspection XML, which GLib keeps for the whole process.
     ///
@@ -98,6 +97,24 @@ enum DBus {
             SDLogger.swiftDuet.warning(
                 "The D-Bus signal \(interface).\(signal) couldn't be emitted: \(takeMessage(of: error) ?? "")"
             )
+        }
+    }
+}
+
+// MARK: - SessionBusConnection
+
+/// The connection to the session bus that GLib shares in the process, with a reference that is never released, so that
+/// the connection lives as long as the process. GDBus's connections can be used from any thread.
+private struct SessionBusConnection: @unchecked Sendable {
+    /// The connection, or `nil` if there's no session bus.
+    let connection: OpaquePointer?
+
+    /// Connects to the session bus, or reports why it can't.
+    init() {
+        var error: UnsafeMutablePointer<GError>?
+        connection = g_bus_get_sync(G_BUS_TYPE_SESSION, nil, &error)
+        if connection == nil, let message = takeMessage(of: error) {
+            SDLogger.swiftDuet.warning("The session's D-Bus can't be reached: \(message)")
         }
     }
 }
