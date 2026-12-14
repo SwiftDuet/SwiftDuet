@@ -61,7 +61,7 @@ public extension Window {
     /// overlay moves it above the others; adding one of another window's moves it to this one.
     ///
     /// The window must be attached. Adding an overlay to a window that isn't is a programming error, and does nothing.
-    /// This method exists only on macOS: call it within `#if os(macOS)`.
+    /// This method, which takes AppKit's views, exists only on macOS: call it within `#if os(macOS)`.
     ///
     /// - Parameter view: The view to show above the page.
     func addOverlay(_ view: NSView) {
@@ -77,17 +77,18 @@ public extension Window {
     /// ```swift
     /// removeOverlays { $0 === map }                    // one view
     /// removeOverlays { $0 is NSHostingView<Legend> }   // the views of a type
-    /// removeOverlays { _ in true }                     // all of them
+    /// removeOverlays()                                 // all of them
     /// ```
     ///
     /// The closure is called with each view added with ``addOverlay(_:)`` that is still there, from the bottom up, and
     /// never with the page. A view that it chooses is left without a superview, as `removeFromSuperview()` leaves it,
     /// which removes an overlay too. A window that isn't attached has no overlays, so then this method does nothing.
     ///
-    /// This method exists only on macOS: call it within `#if os(macOS)`.
+    /// This method, which takes AppKit's views, exists only on macOS: call it within `#if os(macOS)`.
     ///
-    /// - Parameter shouldBeRemoved: A closure that takes a view above the page and returns `true` to remove it.
-    func removeOverlays(where shouldBeRemoved: (NSView) -> Bool) {
+    /// - Parameter shouldBeRemoved: A closure that takes a view above the page and returns `true` to remove it. By
+    /// default, every overlay is removed.
+    func removeOverlays(where shouldBeRemoved: (NSView) -> Bool = { _ in true }) {
         native?.removeOverlays(where: shouldBeRemoved)
     }
 }

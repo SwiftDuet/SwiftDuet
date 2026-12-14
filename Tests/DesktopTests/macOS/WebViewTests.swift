@@ -1061,7 +1061,8 @@ struct WebViewTests {
         #expect(first.superview == nil)
         #expect(second.superview === container)
 
-        window.removeOverlays { _ in true }
+        // By default, every overlay is removed.
+        window.removeOverlays()
         #expect(container.subviews == [webView])
     }
 
@@ -1086,7 +1087,7 @@ struct WebViewTests {
         let messages = recording { window.addOverlay(overlay) }
         #expect(messages == ["ProbeWindow.addOverlay(_:) was called on a window that is not attached"])
         #expect(overlay.superview == nil)
-        #expect(recording { window.removeOverlays { _ in true } }.isEmpty)
+        #expect(recording { window.removeOverlays() }.isEmpty)
     }
 
     @Test func overlaysAreAboveThePageOverAVisualEffect() throws {
