@@ -30,7 +30,7 @@ final class DialogsWindow: Window {
 
     /// Creates the window.
     init() {
-        super.init(title: "SwiftDuet Lab", size: Size(width: 760, height: 720))
+        super.init(title: "SwiftDuet Lab: Dialogs", size: Size(width: 760, height: 720))
         dialogTitle = Desktop.shared.standardTexts.dialogTitle
     }
 

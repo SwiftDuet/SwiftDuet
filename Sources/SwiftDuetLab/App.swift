@@ -1,17 +1,14 @@
 import SwiftDuet
 
-/// Attaches the lab's windows when the application starts.
+/// Attaches the lab's first window when the application starts.
 @MainActor
 final class LabDelegate: DesktopDelegate {
-    /// The window in which to try the dialogs.
-    let dialogs = DialogsWindow()
-    /// The window in which to try opening URLs in the browser and receiving a redirect on the loopback address.
-    lazy var browser = BrowserWindow(beside: dialogs)
+    /// The window with a button for each of the others.
+    let start = StartWindow()
 
-    /// Attaches the windows, which show themselves when their pages load.
+    /// Attaches the first window, which shows itself when its page loads.
     func didFinishLaunching() {
-        Desktop.shared.attach(dialogs)
-        Desktop.shared.attach(browser)
+        Desktop.shared.attach(start)
     }
 }
 
