@@ -16,12 +16,24 @@ public enum SecretsError: Error, Equatable, Sendable, CustomStringConvertible {
 
     /// The system has no store that the application can reach.
     ///
-    /// On Linux, there's no session bus, no Secret Service on it, or no default collection, as in a session without a
-    /// desktop. On macOS, the keychain can't be reached or can't ask the user, as from an SSH session while it's
-    /// locked. On Windows, the user's logon session has no credentials, as a network logon's.
+    /// The reason says what is missing, so that the application can tell the user what to do: on Linux, there's no
+    /// session bus, no Secret Service on it, or no default collection; on macOS, the keychain can't be reached or can't
+    /// ask the user; on Windows, the user's logon session has no credentials. Match `.unavailable` alone when the
+    /// reason doesn't matter:
     ///
-    /// - Parameter reason: What is missing, in English.
-    case unavailable(String)
+    /// ```swift
+    /// do {
+    ///     token = try await Desktop.shared.secrets.string(for: "google.refresh-token")
+    /// } catch SecretsError.unavailable(.noSecretService) {
+    ///     token = nil
+    ///     showHint("Install GNOME Keyring or KWallet to stay signed in.")
+    /// } catch SecretsError.unavailable {
+    ///     token = nil   // the user signs in again at each launch
+    /// }
+    /// ```
+    ///
+    /// - Parameter reason: What is missing.
+    case unavailable(UnavailableReason)
 
     /// The user refused: denied the application the keychain's item on macOS, or closed the Secret Service's prompt to
     /// unlock a collection on Linux, which also ends this way when the service can't show it, as without a display.
@@ -45,6 +57,54 @@ public enum SecretsError: Error, Equatable, Sendable, CustomStringConvertible {
             "the user refused the application the secret"
         case let .failed(message):
             "the system's store of secrets failed: \(message)"
+        }
+    }
+}
+
+// MARK: - UnavailableReason
+
+public extension SecretsError {
+    /// What is missing when the system's store of secrets can't be reached, the reason of
+    /// ``SecretsError/unavailable(_:)``.
+    ///
+    /// Each platform has reasons of its own, and never throws another's.
+    enum UnavailableReason: Hashable, Sendable, CaseIterable, CustomStringConvertible {
+        /// On Linux, the process has no session bus, as in a session without a desktop or over SSH.
+        case noSessionBus
+
+        /// On Linux, no program on the session bus provides the Secret Service, `org.freedesktop.secrets`, nor can the
+        /// bus start one: neither GNOME Keyring nor KWallet, nor another, such as KeePassXC, is installed or has it on.
+        case noSecretService
+
+        /// On Linux, the Secret Service has no default collection, the one that its alias `default` names, usually the
+        /// login keyring, in which the secrets are kept.
+        case noDefaultCollection
+
+        /// On macOS, the keychain is locked and can't ask the user to unlock it, as from an SSH session.
+        case lockedKeychain
+
+        /// On macOS, the user has no keychain, or no default keychain.
+        case noKeychain
+
+        /// On Windows, the user's logon session has no credentials, as a network logon's.
+        case noLogonSession
+
+        /// What is missing, in English.
+        public var description: String {
+            switch self {
+            case .noSessionBus:
+                "there's no session bus"
+            case .noSecretService:
+                "there's no Secret Service on the session bus"
+            case .noDefaultCollection:
+                "the Secret Service has no default collection"
+            case .lockedKeychain:
+                "the keychain is locked and can't ask the user to unlock it"
+            case .noKeychain:
+                "the user has no keychain"
+            case .noLogonSession:
+                "the user's logon session has no credentials"
+            }
         }
     }
 }

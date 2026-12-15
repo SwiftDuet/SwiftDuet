@@ -149,11 +149,22 @@ struct SecretsTests {
     /// The store's errors reach the caller as they are.
     @Test func storeErrors() async {
         let store = MemorySecretStore()
-        store.failure = .unavailable("no store")
+        store.failure = .unavailable(.noSecretService)
         let secrets = Secrets(service: { "org.example.Editor" }, store: store)
-        await #expect(throws: SecretsError.unavailable("no store")) { try await secrets.data(for: "token") }
+        await #expect(throws: SecretsError.unavailable(.noSecretService)) { try await secrets.data(for: "token") }
         store.failure = .denied
         await #expect(throws: SecretsError.denied) { try await secrets.set("x", for: "token") }
+    }
+
+    /// The reasons of an unavailable store are told apart, and each describes itself.
+    @Test func unavailableReasons() {
+        #expect(SecretsError.unavailable(.noSessionBus) != SecretsError.unavailable(.noSecretService))
+        #expect(
+            SecretsError.unavailable(.noDefaultCollection).description
+                == "the system's store of secrets can't be reached: the Secret Service has no default collection"
+        )
+        let descriptions = Set(SecretsError.UnavailableReason.allCases.map(\.description))
+        #expect(descriptions.count == SecretsError.UnavailableReason.allCases.count)
     }
 
     /// Calls made one after another reach the store in their order.

@@ -112,9 +112,9 @@ struct KeychainStore: SecretStore {
         case errSecUserCanceled, errSecAuthFailed:
             return .denied
         case errSecInteractionNotAllowed:
-            return .unavailable("the keychain is locked and can't ask the user to unlock it")
+            return .unavailable(.lockedKeychain)
         case errSecNotAvailable, errSecNoSuchKeychain, errSecNoDefaultKeychain:
-            return .unavailable("the user has no keychain")
+            return .unavailable(.noKeychain)
         default:
             let message = SecCopyErrorMessageString(status, nil) as String? ?? "error"
             return .failed("\(function) returned \(status): \(message)")

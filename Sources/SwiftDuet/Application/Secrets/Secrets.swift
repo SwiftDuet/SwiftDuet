@@ -65,8 +65,9 @@ import Foundation
 /// On Linux, the secrets are items of the Secret Service's default collection, usually the login keyring of GNOME
 /// Keyring or KWallet, with the attributes `xdg:schema` (`org.swiftduet.Secrets`), `service`, the application's
 /// identifier, and `key`. A locked collection is unlocked first, which may ask the user for their password. Without a
-/// session bus or a Secret Service on it, as in a session without a desktop, every call throws
-/// ``SecretsError/unavailable(_:)``.
+/// session bus, a Secret Service on it or a default collection, every call throws ``SecretsError/unavailable(_:)`` with
+/// the reason, ``SecretsError/UnavailableReason/noSessionBus``,
+/// ``SecretsError/UnavailableReason/noSecretService`` or ``SecretsError/UnavailableReason/noDefaultCollection``.
 @MainActor
 public final class Secrets {
     /// The largest secret, in bytes, on every platform: 2560, the Credential Manager's limit,

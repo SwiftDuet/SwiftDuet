@@ -106,10 +106,11 @@ private final class SecretServiceSession {
 
     /// Opens a session with the `plain` algorithm.
     ///
-    /// - Throws: ``SecretsError/unavailable(_:)`` if there's no session bus or no Secret Service on it.
+    /// - Throws: ``SecretsError/unavailable(_:)``, ``SecretsError/UnavailableReason/noSessionBus`` or
+    ///   ``SecretsError/UnavailableReason/noSecretService``, if there's no session bus or no Secret Service on it.
     init() throws(SecretsError) {
         guard let bus = DBus.sessionBus else {
-            throw .unavailable("there's no session bus")
+            throw .unavailable(.noSessionBus)
         }
         self.bus = bus
         let reply = try callService(
@@ -147,13 +148,14 @@ private final class SecretServiceSession {
 
     /// The path of the default collection.
     ///
-    /// - Throws: ``SecretsError/unavailable(_:)`` if the service has no default collection.
+    /// - Throws: ``SecretsError/unavailable(_:)``, ``SecretsError/UnavailableReason/noDefaultCollection``, if the
+    /// service has no default collection.
     func defaultCollection() throws(SecretsError) -> String {
         let reply = try callService("ReadAlias", DBusValue.tuple([DBusValue.string("default")]))
         defer { g_variant_unref(reply) }
         let collection = DBusValue.string(in: reply, at: 0)
         guard collection != "/" else {
-            throw .unavailable("the Secret Service has no default collection")
+            throw .unavailable(.noDefaultCollection)
         }
         return collection
     }
@@ -291,8 +293,8 @@ private final class SecretServiceSession {
     ///   - method: The method's name.
     ///   - parameters: The parameters, a tuple, or `nil` for none, which the call takes.
     /// - Returns: The answer, a tuple, with a reference that the caller releases.
-    /// - Throws: ``SecretsError/unavailable(_:)`` if there's no Secret Service on the bus, and
-    ///   ``SecretsError/failed(_:)`` with the D-Bus error otherwise.
+    /// - Throws: ``SecretsError/unavailable(_:)``, ``SecretsError/UnavailableReason/noSecretService``, if there's no
+    /// Secret Service on the bus, and ``SecretsError/failed(_:)`` with the D-Bus error otherwise.
     private func call(
         _ path: String,
         _ interface: String,
@@ -323,7 +325,7 @@ private final class SecretServiceSession {
         let message = takeMessage(of: error) ?? "unknown error"
         switch name {
         case "org.freedesktop.DBus.Error.ServiceUnknown", "org.freedesktop.DBus.Error.NameHasNoOwner":
-            throw .unavailable("there's no Secret Service on the session bus")
+            throw .unavailable(.noSecretService)
         default:
             throw .failed("\(interface).\(method) failed: \(message)")
         }

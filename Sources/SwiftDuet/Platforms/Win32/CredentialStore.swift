@@ -78,7 +78,7 @@ struct CredentialStore: SecretStore {
             return
         }
         if result == noLogonSession {
-            throw .unavailable("the user's logon session has no credentials")
+            throw .unavailable(.noLogonSession)
         }
         throw .failed("\(function) failed: \(WindowsError(result: result))")
     }
