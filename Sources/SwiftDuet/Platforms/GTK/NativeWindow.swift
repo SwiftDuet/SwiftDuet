@@ -209,6 +209,10 @@ final class NativeWindow {
         geometry.screenArea
     }
 
+    /// Asks the window for its shape again. Windows are rectangular on this platform for now, so it does nothing.
+    func updateShape() {
+    }
+
     /// Sets the title bar's text.
     func setTitle(_ title: String) {
         let window = window

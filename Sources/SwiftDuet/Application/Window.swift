@@ -248,6 +248,11 @@ open class Window {
     private var isReadingMenuBar = false
     /// Whether ``page`` is being read, so that updating it meanwhile is caught.
     private var isReadingPage = false
+    /// Whether ``shape(for:)`` is being called, so that invalidating the shape meanwhile is caught.
+    private var isReadingShape = false
+    /// The last shape that ``shape(for:)`` returned and couldn't be drawn, so that it's reported once, not at every
+    /// resize.
+    private var reportedImpossibleShape: WindowShape?
     /// The address of the page shown, while the window is attached.
     private var location: URL?
     /// The page loaded in the webview, while the window is attached, so that ``updatePage()`` loads only a new one.
@@ -779,6 +784,73 @@ open class Window {
         native.setMenuBar(resolvedMenuBar())
     }
 
+    // MARK: Shape
+
+    /// Returns the shape of the window for a size of its content area.
+    ///
+    /// Override this method to give a window without a frame a shape other than a rectangle, such as rounded corners:
+    /// what lies outside the shape isn't drawn, and clicks there reach what is behind the window. The window is cut to
+    /// the shape, page and all, so the page keeps its opaque background, and no transparency, nor any of Apple's
+    /// private APIs, is needed.
+    ///
+    /// ```swift
+    /// final class Widget: Window {
+    ///     init() {
+    ///         super.init(size: Size(width: 320, height: 200), configuration: .normal.frameless(true))
+    ///     }
+    ///
+    ///     override func shape(for size: Size) -> WindowShape {
+    ///         .roundedRectangle(cornerRadius: 16, style: .continuous)
+    ///     }
+    /// }
+    /// ```
+    ///
+    /// SwiftDuet calls this method when the window is attached, each time the size of its content area changes, while
+    /// the user resizes it too, and after ``invalidateShape()``. So the shape can depend on the size, such as a path
+    /// drawn to fit it, and follows the window as it's resized. The method is called often, on the main actor, so it
+    /// should be quick and change nothing. A shape equal to the last one costs nothing.
+    ///
+    /// A window that the user can resize keeps the clicks in a narrow margin along its rectangle, 4 points wide and 8
+    /// at the corners, even outside the shape: AppKit resizes a window by the edges and corners of its rectangle, which
+    /// large rounded corners leave out. The page doesn't receive them.
+    ///
+    /// In full screen, the window is a rectangle, as macOS's own windows are, and this method isn't called. Only a
+    /// window without a frame, ``WindowConfiguration/frameless(_:)``, that isn't a ``StatusItem``'s can have another
+    /// shape: for any other window, a shape other than ``WindowShape/rectangle`` is a programming error, and the window
+    /// stays as it is. So is a shape that can't be drawn, such as a negative corner radius.
+    ///
+    /// Shapes are drawn on macOS. On Windows and Linux, windows stay rectangular for now, and this method isn't called.
+    ///
+    /// The default implementation returns ``WindowShape/rectangle``.
+    ///
+    /// - Parameter size: The size of the content area, in points.
+    /// - Returns: The window's shape at that size.
+    open func shape(for size: Size) -> WindowShape {
+        .rectangle
+    }
+
+    /// Asks for the window's shape again, with ``shape(for:)``.
+    ///
+    /// Call it after the state that the shape depends on changes, other than the window's size, which SwiftDuet follows
+    /// by itself:
+    ///
+    /// ```swift
+    /// @Invocable func setRounded(_ isRounded: Bool) {
+    ///     self.isRounded = isRounded
+    ///     invalidateShape()
+    /// }
+    /// ```
+    ///
+    /// If the window isn't attached, this method does nothing: the shape is asked for when it's attached. Calling it
+    /// while ``shape(for:)`` is being called is a programming error, and does nothing.
+    public func invalidateShape() {
+        guard !isReadingShape else {
+            programmingError("\(type(of: self)).invalidateShape() was called while its shape was being read")
+            return
+        }
+        native?.updateShape()
+    }
+
     // MARK: Extension points
 
     /// Tells the window that its native window and webview have been created.
@@ -1033,6 +1105,7 @@ open class Window {
         }
         self.native = native
         native.setWebViewOpacity(webViewOpacity)
+        native.updateShape()
         let page = readPage()
         loadedPage = AnyHashable(page)
         native.load(page)
@@ -1101,6 +1174,7 @@ open class Window {
         reloadsWhenShown = false
         contentProcessRestarts = ContentProcessRestarts()
         displayState = .normal
+        reportedImpossibleShape = nil
         menuIdentities.reset()
     }
 
@@ -1187,6 +1261,23 @@ open class Window {
         isReadingPage = true
         defer { isReadingPage = false }
         return page
+    }
+
+    /// Calls ``shape(for:)``, noting meanwhile that it's being called. A shape that can't be drawn is a programming
+    /// error, reported once while the window keeps returning it, and becomes a rectangle.
+    func readShape(for size: Size) -> WindowShape {
+        isReadingShape = true
+        let shape = shape(for: size)
+        isReadingShape = false
+        guard let problem = shape.problem else {
+            reportedImpossibleShape = nil
+            return shape
+        }
+        if shape != reportedImpossibleShape {
+            reportedImpossibleShape = shape
+            programmingError("\(type(of: self)).shape(for:) returned \(problem), so the window stays rectangular")
+        }
+        return .rectangle
     }
 
     /// Reads ``menuBar`` and resolves it for this platform, or `nil` if the window has none.

@@ -141,6 +141,8 @@ The user closes a window with the close button or ⌘W, and the window is first 
 
 **Transparency and frames** follow the same pattern. `.transparent(true)` removes the backgrounds of both the window and the page, so the page's CSS decides what shows. A HUD panel or a material behind the page (on macOS, `NSVisualEffectView`) needs only the page's background removed, which is a setting of its own, `webViewDrawsBackground`, set explicitly; the `hud: true` of the tool presets sets it with `hudWindow`, as `.transparent(true)` sets its settings together. WebKit offers no public way to do that on macOS, so SwiftDuet uses `drawsBackground` through key-value coding, as other frameworks do, and a test fails if WebKit stops accepting it. Because the App Store's rules don't allow private APIs, that code is only compiled when the package's `ApplePrivateAPIs` trait is enabled, and it isn't by default. Without it, the page stays opaque, with a warning in the log in debug builds and nothing in release builds. Any other use of a private API of Apple's must follow the same rule. The webview itself fades with `Window.webViewOpacity`, from 0 to 1, which belongs to the window's state rather than to its configuration, because it may change while the window is shown: on macOS it's the `WKWebView`'s `alphaValue`, and on Linux the opacity of WebKitGTK's widget. On Windows, WebView2 shows the page in a window of its own, which it can't draw translucent, so the webview stays opaque. `.frameless(true)` removes the title bar: the page fills the window, and the user moves the window by dragging the elements the page marks with `data-be-drag` (section 4.3). A window without a title bar still becomes the key window and answers Close and Minimize in the menu, and its page draws the buttons, which call `close()`, `minimize()`, `maximize()` and `restore()`.
 
+**Shapes** cut a window without a frame to something other than a rectangle, without transparency. The window says its shape by overriding `shape(for:)`, which receives the size of the content area and returns a `WindowShape`: the whole `.rectangle`, the default; a `.roundedRectangle` whose corners are quarter circles or continuous curves, like those of macOS's windows; the inside of a `ShapePath`, of lines and Bézier curves measured from the content area's top-left corner; or the opaque parts of a PNG image, cut in nine parts by `EdgeInsets`, whose corners keep their size while the rest stretches. SwiftDuet asks for the shape when the window is attached, at each new size, while the user resizes it too, and after `invalidateShape()`, so the shape follows the window and can depend on its size and its state. On macOS, the window's content view holds the page in a view whose layer's mask is the shape, so the page, background and all, is cut, and no private API is needed: the window around it is made transparent and its shadow is worked out again. AppKit sends a window the clicks of its whole rectangle, so, while it has a shape, SwiftDuet follows the mouse with event monitors and makes the window ignore it over the parts that the shape leaves out, where the clicks reach what is behind; the mouse counts as outside there for `mouseDidEnter()` and `mouseDidLeave()`. AppKit resizes a window by the edges and corners of its rectangle, which large rounded corners leave out, so a window that the user can resize keeps the mouse in a margin along its rectangle, 4 points wide and 8 at the corners, as ordinary windows have an invisible margin to be resized by; its content view leaves out the points outside the shape, so their clicks reach the window's frame view, which resizes it, and never the page. In full screen, the window is a rectangle. A shape for a window with a frame, or for a status item's, and a shape that can't be drawn, such as a negative radius, are programming errors, and the window stays rectangular. Windows and Linux don't draw shapes yet: there `shape(for:)` isn't called.
+
 **File dialogs** are the system's own, and only Swift shows them: `await present(.openFile)` shows one over the window and returns what the user chose, and `Desktop.shared.present(_:)` shows one without a window. They need no new piece between the two halves: the page invokes a method, which shows the dialog in a `Task` and publishes the result with `@Tell`, so the page learns only what Swift tells it. A `FileDialog` follows the pattern of `WindowConfiguration`: presets that say what the user chooses, modifiers, and each platform's settings underneath. The preset also decides the type of the answer, `URL?` or `[URL]`, and cancelling is an answer like any other, `nil` or an empty array. A window shows one dialog at a time and ignores a request made meanwhile, as it does with a second request to close. Closing the window, or cancelling the task, dismisses the dialog as if the user had cancelled it. On macOS, a dialog over a window on the screen is a sheet, and never stops the application from being asked to terminate. On Windows, it's shown by a call that returns when the dialog ends, made from the message loop rather than from a main-actor task, so that the other tasks go on. On Linux, it's GTK's `GtkFileDialog`, the desktop's own through its portal, which answers asynchronously on GTK's thread.
 
 **Printing** shows the system's print dialog over the window and prints a document that Swift gives it: `await present(.print(.pdf(data)))`, an overload of the same `present(_:)`, which leaves Swift's own `print` free in a window's code. Like a file dialog, it needs no new piece between the two halves: the page asks by invoking a method, and what it made, such as a PDF document from a JavaScript library, arrives as an argument (`Data` travels as Base64). The document is a `PrintDocument`: a `Page`, of any kind, or a PDF document, as bytes or a file. A page is loaded by a hidden webview of its own, served as the window's page would be, with the window's `Content-Security-Policy` and the files beside a `LocalPage`, but without `be.js` or the bridge, and it's printed after its `load` event, laid out by its CSS for print (`@page`, `@media print`). A `PrintDialog` follows the pattern of `FileDialog`, with each platform's settings under a few modifiers, such as `.orientation(_:)` and `.showsDialog(false)`, which prints at once to the default printer. The answer is a `PrintOutcome`: printed, cancelled or failed. A window shows one dialog at a time, whether it chooses files or prints, and closing the window, or cancelling the task, dismisses it. The window must be on the screen: a minimised one is restored first. On macOS, the print panel is a sheet, run with `runModal(for:…)`, never with `run()`, whose nested loop would stop the main actor; a page is printed by WebKit, and a PDF document by PDFKit. On Windows, the system's `PrintDlgEx` is shown on the windows' thread, while the document loads, and WebView2 prints it, a PDF document in its own viewer, with what the user chose. On Linux, GTK's `GtkPrintDialog` is shown while the document loads, a page is printed by WebKit's `WebKitPrintOperation` with what the user chose, and a PDF document by GTK, after the dialog with `gtk_print_dialog_print_file`, or to the default printer with a `GtkPrintJob`; a file that doesn't start as a PDF document does fails, since a printer may take it as it is. Printing the window's own page, as `window.print()` would, isn't part of it: the document is always the application's.
@@ -279,13 +281,13 @@ The code is divided into a platform-neutral core and one directory per platform 
 
 | Directory | Contents |
 |---|---|
-| `Application` | `Desktop`, `DesktopDelegate`, `Window`, `WindowConfiguration`, `WebProcessGroup`, `FileDialog`, `PrintDialog`, `ModalDialog`, `UserSettings` and Linux's JSON file of them, `Clipboard`, `MenuBar`, `Menu`, `MenuItem`, `KeyboardShortcut`, `StatusItem`, `StatusItemIcon`, `Page`, `Size` and `Point` |
+| `Application` | `Desktop`, `DesktopDelegate`, `Window`, `WindowConfiguration`, `WindowShape` and `ShapePath`, `WebProcessGroup`, `FileDialog`, `PrintDialog`, `ModalDialog`, `UserSettings` and Linux's JSON file of them, `Clipboard`, `MenuBar`, `Menu`, `MenuItem`, `KeyboardShortcut`, `StatusItem`, `StatusItemIcon`, `Page`, `Size`, `Point`, `Rect` and `EdgeInsets` |
 | `Bridge` | the protocol, the exposure tables, questions and `be.js` |
 | `Serving` | origins, `LocalPage`, `LiteralPage`, `ExternalPage` and `WebSitePage`, the file server's rules, the `Range` header, MIME types and the navigation policy |
 | `../MIMETypes` | the MIME types of file name extensions, a target of its own, shared with `sd-cli cassette` |
 | `JSON`, `Support` | JSON settings and programming errors |
 | `Logging` | `SDLogger`, its levels, and the printer of the standard output |
-| `Platforms/AppKit` | `PlatformApplication`, `NativeWindow`, `NativeFileDialog`, `NativePrintDialog`, `NativeModalDialog`, `NativeStatusItem`, `NativeClipboard`, the menu bars, the user's settings in the user defaults, the secrets in the keychain, and what the core reads from a configuration and about the standard menu items, for macOS |
+| `Platforms/AppKit` | `PlatformApplication`, `NativeWindow` and the `WindowShaper` that cuts it to its shape, `NativeFileDialog`, `NativePrintDialog`, `NativeModalDialog`, `NativeStatusItem`, `NativeClipboard`, the menu bars, the user's settings in the user defaults, the secrets in the keychain, and what the core reads from a configuration and about the standard menu items, for macOS |
 | `Platforms/AppleWK` | `AppleWebView`, `PrintWebView` and the scheme handler, for WebKit on Apple platforms |
 | `Platforms/Win32` | `PlatformApplication`, `NativeWindow`, `NativeFileDialog`, `NativePrintDialog`, `NativeModalDialog`, `NativeStatusItem`, `NativeClipboard`, the user's settings in the registry, the secrets in the Credential Manager, and what the core reads from a configuration and about the standard menu items, for Windows |
 | `Platforms/WebView2` | `WebView2`, `PrintWebView2` and the answers to the pages' requests, for WebView2 on Windows |
@@ -400,9 +402,11 @@ Three lessons from macOS are worth keeping in mind when porting. Termination ask
     public func present(_ dialog: ModalDialog) async    // runs the chosen action; the window must be visible
     public func updateMenuBar()                         // reads menuBar again, if the window is attached
     public func updatePage()                            // reads page again, and loads it if it differs
+    public func invalidateShape()                       // asks shape(for:) again, if the window is attached
 
     open var page: any Page { get }                     // a subclass overrides it; otherwise a programming error
     open var menuBar: MenuBar? { get }                  // nil
+    open func shape(for size: Size) -> WindowShape      // .rectangle; asked at each size, macOS only for now
     open func didAttach()
     open func didLoad()                          // shows the window by default
     open func didResize(to size: Size)
@@ -521,6 +525,30 @@ public struct WindowPosition: Sendable {
 }
 
 public enum AttentionRequest: Sendable, Hashable { case informational, critical }
+
+public enum WindowShape: Sendable, Hashable {          // only for a window without a frame
+    public enum CornerStyle { case circular, continuous }
+    case rectangle
+    case roundedRectangle(cornerRadius: Double, style: CornerStyle = .continuous)
+    case path(ShapePath)                                // filled with the nonzero winding rule
+    case image(png: Data, scale: Double = 1, insets: EdgeInsets = .zero)   // stretched in nine parts
+}
+
+public struct ShapePath: Sendable, Hashable {          // points from the content area's top-left corner, y downwards
+    public init()
+    public init(_ draw: (inout ShapePath) -> Void)
+    public var isEmpty: Bool { get }
+    public mutating func move(to point: Point)
+    public mutating func addLine(to point: Point)
+    public mutating func addQuadCurve(to point: Point, control: Point)
+    public mutating func addCurve(to point: Point, control1: Point, control2: Point)
+    public mutating func closeSubpath()
+    public mutating func addRect(_ rect: Rect)
+    public mutating func addEllipse(in rect: Rect)
+}
+
+public struct Rect: Sendable, Hashable { public var origin: Point; public var size: Size }
+public struct EdgeInsets: Sendable, Hashable { public var top, left, bottom, right: Double }
 
 public struct FileDialog<Answer: Sendable>: Sendable {
     public var appKit: AppKitFileDialogConfiguration
