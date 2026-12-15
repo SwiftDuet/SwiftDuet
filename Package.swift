@@ -47,9 +47,8 @@ let package = Package(
         ),
         .trait(
             name: "WithAppleSwiftLog",
-            description: "Sends SDLogger's messages to Apple's swift-log on the platforms without Apple's system log."
+            description: "Sends SDLogger's messages to Apple's swift-log on the platforms without Apple's system log, instead of the standard output. Not enabled by default."
         ),
-        .default(enabledTraits: ["WithAppleSwiftLog"]),
     ],
     dependencies: [
         .package(url: "https://github.com/swiftlang/swift-syntax.git", from: "604.0.0"),

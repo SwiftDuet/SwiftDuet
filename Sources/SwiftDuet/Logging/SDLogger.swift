@@ -24,11 +24,11 @@ import Foundation
 /// 1. On Apple's platforms, Apple's system log, through `os.Logger`. Console, the `log` command and Xcode's console
 /// show the messages, by subsystem and category: `log stream --level debug --predicate 'subsystem == "SwiftDuet"'`
 /// follows SwiftDuet's own.
-/// 2. Elsewhere, with SwiftDuet's `WithAppleSwiftLog` trait, which is enabled by default, Apple's swift-log. The
-/// application chooses its handler with `LoggingSystem.bootstrap(_:)`, at the start of `main`, before any logger is
-/// created, as swift-log asks; without one, swift-log writes to the standard error. An application that names
-/// SwiftDuet's traits in its manifest keeps this one by naming `.defaults` too:
-///    `.package(path: "../SwiftDuet", traits: [.defaults, "ApplePrivateAPIs"])`.
+/// 2. Elsewhere, with SwiftDuet's `WithAppleSwiftLog` trait, which is optional and not enabled by default, Apple's
+/// swift-log. The application chooses its handler with `LoggingSystem.bootstrap(_:)`, at the start of `main`, before
+/// any logger is created, as swift-log asks; without one, swift-log writes to the standard error. An application
+/// enables the trait by naming it in its manifest:
+///    `.package(path: "../SwiftDuet", traits: ["WithAppleSwiftLog"])`.
 /// 3. Otherwise, the standard output. The messages are written in the order in which they were logged, by a queue of
 /// their own, so logging never waits for the output, except for a ``Level/critical`` message, which is written before
 /// ``critical(_:file:function:line:)`` returns. Those still waiting when the process exits are written then.
@@ -303,7 +303,7 @@ public extension SDLogger {
         /// SwiftDuet's `WithAppleSwiftLog` trait.
         case swiftLog
 
-        /// The standard output, written by a queue of its own, on the other platforms without the trait.
+        /// The standard output, written by a queue of its own, on the other platforms without the trait, which is the case unless the application enables it.
         case standardOutput
     }
 }

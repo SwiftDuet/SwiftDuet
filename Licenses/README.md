@@ -10,7 +10,7 @@ An application that uses SwiftDuet distributes code that isn't its own, and the 
 
 `LZ4.txt` is needed only by an application that imports the `Cassette` module, which links LZ4's library to decompress its cassettes.
 
-`SwiftLog.txt` and `SwiftLogNotice.txt` are needed only with SwiftDuet's `WithAppleSwiftLog` trait, which is enabled by default and links swift-log into `SDLogger` on Windows and Linux. On macOS, `SDLogger` writes to Apple's system log, and swift-log isn't linked.
+`SwiftLog.txt` and `SwiftLogNotice.txt` are needed only with SwiftDuet's `WithAppleSwiftLog` trait, which is optional, not enabled by default, and links swift-log into `SDLogger` on Windows and Linux. On macOS, `SDLogger` writes to Apple's system log, and swift-log isn't linked.
 
 `Wrappe.txt` is needed only by an application that `sd-cli bundle` makes with `Packaging: wrappe` on Windows or Linux, which packs it into one executable with [wrappe](https://github.com/Systemcluster/wrappe): the executable that people run is wrappe's runner, which unpacks the application and starts it.
 
