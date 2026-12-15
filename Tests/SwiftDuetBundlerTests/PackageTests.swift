@@ -25,6 +25,11 @@ struct PackageTests {
             ),
             PackageGraph.Target(name: "Kit", targetDependencies: [], productDependencies: []),
             PackageGraph.Target(
+                name: "Packer",
+                targetDependencies: [],
+                productDependencies: [PackageGraph.ProductReference(name: "CassettePacking", package: "SwiftDuet")]
+            ),
+            PackageGraph.Target(
                 name: "Tool",
                 targetDependencies: [],
                 productDependencies: [PackageGraph.ProductReference(name: "Charts", package: "charts")]
@@ -74,6 +79,7 @@ struct PackageTests {
         #expect(package.dependencyPackages(of: app).map(\.identity).sorted() == ["swift-log", "swiftduet"])
         #expect(package.usesCassette(app))
         #expect(try !package.usesCassette(package.executableProduct(named: "Tool")))
+        #expect(package.usesCassette(PackageGraph.Product(name: "Packer", isExecutable: true, targets: ["Packer"])))
     }
 
     @Test func `Only the product's resource bundles are copied`() throws {

@@ -2,7 +2,7 @@
 import AppKit
 import AVFoundation
 import Cassette
-import CassetteFormat
+import CassetteWriting
 import Foundation
 import SwiftDuetGenerator
 import Testing

@@ -279,10 +279,12 @@ public struct PackageGraph: Sendable {
         dependencies.first { $0.identity == "swiftduet" }
     }
 
-    /// Whether a product uses SwiftDuet's `Cassette` product, whose LZ4 brings a licence.
+    /// Whether a product uses SwiftDuet's `Cassette` product, or `CassettePacking`, which depends on it, whose LZ4
+    /// brings a licence.
     public func usesCassette(_ product: Product) -> Bool {
         productDependencies(of: product).contains { reference in
-            reference.name == "Cassette" && (reference.package.map { swiftDuet?.matches($0) ?? false } ?? true)
+            ["Cassette", "CassettePacking"].contains(reference.name)
+                && (reference.package.map { swiftDuet?.matches($0) ?? false } ?? true)
         }
     }
 
