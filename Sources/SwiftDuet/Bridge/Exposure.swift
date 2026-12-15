@@ -25,7 +25,10 @@ public struct __SwiftDuetRegistry {
         let owner: String
         /// The names of the arguments the method accepts.
         let keys: Set<String>
-        let call: @MainActor (Window, Data, JSONDecoder) throws(InvocationFailure) -> any Encodable
+        /// Decodes the method's arguments, the `args` of an `invoke` message.
+        let arguments: (KeyedDecodingContainer<StringKey>) throws -> Any
+        /// Calls the method of a window with the arguments that `arguments` decoded, and returns its result.
+        let call: @MainActor (Window, Any) throws -> any Encodable
     }
 
     struct Question {
@@ -100,22 +103,10 @@ public struct __SwiftDuetRegistry {
             name: name,
             method: method,
             owner: String(describing: W.self),
-            keys: Set(keys)
-        ) { window, message, decoder throws(InvocationFailure) in
-            let arguments: Arguments
-            do {
-                arguments = try decoder.decode(ArgumentsEnvelope<Arguments>.self, from: message).args
-            }
-            catch {
-                throw .arguments(error)
-            }
-            do {
-                return try perform(window as! W, arguments)
-            }
-            catch {
-                throw .thrown(error)
-            }
-        }
+            keys: Set(keys),
+            arguments: { try $0.decode(Arguments.self, forKey: StringKey("args")) },
+            call: { window, arguments in try perform(window as! W, arguments as! Arguments) }
+        )
         if let other = invocables[name] {
             repeatedNames.append(
                 "\(invocable.owner): the JavaScript name '\(name)' of the @Invocable method '\(method)' is already "
@@ -143,20 +134,6 @@ public struct __SwiftDuetRegistry {
         }
         questions[name] = question
     }
-}
-
-// MARK: - InvocationFailure
-
-enum InvocationFailure: Error {
-    /// The arguments could not be decoded: a programming error in the frontend.
-    case arguments(any Error)
-    /// The method threw: a business error, which rejects the `Promise`.
-    case thrown(any Error)
-}
-
-/// The arguments of an `invoke` message. The other keys were already checked.
-private struct ArgumentsEnvelope<Arguments: Decodable>: Decodable {
-    let args: Arguments
 }
 
 // MARK: - __SwiftDuetNull

@@ -933,6 +933,37 @@ WLResult WLWriteRegistryValue(
 /// on any thread.
 WLResult WLDeleteRegistryValue(const uint16_t *path, const uint16_t *name);
 
+// Credentials
+
+/// The largest secret of a credential, in bytes: `CRED_MAX_CREDENTIAL_BLOB_SIZE`.
+#define WL_CREDENTIAL_MAX_SIZE 2560
+
+/// Reads the secret of the user's generic credential named `target`, `CRED_TYPE_GENERIC`, into `bytes`, which has room
+/// for ``WL_CREDENTIAL_MAX_SIZE`` bytes, and its length into `length`, on the calling thread. It can be called on any
+/// thread.
+///
+/// - Returns: The result; `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)` if there's no such credential.
+WLResult WLReadCredential(const uint16_t *target, void *bytes, size_t *length);
+
+/// Writes the user's generic credential named `target`, in place of the one that was there, kept on this computer for
+/// every logon session of the user, `CRED_PERSIST_LOCAL_MACHINE`. It can be called on any thread.
+///
+/// - Returns: The result; `E_INVALIDARG` if the secret has more than ``WL_CREDENTIAL_MAX_SIZE`` bytes.
+WLResult WLWriteCredential(const uint16_t *target, const void *_Nullable bytes, size_t length);
+
+/// Deletes the user's generic credential named `target`. A credential that doesn't exist is no failure. It can be
+/// called on any thread.
+WLResult WLDeleteCredential(const uint16_t *target);
+
+/// Receives the name of a credential, which lasts until it returns.
+typedef void (*WLCredentialNameHandler)(void *context, const uint16_t *name);
+
+/// Calls `handler` with the name of each of the user's generic credentials whose name matches `filter`, a prefix
+/// followed by `*`, on the calling thread. It can be called on any thread.
+///
+/// - Returns: The result. No credential that matches is no failure.
+WLResult WLListCredentials(const uint16_t *filter, WLCredentialNameHandler handler, void *context);
+
 #pragma clang assume_nonnull end
 
 #endif

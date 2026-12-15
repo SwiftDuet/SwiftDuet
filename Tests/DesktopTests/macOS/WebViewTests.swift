@@ -337,6 +337,24 @@ struct WebViewTests {
         #expect(page.mimeType == "text/html")
     }
 
+    @Test func theWebViewHasTheWindowsOpacity() throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = ProbeWindow(page: LiteralPage(html: "<p>faded</p>"), size: Size(width: 200, height: 100))
+        window.webViewOpacity = 0.4
+        Desktop.shared.attach(window)
+        let webView = try #require(window.native?.webView.webView)
+        #expect(webView.alphaValue == 0.4)
+
+        window.webViewOpacity = 0.7
+        #expect(webView.alphaValue == 0.7)
+
+        window.close()
+        window.webViewOpacity = 0.2
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        #expect(window.native?.webView.webView.alphaValue == 0.2)
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func theLocationFollowsThePage() async throws {
         Desktop.shared.terminatesAfterLastWindowClosed = false

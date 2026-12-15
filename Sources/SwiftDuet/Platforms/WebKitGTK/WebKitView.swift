@@ -280,6 +280,14 @@ final class WebKitView: @unchecked Sendable {
         webkit_web_view_execute_editing_command(view, command)
     }
 
+    /// Sets the opacity with which GTK draws the webview, from 0 to 1.
+    func setOpacity(_ opacity: Double) {
+        guard !isTornDown else {
+            return
+        }
+        gtk_widget_set_opacity(widget, opacity)
+    }
+
     /// Prints the backgrounds of the page, its colours and images, or leaves them out.
     func setPrintsBackgrounds(_ prints: Bool) {
         webkit_settings_set_print_backgrounds(webkit_web_view_get_settings(view), prints ? 1 : 0)

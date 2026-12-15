@@ -18,7 +18,7 @@ What isn't here:
 
 - **Your own dependencies.** These files cover what SwiftDuet brings, and nothing else.
 - **The build tools.** `swift-syntax`, behind the macros, and the generator's dependencies run when the application is built and aren't part of what is distributed.
-- **The system's webview and toolkit.** WebKit on macOS, the WebView2 Runtime on Windows, and GTK and WebKitGTK on Linux, which the application links from the system, belong to the system or are installed apart from the application.
+- **The system's webview and toolkit.** WebKit on macOS, the WebView2 Runtime on Windows, and GTK and WebKitGTK on Linux, which the application links from the system, belong to the system or are installed apart from the application. So do the stores of secrets that `Desktop.shared.secrets` uses: the Security framework on macOS, the Credential Manager's `Advapi32.dll` on Windows, and the Secret Service on Linux, reached with GLib's GIO, which comes with GTK.
 - **The Visual C++ runtime on Windows.** Swift's DLLs import Microsoft's Visual C++ runtime, which the system gets from Microsoft's Visual C++ Redistributable. With `AddVisualC++Runtime: true`, `sd-cli bundle` copies its DLLs beside the application, which then distributes them under the terms of Microsoft's licence for Visual Studio.
 - **The Swift runtime on Windows and Linux.** An application on Windows or Linux ships Swift's libraries, with Foundation's, or links them statically, and those come with their own notices.
 

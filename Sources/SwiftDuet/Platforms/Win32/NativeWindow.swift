@@ -420,6 +420,11 @@ final class NativeWindow {
         webView.load(page)
     }
 
+    /// Does nothing: WebView2 shows the page in a window of its own inside the content area, which it can't draw
+    /// translucent.
+    func setWebViewOpacity(_ opacity: Double) {
+    }
+
     /// Measures the size of the content area that fits the page, as a best effort, within the screen and
     /// `largest`.
     func measurePage(minimum: Size, maximum largest: Size?, completion: @escaping @MainActor (Size?) -> Void) {
