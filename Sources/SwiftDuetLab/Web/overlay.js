@@ -51,6 +51,10 @@ OverlayWindow.listen("hasVideo", (hasVideo) => {
   element("player").hidden = !hasVideo
 })
 
+OverlayWindow.listen("videoNote", (note) => {
+  element("videoNote").textContent = note
+})
+
 OverlayWindow.listen("videoProblem", (problem) => {
   element("problem").textContent = problem
 })

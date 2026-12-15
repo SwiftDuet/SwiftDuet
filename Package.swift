@@ -18,7 +18,7 @@ let swiftSettings: [SwiftSetting] = [
     let otherPlatforms = ["Platforms/AppKit", "Platforms/AppleWK", "Platforms/Win32", "Platforms/WebView2"]
     let otherPlatformsTests = ["macOS", "Windows"]
     let platformDependencies: [Target.Dependency] = ["CGTK"]
-    let labDependencies: [Target.Dependency] = []
+    let labDependencies: [Target.Dependency] = ["CGTK"]
 #else
     let otherPlatforms = ["Platforms/Win32", "Platforms/WebView2", "Platforms/GTK", "Platforms/WebKitGTK"]
     let otherPlatformsTests = ["Windows", "Linux"]
