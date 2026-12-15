@@ -4,6 +4,13 @@ import Testing
 
 // MARK: - Rules
 
+/// An application's identifier that a test changes after making the secrets that read it.
+@MainActor
+private final class Identity {
+    /// The identifier, or `nil` before the application gives it.
+    var applicationID: String?
+}
+
 /// The rules of the secrets' names, the same on every platform, whose breach is a programming error.
 @MainActor
 struct SecretsRulesTests {
@@ -40,9 +47,9 @@ struct SecretsRulesTests {
 
     /// The application's identifier is read at each call, so it can be given after the secrets are made.
     @Test func applicationIDReadAtEachCall() async throws {
-        var applicationID: String?
-        let secrets = Secrets(service: { applicationID }, store: MemorySecretStore())
-        applicationID = "org.example.Editor"
+        let identity = Identity()
+        let secrets = Secrets(service: { identity.applicationID }, store: MemorySecretStore())
+        identity.applicationID = "org.example.Editor"
         try await secrets.set("x", for: "token")
         #expect(try await secrets.string(for: "token") == "x")
     }
