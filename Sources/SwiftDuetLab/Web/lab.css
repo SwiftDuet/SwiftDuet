@@ -74,3 +74,29 @@ body.shapes {
 
 /* The first window: a button for each of the others. */
 .start button { padding: 6px 12px; text-align: left; }
+
+/* The window with native overlays: the empty element in the middle of the stage, which the calendar covers, and the
+   one beside it, which the video player covers. Their outlines are drawn outside them, so they stay visible around
+   the calendar and the video. */
+body.overlay {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.overlay .stage {
+  flex: 1;
+  min-height: 0;
+  padding: 0 20px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 32px;
+}
+.overlay .slot {
+  outline: 2px dashed color-mix(in srgb, currentColor 40%, transparent);
+  outline-offset: 6px;
+  border-radius: 2px;
+}
+.overlay .video { flex: 1; align-self: stretch; margin: 8px 0; }
+.overlay [hidden] { display: none !important; }

@@ -8,19 +8,22 @@ let swiftSettings: [SwiftSetting] = [
 ]
 
 // The directories of the platforms other than the one the package is built on, those of their tests in DesktopTests,
-// and the targets that this one's directories and tests need.
+// and the targets that this one's directories and tests, and the lab on it, need.
 #if os(Windows)
     let otherPlatforms = ["Platforms/AppKit", "Platforms/AppleWK", "Platforms/GTK", "Platforms/WebKitGTK"]
     let otherPlatformsTests = ["macOS", "Linux"]
     let platformDependencies: [Target.Dependency] = ["WindowsLayer"]
+    let labDependencies: [Target.Dependency] = ["LabVideo"]
 #elseif os(Linux)
     let otherPlatforms = ["Platforms/AppKit", "Platforms/AppleWK", "Platforms/Win32", "Platforms/WebView2"]
     let otherPlatformsTests = ["macOS", "Windows"]
     let platformDependencies: [Target.Dependency] = ["CGTK"]
+    let labDependencies: [Target.Dependency] = ["CGTK"]
 #else
     let otherPlatforms = ["Platforms/Win32", "Platforms/WebView2", "Platforms/GTK", "Platforms/WebKitGTK"]
     let otherPlatformsTests = ["Windows", "Linux"]
     let platformDependencies: [Target.Dependency] = []
+    let labDependencies: [Target.Dependency] = []
 #endif
 
 // swift-log is used where Apple's system log isn't, and only with the WithAppleSwiftLog trait.
@@ -166,7 +169,7 @@ let package = Package(
         // the packages that depend on SwiftDuet don't see it.
         .executableTarget(
             name: "SwiftDuetLab",
-            dependencies: ["SwiftDuet", "LoopbackRedirect"],
+            dependencies: ["SwiftDuet", "LoopbackRedirect"] + labDependencies,
             resources: [.process("Web")],
             swiftSettings: swiftSettings,
             plugins: ["SwiftDuetGenPlugin"]
@@ -246,6 +249,8 @@ let package = Package(
             name: "WindowsLayer",
             exclude: ["WebView2/LICENSE.txt", "WebView2/Loader"]
         ),
+        // The lab's video player, a control made with Media Foundation, which the lab shows above its page.
+        .target(name: "LabVideo"),
         // The tests of Windows that need no graphical session.
         .testTarget(
             name: "WindowsTests",

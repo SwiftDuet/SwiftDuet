@@ -17,6 +17,8 @@ final class StartWindow: Window {
     private lazy var secrets = SecretsWindow(beside: self)
     /// The window without a frame, in which to try its shapes.
     private lazy var shapes = ShapesWindow()
+    /// The window in which to try native views above the page.
+    private lazy var overlays = OverlayWindow()
 
     /// The page with the buttons.
     override var page: any Page {
@@ -25,7 +27,7 @@ final class StartWindow: Window {
 
     /// Creates the window.
     init() {
-        super.init(title: "SwiftDuet Lab", size: Size(width: 300, height: 300), position: .topLeft)
+        super.init(title: "SwiftDuet Lab", size: Size(width: 300, height: 340), position: .topLeft)
     }
 
     /// Opens the window in which to try the dialogs.
@@ -51,6 +53,11 @@ final class StartWindow: Window {
     /// Opens the window with a shape.
     @Invocable func openShapes() {
         open(shapes)
+    }
+
+    /// Opens the window with native views above the page.
+    @Invocable func openOverlays() {
+        open(overlays)
     }
 
     /// Attaches a window, or shows it if it's already attached.

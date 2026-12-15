@@ -149,6 +149,10 @@ struct WLWindow {
     HWND edges;
     /// The webview, or `NULL` if it has none.
     WLWebView *webView;
+    /// The overlays in front of the webview, from the one at the bottom, or `NULL` if it has none.
+    WLOverlay *overlays;
+    /// The window in an overlay that had the keyboard's focus when this one was last active, or `NULL`.
+    HWND overlayFocus;
     /// The menu bar that the window shows, or `NULL`. The window destroys it.
     HMENU menu;
     /// The shortcuts that choose items of the menu bar before the page receives the key.
@@ -185,8 +189,8 @@ void WLWindowDialogEnded(WLWindow *window);
 /// The mouse is at a point of the screen, in pixels.
 void WLWindowMouseMoved(WLWindow *window, POINT point);
 
-/// Puts a window's edges in front of its webview, which has just appeared.
-void WLWindowRaiseEdges(WLWindow *window);
+/// Puts what goes in front of a window's webview there: its overlays, in their order, and its edges, in front of them.
+void WLWindowRaiseFront(WLWindow *window);
 
 /// Gives a window a menu bar, which it takes, or keeps it until the window's menus close.
 void WLWindowApplyMenuBar(WLWindow *window, WLMenuBar *bar);
@@ -236,12 +240,29 @@ extern WLStatusItem *WLStatusItems;
 /// closes.
 void WLStatusItemEnd(WLStatusItem *item);
 
+// Overlays
+
+/// Puts a window's overlays in front of its webview, in their order.
+void WLWindowRaiseOverlays(const WLWindow *window);
+
+/// Gives a window's overlays their rectangles again, as its screen's scale changed.
+void WLWindowPlaceOverlays(const WLWindow *window);
+
+/// Whether one of a window's overlays is, or has in it, a window of Win32's.
+bool WLWindowHasInOverlay(const WLWindow *window, HWND handle);
+
+/// Takes a window's overlays away from it, and keeps them, as the window is about to be destroyed.
+void WLWindowParkOverlays(WLWindow *window);
+
+/// Destroys the windows of every overlay, as the thread ends.
+void WLOverlayEndAll(void);
+
 // The edges of windows without a frame
 
 /// Creates the edges of a window, which are hidden until ``WLEdgesUpdate``.
 HWND WLEdgesCreate(HWND parent);
 
-/// Puts the edges around the content area, in front of the webview. A maximised window has none.
+/// Puts the edges around the content area, in front of the webview and the overlays. A maximised window has none.
 void WLEdgesUpdate(HWND edges);
 
 // The mouse

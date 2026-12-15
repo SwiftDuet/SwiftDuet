@@ -69,11 +69,14 @@ final class GTKWindow: @unchecked Sendable {
     /// GTK's window, a `GtkApplicationWindow`, to which the object keeps a reference until it's destroyed.
     let window: UnsafeMutablePointer<GtkWindow>
     /// The webview, which fills the window.
-    private let content: UnsafeMutablePointer<GtkWidget>
+    let content: UnsafeMutablePointer<GtkWidget>
     /// Holds the menu bar, when the window shows one, above the webview.
     private let column: UnsafeMutablePointer<GtkWidget>
-    /// Holds the column, and a modal dialog over it while one is shown.
-    private let overlay: UnsafeMutablePointer<GtkWidget>
+    /// Holds the column, the hosts of the application's overlays above it, and a modal dialog above them while one is
+    /// shown.
+    let overlay: UnsafeMutablePointer<GtkWidget>
+    /// The application's overlays above the page, from the bottom up.
+    private(set) var overlays: [GTKOverlayHost] = []
     /// The layer of the modal dialog shown over the column, or `nil` if there's none.
     private var dialogLayer: UnsafeMutablePointer<GtkWidget>?
     /// The menu bar shown, or `nil` if there's none.
@@ -223,6 +226,16 @@ final class GTKWindow: @unchecked Sendable {
             UnsafeMutableRawPointer(presses),
             "event",
             handlePress as @convention(c) (gpointer?, OpaquePointer?, gpointer?) -> gboolean
+        )
+        signals.connect(
+            overlay,
+            "get-child-position",
+            handleChildPosition as @convention(c) (
+                gpointer?,
+                UnsafeMutablePointer<GtkWidget>?,
+                UnsafeMutablePointer<GdkRectangle>?,
+                gpointer?
+            ) -> gboolean
         )
     }
 
@@ -468,7 +481,11 @@ final class GTKWindow: @unchecked Sendable {
         signals.disconnect(from: UnsafeMutableRawPointer(frameClock))
         signals.disconnect(from: UnsafeMutableRawPointer(motion))
         signals.disconnect(from: UnsafeMutableRawPointer(presses))
+        signals.disconnect(from: overlay)
         forgetPress()
+        for host in overlays {
+            removeOverlay(host)
+        }
         if let actions {
             signals.disconnect(from: UnsafeMutableRawPointer(actions))
         }
@@ -616,9 +633,8 @@ final class GTKWindow: @unchecked Sendable {
 
     // MARK: Modal dialogs
 
-    /// Shows a modal dialog's layer over the menu bar and the content, which receive none of the user's clicks and
-    /// keys until it's removed, after restoring the window if it's minimised. The menu bar's shortcuts don't work
-    /// meanwhile.
+    /// Shows a modal dialog's layer over the menu bar and the content, which receive none of the user's clicks and keys
+    /// until it's removed, after restoring the window if it's minimised. The menu bar's shortcuts don't work meanwhile.
     ///
     /// - Parameters:
     ///   - layer: The dialog's layer, which covers the window's content area.
@@ -636,6 +652,9 @@ final class GTKWindow: @unchecked Sendable {
         dialogLayer = layer
         gtk_overlay_add_overlay(gOpaque(overlay), layer)
         blockColumn(true)
+        for host in overlays {
+            block(host, true)
+        }
         gtk_window_set_default_widget(window, defaultWidget)
         // Unminimising presents the surface again, which a window on the screen doesn't need.
         if isMinimized {
@@ -656,6 +675,9 @@ final class GTKWindow: @unchecked Sendable {
         gtk_overlay_remove_overlay(gOpaque(overlay), layer)
         gtk_window_set_default_widget(window, nil)
         blockColumn(false)
+        for host in overlays {
+            block(host, false)
+        }
         gtk_widget_grab_focus(content)
     }
 
@@ -677,6 +699,124 @@ final class GTKWindow: @unchecked Sendable {
             gtk_event_controller_set_propagation_phase(shortcuts, isBlocked ? GTK_PHASE_NONE : GTK_PHASE_CAPTURE)
         }
         gtk_window_set_handle_menubar_accel(window, isBlocked ? 0 : 1)
+    }
+
+    // MARK: Overlays
+
+    /// Shows an overlay's host above the page and the overlays added before it, but below a modal dialog, after taking
+    /// it away from the window that had it, or moves it to the top if it's one of this window's. The host is made and
+    /// filled first, if it hasn't been.
+    func addOverlay(_ host: GTKOverlayHost) {
+        guard !isDestroyed, let widget = host.makeWidget() else {
+            return
+        }
+        if let other = host.window, other !== self {
+            other.removeOverlay(host)
+        }
+        if host.window === self {
+            overlays.removeAll { $0 === host }
+        }
+        else {
+            host.window = self
+            gtk_overlay_add_overlay(gOpaque(overlay), widget)
+        }
+        overlays.append(host)
+        // Children are drawn in order, and the dialog's layer, if there's one, stays the last.
+        gtk_widget_insert_before(widget, overlay, dialogLayer)
+        block(host, dialogLayer != nil)
+        host.updateVisibility()
+        gtk_widget_queue_allocate(overlay)
+    }
+
+    /// Takes an overlay's host away, keeping what is in it. If it had the keyboard, the page has it.
+    func removeOverlay(_ host: GTKOverlayHost) {
+        guard host.window === self else {
+            return
+        }
+        let hadFocus = hasFocus(within: host)
+        host.window = nil
+        overlays.removeAll { $0 === host }
+        if let widget = host.widget {
+            block(host, false)
+            gtk_overlay_remove_overlay(gOpaque(overlay), widget)
+        }
+        if hadFocus, !isDestroyed, dialogLayer == nil {
+            gtk_widget_grab_focus(content)
+        }
+    }
+
+    /// Lays out an overlay's host again, after its rectangle or whether it's hidden changed. If it had the keyboard and
+    /// is no longer seen, the page has it.
+    func overlayDidChange(_ host: GTKOverlayHost) {
+        guard host.window === self, !isDestroyed else {
+            return
+        }
+        let hadFocus = hasFocus(within: host)
+        host.updateVisibility()
+        gtk_widget_queue_allocate(overlay)
+        if hadFocus, !host.isVisible, dialogLayer == nil {
+            gtk_widget_grab_focus(content)
+        }
+    }
+
+    /// Whether the keyboard's focus is on an overlay's host or a widget in it.
+    private func hasFocus(within host: GTKOverlayHost) -> Bool {
+        guard let widget = host.widget, let focus = gtk_window_get_focus(window) else {
+            return false
+        }
+        return focus == widget || gtk_widget_is_ancestor(focus, widget) != 0
+    }
+
+    /// Keeps the user's clicks and keys from an overlay's host while a modal dialog is shown, or lets them through
+    /// again.
+    private func block(_ host: GTKOverlayHost, _ isBlocked: Bool) {
+        if let widget = host.widget {
+            gtk_widget_set_can_target(widget, isBlocked ? 0 : 1)
+            gtk_widget_set_can_focus(widget, isBlocked ? 0 : 1)
+        }
+    }
+
+    /// Where an overlay's host goes in the window's `GtkOverlay`, or `nil` for a child that isn't one, such as a modal
+    /// dialog's layer, which GTK places itself.
+    ///
+    /// The host's rectangle is measured from the top-left corner of the webview, which the menu bar can push down, and
+    /// rounded to whole points, no farther than ``farthestEdge``. GTK never makes a widget smaller than it needs, so
+    /// the host is never smaller than what its widgets need.
+    fileprivate func position(of child: UnsafeMutablePointer<GtkWidget>) -> GdkRectangle? {
+        guard let host = overlays.first(where: { $0.widget == child }) else {
+            return nil
+        }
+        var origin = graphene_point_t(x: 0, y: 0)
+        var webViewOrigin = graphene_point_t(x: 0, y: 0)
+        if gtk_widget_compute_point(content, overlay, &origin, &webViewOrigin) == 0 {
+            webViewOrigin = graphene_point_t(x: 0, y: 0)
+        }
+        let frame = host.frame
+        let left = Self.edge(Double(webViewOrigin.x) + frame.origin.x)
+        let top = Self.edge(Double(webViewOrigin.y) + frame.origin.y)
+        let right = Self.edge(Double(webViewOrigin.x) + frame.origin.x + frame.size.width)
+        let bottom = Self.edge(Double(webViewOrigin.y) + frame.origin.y + frame.size.height)
+        var minimumWidth: Int32 = 0
+        var minimumHeight: Int32 = 0
+        gtk_widget_measure(child, GTK_ORIENTATION_HORIZONTAL, -1, &minimumWidth, nil, nil, nil)
+        let width = max(right - left, minimumWidth)
+        gtk_widget_measure(child, GTK_ORIENTATION_VERTICAL, width, &minimumHeight, nil, nil, nil)
+        let height = max(bottom - top, minimumHeight)
+        return GdkRectangle(x: left, y: top, width: width, height: height)
+    }
+
+    /// How far from the corner of the window's `GtkOverlay` an edge of an overlay's host can be, in points: far beyond
+    /// any screen, and within what GTK's whole numbers hold.
+    static let farthestEdge: Int32 = 1_000_000
+
+    /// An edge of an overlay's host in whole points, no farther than ``farthestEdge``, since the rectangle comes from
+    /// the application, which may have it from the page, and can have any number in it. One that isn't a number is 0.
+    private static func edge(_ position: Double) -> Int32 {
+        guard !position.isNaN else {
+            return 0
+        }
+        let farthest = Double(farthestEdge)
+        return .init(min(max(position.rounded(), -farthest), farthest))
     }
 
     // MARK: Icon
@@ -954,6 +1094,21 @@ private func handlePress(_ controller: gpointer?, _ event: OpaquePointer?, _ dat
 /// `GSimpleAction::activate`, of an item of the menu bar.
 private func handleMenuAction(_ action: gpointer?, _ parameter: OpaquePointer?, _ data: gpointer?) {
     SignalReceiver.object(from: data, as: GTKWindow.self)?.menuActionActivated(action.map(OpaquePointer.init))
+}
+
+/// Places an overlay's host in the window's `GtkOverlay`, and leaves the other children to GTK.
+private func handleChildPosition(
+    _ overlay: gpointer?,
+    _ child: UnsafeMutablePointer<GtkWidget>?,
+    _ allocation: UnsafeMutablePointer<GdkRectangle>?,
+    _ data: gpointer?
+) -> gboolean {
+    guard let child, let allocation, let window = SignalReceiver.object(from: data, as: GTKWindow.self),
+          let position = window.position(of: child) else {
+        return 0
+    }
+    allocation.pointee = position
+    return 1
 }
 
 /// `GtkEventControllerMotion::leave`.

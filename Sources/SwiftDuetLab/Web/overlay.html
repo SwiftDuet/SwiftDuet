@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>SwiftDuet Lab: Native overlays</title>
+  <link rel="stylesheet" href="lab.css">
+</head>
+<body class="overlay">
+  <main>
+    <h2>Native overlays <small>above the page</small></h2>
+    <section id="supported" hidden>
+      <p class="note">The calendar is <span id="name"></span>, above the page. The page only leaves room for it, the
+        element with the dashed outline, and tells Swift where that element is. Resize the window: the page keeps the
+        element in the middle, and the calendar follows it.</p>
+      <p>Date chosen in the calendar: <strong id="date">—</strong></p>
+      <label class="inline"><input type="checkbox" id="shown" checked> Show the calendar
+        (<code>addOverlay</code>, <code>removeOverlays</code>)</label>
+      <div class="row">
+        <button id="choose">Choose a video…</button>
+        <span id="videoNote" class="note"></span>
+        <strong id="problem"></strong>
+      </div>
+    </section>
+    <p id="unsupported" class="note" hidden>Native views above the page aren't on this platform yet.</p>
+  </main>
+  <div id="stage" class="stage" hidden>
+    <div id="slot" class="slot"></div>
+    <div id="video" class="slot video"></div>
+  </div>
+  <script type="module" src="overlay.js"></script>
+</body>
+</html>

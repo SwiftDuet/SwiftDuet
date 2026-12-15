@@ -1,8 +1,8 @@
 // The edges by which the user resizes a window without a frame.
 //
 // The webview fills such a window, and its windows, which belong to another process, take the mouse. So the edges are a
-// window of their own in front of them, which draws nothing, has a hole where the page is, and passes what the user
-// does to the window, as if the edges were its own.
+// window of their own in front of them, and of the overlays, which draws nothing, has a hole where the page is, and
+// passes what the user does to the window, as if the edges were its own.
 
 #include "Internal.h"
 #include <windowsx.h>
