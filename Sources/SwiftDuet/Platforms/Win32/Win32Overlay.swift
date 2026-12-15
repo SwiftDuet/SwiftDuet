@@ -52,9 +52,9 @@ import WinSDK
 ///
 /// The host is created when the overlay is first added to a window, with ``Window/addOverlay(_:)``, and destroyed, with
 /// the windows in it, some time after the overlay is released. Meanwhile it goes on existing, even if the overlay is
-/// removed or its window closes, so an overlay added again, to the same window or another, has what it had. What
-/// plays goes on playing too: pause it in ``Window/didClose()``. Handle `WM_DESTROY` to release what belongs to the
-/// windows' thread.
+/// removed or its window closes, so an overlay added again, to the same window or another, has what it had. What plays
+/// goes on playing too: pause it in ``Window/didClose()``. Handle `WM_DESTROY` to release what belongs to the windows'
+/// thread.
 ///
 /// The host is opaque, and draws the system's window colour where the application draws nothing.
 @MainActor
@@ -83,11 +83,12 @@ public final class Win32Overlay {
     ///
     /// - Parameters:
     ///   - fill: A closure that puts what the overlay shows in its host. It's called once, with the host, before the
-    ///     host is seen, when the overlay is first added to a window.
+    /// host is seen, when the overlay is first added to a window. The host's size is still empty then, even if the
+    /// overlay has a frame: `WM_SIZE` gives it afterwards.
     ///   - handleMessage: A closure that receives the messages of the host, from then on, as a window procedure does:
-    ///     the host, the message and its two parameters. Return the answer to the message, or `nil` to leave it to the
-    ///     system. `WM_SIZE` says that the host has another size, in pixels, and `WM_COMMAND` and `WM_NOTIFY` what
-    ///     happened to the controls in it. Without a closure, the default, the system handles every message.
+    /// the host, the message and its two parameters. Return the answer to the message, or `nil` to leave it to the
+    /// system. `WM_SIZE` says that the host has another size, in pixels, and `WM_COMMAND` and `WM_NOTIFY` what happened
+    /// to the controls in it. Without a closure, the default, the system handles every message.
     public init(
         fill: @escaping @Sendable (HWND) -> Void,
         handleMessage: (@Sendable (HWND, UINT, WPARAM, LPARAM) -> LRESULT?)? = nil

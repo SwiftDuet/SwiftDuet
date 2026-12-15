@@ -317,8 +317,8 @@ typedef struct WLOverlay WLOverlay;
 /// What an overlay's host does. They're called on the windows' thread, with the context given with them, while other
 /// threads may wait for it.
 typedef struct {
-    /// Fills the host, Win32's handle `host`, when the overlay is first shown. The host has its parent and its size,
-    /// and isn't visible yet.
+    /// Fills the host, Win32's handle `host`, when the overlay is first shown. The host has its parent, and isn't
+    /// visible yet. Its size is empty: it receives the overlay's afterwards, with `WM_SIZE`.
     void (*fill)(void *context, void *host);
     /// Handles a message of the host before the system, or `NULL` if the system handles them all. It returns whether
     /// `answer` is the answer to the message.

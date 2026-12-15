@@ -238,11 +238,11 @@ static void show(void *payload) {
     overlay->window = window;
     overlay->frame = change->frame;
     overlay->isHidden = change->isHidden;
-    place(overlay);
     if (isNew) {
-        // It already has its parent and its size.
+        // Before it has its size, so that the WM_SIZE that gives it finds what fills the host.
         overlay->handlers.fill(overlay->context, overlay->handle);
     }
+    place(overlay);
     if (!overlay->isHidden) {
         ShowWindow(overlay->handle, SW_SHOWNA);
     }

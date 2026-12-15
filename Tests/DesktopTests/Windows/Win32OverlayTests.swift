@@ -224,6 +224,32 @@ extension ScreenTests {
             }
         }
 
+        @Test func aFrameSetBeforeTheOverlayIsAddedReachesWhatFillsTheHost() async throws {
+            try await withWindow { window, _ in
+                let overlay = Win32Overlay { host in
+                    _ = "EDIT".withCString(encodedAs: UTF16.self) { name in
+                        CreateWindowExW(0, name, nil, DWORD(WS_CHILD | WS_VISIBLE), 0, 0, 0, 0, host, nil, nil, nil)
+                    }
+                } handleMessage: { host, message, _, lParam in
+                    if message == UINT(WM_SIZE) {
+                        let size = UInt32(truncatingIfNeeded: lParam)
+                        let field = GetWindow(host, UINT(GW_CHILD))
+                        MoveWindow(field, 0, 0, Int32(size & 0xFFFF), Int32(size >> 16), true)
+                    }
+                    return nil
+                }
+                overlay.setFrame(x: 10, y: 20, width: 60, height: 40)
+                window.addOverlay(overlay)
+                var hostArea = RECT()
+                GetWindowRect(overlay.handle, &hostArea)
+                var fieldArea = RECT()
+                GetWindowRect(GetWindow(overlay.handle, UINT(GW_CHILD)), &fieldArea)
+                #expect(hostArea.right > hostArea.left && hostArea.bottom > hostArea.top)
+                #expect(fieldArea.left == hostArea.left && fieldArea.top == hostArea.top)
+                #expect(fieldArea.right == hostArea.right && fieldArea.bottom == hostArea.bottom)
+            }
+        }
+
         // MARK: Removing
 
         @Test func removingOverlaysRemovesOnlyThoseChosenAndKeepsWhatIsInThem() async throws {
