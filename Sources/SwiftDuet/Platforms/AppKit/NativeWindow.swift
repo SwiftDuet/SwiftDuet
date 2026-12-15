@@ -34,12 +34,18 @@ final class NativeWindow: NSObject {
     private var attentionRequest: Int?
     /// The view that holds the page: the window's content view, or the popover's.
     private let contentView: NSView
-    /// The view that holds the webview and, above it, the overlays: the content view, or the visual effect's subview.
+    /// The view that holds the webview and, above it, the overlays: the content view, or inside it, under the view that
+    /// the window's shape cuts and the visual effect, if it has them.
     private let pageContainer: PageContainerView
     /// The popover that shows the page, for a status item's window, or `nil` for a window of its own.
     private let popover: NSPopover?
     /// The observers of the keyboard focus of the popover's window, while the popover is shown.
     private var popoverFocusObservers: [NSObjectProtocol] = []
+    /// What cuts the window to its owner's shape, for a window without a frame that isn't a status item's, or `nil`.
+    let shaper: WindowShaper?
+    /// Whether the owner was told that a window with a frame, or a status item's, can't have a shape, so that it's told
+    /// once.
+    private var hasReportedShapeOfFramedWindow = false
 
     /// Creates the hidden native window and webview for `owner`, with the given content size, the configuration's macOS
     /// settings and its own menu bar, with a page that shares the web process of `peer`'s if it's given and WebKit can,
@@ -71,7 +77,21 @@ final class NativeWindow: NSObject {
         reportedSize = size
         reportedPosition = Point(x: 0, y: 0)
         pageContainer = PageContainerView(page: webView.webView)
-        contentView = Self.contentView(showing: pageContainer, with: settings, in: owner)
+        let content = Self.contentView(showing: pageContainer, with: settings, in: owner)
+        if owner.statusItem == nil, !settings.styleMask.contains(.titled) {
+            let view = ShapedContentView(content: content)
+            contentView = view
+            shaper = WindowShaper(
+                window: window,
+                view: view,
+                effectView: content as? NSVisualEffectView,
+                ownerName: String(describing: type(of: owner))
+            )
+        }
+        else {
+            contentView = content
+            shaper = nil
+        }
         popover = owner.statusItem == nil ? nil : NSPopover()
         self.menuBar = menuBar.map { bar in
             let renderer = MenuBarRenderer()
@@ -109,6 +129,9 @@ final class NativeWindow: NSObject {
 
         webView.openExternally = { url in
             NSWorkspace.shared.open(url)
+        }
+        shaper?.mouseLeftShape = { [weak self] in
+            self?.updateMouse(isInside: false)
         }
         window.delegate = self
         // The area lives and is resized with the content view. It's active in every window, unlike WebKit's own.
@@ -406,6 +429,7 @@ final class NativeWindow: NSObject {
     func tearDown() {
         isShown = false
         cancelAttentionRequest()
+        shaper?.tearDown()
         removeOverlays { _ in true }
         webView.tearDown()
         // Tracking areas don't hold their owner.
@@ -444,11 +468,47 @@ final class NativeWindow: NSObject {
         }
     }
 
+    // MARK: Shape
+
+    /// Asks the owner for its shape at the current size, and cuts the window to it.
+    ///
+    /// In full screen, the window is a rectangle, and the owner isn't asked. A window with a frame, or a status item's,
+    /// has no shaper: its shape is asked for only when it's attached and when it's invalidated, and one other than a
+    /// rectangle is a programming error, reported once.
+    func updateShape() {
+        guard let owner else {
+            return
+        }
+        guard let shaper else {
+            if owner.readShape(for: contentSize) != .rectangle, !hasReportedShapeOfFramedWindow {
+                hasReportedShapeOfFramedWindow = true
+                let reason = popover == nil ? "has a title bar" : "is a status item's"
+                programmingError(
+                    "\(type(of: owner)).shape(for:) returned a shape other than .rectangle, but the window \(reason): "
+                        + "only a window without a frame can have one, so it stays rectangular"
+                )
+            }
+            return
+        }
+        let size = contentSize
+        if window.styleMask.contains(.fullScreen) {
+            shaper.apply(.rectangle, size: size)
+        }
+        else {
+            shaper.apply(owner.readShape(for: size), size: size)
+        }
+    }
+
     // MARK: Page
 
     /// Loads a page in the webview.
     func load(_ page: any Page) {
         webView.load(page)
+    }
+
+    /// Sets the opacity with which the webview is drawn, from 0 to 1.
+    func setWebViewOpacity(_ opacity: Double) {
+        webView.webView.alphaValue = CGFloat(opacity)
     }
 
     /// Measures the size of the content area that fits the page, as a best effort, within the screen and
@@ -507,17 +567,26 @@ final class NativeWindow: NSObject {
 
     // MARK: Mouse
 
-    /// The mouse entered the content area.
+    /// The mouse entered the content area, which counts only over the window's shape, if it has one.
     @objc(mouseEntered:)
     func mouseEntered(with event: NSEvent) {
-        updateMouse(isInside: true)
+        updateMouse(isInside: isOverShape(event))
     }
 
     /// The mouse moved in the content area. If the window appeared under the mouse, AppKit doesn't report that it
-    /// entered.
+    /// entered. Over a part that the window's shape leaves out, the mouse counts as outside.
     @objc(mouseMoved:)
     func mouseMoved(with event: NSEvent) {
-        updateMouse(isInside: true)
+        updateMouse(isInside: isOverShape(event))
+    }
+
+    /// Whether the mouse event of the content view's tracking area happened over the window's shape: anywhere in the
+    /// content area, if it has none.
+    private func isOverShape(_ event: NSEvent) -> Bool {
+        guard let shaper, shaper.isShaped else {
+            return true
+        }
+        return shaper.covers(windowLocation: event.locationInWindow)
     }
 
     /// The mouse left the content area.
@@ -592,8 +661,12 @@ extension NativeWindow: NSWindowDelegate {
         return false
     }
 
-    /// Reports size changes, and the maximised state once the resize has ended.
+    /// Cuts the window to its shape at its new size, reports size changes, and the maximised state once the resize has
+    /// ended.
     func windowDidResize(_ notification: Notification) {
+        if shaper != nil {
+            updateShape()
+        }
         let size = contentSize
         if size != reportedSize {
             reportedSize = size
@@ -623,13 +696,26 @@ extension NativeWindow: NSWindowDelegate {
         updateMaximized()
     }
 
+    /// Makes the window a rectangle before it goes into full screen.
+    func windowWillEnterFullScreen(_ notification: Notification) {
+        if shaper != nil {
+            updateShape()
+        }
+    }
+
     /// Updates the maximised state: full screen counts as maximised.
     func windowDidEnterFullScreen(_ notification: Notification) {
+        if shaper != nil {
+            updateShape()
+        }
         updateMaximized()
     }
 
-    /// Updates the maximised state after leaving full screen.
+    /// Gives the window its shape back, and updates the maximised state, after leaving full screen.
     func windowDidExitFullScreen(_ notification: Notification) {
+        if shaper != nil {
+            updateShape()
+        }
         updateMaximized()
     }
 

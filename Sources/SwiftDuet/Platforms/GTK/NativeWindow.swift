@@ -211,6 +211,10 @@ final class NativeWindow {
         geometry.screenArea
     }
 
+    /// Asks the window for its shape again. Windows are rectangular on this platform for now, so it does nothing.
+    func updateShape() {
+    }
+
     /// Sets the title bar's text.
     func setTitle(_ title: String) {
         let window = window
@@ -354,6 +358,14 @@ final class NativeWindow {
     /// Loads a page in the webview.
     func load(_ page: any Page) {
         webView.load(page)
+    }
+
+    /// Sets the opacity with which the webview is drawn, from 0 to 1.
+    func setWebViewOpacity(_ opacity: Double) {
+        let view = webView.view
+        GTKThread.post {
+            view.setOpacity(opacity)
+        }
     }
 
     /// Measures the size of the content area that fits the page, as a best effort, within the screen and

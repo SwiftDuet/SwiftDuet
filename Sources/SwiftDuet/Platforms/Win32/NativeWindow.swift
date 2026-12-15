@@ -290,6 +290,10 @@ final class NativeWindow {
         Rect(geometry.screenArea)
     }
 
+    /// Asks the window for its shape again. Windows are rectangular on this platform for now, so it does nothing.
+    func updateShape() {
+    }
+
     /// Sets the title bar's text.
     func setTitle(_ title: String) {
         if let layerWindow {
@@ -444,6 +448,11 @@ final class NativeWindow {
     /// Loads a page in the webview.
     func load(_ page: any Page) {
         webView.load(page)
+    }
+
+    /// Does nothing: WebView2 shows the page in a window of its own inside the content area, which it can't draw
+    /// translucent.
+    func setWebViewOpacity(_ opacity: Double) {
     }
 
     /// Measures the size of the content area that fits the page, as a best effort, within the screen and
