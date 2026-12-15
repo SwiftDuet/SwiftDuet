@@ -9,7 +9,7 @@ Read these before changing the design:
 
 `Documentation/GeneratorManual.md` is the user manual of `sd-cli generate` and its plugins. Keep it in step with the generator's options, rules and messages.
 
-`Documentation/Cassete.md` introduces cassettes and specifies their file format. Keep it in step with the format, `sd-cli cassette` and the `Cassette` and `CassettePacking` modules.
+`Documentation/Cassette.md` introduces cassettes and specifies their file format. Keep it in step with the format, `sd-cli cassette` and the `Cassette` and `CassettePacking` modules.
 
 `Documentation/BundlerManual.md` is the user manual of `sd-cli bundle` and its command plugin. Keep it in step with the profiles' keys, the formats, the options and the messages.
 
