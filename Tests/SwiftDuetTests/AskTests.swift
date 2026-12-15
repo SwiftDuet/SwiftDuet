@@ -113,6 +113,18 @@ struct AskTests {
         #expect(recorder.messages.first?.contains("is not a Bool") == true)
     }
 
+    @Test func eachAnswerIsDecodedAsItsQuestionExpects() async throws {
+        let connection = readyConnection()
+        let name = ask(connection, "name", as: String.self)
+        await waitUntil { connection.messages.count == 1 }
+        let sizes = ask(connection, "sizes", as: [Int].self)
+        await waitUntil { connection.messages.count == 2 }
+        connection.receive(#"{"t":"answer","id":2,"ok":[1,2]}"#)
+        connection.receive(#"{"t":"answer","id":1,"ok":"Ada"}"#)
+        #expect(try await name.value == "Ada")
+        #expect(try await sizes.value == [1, 2])
+    }
+
     @Test func handlerErrorsAreReported() async {
         let connection = readyConnection()
         let missing = ask(connection, "missing", as: Bool.self)
@@ -143,6 +155,7 @@ struct AskTests {
         connection.clear()
         ProgrammingErrors.$recorder.withValue(recorder) {
             connection.receive(#"{"t":"answer","id":1,"ok":true}"#)
+            connection.receive(#"{"t":"answer","id":1,"ok":"of another type"}"#)
         }
         #expect(recorder.messages.isEmpty)
         #expect(connection.messages.isEmpty)

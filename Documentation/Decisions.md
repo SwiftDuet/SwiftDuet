@@ -20,6 +20,7 @@ This document keeps the record that [ArchitectureDesign.md](ArchitectureDesign.m
 | `@Tell` without `Equatable`, comparing the JSON | `Equatable` with `.onChange` | Comparing values is simpler and cheaper. With `.always`, `Equatable` is not required. |
 | Reply via `WKScriptMessageHandlerWithReply` | same channel as `tell` | Guarantees that state arrives before the reply and keeps the protocol the same on all three platforms. |
 | Own JSON encoder | the system's `JSONEncoder` and `JSONDecoder` | Less code to maintain. |
+| Decoding a message from the page twice: its type and name first, and then its arguments or its answer, whose types they decide | one pass, which finds those types in the decoder's `userInfo` | `JSONDecoder` reads the whole text each time, so the first pass costs as much as the second, which shows in messages of megabytes. |
 | The mouse entering and leaving a window left to JavaScript, because the webview fills the window | `mouseDidEnter` / `mouseDidLeave` on `Window` | The page doesn't reliably receive mouse events while its window is inactive: WKWebView may follow the mouse only in the key window. |
 | `gainedFocus` / `lostFocus` | `didGainFocus` / `didLoseFocus` | Consistency with the other `did…` events. |
 | A fixed default size of 800 × 600 | fitting the window to its page once, when no size is given | A better starting point, without promising to follow the page afterwards. |
