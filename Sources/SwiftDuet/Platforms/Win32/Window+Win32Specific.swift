@@ -50,8 +50,8 @@ public extension Window {
     /// buttons over it: put them beside it, or in the overlay. The page's elements neither clip it, as one with
     /// `overflow: hidden` would, nor scroll it: hide it, or move it, when the page puts something over its place. It
     /// follows the page's layout a moment later, the time that a message takes to reach the window, so an overlay in a
-    /// part of the page that scrolls, or moves with an animation, trails behind it. The edges by which the user
-    /// resizes a window without a frame stay above it.
+    /// part of the page that scrolls, or moves with an animation, trails behind it. The edges by which the user resizes
+    /// a window without a frame stay above it.
     ///
     /// The overlays belong to the native window. When the window closes, they're removed, with what is in them kept; a
     /// window attached again has none, so add them in ``didAttach()``, which is called each time the window is

@@ -10,9 +10,9 @@ import CGTK
 /// package apart, such as Debian 12 in `libgtk-4-media-gstreamer`, and plays the formats of the GStreamer plugins that
 /// are installed.
 ///
-/// SwiftDuet's own module of GTK is internal, so the application calls GTK through a system library target of its
-/// own, which it names otherwise, such as `AppGTK`, and turns the host, an `OpaquePointer`, into a pointer of that
-/// module's types:
+/// SwiftDuet's own module of GTK is internal, so the application calls GTK through a system library target of its own,
+/// which it names otherwise, such as `AppGTK`, and turns the host, an `OpaquePointer`, into a pointer of that module's
+/// types:
 ///
 /// ```swift
 /// // Package.swift
@@ -55,10 +55,10 @@ import CGTK
 ///
 /// ## GTK's thread
 ///
-/// GTK is used from a single thread, and SwiftDuet's is a thread of its own, not the main one. So the application
-/// fills a host instead of giving SwiftDuet a widget of its own: create the widgets that go in the host in `fill`, and
-/// change them in a closure given to ``perform(_:)``, which both run there. Connect the widgets' signals in `fill`
-/// too: their handlers run on GTK's thread.
+/// GTK is used from a single thread, and SwiftDuet's is a thread of its own, not the main one. So the application fills
+/// a host instead of giving SwiftDuet a widget of its own: create the widgets that go in the host in `fill`, and change
+/// them in a closure given to ``perform(_:)``, which both run there. Connect the widgets' signals in `fill` too: their
+/// handlers run on GTK's thread.
 ///
 /// Those closures and handlers run on GTK's thread, while the main actor may be waiting for it, so they mustn't wait
 /// for the main actor: start a `Task` to tell the window something.
@@ -67,8 +67,8 @@ import CGTK
 ///
 /// The host is created when the overlay is first added to a window, with ``Window/addOverlay(_:)``, and released, with
 /// the widgets in it, some time after the overlay is released. Meanwhile it goes on existing, even if the overlay is
-/// removed or its window closes, so an overlay added again, to the same window or another, has what it had. What
-/// plays goes on playing too: pause it in ``Window/didClose()``.
+/// removed or its window closes, so an overlay added again, to the same window or another, has what it had. What plays
+/// goes on playing too: pause it in ``Window/didClose()``.
 ///
 /// The host draws nothing itself: where its widgets draw nothing, the page shows through.
 @MainActor
@@ -96,8 +96,8 @@ public final class GTKOverlay {
     /// Creates an overlay, which has no host until it's first added to a window.
     ///
     /// - Parameter fill: A closure that puts what the overlay shows in its host, a vertical `GtkBox`. It's called once,
-    ///   on GTK's thread, with the host, before the host is seen, when the overlay is first added to a window. It
-    ///   mustn't wait for the main actor.
+    /// on GTK's thread, with the host, before the host is seen, when the overlay is first added to a window. It mustn't
+    /// wait for the main actor.
     public init(fill: @escaping @Sendable (OpaquePointer) -> Void) {
         host = GTKOverlayHost(fill: fill)
     }

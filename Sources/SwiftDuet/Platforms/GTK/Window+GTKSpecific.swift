@@ -5,8 +5,8 @@ public extension Window {
     ///
     /// Use an overlay for what the page can't show itself, such as a video in a format that WebKitGTK doesn't play, a
     /// scene drawn with OpenGL, or one of GTK's widgets. A ``GTKOverlay`` is a widget of GTK's that the application
-    /// fills. The page keeps the layout: it leaves an empty element where the overlay goes, measures it,
-    /// and tells the window, which gives the overlay that rectangle.
+    /// fills. The page keeps the layout: it leaves an empty element where the overlay goes, measures it, and tells the
+    /// window, which gives the overlay that rectangle.
     ///
     /// ```swift
     /// @Exposed final class PlayerWindow: Window {

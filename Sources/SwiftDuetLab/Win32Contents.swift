@@ -10,7 +10,7 @@
         /// - Parameters:
         ///   - makeControl: Creates the control in the host it's given. It's called on the windows' thread.
         ///   - notified: Receives what the control tells its parent with `WM_NOTIFY`. It's called on the windows'
-        ///     thread.
+        /// thread.
         convenience init(
             control makeControl: @escaping @Sendable (HWND) -> Void,
             notified: (@Sendable (UnsafePointer<NMHDR>) -> Void)? = nil

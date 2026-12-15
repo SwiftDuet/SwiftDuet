@@ -120,8 +120,10 @@
         /// Connects the closure to a signal of `instance`, which holds the handler until it's disconnected.
         func connect(_ instance: UnsafeMutableRawPointer, _ signal: String) {
             let callback = hasParameter
-                ? unsafeBitCast(handleSignalWithParameter as @convention(c) (gpointer?, gpointer?, gpointer?) -> Void,
-                                to: GCallback.self)
+                ? unsafeBitCast(
+                    handleSignalWithParameter as @convention(c) (gpointer?, gpointer?, gpointer?) -> Void,
+                    to: GCallback.self
+                )
                 : unsafeBitCast(handleSignal as @convention(c) (gpointer?, gpointer?) -> Void, to: GCallback.self)
             g_signal_connect_data(
                 instance,
