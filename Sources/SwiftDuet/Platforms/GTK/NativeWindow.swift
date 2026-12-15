@@ -329,6 +329,14 @@ final class NativeWindow {
         webView.load(page)
     }
 
+    /// Sets the opacity with which the webview is drawn, from 0 to 1.
+    func setWebViewOpacity(_ opacity: Double) {
+        let view = webView.view
+        GTKThread.post {
+            view.setOpacity(opacity)
+        }
+    }
+
     /// Measures the size of the content area that fits the page, as a best effort, within the screen and
     /// `largest`.
     func measurePage(minimum: Size, maximum largest: Size?, completion: @escaping @MainActor (Size?) -> Void) {

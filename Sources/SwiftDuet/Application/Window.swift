@@ -152,6 +152,39 @@ open class Window {
     /// server sends. A change takes effect the next time the page loads.
     public var contentSecurityPolicy: String? = Window.defaultContentSecurityPolicy
 
+    /// The opacity of the webview that shows the page, from 0, invisible, to 1, opaque.
+    ///
+    /// The whole webview is drawn with this opacity, the page and the background that the webview draws under it, over
+    /// what is behind it: the window's background, or, in a window whose configuration makes it
+    /// ``WindowConfiguration/transparent(_:)``, what is behind the window. The title bar isn't affected. To fade only
+    /// part of the page, use CSS's `opacity` in the page instead.
+    ///
+    /// ```swift
+    /// @Invocable func dim(_ isDimmed: Bool) {
+    ///     webViewOpacity = isDimmed ? 0.5 : 1
+    /// }
+    /// ```
+    ///
+    /// A value outside 0...1 is clamped to it. Setting a value that isn't a number is a programming error, and leaves
+    /// the opacity as it was. The opacity is kept while the window is detached, and applied when it's attached again.
+    /// The default is 1.
+    ///
+    /// On Windows, the webview stays opaque, whatever this property says: WebView2, which shows the page in a window of
+    /// its own inside the content area, can't be drawn translucent there.
+    public var webViewOpacity: Double = 1 {
+        didSet {
+            guard !webViewOpacity.isNaN else {
+                programmingError(
+                    "\(type(of: self)).webViewOpacity was set to a value that is not a number; it stays \(oldValue)"
+                )
+                webViewOpacity = oldValue
+                return
+            }
+            webViewOpacity = min(max(webViewOpacity, 0), 1)
+            native?.setWebViewOpacity(webViewOpacity)
+        }
+    }
+
     /// The address of the page that the window shows, or `nil` if it shows none.
     ///
     /// The location follows the page: it changes when the page goes to another one, when a server redirects it, and
@@ -987,7 +1020,7 @@ open class Window {
         return Desktop.shared.windows.first { $0 !== self && $0.webProcessGroup === group && $0.isAttached }?.native
     }
 
-    /// Creates the native window and webview, loads the page, and calls ``didAttach()``.
+    /// Creates the native window and webview, gives the webview its opacity, loads the page, and calls ``didAttach()``.
     func attachNative() {
         let native = NativeWindow(
             owner: self,
@@ -999,6 +1032,7 @@ open class Window {
             initialOrigin(of: native)
         }
         self.native = native
+        native.setWebViewOpacity(webViewOpacity)
         let page = readPage()
         loadedPage = AnyHashable(page)
         native.load(page)
