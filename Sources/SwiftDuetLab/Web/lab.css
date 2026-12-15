@@ -58,8 +58,8 @@ body.frameless {
 /* The first window: a button for each of the others. */
 .start button { padding: 6px 12px; text-align: left; }
 
-/* The window with native overlays: the empty element in the middle of the stage, which the calendar covers, and, where
-   there's a video player, the one that it covers. Their outlines are drawn outside them, so they stay visible around
+/* The window with native overlays: the empty element in the middle of the stage, which the calendar covers, and the
+   one beside it, which the video player covers. Their outlines are drawn outside them, so they stay visible around
    the calendar and the video. */
 body.overlay {
   height: 100vh;

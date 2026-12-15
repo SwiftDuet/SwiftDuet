@@ -12,10 +12,8 @@ const video = element("video")
 const place = () => {
   const rect = slot.getBoundingClientRect()
   OverlayWindow.place(rect.x, rect.y, rect.width, rect.height)
-  if (!video.hidden) {
-    const rect = video.getBoundingClientRect()
-    OverlayWindow.placeVideo(rect.x, rect.y, rect.width, rect.height)
-  }
+  const videoRect = video.getBoundingClientRect()
+  OverlayWindow.placeVideo(videoRect.x, videoRect.y, videoRect.width, videoRect.height)
 }
 
 // The elements change size when the calendar's size arrives, and can move, without changing size, when the window does.
@@ -44,11 +42,6 @@ OverlayWindow.listen("chosenDate", (date) => {
 
 OverlayWindow.listen("calendarName", (name) => {
   element("name").textContent = name
-})
-
-OverlayWindow.listen("hasVideo", (hasVideo) => {
-  video.hidden = !hasVideo
-  element("player").hidden = !hasVideo
 })
 
 OverlayWindow.listen("videoNote", (note) => {

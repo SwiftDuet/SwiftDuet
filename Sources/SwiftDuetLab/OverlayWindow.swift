@@ -2,6 +2,7 @@ import Foundation
 import SwiftDuet
 #if os(macOS)
     import AppKit
+    import AVKit
 #endif
 
 /// The window in which to try native views above the page, placed by the page's layout.
@@ -12,8 +13,8 @@ import SwiftDuet
 /// calendar covers the element and follows it. A date chosen in the calendar is shown in the page. The page's checkbox
 /// removes the calendar and adds it again.
 ///
-/// On Windows and Linux, a video player, made with Media Foundation on Windows and a `GtkVideo` on Linux, has another
-/// element beside the calendar's, and plays the file that the user chooses.
+/// A video player, an `AVPlayerView` on macOS, one made with Media Foundation on Windows and a `GtkVideo` on Linux, has
+/// another element beside the calendar's, and plays the file that the user chooses.
 @Exposed("Web/OverlayWindow.js")
 final class OverlayWindow: Window {
     /// Whether this platform shows views of its own above the page.
@@ -26,8 +27,6 @@ final class OverlayWindow: Window {
     @Tell var chosenDate = ""
     /// What the calendar is, as the page names it.
     @Tell var calendarName = ""
-    /// Whether there's a video player too.
-    @Tell var hasVideo = false
     /// What is wrong with the video chosen, if anything.
     @Tell var videoProblem = ""
     /// What plays the video, as the page says.
@@ -38,6 +37,8 @@ final class OverlayWindow: Window {
         private let calendar = NSDatePicker()
         /// The target of the calendar's action.
         private let target = ActionTarget()
+        /// The video player above the page.
+        private let video = AVPlayerView()
     #elseif os(Windows)
         /// The calendar above the page, which tells the window its size and the date chosen.
         private lazy var calendar = Win32Overlay.calendar { [weak self] size in
@@ -69,25 +70,14 @@ final class OverlayWindow: Window {
         LocalPage(index: Bundle.module.url(forResource: "overlay", withExtension: "html")!)
     }
 
-    #if os(Windows) || os(Linux)
-        /// The size of the content area at first, with room for the calendar and the video side by side.
-        private static let initialSize = Size(width: 820, height: 520)
-        /// The smallest size of the content area.
-        private static let minimumSize = Size(width: 640, height: 440)
-    #else
-        /// The size of the content area at first.
-        private static let initialSize = Size(width: 460, height: 440)
-        /// The smallest size of the content area.
-        private static let minimumSize = Size(width: 380, height: 400)
-    #endif
-
     /// Creates the window, and, on macOS, its calendar, at its own size. On Windows, the calendar is created when it's
     /// first added, and its size is known then.
     init() {
         super.init(
             title: "SwiftDuet Lab: Native overlays",
-            size: Self.initialSize,
-            configuration: .normal.minimumSize(Self.minimumSize)
+            // Room for the calendar and the video side by side.
+            size: Size(width: 820, height: 520),
+            configuration: .normal.minimumSize(Size(width: 640, height: 440))
         )
         #if os(macOS)
             calendar.datePickerStyle = .clockAndCalendar
@@ -103,36 +93,33 @@ final class OverlayWindow: Window {
             calendarWidth = calendar.frame.width
             calendarHeight = calendar.frame.height
             calendarName = "an NSDatePicker of AppKit"
+            videoNote = "An AVPlayerView of AVKit plays it beside the calendar, with its own controls."
             showChosenDate()
         #elseif os(Windows)
             isSupported = true
             calendarName = "a month calendar, a control of Windows"
             videoNote = "Media Foundation plays it beside the calendar. Click the video to pause it."
-            hasVideo = true
         #elseif os(Linux)
             isSupported = true
             calendarName = "a GtkCalendar, a widget of GTK's"
             videoNote = "A GtkVideo plays it beside the calendar, through GStreamer, with its own controls."
-            hasVideo = true
         #endif
     }
 
-    /// Adds the calendar above the page each time the window is attached, since the overlays go when it closes, hidden
-    /// until the page says where it goes.
+    /// Adds the calendar and the video player above the page each time the window is attached, since the overlays go
+    /// when it closes, hidden until the page says where they go.
     override func didAttach() {
-        #if os(macOS)
+        #if os(macOS) || os(Windows) || os(Linux)
             calendar.isHidden = true
             addOverlay(calendar)
-        #elseif os(Windows) || os(Linux)
-            calendar.isHidden = true
-            addOverlay(calendar)
+            video.isHidden = true
             addOverlay(video)
         #endif
     }
 
     /// Pauses the video, which would go on playing without the window, since the overlay keeps what is in it.
     override func didClose() {
-        #if os(Windows) || os(Linux)
+        #if os(macOS) || os(Windows) || os(Linux)
             video.pauseVideo()
         #endif
     }
@@ -149,16 +136,29 @@ final class OverlayWindow: Window {
         #endif
     }
 
-    /// Gives the video player the frame of the page's element for it.
+    /// Gives the video player the frame of the page's element for it, and shows it.
     @Invocable func placeVideo(x: Double, y: Double, width: Double, height: Double) {
-        #if os(Windows) || os(Linux)
+        #if os(macOS)
+            video.frame = NSRect(x: x, y: y, width: width, height: height)
+            video.isHidden = false
+        #elseif os(Windows) || os(Linux)
             video.setFrame(x: x, y: y, width: width, height: height)
+            video.isHidden = false
         #endif
     }
 
     /// Lets the user choose a file, and plays it in the video player.
     @Invocable func chooseVideo() {
-        #if os(Windows)
+        #if os(macOS)
+            Task {
+                if let file = await present(.openFile.title("Choose a video")) {
+                    videoProblem = ""
+                    if await !video.playVideo(file) {
+                        videoProblem = "AVFoundation can't play this file."
+                    }
+                }
+            }
+        #elseif os(Windows)
             Task {
                 if let file = await present(.openFile.title("Choose a video")) {
                     videoProblem = ""
