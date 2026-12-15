@@ -1,5 +1,6 @@
 import ArgumentParser
 import CassetteFormat
+import CassetteWriting
 import Foundation
 
 // MARK: - CassetteCommand

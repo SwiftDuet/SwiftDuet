@@ -7,14 +7,24 @@ import Foundation
 /// It does not depend on the webview: it receives JSON text and sends JSON text through `send`, in order.
 @MainActor
 final class Bridge {
+    /// The page's answer to a question.
+    ///
+    /// It goes from `receive(_:)` to the task that asked, both on the main actor, so its value never leaves it.
+    private struct Answer: @unchecked Sendable {
+        /// The answer's value, or the error of decoding it as the type that the question expects.
+        let value: Result<Any, any Error>
+        /// The `answer` message, for error messages.
+        let message: String
+    }
+
     /// A question asked with `ask`, waiting to be sent to the page or for its answer.
     private struct Question {
         /// The `ask` message.
         let message: String
         /// Whether the message was sent to the current page. A question that wasn't is sent after the next `hello`.
         var isSent = false
-        /// Resumes the task that asked, with the `answer` message or an error.
-        let continuation: CheckedContinuation<Result<Data, AskError>, Never>
+        /// Resumes the task that asked, with the page's answer or an error.
+        let continuation: CheckedContinuation<Result<Answer, AskError>, Never>
         /// Ends the question with `.timeout` when the time limit expires.
         var timeout: Task<Void, Never>?
     }
@@ -27,8 +37,10 @@ final class Bridge {
     private let send: (String) -> Void
     /// Encodes the JSON sent to the page.
     private let encoder = JSON.makeEncoder()
-    /// Decodes the JSON received from the page.
+    /// Decodes the JSON received from the page, with `contents` in its `userInfo`.
     private let decoder = JSON.makeDecoder()
+    /// How the messages' arguments and answers are decoded.
+    private let contents: MessageContents
     /// The window's class name, for error messages.
     private let windowName: String
     /// The questions not yet answered, by identifier.
@@ -45,6 +57,8 @@ final class Bridge {
     init(window: Window, send: @escaping (String) -> Void) {
         self.window = window
         exposure = .of(type(of: window))
+        contents = MessageContents(invocables: exposure.invocables)
+        decoder.userInfo[MessageContents.key] = contents
         self.send = send
         windowName = String(describing: type(of: window))
     }
@@ -111,12 +125,12 @@ final class Bridge {
     /// Asks the page a question and waits for the answer (section 5.10 of the design).
     ///
     /// If the page hasn't said `hello` yet, the question waits for it, within the time limit, in seconds.
-    func ask<Answer: Decodable>(
+    func ask<Value: Decodable>(
         _ name: String,
         arguments: some Encodable,
-        as type: Answer.Type,
+        as type: Value.Type,
         timeout: TimeInterval?
-    ) async throws(AskError) -> Answer {
+    ) async throws(AskError) -> Value {
         let question = "the question '\(name)' to \(windowName)"
         guard let json = JSON.encode(arguments, with: encoder, subject: "the arguments of \(question)") else {
             throw .protocolError("the arguments of \(question) cannot be represented in JSON")
@@ -134,6 +148,7 @@ final class Bridge {
         let id = nextQuestionID
         nextQuestionID += 1
         let message = #"{"t":"ask","id":\#(id),"name":"# + JSON.string(name, with: encoder) + #","args":"# + json + "}"
+        contents.answers[id] = { try $0.decode(Value.self, forKey: StringKey("ok")) }
         let result = await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 start(id, Question(message: message, continuation: continuation), timeout: timeout)
@@ -146,11 +161,11 @@ final class Bridge {
 
         let answer = try result.get()
         do {
-            return try decoder.decode(AnswerEnvelope<Answer>.self, from: answer).ok
+            return try answer.value.get() as! Value
         }
         catch {
-            let problem = "the answer to \(question) is not a \(Answer.self): \(ErrorText.describe(error)). "
-                + "JSON received: \(String(decoding: answer, as: UTF8.self))"
+            let problem = "the answer to \(question) is not a \(Value.self): \(ErrorText.describe(error)). "
+                + "JSON received: \(answer.message)"
             programmingError(problem)
             throw .protocolError(problem)
         }
@@ -189,10 +204,11 @@ final class Bridge {
     }
 
     /// Ends the question `id`, if it's still waiting, and resumes the task that asked.
-    private func finish(_ id: Int, with result: Result<Data, AskError>) {
+    private func finish(_ id: Int, with result: Result<Answer, AskError>) {
         guard let question = questions.removeValue(forKey: id) else {
             return
         }
+        contents.answers[id] = nil
         question.timeout?.cancel()
         question.continuation.resume(returning: result)
     }
@@ -211,7 +227,7 @@ final class Bridge {
 
     // MARK: JavaScript → Swift
 
-    /// Handles a message from the page.
+    /// Handles a message from the page, which is decoded in one pass, with its arguments or its answer.
     func receive(_ text: String) {
         let data = Data(text.utf8)
         let message: IncomingMessage
@@ -239,15 +255,15 @@ final class Bridge {
             isReady = true
             sendAllState()
             sendWaitingQuestions()
-        case let .invoke(id, name, keys):
-            invoke(id: id, name: name, keys: keys, data: data, text: text)
-        case let .answer(id, nil):
-            finish(id, with: .success(data))
-        case let .answer(id, error?):
-            let failure: AskError = error.type == "NoAnswer"
-                ? .noAnswer
-                : .failed(type: error.type, message: error.message)
-            finish(id, with: .failure(failure))
+        case let .invoke(id, name, keys, arguments):
+            invoke(id: id, name: name, keys: keys, arguments: arguments, text: text)
+        case let .answer(id, value?):
+            finish(id, with: .success(Answer(value: value, message: text)))
+        case .answer(_, nil):
+            // The question already ended.
+            break
+        case let .failedAnswer(id, type, message):
+            finish(id, with: .failure(type == "NoAnswer" ? .noAnswer : .failed(type: type, message: message)))
         case let .drag(clicks):
             window?.dragRegionPressed(clicks: clicks)
         }
@@ -258,12 +274,14 @@ final class Bridge {
         fail(nil, "messages must be JSON text, made with JSON.stringify; received: \(body)")
     }
 
-    /// Checks and decodes an invocation, calls the method, and replies.
-    private func invoke(id: Int, name: String, keys: [String], data: Data, text: String) {
+    /// Checks an invocation, calls the method, and replies.
+    ///
+    /// `arguments` are the decoded arguments, or the error of decoding them; `nil` if there is no method `name`.
+    private func invoke(id: Int, name: String, keys: [String], arguments: Result<Any, any Error>?, text: String) {
         guard let window else {
             return
         }
-        guard let invocable = exposure.invocables[name] else {
+        guard let invocable = exposure.invocables[name], let arguments else {
             fail(id, "unknown method '\(name)'. JSON received: \(text)")
             return
         }
@@ -276,18 +294,23 @@ final class Bridge {
             return
         }
 
-        let result: any Encodable
-        do throws(InvocationFailure) {
-            result = try invocable.call(window, data, decoder)
+        let values: Any
+        do {
+            values = try arguments.get()
         }
         catch {
-            switch error {
-            case let .arguments(error):
-                fail(id, "\(method): \(ErrorText.describe(error, inArguments: true)). JSON received: \(text)")
-            case let .thrown(error):
-                let (type, message) = ErrorText.describe(thrown: error)
-                reply(id, errorType: type, message: message)
-            }
+            // A programming error in the frontend.
+            fail(id, "\(method): \(ErrorText.describe(error, inArguments: true)). JSON received: \(text)")
+            return
+        }
+        let result: any Encodable
+        do {
+            result = try invocable.call(window, values)
+        }
+        catch {
+            // A business error, which rejects the `Promise`.
+            let (type, message) = ErrorText.describe(thrown: error)
+            reply(id, errorType: type, message: message)
             return
         }
 
@@ -312,26 +335,51 @@ final class Bridge {
     }
 }
 
+// MARK: - MessageContents
+
+/// How to decode the parts of a message whose type depends on the rest of it: the arguments of an invocation, by
+/// method, and the value of an answer, by question.
+///
+/// It's in the decoder's `userInfo`, where `IncomingMessage` finds it, so that a message is decoded in one pass:
+/// decoding first only its type and name would read all its text twice, which is slow when it has megabytes.
+///
+/// `userInfo` takes only `Sendable` values. This one is never shared: the decoder belongs to a bridge, which decodes
+/// on the main actor.
+private final class MessageContents: @unchecked Sendable {
+    /// The key in `userInfo`.
+    static let key = CodingUserInfoKey(rawValue: "SwiftDuet.MessageContents")!
+
+    /// The window's `@Invocable` methods, by JavaScript name.
+    let invocables: [String: __SwiftDuetRegistry.Invocable]
+    /// What decodes the answer in a message, for each question that waits for one, by identifier.
+    var answers: [Int: (KeyedDecodingContainer<StringKey>) throws -> Any] = [:]
+
+    /// Creates the contents of the messages to a window with the given methods, with no questions.
+    init(invocables: [String: __SwiftDuetRegistry.Invocable]) {
+        self.invocables = invocables
+    }
+}
+
 // MARK: - IncomingMessage
 
 /// A message from JavaScript: `{"t":"hello"}`, `{"t":"invoke","id":7,"name":"click","args":{…}}`,
 /// `{"t":"answer","id":3,"ok":…}`, or `{"t":"drag","clicks":1}`.
+///
+/// The decoder must have a `MessageContents` in its `userInfo`.
 private enum IncomingMessage: Decodable {
-    /// The error of an answer: the JavaScript error's name and message.
-    struct AnswerError {
-        let type: String
-        let message: String
-    }
-
     case hello
-    case invoke(id: Int, name: String, argumentKeys: [String])
-    /// An answer to a question; `error` is `nil` when the answer has a value.
-    case answer(id: Int, error: AnswerError?)
+    /// `arguments` are the decoded arguments, or the error of decoding them; `nil` if there is no method `name`.
+    case invoke(id: Int, name: String, argumentKeys: [String], arguments: Result<Any, any Error>?)
+    /// The value that answers a question, or the error of decoding it; `nil` if no question `id` waits for an answer.
+    case answer(id: Int, value: Result<Any, any Error>?)
+    /// The question's handler failed, with the JavaScript error's name and message.
+    case failedAnswer(id: Int, type: String, message: String)
     /// The user pressed a drag region of the page, with the given number of clicks.
     case drag(clicks: Int)
 
     /// Decodes a message, refusing unknown types and unexpected keys.
     init(from decoder: any Decoder) throws {
+        let contents = decoder.userInfo[MessageContents.key] as! MessageContents
         let container = try decoder.container(keyedBy: StringKey.self)
         let type = try container.decode(String.self, forKey: StringKey("t"))
         switch type {
@@ -342,8 +390,11 @@ private enum IncomingMessage: Decodable {
             try Self.checkKeys(of: container, allowed: ["t", "id", "name", "args"])
             let id = try container.decode(Int.self, forKey: StringKey("id"))
             let name = try container.decode(String.self, forKey: StringKey("name"))
-            let arguments = try container.nestedContainer(keyedBy: StringKey.self, forKey: StringKey("args"))
-            self = .invoke(id: id, name: name, argumentKeys: arguments.allKeys.map(\.stringValue))
+            let keys = try container.nestedContainer(keyedBy: StringKey.self, forKey: StringKey("args")).allKeys
+            let arguments = contents.invocables[name].map { invocable in
+                Result { try invocable.arguments(container) }
+            }
+            self = .invoke(id: id, name: name, argumentKeys: keys.map(\.stringValue), arguments: arguments)
         case "answer":
             try Self.checkKeys(of: container, allowed: ["t", "id", "ok", "error"])
             let id = try container.decode(Int.self, forKey: StringKey("id"))
@@ -359,13 +410,17 @@ private enum IncomingMessage: Decodable {
             if hasError {
                 let error = try container.nestedContainer(keyedBy: StringKey.self, forKey: StringKey("error"))
                 try Self.checkKeys(of: error, allowed: ["type", "message"])
-                self = try .answer(id: id, error: AnswerError(
+                self = try .failedAnswer(
+                    id: id,
                     type: error.decode(String.self, forKey: StringKey("type")),
                     message: error.decode(String.self, forKey: StringKey("message"))
-                ))
+                )
             }
             else {
-                self = .answer(id: id, error: nil)
+                let value = contents.answers[id].map { decode in
+                    Result { try decode(container) }
+                }
+                self = .answer(id: id, value: value)
             }
         case "drag":
             try Self.checkKeys(of: container, allowed: ["t", "clicks"])
@@ -407,11 +462,6 @@ private struct MessageProbe: Decodable {
         type = try? container.decode(String.self, forKey: StringKey("t"))
         id = try? container.decode(Int.self, forKey: StringKey("id"))
     }
-}
-
-/// The value of an `answer` message. The other keys were already checked.
-private struct AnswerEnvelope<Answer: Decodable>: Decodable {
-    let ok: Answer
 }
 
 // MARK: - ErrorText

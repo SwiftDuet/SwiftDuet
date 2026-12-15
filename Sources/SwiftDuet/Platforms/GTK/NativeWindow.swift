@@ -32,6 +32,8 @@ final class NativeWindow {
     private let canClose: Bool
     /// Whether the window has a frame, without which its menu bar isn't shown, though its shortcuts work.
     private let hasFrame: Bool
+    /// The overlays above the page, from the bottom up.
+    private(set) var overlays: [GTKOverlay] = []
 
     /// Creates the hidden native window and webview for `owner`, with the given content size, the configuration's Linux
     /// settings and its own menu bar, with a page that shares the web process of `peer`'s if it's given, and works out
@@ -209,6 +211,10 @@ final class NativeWindow {
         geometry.screenArea
     }
 
+    /// Asks the window for its shape again. Windows are rectangular on this platform for now, so it does nothing.
+    func updateShape() {
+    }
+
     /// Sets the title bar's text.
     func setTitle(_ title: String) {
         let window = window
@@ -311,10 +317,12 @@ final class NativeWindow {
     func cancelAttentionRequest() {
     }
 
-    /// Destroys the native objects. The window cannot be used afterwards.
+    /// Destroys the native objects, after taking the overlays away, which the application can add to another window.
+    /// The window cannot be used afterwards.
     func tearDown() {
         isShown = false
         events.handle = nil
+        removeOverlays { _ in true }
         webView.tearDown()
         let window = window
         GTKThread.post {
@@ -322,11 +330,42 @@ final class NativeWindow {
         }
     }
 
+    // MARK: Overlays
+
+    /// Shows `overlay` above the page and the overlays added before it, or moves it to the top if it's one of them.
+    func addOverlay(_ overlay: GTKOverlay) {
+        forgetOverlay(overlay)
+        overlays.append(overlay)
+        overlay.add(to: self)
+    }
+
+    /// Removes the overlays for which `shouldBeRemoved` returns `true`, asked from the bottom up.
+    func removeOverlays(where shouldBeRemoved: (GTKOverlay) -> Bool) {
+        for overlay in overlays where shouldBeRemoved(overlay) {
+            forgetOverlay(overlay)
+            overlay.remove()
+        }
+    }
+
+    /// Takes an overlay out of ``overlays``, without changing where it's shown, because another window is about to have
+    /// it.
+    func forgetOverlay(_ overlay: GTKOverlay) {
+        overlays.removeAll { $0 === overlay }
+    }
+
     // MARK: Page
 
     /// Loads a page in the webview.
     func load(_ page: any Page) {
         webView.load(page)
+    }
+
+    /// Sets the opacity with which the webview is drawn, from 0 to 1.
+    func setWebViewOpacity(_ opacity: Double) {
+        let view = webView.view
+        GTKThread.post {
+            view.setOpacity(opacity)
+        }
     }
 
     /// Measures the size of the content area that fits the page, as a best effort, within the screen and

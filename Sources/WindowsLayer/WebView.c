@@ -780,7 +780,7 @@ static void didCreateController(WLHandler *handler, HRESULT status, void *argume
         stopDrawingBackground(controller);
     }
     WLWebViewFill(view);
-    WLWindowRaiseEdges(view->owner);
+    WLWindowRaiseFront(view->owner);
     ICoreWebView2Controller_put_IsVisible(controller, view->isVisible);
     loadPage(view);
 }

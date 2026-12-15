@@ -145,14 +145,18 @@ A cassette can hold several pages, each in a directory of its own, or each page 
 | Target | Product | Depends on | What it does |
 |---|---|---|---|
 | `Cassette` | library `Cassette` | `SwiftDuet`, `CassetteFormat`, `CassetteRegistry` | `Cassette` and `CassettePage`, the public interface |
-| `CassetteFormat` | — | `MIMETypes`, `LZ4` | reads, writes and unpacks the format; writes the C file |
+| `CassettePacking` | library `CassettePacking` | `Cassette`, `CassetteFormat`, `CassetteWriting` | `Cassette.pack(_:to:)`, for the applications that make cassettes |
+| `CassetteFormat` | — | `LZ4` | the format; reads and unpacks it |
+| `CassetteWriting` | — | `CassetteFormat`, `MIMETypes`, `LZ4` | compresses the files and writes the format; writes the C file |
 | `LZ4`, of the package `lz4` | library `LZ4` | — | LZ4's library, 1.11.1, unchanged, from SwiftDuet's fork: the block format and the high-compression compressor |
 | `CassetteRegistry` | — | — | in C, the list of the cassettes embedded in the executable |
 | `MIMETypes` | — | — | the MIME types of file name extensions, shared with `SwiftDuet`'s `LocalPage` |
-| `sd-cli` | executable | `CassetteFormat`, `SwiftDuetGenerator`, `SwiftDuetBundler`, ArgumentParser | its `cassette` subcommand: `pack`, `list` and `unpack` |
+| `sd-cli` | executable | `CassetteFormat`, `CassetteWriting`, `SwiftDuetGenerator`, `SwiftDuetBundler`, ArgumentParser | its `cassette` subcommand: `pack`, `list` and `unpack` |
 | `SwiftDuetCommand` | plugin | `sd-cli` | with `sd-cli cassette`, packs the directories of the package's cassette targets |
 
 The tool doesn't depend on `SwiftDuet`, so it builds without AppKit or WebView2.
+
+Packing is in a module of its own because the linker can't leave out public code that an application never calls: with `pack` in `Cassette`, every application that showed a cassette carried the compressor. An application that packs cassettes depends on the `CassettePacking` product and imports it beside `Cassette`.
 
 ### 4.1 Public interface
 
@@ -168,8 +172,6 @@ public final class Cassette: Sendable, Hashable, CustomStringConvertible {   // 
     public var entries: [Cassette.Entry] { get }               // path, mimeType, length, storedLength, isCompressed, crc32
     public var dictionaryLength: Int { get }
     public func extract(to directory: URL, replacing: Bool = false) throws
-    @discardableResult public static func pack(_ directory: URL, to destination: URL,
-                                               mimeTypes: [String: String] = [:], force: Bool = false) throws -> Bool
 }
 
 public struct CassetteError: Error, Hashable, CustomStringConvertible {
@@ -181,6 +183,11 @@ public struct CassettePage: Page {
     public let index: String                   // such as "index.html" or "settings/index.html"
     public init(_ cassette: Cassette, index: String = "index.html")
     public init(embedded name: String = "Main", index: String = "index.html")
+}
+
+public extension Cassette {                                 // in CassettePacking
+    @discardableResult static func pack(_ directory: URL, to destination: URL,
+                                        mimeTypes: [String: String] = [:], force: Bool = false) throws -> Bool
 }
 ```
 

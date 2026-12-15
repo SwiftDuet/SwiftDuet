@@ -2,7 +2,7 @@
 import AppKit
 import AVFoundation
 import Cassette
-import CassetteFormat
+import CassetteWriting
 import Foundation
 import SwiftDuetGenerator
 import Testing
@@ -335,6 +335,24 @@ struct WebViewTests {
         let html = try #require(String(data: page.body, encoding: .utf8))
         #expect(html.contains("<code>Generic&lt;A &amp; B&gt;</code> doesn't override <code>page</code>"))
         #expect(page.mimeType == "text/html")
+    }
+
+    @Test func theWebViewHasTheWindowsOpacity() throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = ProbeWindow(page: LiteralPage(html: "<p>faded</p>"), size: Size(width: 200, height: 100))
+        window.webViewOpacity = 0.4
+        Desktop.shared.attach(window)
+        let webView = try #require(window.native?.webView.webView)
+        #expect(webView.alphaValue == 0.4)
+
+        window.webViewOpacity = 0.7
+        #expect(webView.alphaValue == 0.7)
+
+        window.close()
+        window.webViewOpacity = 0.2
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        #expect(window.native?.webView.webView.alphaValue == 0.2)
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -987,6 +1005,131 @@ struct WebViewTests {
         #endif
     }
 
+    // MARK: Overlays
+
+    @Test func overlaysAreAboveThePageInTheOrderTheyWereAdded() throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = ProbeWindow(page: LiteralPage(html: "<p>under</p>"), size: Size(width: 200, height: 100))
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        let webView = try #require(window.native?.webView.webView)
+        let first = NSView()
+        let second = NSView()
+        window.addOverlay(first)
+        window.addOverlay(second)
+
+        let container = try #require(webView.superview)
+        #expect(container.subviews == [webView, first, second])
+
+        // An overlay added again goes to the top.
+        window.addOverlay(first)
+        #expect(container.subviews == [webView, second, first])
+    }
+
+    @Test func overlaysAreMeasuredFromTheTopLeftCornerOfTheContentArea() throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = ProbeWindow(page: LiteralPage(html: "<p>under</p>"), size: Size(width: 200, height: 100))
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        let overlay = NSView(frame: NSRect(x: 10, y: 20, width: 30, height: 40))
+        window.addOverlay(overlay)
+
+        // The window's coordinates start at the bottom-left corner of the content area.
+        let height = window.size.height
+        #expect(overlay.convert(overlay.bounds, to: nil) == NSRect(x: 10, y: height - 60, width: 30, height: 40))
+    }
+
+    @Test func clicksOutsideTheOverlaysReachThePage() throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = ProbeWindow(page: LiteralPage(html: "<p>under</p>"), size: Size(width: 200, height: 100))
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        let webView = try #require(window.native?.webView.webView)
+        let overlay = NSView(frame: NSRect(x: 10, y: 20, width: 30, height: 40))
+        window.addOverlay(overlay)
+        let container = try #require(webView.superview)
+
+        /// The view that a click at `point` of the container reaches.
+        func hit(_ point: NSPoint) -> NSView? {
+            container.hitTest(container.convert(point, to: container.superview))
+        }
+        #expect(hit(NSPoint(x: 20, y: 30)) === overlay)
+        let elsewhere = try #require(hit(NSPoint(x: 150, y: 80)))
+        #expect(elsewhere === webView || elsewhere.isDescendant(of: webView))
+    }
+
+    @Test func removingOverlaysRemovesOnlyThoseChosen() throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = ProbeWindow(page: LiteralPage(html: "<p>under</p>"), size: Size(width: 200, height: 100))
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        let webView = try #require(window.native?.webView.webView)
+        let container = try #require(webView.superview)
+        let first = NSView()
+        let second = NSView()
+        window.addOverlay(first)
+        window.addOverlay(second)
+
+        var asked: [NSView] = []
+        window.removeOverlays { view in
+            asked.append(view)
+            return view === first
+        }
+        #expect(asked == [first, second])
+        #expect(first.superview == nil)
+        #expect(second.superview === container)
+
+        // By default, every overlay is removed.
+        window.removeOverlays()
+        #expect(container.subviews == [webView])
+    }
+
+    @Test func overlaysAreRemovedWhenTheWindowCloses() throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = ProbeWindow(page: LiteralPage(html: "<p>under</p>"), size: Size(width: 200, height: 100))
+        Desktop.shared.attach(window)
+        let overlay = NSView()
+        window.addOverlay(overlay)
+        window.close()
+        #expect(overlay.superview == nil)
+
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        let webView = try #require(window.native?.webView.webView)
+        #expect(webView.superview?.subviews == [webView])
+    }
+
+    @Test func addingAnOverlayToADetachedWindowIsAProgrammingError() {
+        let window = ProbeWindow(page: LiteralPage(html: "<p>detached</p>"))
+        let overlay = NSView()
+        let messages = recording { window.addOverlay(overlay) }
+        #expect(messages == ["ProbeWindow.addOverlay(_:) was called on a window that is not attached"])
+        #expect(overlay.superview == nil)
+        #expect(recording { window.removeOverlays() }.isEmpty)
+    }
+
+    @Test func overlaysAreAboveThePageOverAVisualEffect() throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = ProbeWindow(
+            page: LiteralPage(html: "<p>over a material</p>"),
+            size: Size(width: 200, height: 100),
+            configuration: .normal.appKit {
+                $0.visualEffect = .init(material: .sidebar)
+                $0.webViewDrawsBackground = false
+            }
+        )
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        let native = try #require(window.native)
+        let webView = native.webView.webView
+        let overlay = NSView()
+        window.addOverlay(overlay)
+
+        #expect(native.window.contentView is NSVisualEffectView)
+        #expect(webView.superview?.superview === native.window.contentView)
+        #expect(webView.superview?.subviews == [webView, overlay])
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func windowsOfAGroupShareAWebProcessOnlyWithPrivateAPIs() async throws {
         Desktop.shared.terminatesAfterLastWindowClosed = false
@@ -1191,7 +1334,9 @@ struct WebViewTests {
         #expect(effect.material == .sidebar)
         #expect(effect.blendingMode == .withinWindow)
         #expect(effect.state == .active)
-        #expect(native.webView.webView.superview === effect)
+        // The page's container, which holds the webview and the overlays, is the effect's subview.
+        #expect(native.webView.webView.superview is PageContainerView)
+        #expect(native.webView.webView.superview?.superview === effect)
     }
 
     @Test func aVisualEffectUnderAnOpaquePageIsAProgrammingError() {

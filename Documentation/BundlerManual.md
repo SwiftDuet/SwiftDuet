@@ -417,8 +417,8 @@ An application that uses SwiftDuet distributes code that isn't its own, whose li
 
 - `SwiftDuet.txt`, always.
 - `WebView2.txt`, on Windows.
-- `LZ4.txt`, if the product depends on the `Cassette` product.
-- `SwiftLog.txt` and `SwiftLogNotice.txt`, on Windows and Linux, if SwiftDuet has its `WithAppleSwiftLog` trait, which it has by default.
+- `LZ4.txt`, if the product depends on the `Cassette` or the `CassettePacking` product.
+- `SwiftLog.txt` and `SwiftLogNotice.txt`, on Windows and Linux, if SwiftDuet has its `WithAppleSwiftLog` trait, which the application enables in its `Package.swift` or in `Traits`.
 - `Wrappe.txt`, on Windows and Linux with `Packaging: wrappe`.
 
 Set `Licenses: false` to show them some other way, such as in an About window, and copy them yourself.

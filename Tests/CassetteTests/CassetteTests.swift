@@ -1,7 +1,9 @@
 @testable import Cassette
 @testable import SwiftDuet
 import CassetteFormat
+import CassettePacking
 import CassetteRegistry
+import CassetteWriting
 import Foundation
 import Testing
 

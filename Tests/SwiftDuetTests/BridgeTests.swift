@@ -266,6 +266,12 @@ struct BridgeTests {
         (#"{"t":"invoke","id":9,"name":"click","args":{"direction":"left"}}"#, "argument 'direction'"),
         (#"{"t":"invoke","id":9,"name":"tap","args":{"times":true}}"#, "argument 'times': Expected to decode Int"),
         (#"{"t":"invoke","id":9,"name":"tap","args":{"times":1,"extra":2}}"#, "unexpected argument(s) 'extra'"),
+        (#"{"t":"invoke","id":9,"name":"tap","args":{"times":true,"extra":2}}"#, "unexpected argument(s) 'extra'"),
+        (#"{"t":"invoke","id":9,"name":"nope","args":3}"#, "'args': Expected to decode"),
+        (
+            #"{"t":"invoke","id":9,"name":"setPoint","args":{"point":{"x":"1"}}}"#,
+            "argument 'point.x': Expected to decode Int"
+        ),
         (#"{"t":"invoke","id":9,"name":"tap"}"#, "missing key 'args'"),
         (#"{"t":"invoke","id":9,"name":"tap","args":{"times":1},"x":1}"#, "Unexpected key 'x'"),
     ])

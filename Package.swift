@@ -3,28 +3,39 @@
 import CompilerPluginSupport
 import PackageDescription
 
+// MARK: - Settings
+
 let swiftSettings: [SwiftSetting] = [
     .enableUpcomingFeature("ApproachableConcurrency"),
 ]
 
-// The directories of the platforms other than the one the package is built on, those of their tests in DesktopTests,
-// and the targets that this one's directories and tests need.
+// MARK: - Platforms
+
+// What depends on the platform the package is built on: the directories of the other platforms, which SwiftDuet leaves
+// out; those of their tests, which DesktopTests leaves out; and the targets that SwiftDuet, DesktopTests and the lab
+// need there. `Scripts/Hooks/pre-commit` reads `otherPlatforms` and `otherPlatformsTests` from this block, so keep its
+// `#if os(Windows)`, `#elseif os(Linux)` and `#else` at the start of their lines.
 #if os(Windows)
     let otherPlatforms = ["Platforms/AppKit", "Platforms/AppleWK", "Platforms/GTK", "Platforms/WebKitGTK"]
     let otherPlatformsTests = ["macOS", "Linux"]
     let platformDependencies: [Target.Dependency] = ["WindowsLayer"]
+    let labDependencies: [Target.Dependency] = ["LabVideo"]
 #elseif os(Linux)
     let otherPlatforms = ["Platforms/AppKit", "Platforms/AppleWK", "Platforms/Win32", "Platforms/WebView2"]
     let otherPlatformsTests = ["macOS", "Windows"]
     let platformDependencies: [Target.Dependency] = ["CGTK"]
+    let labDependencies: [Target.Dependency] = ["CGTK"]
 #else
     let otherPlatforms = ["Platforms/Win32", "Platforms/WebView2", "Platforms/GTK", "Platforms/WebKitGTK"]
     let otherPlatformsTests = ["Windows", "Linux"]
     let platformDependencies: [Target.Dependency] = []
+    let labDependencies: [Target.Dependency] = []
 #endif
 
 // swift-log is used where Apple's system log isn't, and only with the WithAppleSwiftLog trait.
 let swiftLogCondition: TargetDependencyCondition? = .when(platforms: [.linux, .windows], traits: ["WithAppleSwiftLog"])
+
+// MARK: - Package
 
 let package = Package(
     name: "SwiftDuet",
@@ -32,6 +43,7 @@ let package = Package(
     products: [
         .library(name: "SwiftDuet", targets: ["SwiftDuet"]),
         .library(name: "Cassette", targets: ["Cassette"]),
+        .library(name: "CassettePacking", targets: ["CassettePacking"]),
         .library(name: "LoopbackRedirect", targets: ["LoopbackRedirect"]),
         .executable(name: "sd-cli", targets: ["sd-cli"]),
         .plugin(name: "SwiftDuetGenPlugin", targets: ["SwiftDuetGenPlugin"]),
@@ -44,19 +56,24 @@ let package = Package(
         ),
         .trait(
             name: "WithAppleSwiftLog",
-            description: "Sends SDLogger's messages to Apple's swift-log on the platforms without Apple's system log."
+            description: """
+            Sends SDLogger's messages to Apple's swift-log on the platforms without Apple's system log, instead of \
+            the standard output.
+            """
         ),
-        .default(enabledTraits: ["WithAppleSwiftLog"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/swiftlang/swift-syntax.git", from: "604.0.0"),
-        .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.8.2"),
-        .package(url: "https://github.com/RuiNelson/PathWorks.git", from: "2.1.0"),
         .package(url: "https://github.com/SwiftDuet/lz4.git", from: "1.11001.0"),
+        .package(url: "https://github.com/RuiNelson/PathWorks.git", from: "2.1.0"),
+        .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.8.2"),
         .package(url: "https://github.com/apple/swift-log.git", from: "1.17.2"),
+        .package(url: "https://github.com/swiftlang/swift-syntax.git", from: "604.0.0"),
         .package(url: "https://github.com/jpsim/Yams.git", from: "6.3.0"),
     ],
     targets: [
+        // MARK: - Framework
+
+        // The rules for reading the `@Exposed` declarations, shared by the macros and the generator.
         .target(
             name: "SwiftDuetSyntax",
             dependencies: [
@@ -76,6 +93,7 @@ let package = Package(
             ],
             swiftSettings: swiftSettings
         ),
+        // The MIME types of file name extensions, shared by SwiftDuet and the cassette format.
         .target(
             name: "MIMETypes",
             swiftSettings: swiftSettings
@@ -83,13 +101,57 @@ let package = Package(
         .target(
             name: "SwiftDuet",
             dependencies: [
-                "SwiftDuetMacros",
                 "MIMETypes",
+                "SwiftDuetMacros",
                 .product(name: "Logging", package: "swift-log", condition: swiftLogCondition),
             ] + platformDependencies,
             exclude: otherPlatforms,
             swiftSettings: swiftSettings
         ),
+
+        // MARK: - Optional modules
+
+        // The optional LoopbackRedirect module: a minimal HTTP server on the loopback address, for the redirect that
+        // ends an OAuth login in the browser. It doesn't depend on SwiftDuet.
+        .target(
+            name: "LoopbackRedirect",
+            swiftSettings: swiftSettings
+        ),
+        // The optional Cassette module, with the cassette format and the registry that the generated C files embed
+        // their cassettes in. SwiftDuet doesn't depend on any of them.
+        .target(
+            name: "CassetteFormat",
+            dependencies: [
+                .product(name: "LZ4", package: "lz4"),
+            ],
+            swiftSettings: swiftSettings
+        ),
+        .target(name: "CassetteRegistry"),
+        .target(
+            name: "Cassette",
+            dependencies: ["CassetteFormat", "CassetteRegistry", "SwiftDuet"],
+            swiftSettings: swiftSettings
+        ),
+        // The optional CassettePacking module, which packs cassettes, for the applications that make them, with the
+        // writer and the compressor that it shares with sd-cli. Cassette doesn't depend on them, so an application that
+        // only reads cassettes doesn't carry them: the linker can't leave out public code that nothing calls.
+        .target(
+            name: "CassetteWriting",
+            dependencies: [
+                "CassetteFormat",
+                "MIMETypes",
+                .product(name: "LZ4", package: "lz4"),
+            ],
+            swiftSettings: swiftSettings
+        ),
+        .target(
+            name: "CassettePacking",
+            dependencies: ["Cassette", "CassetteFormat", "CassetteWriting"],
+            swiftSettings: swiftSettings
+        ),
+
+        // MARK: - Tools
+
         .target(
             name: "SwiftDuetGenerator",
             dependencies: [
@@ -100,24 +162,6 @@ let package = Package(
             ],
             swiftSettings: swiftSettings
         ),
-        .target(name: "SwiftDuetVersion", swiftSettings: swiftSettings),
-        .target(
-            name: "CassetteFormat",
-            dependencies: [
-                "MIMETypes",
-                .product(name: "LZ4", package: "lz4"),
-            ],
-            swiftSettings: swiftSettings
-        ),
-        .target(name: "CassetteRegistry"),
-        // The optional LoopbackRedirect module: a minimal HTTP server on the loopback address, for the redirect that
-        // ends an OAuth login in the browser. It doesn't depend on SwiftDuet.
-        .target(name: "LoopbackRedirect", swiftSettings: swiftSettings),
-        .target(
-            name: "Cassette",
-            dependencies: ["SwiftDuet", "CassetteFormat", "CassetteRegistry"],
-            swiftSettings: swiftSettings
-        ),
         .target(
             name: "SwiftDuetBundler",
             dependencies: [
@@ -126,13 +170,18 @@ let package = Package(
             ],
             swiftSettings: swiftSettings
         ),
+        .target(
+            name: "SwiftDuetVersion",
+            swiftSettings: swiftSettings
+        ),
         // sd-cli, SwiftDuet's tool: `generate`, the generator; `cassette`, the cassettes; `bundle`, the bundler.
         .executableTarget(
             name: "sd-cli",
             dependencies: [
-                "SwiftDuetGenerator",
                 "CassetteFormat",
+                "CassetteWriting",
                 "SwiftDuetBundler",
+                "SwiftDuetGenerator",
                 "SwiftDuetVersion",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
@@ -162,23 +211,29 @@ let package = Package(
             ),
             dependencies: ["sd-cli"]
         ),
+
+        // MARK: - Lab
+
         // An application in which to try SwiftDuet's features by hand: `swift run SwiftDuetLab`. It isn't a product, so
         // the packages that depend on SwiftDuet don't see it.
         .executableTarget(
             name: "SwiftDuetLab",
-            dependencies: ["SwiftDuet", "LoopbackRedirect"],
+            dependencies: ["LoopbackRedirect", "SwiftDuet"] + labDependencies,
             resources: [.process("Web")],
             swiftSettings: swiftSettings,
             plugins: ["SwiftDuetGenPlugin"]
         ),
+
+        // MARK: - Tests
+
         // The tests of every platform that need no graphical session. Those of a single platform are in its own target,
         // MacTests, WindowsTests or LinuxTests, below.
         .testTarget(
             name: "SwiftDuetTests",
             dependencies: [
                 "SwiftDuet",
-                .product(name: "Logging", package: "swift-log", condition: swiftLogCondition),
                 .product(name: "InMemoryLogging", package: "swift-log", condition: swiftLogCondition),
+                .product(name: "Logging", package: "swift-log", condition: swiftLogCondition),
             ],
             swiftSettings: swiftSettings
         ),
@@ -188,16 +243,16 @@ let package = Package(
             name: "DesktopTests",
             dependencies: [
                 "SwiftDuet",
-                .target(name: "SwiftDuetGenerator", condition: .when(platforms: [.macOS])),
                 .target(name: "Cassette", condition: .when(platforms: [.macOS, .linux])),
-                .target(name: "CassetteFormat", condition: .when(platforms: [.macOS, .linux])),
+                .target(name: "CassetteWriting", condition: .when(platforms: [.macOS, .linux])),
+                .target(name: "SwiftDuetGenerator", condition: .when(platforms: [.macOS])),
             ] + platformDependencies,
             exclude: otherPlatformsTests,
             swiftSettings: swiftSettings
         ),
         .testTarget(
             name: "CassetteTests",
-            dependencies: ["Cassette", "CassetteFormat", "CassetteRegistry"],
+            dependencies: ["Cassette", "CassetteFormat", "CassettePacking", "CassetteRegistry", "CassetteWriting"],
             swiftSettings: swiftSettings
         ),
         .testTarget(
@@ -206,16 +261,16 @@ let package = Package(
             swiftSettings: swiftSettings
         ),
         .testTarget(
-            name: "SwiftDuetGeneratorTests",
-            dependencies: ["SwiftDuetGenerator"],
-            swiftSettings: swiftSettings
-        ),
-        .testTarget(
             name: "SwiftDuetBundlerTests",
             dependencies: [
                 "SwiftDuetBundler",
                 .product(name: "PathWorks", package: "PathWorks"),
             ],
+            swiftSettings: swiftSettings
+        ),
+        .testTarget(
+            name: "SwiftDuetGeneratorTests",
+            dependencies: ["SwiftDuetGenerator"],
             swiftSettings: swiftSettings
         ),
         .testTarget(
@@ -228,6 +283,8 @@ let package = Package(
         ),
     ]
 )
+
+// MARK: - Targets of one platform
 
 #if os(macOS)
     package.targets += [
@@ -246,6 +303,8 @@ let package = Package(
             name: "WindowsLayer",
             exclude: ["WebView2/LICENSE.txt", "WebView2/Loader"]
         ),
+        // The lab's video player, a control made with Media Foundation, which the lab shows above its page.
+        .target(name: "LabVideo"),
         // The tests of Windows that need no graphical session.
         .testTarget(
             name: "WindowsTests",
