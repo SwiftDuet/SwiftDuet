@@ -43,6 +43,7 @@ let package = Package(
     products: [
         .library(name: "SwiftDuet", targets: ["SwiftDuet"]),
         .library(name: "Cassette", targets: ["Cassette"]),
+        .library(name: "CassettePacking", targets: ["CassettePacking"]),
         .library(name: "LoopbackRedirect", targets: ["LoopbackRedirect"]),
         .executable(name: "sd-cli", targets: ["sd-cli"]),
         .plugin(name: "SwiftDuetGenPlugin", targets: ["SwiftDuetGenPlugin"]),
@@ -121,7 +122,6 @@ let package = Package(
         .target(
             name: "CassetteFormat",
             dependencies: [
-                "MIMETypes",
                 .product(name: "LZ4", package: "lz4"),
             ],
             swiftSettings: swiftSettings
@@ -130,6 +130,23 @@ let package = Package(
         .target(
             name: "Cassette",
             dependencies: ["CassetteFormat", "CassetteRegistry", "SwiftDuet"],
+            swiftSettings: swiftSettings
+        ),
+        // The optional CassettePacking module, which packs cassettes, for the applications that make them, with the
+        // writer and the compressor that it shares with sd-cli. Cassette doesn't depend on them, so an application that
+        // only reads cassettes doesn't carry them: the linker can't leave out public code that nothing calls.
+        .target(
+            name: "CassetteWriting",
+            dependencies: [
+                "CassetteFormat",
+                "MIMETypes",
+                .product(name: "LZ4", package: "lz4"),
+            ],
+            swiftSettings: swiftSettings
+        ),
+        .target(
+            name: "CassettePacking",
+            dependencies: ["Cassette", "CassetteFormat", "CassetteWriting"],
             swiftSettings: swiftSettings
         ),
 
@@ -162,6 +179,7 @@ let package = Package(
             name: "sd-cli",
             dependencies: [
                 "CassetteFormat",
+                "CassetteWriting",
                 "SwiftDuetBundler",
                 "SwiftDuetGenerator",
                 "SwiftDuetVersion",
@@ -226,7 +244,7 @@ let package = Package(
             dependencies: [
                 "SwiftDuet",
                 .target(name: "Cassette", condition: .when(platforms: [.macOS, .linux])),
-                .target(name: "CassetteFormat", condition: .when(platforms: [.macOS, .linux])),
+                .target(name: "CassetteWriting", condition: .when(platforms: [.macOS, .linux])),
                 .target(name: "SwiftDuetGenerator", condition: .when(platforms: [.macOS])),
             ] + platformDependencies,
             exclude: otherPlatformsTests,
@@ -234,7 +252,7 @@ let package = Package(
         ),
         .testTarget(
             name: "CassetteTests",
-            dependencies: ["Cassette", "CassetteFormat", "CassetteRegistry"],
+            dependencies: ["Cassette", "CassetteFormat", "CassettePacking", "CassetteRegistry", "CassetteWriting"],
             swiftSettings: swiftSettings
         ),
         .testTarget(

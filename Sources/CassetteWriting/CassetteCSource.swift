@@ -1,3 +1,4 @@
+import CassetteFormat
 import Foundation
 
 // MARK: - CassetteCSource
