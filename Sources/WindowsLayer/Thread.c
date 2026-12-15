@@ -297,6 +297,7 @@ static unsigned __stdcall threadMain(void *argument) {
         while (WLWindows) {
             WLWindowEnd(WLWindows);
         }
+        WLOverlayEndAll();
         // An icon left in the notification area would stay there until the pointer passed over it.
         while (WLStatusItems) {
             WLStatusItemEnd(WLStatusItems);

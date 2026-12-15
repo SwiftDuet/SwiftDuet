@@ -1,5 +1,5 @@
-// What SwiftDuet needs from Windows: its windows and their menu bars, WebView2's webviews, its dialogs, and the thread
-// they live on.
+// What SwiftDuet needs from Windows: its windows and their menu bars, WebView2's webviews, the overlays in front of
+// them, its dialogs, and the thread they live on.
 //
 // The layer is in C, the language of Win32's and WebView2's headers, which only its own files include. SwiftDuet's
 // Platforms/Win32 and Platforms/WebView2 use it directly.
@@ -308,6 +308,61 @@ typedef struct {
 /// The menu bar is below the title bar, and the content area keeps its size. A window without a frame doesn't show it,
 /// but its shortcuts work. While one of the window's menus is open, the new menu bar waits for it to close.
 void WLWindowSetMenuBar(WLWindow *window, const WLMenuItem *_Nullable items, size_t count);
+
+// Overlays
+
+/// A window in front of a window's webview, its host, which the layer's user fills. It belongs to the windows' thread.
+typedef struct WLOverlay WLOverlay;
+
+/// What an overlay's host does. They're called on the windows' thread, with the context given with them, while other
+/// threads may wait for it.
+typedef struct {
+    /// Fills the host, Win32's handle `host`, when the overlay is first shown. The host has its parent and its size,
+    /// and isn't visible yet.
+    void (*fill)(void *context, void *host);
+    /// Handles a message of the host before the system, or `NULL` if the system handles them all. It returns whether
+    /// `answer` is the answer to the message.
+    bool (*_Nullable message)(
+        void *context,
+        void *host,
+        uint32_t message,
+        uintptr_t wParam,
+        intptr_t lParam,
+        intptr_t *answer
+    );
+    /// Releases the context, which isn't used afterwards. It's called on any thread.
+    void (*release)(void *context);
+} WLOverlayHandlers;
+
+/// Creates an overlay, which has no host until it's first shown.
+WLOverlay *WLOverlayCreate(const WLOverlayHandlers *handlers, void *context);
+
+/// Destroys an overlay and its host, with the windows in it. It can't be used afterwards.
+void WLOverlayDestroy(WLOverlay *overlay);
+
+/// Answers Win32's handle of an overlay's host, or `NULL` if it was never shown.
+void *_Nullable WLOverlayGetHandle(const WLOverlay *overlay);
+
+/// Shows an overlay in front of a window's webview and of its other overlays, and waits until it's there. The overlay
+/// leaves the window that showed it. A host that can't be created leaves the overlay without one, and a warning is
+/// reported.
+///
+/// - Parameters:
+///   - frame: Its rectangle, measured from the top-left corner of the content area.
+///   - isHidden: Whether it isn't seen, until ``WLOverlaySetHidden``.
+void WLWindowAddOverlay(WLWindow *window, WLOverlay *overlay, WLRect frame, bool isHidden);
+
+/// Takes an overlay away from the window that shows it, if any, and waits until it isn't there. Its host goes on
+/// existing, with what is in it, until the overlay is destroyed. A window that is destroyed does the same with its
+/// overlays.
+void WLOverlayRemove(WLOverlay *overlay);
+
+/// Sets the rectangle of an overlay that was shown, measured from the top-left corner of the content area. The host
+/// keeps it, in points, when the window moves to a screen of another scale.
+void WLOverlaySetFrame(WLOverlay *overlay, WLRect frame);
+
+/// Hides an overlay that was shown, or shows it again.
+void WLOverlaySetHidden(WLOverlay *overlay, bool isHidden);
 
 // Status items
 

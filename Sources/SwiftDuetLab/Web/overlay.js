@@ -6,14 +6,22 @@ const element = (id) => /** @type {HTMLElement} */ (document.getElementById(id))
 const slot = element("slot")
 const shown = /** @type {HTMLInputElement} */ (element("shown"))
 
-/** Tells the window where the empty element is, so that the calendar covers it. */
+const video = element("video")
+
+/** Tells the window where the empty elements are, so that the calendar and the video player cover them. */
 const place = () => {
   const rect = slot.getBoundingClientRect()
   OverlayWindow.place(rect.x, rect.y, rect.width, rect.height)
+  if (!video.hidden) {
+    const rect = video.getBoundingClientRect()
+    OverlayWindow.placeVideo(rect.x, rect.y, rect.width, rect.height)
+  }
 }
 
-// The element changes size when the calendar's size arrives, and moves, without changing size, when the window does.
-new ResizeObserver(place).observe(slot)
+// The elements change size when the calendar's size arrives, and can move, without changing size, when the window does.
+const observer = new ResizeObserver(place)
+observer.observe(slot)
+observer.observe(video)
 addEventListener("resize", place)
 
 OverlayWindow.listen("isSupported", (isSupported) => {
@@ -34,4 +42,18 @@ OverlayWindow.listen("chosenDate", (date) => {
   element("date").textContent = date || "—"
 })
 
+OverlayWindow.listen("calendarName", (name) => {
+  element("name").textContent = name
+})
+
+OverlayWindow.listen("hasVideo", (hasVideo) => {
+  video.hidden = !hasVideo
+  element("player").hidden = !hasVideo
+})
+
+OverlayWindow.listen("videoProblem", (problem) => {
+  element("problem").textContent = problem
+})
+
+element("choose").onclick = () => OverlayWindow.chooseVideo()
 shown.onchange = () => OverlayWindow.setCalendarShown(shown.checked)

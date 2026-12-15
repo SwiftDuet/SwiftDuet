@@ -737,7 +737,14 @@ static bool receive(WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam
         didMove(window);
         return false;
     case WM_SETFOCUS:
-        if (window->webView) {
+        if (window->overlayFocus && IsWindowVisible(window->overlayFocus)
+            && WLWindowHasInOverlay(window, window->overlayFocus)) {
+            // The window is active again: the keyboard goes back to where it was.
+            HWND focus = window->overlayFocus;
+            window->overlayFocus = NULL;
+            SetFocus(focus);
+        }
+        else if (window->webView) {
             WLWebViewTakeFocus(window->webView);
         }
         return true;
@@ -745,6 +752,10 @@ static bool receive(WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam
         // The low word says whether the window is active; the high one, whether it's minimised.
         if (LOWORD(wParam) != WA_INACTIVE) {
             didActivate(window);
+        }
+        else {
+            HWND focus = GetFocus();
+            window->overlayFocus = WLWindowHasInOverlay(window, focus) ? focus : NULL;
         }
         didChangeFocus(window, LOWORD(wParam) != WA_INACTIVE);
         return false;
@@ -769,6 +780,7 @@ static bool receive(WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam
             heightOf(frame),
             SWP_NOZORDER | SWP_NOACTIVATE
         );
+        WLWindowPlaceOverlays(window);
         // The low word is the new scale, which the icons' sizes follow.
         applyIcons(window, LOWORD(wParam));
         return true;
@@ -979,6 +991,7 @@ void WLWindowEnd(WLWindow *window) {
     }
     passFollowers(window);
     stopAttention(window);
+    WLWindowParkOverlays(window);
     if (window->webView) {
         WLWebViewClose(window->webView);
         window->webView = NULL;
@@ -1289,9 +1302,10 @@ void WLWindowPressTitleBar(WLWindow *window, int32_t clicks) {
     post(pressTitleBar, window, clicks, 0, NULL);
 }
 
-// The edges
+// What is in front of the webview
 
-void WLWindowRaiseEdges(WLWindow *window) {
+void WLWindowRaiseFront(WLWindow *window) {
+    WLWindowRaiseOverlays(window);
     if (window->edges) {
         WLEdgesUpdate(window->edges);
     }

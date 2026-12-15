@@ -30,6 +30,8 @@ final class NativeWindow {
     private var shownMenus: [ResolvedMenuItem] = []
     /// Whether the window can be closed, without which Close is disabled.
     private let canClose: Bool
+    /// The overlays above the page, from the bottom up.
+    private(set) var overlays: [Win32Overlay] = []
 
     /// Creates the hidden native window and webview for `owner`, with the given content size, the configuration's
     /// Windows settings and its own menu bar, and moves it where `place` says, given the new native window.
@@ -402,11 +404,39 @@ final class NativeWindow {
         }
     }
 
-    /// Destroys the native objects. The window cannot be used afterwards.
+    /// Destroys the native objects, after taking the overlays away, which the application can add to another window.
+    /// The window cannot be used afterwards.
     func tearDown() {
         isShown = false
+        removeOverlays { _ in true }
         webView.tearDown()
         destroyLayerWindow()
+    }
+
+    // MARK: Overlays
+
+    /// Shows `overlay` above the page and the overlays added before it, or moves it to the top if it's one of them.
+    func addOverlay(_ overlay: Win32Overlay) {
+        guard let layerWindow else {
+            return
+        }
+        forgetOverlay(overlay)
+        overlays.append(overlay)
+        overlay.add(to: self, layerWindow: layerWindow)
+    }
+
+    /// Removes the overlays for which `shouldBeRemoved` returns `true`, asked from the bottom up.
+    func removeOverlays(where shouldBeRemoved: (Win32Overlay) -> Bool) {
+        for overlay in overlays where shouldBeRemoved(overlay) {
+            forgetOverlay(overlay)
+            overlay.remove()
+        }
+    }
+
+    /// Takes an overlay out of ``overlays``, without changing where it's shown, because another window is about to have
+    /// it.
+    func forgetOverlay(_ overlay: Win32Overlay) {
+        overlays.removeAll { $0 === overlay }
     }
 
     // MARK: Page

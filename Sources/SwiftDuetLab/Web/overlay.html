@@ -7,19 +7,25 @@
 </head>
 <body class="overlay">
   <main>
-    <h2>Native overlays <small>AppKit above the page</small></h2>
+    <h2>Native overlays <small>above the page</small></h2>
     <section id="supported" hidden>
-      <p class="note">The calendar is an <code>NSDatePicker</code> of AppKit, above the page. The page only leaves room
-        for it, the element with the dashed outline, and tells Swift where that element is. Resize the window: the
-        page keeps the element in the middle, and the calendar follows it.</p>
+      <p class="note">The calendar is <span id="name"></span>, above the page. The page only leaves room for it, the
+        element with the dashed outline, and tells Swift where that element is. Resize the window: the page keeps the
+        element in the middle, and the calendar follows it.</p>
       <p>Date chosen in the calendar: <strong id="date">—</strong></p>
       <label class="inline"><input type="checkbox" id="shown" checked> Show the calendar
         (<code>addOverlay</code>, <code>removeOverlays</code>)</label>
+      <div id="player" class="row" hidden>
+        <button id="choose">Choose a video…</button>
+        <span class="note">Media Foundation plays it beside the calendar. Click the video to pause it.</span>
+        <strong id="problem"></strong>
+      </div>
     </section>
-    <p id="unsupported" class="note" hidden>Only macOS shows native views above the page.</p>
+    <p id="unsupported" class="note" hidden>Native views above the page aren't on this platform yet.</p>
   </main>
   <div id="stage" class="stage" hidden>
     <div id="slot" class="slot"></div>
+    <div id="video" class="slot video" hidden></div>
   </div>
   <script type="module" src="overlay.js"></script>
 </body>

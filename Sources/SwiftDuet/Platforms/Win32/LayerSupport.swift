@@ -214,6 +214,13 @@ extension WLPoint {
     }
 }
 
+extension WLRect {
+    /// Creates the layer's form of a rectangle.
+    init(_ rectangle: Rect) {
+        self.init(origin: WLPoint(rectangle.origin), size: WLSize(rectangle.size))
+    }
+}
+
 extension Size {
     /// Creates a size from the layer's form.
     init(_ size: WLSize) {

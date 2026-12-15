@@ -13,7 +13,7 @@ final class StartWindow: Window {
     private lazy var browser = BrowserWindow(beside: self)
     /// The window without a frame, in which to try resizing it by its edges and corners.
     private lazy var frameless = FramelessWindow()
-    /// The window in which to try views of AppKit above the page.
+    /// The window in which to try native views above the page.
     private lazy var overlays = OverlayWindow()
 
     /// The page with the buttons.
@@ -41,7 +41,7 @@ final class StartWindow: Window {
         open(frameless)
     }
 
-    /// Opens the window with views of AppKit above the page.
+    /// Opens the window with native views above the page.
     @Invocable func openOverlays() {
         open(overlays)
     }
