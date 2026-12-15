@@ -22,6 +22,9 @@ static const GDBusConnectionFlags CGTKDBusMessageBusClient =
 static const GDBusCallFlags CGTKDBusCallNone = G_DBUS_CALL_FLAGS_NONE;
 static const GDBusCallFlags CGTKDBusCallNoAutoStart = G_DBUS_CALL_FLAGS_NO_AUTO_START;
 
+/// `G_DBUS_SIGNAL_FLAGS_NONE`, under the same name everywhere.
+static const GDBusSignalFlags CGTKDBusSignalNone = G_DBUS_SIGNAL_FLAGS_NONE;
+
 /// `G_BUS_NAME_OWNER_FLAGS_NONE` and `G_BUS_NAME_WATCHER_FLAGS_NONE`, under the same names everywhere.
 static const GBusNameOwnerFlags CGTKBusNameOwnerNone = G_BUS_NAME_OWNER_FLAGS_NONE;
 static const GBusNameWatcherFlags CGTKBusNameWatcherNone = G_BUS_NAME_WATCHER_FLAGS_NONE;

@@ -13,6 +13,8 @@ final class StartWindow: Window {
     private lazy var browser = BrowserWindow(beside: self)
     /// The window without a frame, in which to try resizing it by its edges and corners.
     private lazy var frameless = FramelessWindow()
+    /// The window in which to try keeping secrets with ``Desktop/secrets``.
+    private lazy var secrets = SecretsWindow(beside: self)
 
     /// The page with the buttons.
     override var page: any Page {
@@ -21,7 +23,7 @@ final class StartWindow: Window {
 
     /// Creates the window.
     init() {
-        super.init(title: "SwiftDuet Lab", size: Size(width: 300, height: 220), position: .topLeft)
+        super.init(title: "SwiftDuet Lab", size: Size(width: 300, height: 260), position: .topLeft)
     }
 
     /// Opens the window in which to try the dialogs.
@@ -37,6 +39,11 @@ final class StartWindow: Window {
     /// Opens the window without a frame.
     @Invocable func openFrameless() {
         open(frameless)
+    }
+
+    /// Opens the window in which to try the secrets.
+    @Invocable func openSecrets() {
+        open(secrets)
     }
 
     /// Attaches a window, or shows it if it's already attached.
