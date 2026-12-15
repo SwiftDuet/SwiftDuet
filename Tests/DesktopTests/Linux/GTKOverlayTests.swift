@@ -164,6 +164,21 @@ extension ScreenTests {
             }
         }
 
+        @Test func aFrameThatGTKCannotHoldIsBroughtWithinItsLimits() async throws {
+            try await withWindow(shown: true) { window, native in
+                let overlay = emptyOverlay()
+                let farthest = Double(GTKWindow.farthestEdge)
+                overlay.setFrame(x: 0, y: 0, width: .infinity, height: 1e12)
+                window.addOverlay(overlay)
+                #expect(await wait { bounds(of: overlay, in: native) == [0, 0, farthest, farthest] })
+                // The right edge isn't a number.
+                overlay.setFrame(x: -.infinity, y: 0, width: .infinity, height: 40)
+                #expect(await wait { bounds(of: overlay, in: native) == [-farthest, 0, farthest, 40] })
+                overlay.setFrame(x: 10, y: 20, width: 30, height: 40)
+                #expect(await wait { bounds(of: overlay, in: native) == [10, 20, 30, 40] })
+            }
+        }
+
         @Test func aHiddenOverlayOrOneWithoutAFrameIsNotVisible() async throws {
             try await withWindow { window, _ in
                 /// Whether the overlay's host is visible, as GTK says.

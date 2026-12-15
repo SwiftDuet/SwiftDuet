@@ -633,9 +633,8 @@ final class GTKWindow: @unchecked Sendable {
 
     // MARK: Modal dialogs
 
-    /// Shows a modal dialog's layer over the menu bar and the content, which receive none of the user's clicks and
-    /// keys until it's removed, after restoring the window if it's minimised. The menu bar's shortcuts don't work
-    /// meanwhile.
+    /// Shows a modal dialog's layer over the menu bar and the content, which receive none of the user's clicks and keys
+    /// until it's removed, after restoring the window if it's minimised. The menu bar's shortcuts don't work meanwhile.
     ///
     /// - Parameters:
     ///   - layer: The dialog's layer, which covers the window's content area.
@@ -777,12 +776,12 @@ final class GTKWindow: @unchecked Sendable {
         }
     }
 
-    /// Where an overlay's host goes in the window's `GtkOverlay`, or `nil` for a child that isn't one, such as a
-    /// modal dialog's layer, which GTK places itself.
+    /// Where an overlay's host goes in the window's `GtkOverlay`, or `nil` for a child that isn't one, such as a modal
+    /// dialog's layer, which GTK places itself.
     ///
     /// The host's rectangle is measured from the top-left corner of the webview, which the menu bar can push down, and
-    /// rounded to whole points. GTK never makes a widget smaller than it needs, so the host is never smaller than what
-    /// its widgets need.
+    /// rounded to whole points, no farther than ``farthestEdge``. GTK never makes a widget smaller than it needs, so
+    /// the host is never smaller than what its widgets need.
     fileprivate func position(of child: UnsafeMutablePointer<GtkWidget>) -> GdkRectangle? {
         guard let host = overlays.first(where: { $0.widget == child }) else {
             return nil
@@ -793,17 +792,31 @@ final class GTKWindow: @unchecked Sendable {
             webViewOrigin = graphene_point_t(x: 0, y: 0)
         }
         let frame = host.frame
-        let left = (Double(webViewOrigin.x) + frame.origin.x).rounded()
-        let top = (Double(webViewOrigin.y) + frame.origin.y).rounded()
-        let right = (Double(webViewOrigin.x) + frame.origin.x + frame.size.width).rounded()
-        let bottom = (Double(webViewOrigin.y) + frame.origin.y + frame.size.height).rounded()
+        let left = Self.edge(Double(webViewOrigin.x) + frame.origin.x)
+        let top = Self.edge(Double(webViewOrigin.y) + frame.origin.y)
+        let right = Self.edge(Double(webViewOrigin.x) + frame.origin.x + frame.size.width)
+        let bottom = Self.edge(Double(webViewOrigin.y) + frame.origin.y + frame.size.height)
         var minimumWidth: Int32 = 0
         var minimumHeight: Int32 = 0
         gtk_widget_measure(child, GTK_ORIENTATION_HORIZONTAL, -1, &minimumWidth, nil, nil, nil)
-        let width = max(Int32(right - left), minimumWidth)
+        let width = max(right - left, minimumWidth)
         gtk_widget_measure(child, GTK_ORIENTATION_VERTICAL, width, &minimumHeight, nil, nil, nil)
-        let height = max(Int32(bottom - top), minimumHeight)
-        return GdkRectangle(x: Int32(left), y: Int32(top), width: width, height: height)
+        let height = max(bottom - top, minimumHeight)
+        return GdkRectangle(x: left, y: top, width: width, height: height)
+    }
+
+    /// How far from the corner of the window's `GtkOverlay` an edge of an overlay's host can be, in points: far beyond
+    /// any screen, and within what GTK's whole numbers hold.
+    static let farthestEdge: Int32 = 1_000_000
+
+    /// An edge of an overlay's host in whole points, no farther than ``farthestEdge``, since the rectangle comes from
+    /// the application, which may have it from the page, and can have any number in it. One that isn't a number is 0.
+    private static func edge(_ position: Double) -> Int32 {
+        guard !position.isNaN else {
+            return 0
+        }
+        let farthest = Double(farthestEdge)
+        return .init(min(max(position.rounded(), -farthest), farthest))
     }
 
     // MARK: Icon
@@ -1083,7 +1096,6 @@ private func handleMenuAction(_ action: gpointer?, _ parameter: OpaquePointer?, 
     SignalReceiver.object(from: data, as: GTKWindow.self)?.menuActionActivated(action.map(OpaquePointer.init))
 }
 
-/// `GtkEventControllerMotion::leave`.
 /// Places an overlay's host in the window's `GtkOverlay`, and leaves the other children to GTK.
 private func handleChildPosition(
     _ overlay: gpointer?,
@@ -1099,6 +1111,7 @@ private func handleChildPosition(
     return 1
 }
 
+/// `GtkEventControllerMotion::leave`.
 private func handleMouseLeave(_ controller: gpointer?, _ data: gpointer?) {
     SignalReceiver.object(from: data, as: GTKWindow.self)?.updateMouse(isInside: false)
 }
