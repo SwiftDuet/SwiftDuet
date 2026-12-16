@@ -268,7 +268,7 @@ public struct WindowConfiguration: Sendable {
     /// in the log in debug builds. Enable it where your package depends on SwiftDuet:
     ///
     ///   ```swift
-    ///   .package(url: "https://github.com/SwiftDuet/SwiftDuet.git", branch: "main", traits: ["ApplePrivateAPIs"])
+    ///   .package(url: "https://github.com/SwiftDuet/SwiftDuet.git", from: "1.0.0", traits: ["ApplePrivateAPIs"])
     ///   ```
     ///
     /// - Parameter isTransparent: Whether the window and its page are transparent.

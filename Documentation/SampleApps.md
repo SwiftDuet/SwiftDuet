@@ -1,6 +1,6 @@
 # Sample Apps
 
-The sample apps are applications made with SwiftDuet, each in a repository of its own. Each depends on SwiftDuet as any other project would, through `Package.swift`: from the `main` branch of its repository, or, SampleOAuthLogin, from a release, 0.3.0 or later, the first with the `LoopbackRedirectListener` that it uses; and follows the [model project organisation](https://github.com/SwiftDuet/CreateAppAssistant/blob/main/Documentation/ModelProjectOrganization.md). Their scripts run `sd-cli` with `swift run sd-cli`, so it doesn't need installing.
+The sample apps are applications made with SwiftDuet, each in a repository of its own. Each depends on SwiftDuet as any other project would, through `Package.swift`, from a release, 1.0.0 or later, up to the next major version; and follows the [model project organisation](https://github.com/SwiftDuet/CreateAppAssistant/blob/main/Documentation/ModelProjectOrganization.md). Their scripts run `sd-cli` with `swift run sd-cli`, so it doesn't need installing.
 
 | App | What it shows |
 |---|---|
