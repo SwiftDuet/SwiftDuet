@@ -47,7 +47,7 @@ swift package edit SwiftDuet --path <the directory of your copy of SwiftDuet>
 
 When you finish, `swift package unedit SwiftDuet` goes back to the published version.
 
-Swift builds SwiftDuet only for the platform that you're on, but you don't need to have all three: CI builds and tests each pull request on macOS, Windows and Linux.
+Swift builds SwiftDuet only for the platform that you're on, but you don't need to have all three: CI builds and tests each pull request on macOS, Windows and Linux, unless all its commits are `docs:` or `style:` ones.
 
 ## Writing code
 
