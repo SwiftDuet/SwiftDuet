@@ -1,0 +1,108 @@
+# ``SwiftDuet``
+
+## Topics
+
+### Essentials
+
+- ``Desktop``
+- ``Window``
+- ``DesktopDelegate``
+- ``Page``
+
+### JavaScript Bridge
+
+- ``Exposed(_:)``
+- ``Tell(_:emit:)``
+- ``TellEmission``
+- ``Invocable(_:arguments:)``
+- ``Ask(_:arguments:timeout:)-(_,_,TimeInterval?)``
+- ``Ask(_:arguments:timeout:)-(_,_,Duration)``
+- ``JavaScriptArguments``
+- ``AskError``
+
+### Pages
+
+- ``LocalPage``
+- ``LiteralPage``
+- ``ExternalPage``
+- ``WebSitePage``
+- ``PageRequest``
+- ``PageResponse``
+- ``PageRange``
+
+### Windows
+
+- ``WindowConfiguration``
+- ``AppKitWindowConfiguration``
+- ``Win32WindowConfiguration``
+- ``GTK4WindowConfiguration``
+- ``WindowPosition``
+- ``WindowShape``
+- ``ShapePath``
+- ``AttentionRequest``
+- ``WebProcessGroup``
+
+### Geometry
+
+- ``Size``
+- ``Point``
+- ``Rect``
+- ``EdgeInsets``
+
+### Menus
+
+- ``MenuBar``
+- ``Menu``
+- ``MenuItem``
+- ``KeyboardShortcut``
+- ``MenuBarBuilder``
+- ``MenuBuilder``
+
+### Status Items
+
+- ``StatusItem``
+- ``StatusItemIcon``
+- ``AppKitStatusItemIcon``
+- ``Win32StatusItemIcon``
+- ``GTK4StatusItemIcon``
+
+### Modal Dialogs
+
+- ``ModalDialog``
+- ``ModalDialogMessage``
+- ``ModalDialogField``
+- ``ModalDialogAction``
+
+### File Dialogs
+
+- ``FileDialog``
+- ``FileType``
+- ``AppKitFileDialogConfiguration``
+- ``Win32FileDialogConfiguration``
+- ``GTK4FileDialogConfiguration``
+
+### Printing
+
+- ``PrintDialog``
+- ``PrintDocument``
+- ``PrintOrientation``
+- ``PrintOutcome``
+- ``AppKitPrintConfiguration``
+- ``Win32PrintConfiguration``
+- ``GTK4PrintConfiguration``
+
+### Settings and Secrets
+
+- ``UserSettings``
+- ``UserSetting``
+- ``AppKitUserSettingsConfiguration``
+- ``Win32UserSettingsConfiguration``
+- ``LinuxUserSettingsConfiguration``
+- ``Secrets``
+- ``SecretsError``
+
+### System Services
+
+- ``Clipboard``
+- ``StandardTexts``
+- ``SDLogger``

@@ -83,8 +83,14 @@ jobs:
             find "$symbols" -maxdepth 1 \( -name "$module.symbols.json" -o -name "$module@*.symbols.json" \) \
               -exec mv {} "$symbols/$module/" \;
 
-            # macOS's Bash takes an empty array for an unset variable, hence the expansion of the dependencies.
-            xcrun docc convert \
+            # The module's catalog, if it has one, which arranges its page.
+            catalog=()
+            if [[ -d "Sources/$module/$module.docc" ]]; then
+              catalog=("Sources/$module/$module.docc")
+            fi
+
+            # macOS's Bash takes an empty array for an unset variable, hence the expansion of the arrays.
+            xcrun docc convert ${catalog[@]+"${catalog[@]}"} \
               --additional-symbol-graph-dir "$symbols/$module" \
               --fallback-display-name "$module" \
               --fallback-bundle-identifier "org.swiftduet.$module" \
