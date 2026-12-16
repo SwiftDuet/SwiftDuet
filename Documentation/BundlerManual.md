@@ -78,13 +78,13 @@ The file is a dictionary of profiles. `Base` gives what every platform shares; i
 
 ### 2.2 Your first run
 
-From the package's directory:
+From the directory of the package, which depends on SwiftDuet:
 
 ```bash
-swift run --package-path <SwiftDuet's directory> sd-cli bundle -p Mac -o Distributables
+swift run sd-cli bundle -p Mac -o Distributables
 ```
 
-or, in a package that depends on SwiftDuet, with the command plugin:
+SwiftPM builds `sd-cli` the first time, from the version of SwiftDuet that the package uses, so there's nothing to install. Or, with the command plugin:
 
 ```bash
 swift package --allow-writing-to-package-directory sd-cli bundle -p Mac -o Distributables
