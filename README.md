@@ -1,12 +1,12 @@
 # SwiftDuet
 
-SwiftDuet is an open-source framework for making native, graphical, multi-platform applications (Windows, macOS and Linux) in Swift. The interface is written in HTML, CSS and JavaScript, and drawn by the operating system's own web engine.
+**SwiftDuet is** an open-source framework for making native, graphical, multi-platform applications (Windows, macOS and Linux) in Swift. The interface is written in HTML, CSS and JavaScript, and drawn by the operating system's own web engine.
 
-We think that Swift is the best programming language today for writing and maintaining a safe and efficient application, of any kind and of any complexity. It's a mature language, and its expressiveness invites humans to read, write and test code. That matters more than ever: today we can develop software without writing the code, but someone still has to understand it.
+**Swift:** We think that it is the best programming language today for writing and maintaining a safe and efficient application of any kind and of any complexity. It's a mature language, and its expressiveness invites humans to read, write and test code. That matters more than ever: today we can develop software without writing the code, but someone still has to understand it.
 
-We also think that the web engines that come with today's operating systems are the best way to show a rich document on the screen, to offer complex controls, with support for assistive technologies, and to give an application the look of its brand. On the technical side, they offer the best balance between versatility and good use of resources. On the human side, many engineers and designers already know them well.
+**Web front-end:** We also think that the web engines that come with today's operating systems are the best way to show a rich document on the screen, to offer complex controls, with support for assistive technologies, and to give an application the look of its brand. On the technical side, they offer the best balance between versatility and good use of resources. On the human side, many engineers and designers already know them well.
 
-Finally, we think that there's a lot of commercial interest in keeping the Swift, WebKit and Chromium projects at the level of quality that we know today.
+**In technical terms,** SwiftDuet is an object-oriented, main-actor-isolated runtime that couples each native window, the sole owner of its state, to a document in an out-of-process web engine, through a strictly typed, asynchronous JSON message-passing bridge, whose dispatch tables are synthesised by macros at compile time, and whose only primitives are one-way state replication (`@Tell`), remote procedure call (`@Invocable`) and time-bounded query (`@Ask`).
 
 ## What does SwiftDuet do for me?
 
