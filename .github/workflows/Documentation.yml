@@ -1,0 +1,129 @@
+# Makes a website of the documentation in the code of SwiftDuet's public modules, with DocC, and publishes it on GitHub
+# Pages, on each release that isn't a pre-release. The site has only the last version that was published. It can be run by
+# hand too, for a version that was released before.
+#
+# In the repository's settings, the source of Pages must be "GitHub Actions", and the github-pages environment must let
+# tags deploy, since a release runs on its tag.
+
+name: Documentation
+
+on:
+  release:
+    types: [released]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The released version to document, such as 1.0.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# One at a time, and a site that is being published is never interrupted.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  SWIFT_VERSION: "6.4.2"
+  VERSION: ${{ github.event.release.tag_name || inputs.version }}
+  # The public modules, each after those that it depends on, whose symbols its documentation links to.
+  MODULES: SwiftDuet LoopbackRedirect Cassette CassettePacking
+
+jobs:
+  build:
+    name: Build
+    # DocC documents what the platform compiles, so the site has macOS's version of the API.
+    runs-on: macos-26
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      pages: read
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+        with:
+          ref: refs/tags/${{ env.VERSION }}
+
+      - name: Install Swift
+        uses: tryswift/setup-swift@v1
+        with:
+          swift-version: ${{ env.SWIFT_VERSION }}
+
+      - name: Configure Pages
+        id: pages
+        uses: actions/configure-pages@v6
+
+      # The extension blocks are CassettePacking's whole API, which extends a type of Cassette's.
+      - name: Extract the public symbols
+        run: |
+          symbols="$RUNNER_TEMP/symbols"
+          mkdir "$symbols"
+          for module in $MODULES; do
+            swift build --target "$module" \
+              -Xswiftc -emit-symbol-graph -Xswiftc -emit-symbol-graph-dir -Xswiftc "$symbols" \
+              -Xswiftc -emit-extension-block-symbols
+          done
+
+      - name: Make the site
+        env:
+          BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}/blob/${{ env.VERSION }}
+        run: |
+          symbols="$RUNNER_TEMP/symbols"
+          archives="$RUNNER_TEMP/archives"
+          mkdir "$archives"
+
+          dependencies=()
+          for module in $MODULES; do
+            # The module's own symbols, and those that it adds to other modules' types, without its dependencies'.
+            mkdir "$symbols/$module"
+            find "$symbols" -maxdepth 1 \( -name "$module.symbols.json" -o -name "$module@*.symbols.json" \) \
+              -exec mv {} "$symbols/$module/" \;
+
+            # macOS's Bash takes an empty array for an unset variable, hence the expansion of the dependencies.
+            xcrun docc convert \
+              --additional-symbol-graph-dir "$symbols/$module" \
+              --fallback-display-name "$module" \
+              --fallback-bundle-identifier "org.swiftduet.$module" \
+              --enable-experimental-external-link-support \
+              ${dependencies[@]+"${dependencies[@]}"} \
+              --hosting-base-path "$BASE_PATH" \
+              --checkout-path "$PWD" \
+              --source-service github \
+              --source-service-base-url "$SOURCE_URL" \
+              --output-path "$archives/$module.doccarchive"
+            dependencies+=(--dependency "$archives/$module.doccarchive")
+          done
+
+          xcrun docc merge "$archives"/*.doccarchive \
+            --synthesized-landing-page-name "SwiftDuet $VERSION" \
+            --output-path "$RUNNER_TEMP/site"
+
+          # DocC has no page at the root of the site, so it leads to the list of modules.
+          echo '<!doctype html><meta charset="utf-8"><title>SwiftDuet</title><meta http-equiv="refresh" content="0; url=documentation/">' \
+            > "$RUNNER_TEMP/site/index.html"
+
+      - name: Upload the site
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: ${{ runner.temp }}/site
+
+  deploy:
+    name: Deploy
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
