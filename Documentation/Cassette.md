@@ -290,7 +290,7 @@ Data    0xC003   critical, u64 length
    the files' stored content, one after the other, in the order of the table
 ```
 
-Records that a reader doesn't know may follow the data record, and may appear inside the header, the table and the entries: those that aren't critical are skipped. The known records of the header and of an entry may come in any order, but each only once, and they're all required. A writer writes them in the order above.
+Records that a reader doesn't know may follow the data record, and may appear inside the header, the table and the entries: those that aren't critical are skipped. A record that the reader knows belongs only where the tree above puts it: one anywhere else, such as a path in the header or a CRC-32 in the table, makes the cassette malformed, critical or not. The known records of the header and of an entry may come in any order, but each only once, and they're all required. A writer writes them in the order above.
 
 ### 7.3 Header
 
@@ -372,6 +372,7 @@ A cassette is checked whole when it's opened, so that a damaged one is refused a
 | A dictionary longer than 65,536 bytes | malformed |
 | A critical record that the reader doesn't know, anywhere | unsupported |
 | A known record missing, twice in the same record, or of the wrong size | malformed |
+| A known record outside its place, such as a path in the header or a CRC-32 in the table | malformed |
 | A table that doesn't follow the header, or whose length differs from the header's | malformed |
 | A data record that doesn't follow the table, or a second header, dictionary, table or data | malformed |
 | A path that isn't valid UTF-8, or breaks the rules of section 7.4 | malformed |

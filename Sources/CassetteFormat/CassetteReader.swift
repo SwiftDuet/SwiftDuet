@@ -37,7 +37,7 @@ package struct CassetteReader: Sendable {
         guard let first = try? cursor.record(), first.tag == CassetteTag.header.rawValue else {
             throw CassetteFormatError(.malformed, "the data isn't a cassette")
         }
-        let header = try fields(of: first, in: buffer, named: "the header")
+        let header = try fields(of: first, .header, in: buffer, named: "the header")
         guard let magic = header[.magic], buffer[magic].elementsEqual(CassetteFormat.magic) else {
             throw CassetteFormatError(.malformed, "the data isn't a cassette")
         }
@@ -93,8 +93,8 @@ package struct CassetteReader: Sendable {
         }
         while !cursor.isAtEnd {
             let record = try cursor.record()
-            guard CassetteTag(rawValue: record.tag) == nil else {
-                throw CassetteFormatError(.malformed, "the cassette has a second \(name(of: record.tag)) record")
+            if let tag = CassetteTag(rawValue: record.tag), tag.parent == nil {
+                throw CassetteFormatError(.malformed, "the cassette has a second \(tag) record")
             }
             try skip(record, in: "the cassette")
         }
@@ -149,7 +149,7 @@ package struct CassetteReader: Sendable {
 
     /// Reads the entry `record`, the `number`th of the table.
     private static func entry(_ record: Record, in buffer: UnsafeRawBufferPointer, number: Int) throws -> Pending {
-        let fields = try fields(of: record, in: buffer, named: "the entry \(number)")
+        let fields = try fields(of: record, .entry, in: buffer, named: "the entry \(number)")
         guard let pathRange = fields[.path], let path = string(buffer[pathRange]),
               CassetteFormat.isValidPath(path) else {
             throw CassetteFormatError(.malformed, "entry \(number) has no path, or an invalid one")
@@ -184,10 +184,11 @@ package struct CassetteReader: Sendable {
         return string.utf8.elementsEqual(bytes) ? string : nil
     }
 
-    /// The records inside `record`, by tag, each once. Unknown records are skipped, unless they're critical. `name` is
-    /// made only for a message.
+    /// The records inside `record`, whose tag is `parent`, by tag, each once. Unknown records are skipped, unless
+    /// they're critical; known records of another parent are refused. `name` is made only for a message.
     private static func fields(
         of record: Record,
+        _ parent: CassetteTag,
         in buffer: UnsafeRawBufferPointer,
         named name: @autoclosure () -> String
     ) throws -> Fields {
@@ -195,7 +196,7 @@ package struct CassetteReader: Sendable {
         var cursor = Cursor(buffer: buffer, range: record.value)
         while !cursor.isAtEnd {
             let field = try cursor.record()
-            guard let tag = CassetteTag(rawValue: field.tag) else {
+            guard let tag = CassetteTag(rawValue: field.tag), tag.parent == parent else {
                 try skip(field, in: name())
                 continue
             }
@@ -235,8 +236,13 @@ package struct CassetteReader: Sendable {
         return int
     }
 
-    /// Skips `record`, which this version doesn't know, inside `parent`, or refuses it if it's critical.
+    /// Skips `record`, which isn't one of those that `parent` holds, if this version doesn't know it and it isn't
+    /// critical. A record that this version knows is out of its place there, which makes the cassette malformed, even
+    /// if it isn't critical; only records that it doesn't know are left for later versions.
     private static func skip(_ record: Record, in parent: String) throws {
+        if let tag = CassetteTag(rawValue: record.tag) {
+            throw CassetteFormatError(.malformed, "\(parent) has a \(tag) record, which belongs elsewhere")
+        }
         guard !CassetteFormat.isCritical(record.tag) else {
             throw CassetteFormatError(
                 .unsupported,

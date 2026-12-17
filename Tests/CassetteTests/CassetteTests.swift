@@ -353,6 +353,37 @@ struct CassetteFormatTests {
             .unsupported
         ),
         ("critical at the end", rawCassette(trailing: [record(0xCFFF, Data())], entries: []), .unsupported),
+        ("data in the header", rawCassette(headerExtra: [record(0xC003, Data())], entries: []), .malformed),
+        ("entry in the header", rawCassette(headerExtra: [record(0x4201, Data())], entries: []), .malformed),
+        ("path in the header", rawCassette(headerExtra: [record(0x4301, Data("a".utf8))], entries: []), .malformed),
+        (
+            "checksum in the header",
+            rawCassette(headerExtra: [record(0x0307, bigEndian(UInt32(0)))], entries: []),
+            .malformed
+        ),
+        (
+            "checksum in the table",
+            rawCassette(tableExtra: [record(0x0307, bigEndian(UInt32(0)))], entries: []),
+            .malformed
+        ),
+        (
+            "magic in the table",
+            rawCassette(tableExtra: [record(0x4101, Data("CASSETTE".utf8))], entries: []),
+            .malformed
+        ),
+        (
+            "header in an entry",
+            rawCassette(entries: [RawEntry(path: "a", extra: [record(0x4001, Data())])]),
+            .malformed
+        ),
+        (
+            "version in an entry",
+            rawCassette(entries: [RawEntry(path: "a", extra: [record(0x4102, bigEndian(UInt16(1)))])]),
+            .malformed
+        ),
+        ("table in an entry", rawCassette(entries: [RawEntry(path: "a", extra: [record(0xC002, Data())])]), .malformed),
+        ("path at the end", rawCassette(trailing: [record(0x4301, Data("a".utf8))], entries: []), .malformed),
+        ("checksum at the end", rawCassette(trailing: [record(0x0307, bigEndian(UInt32(0)))], entries: []), .malformed),
         ("second data", rawCassette(trailing: [record(0xC003, Data())], entries: []), .malformed),
         ("no data", rawCassette(entries: []).dropLast(10), .malformed),
         ("no path", rawCassette(entries: [RawEntry(path: "a", omitted: [0x4301])]), .malformed),

@@ -26,9 +26,10 @@ import Foundation
 /// ``CassetteTag/length``, `u64` · ``CassetteTag/checksum``, `u32`, the CRC-32 of the file |
 /// | ``CassetteTag/data`` | the files' content, one after the other, in the order of the table |
 ///
-/// Inside a record, the records may come in any order, and none twice. An entry's offset counts from the first byte of
-/// the data record's value, right after the table and the data record's own tag and length. Each entry's content starts
-/// at or after the end of the entry before it, and ends within the data.
+/// Inside a record, the records may come in any order, and none twice. A record that a reader knows belongs only in its
+/// ``CassetteTag/parent``: anywhere else, it makes the cassette malformed, critical or not. An entry's offset counts
+/// from the first byte of the data record's value, right after the table and the data record's own tag and length. Each
+/// entry's content starts at or after the end of the entry before it, and ends within the data.
 ///
 /// No two entries have the same path. A path is relative, with `/` between its components, in Unicode's normalisation
 /// form C, with no empty component, `.` or `..`, and no `\` or NUL. A MIME type, such as
@@ -155,6 +156,17 @@ package enum CassetteTag: UInt16, Sendable, CaseIterable {
     case length = 0x4306
     /// The CRC-32 of the file's original content, a `u32`. Not critical: a reader needn't know it.
     case checksum = 0x0307
+
+    /// The record that a record with this tag goes in: `nil` for the cassette's own records. A known record anywhere
+    /// else makes the cassette malformed, critical or not.
+    package var parent: CassetteTag? {
+        switch self {
+        case .header, .table, .data, .dictionary: nil
+        case .magic, .version, .tableLength: .header
+        case .entry: .table
+        case .path, .mimeType, .method, .offset, .storedLength, .length, .checksum: .entry
+        }
+    }
 }
 
 // MARK: - CassetteMethod
