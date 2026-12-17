@@ -70,6 +70,7 @@ package struct CassetteReader: Sendable {
             )
         }
         var pending: [Pending] = []
+        var paths = CassettePaths()
         var tableCursor = Cursor(buffer: buffer, range: table.value)
         while !tableCursor.isAtEnd {
             let record = try tableCursor.record()
@@ -82,6 +83,9 @@ package struct CassetteReader: Sendable {
             if let previous = pending.last,
                !buffer[previous.pathBytes].lexicographicallyPrecedes(buffer[entry.pathBytes]) {
                 throw CassetteFormatError(.malformed, "the entries \(previous.path) and \(entry.path) are out of order")
+            }
+            if let file = paths.insert(entry.path) {
+                throw CassetteFormatError(.malformed, "the entry \(entry.path) is inside \(file), which is a file")
             }
             pending.append(entry)
         }

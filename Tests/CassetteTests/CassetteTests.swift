@@ -259,6 +259,18 @@ struct CassetteFormatTests {
         #expect(try CassetteReader(Data(contentsOf: url)).entries.map(\.path) == sources.map(\.path))
     }
 
+    @Test func refusesASourceInsideAnotherSourcesPath() throws {
+        let fixture = try Fixture()
+        let file = fixture.page.appending(path: "index.html")
+        let sources = ["a", "a-b", "a/b"].map { CassetteWriter.Source(path: $0, mimeType: "text/plain", file: file) }
+        #expect(throws: CassetteFormatError.self) {
+            try CassetteWriter.write(sources, to: fixture.base.appending(path: "Main.cassette"))
+        }
+        let alike = ["a", "a-b", "ab/c"].map { CassetteWriter.Source(path: $0, mimeType: "text/plain", file: file) }
+        try CassetteWriter.write(alike, to: fixture.base.appending(path: "Main.cassette"))
+        #expect(try Cassette(contentsOf: fixture.base.appending(path: "Main.cassette")).entries.count == 3)
+    }
+
     @Test func mimeTypesCanBeGivenForExtensions() throws {
         let fixture = try Fixture()
         let cassette = try Cassette(contentsOf: fixture.pack(mimeTypes: ["MD": "text/plain; charset=utf-8"]))
@@ -428,6 +440,16 @@ struct CassetteFormatTests {
         ("method", rawCassette(entries: [RawEntry(path: "a", method: 2)]), .unsupported),
         ("LZ4 of nothing", rawCassette(entries: [RawEntry(path: "a", method: 1, length: 0)]), .malformed),
         ("order", rawCassette(entries: [RawEntry(path: "b"), RawEntry(path: "a")]), .malformed),
+        (
+            "a file as a directory",
+            rawCassette(entries: [RawEntry(path: "a"), RawEntry(path: "a-b"), RawEntry(path: "a/b")]),
+            .malformed
+        ),
+        (
+            "a file as a deeper directory",
+            rawCassette(entries: [RawEntry(path: "a/b"), RawEntry(path: "a/b/c/d")]),
+            .malformed
+        ),
         ("repeated", rawCassette(entries: [RawEntry(path: "a"), RawEntry(path: "a")]), .malformed),
         ("dot dot", rawCassette(entries: [RawEntry(path: "../a")]), .malformed),
         ("absolute", rawCassette(entries: [RawEntry(path: "/a")]), .malformed),

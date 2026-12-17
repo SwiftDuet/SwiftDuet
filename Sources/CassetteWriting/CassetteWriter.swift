@@ -166,8 +166,8 @@ package enum CassetteWriter {
     ///   - destination: Where to write the cassette.
     ///   - force: Whether to write the cassette even if the one at `destination` already holds the files.
     /// - Returns: `true` if the cassette was written, or `false` if the one at `destination` already held the files.
-    /// - Throws: ``CassetteFormatError`` when a source is invalid, out of order, can't be read or changes while it's
-    /// read, or the cassette can't be written.
+    /// - Throws: ``CassetteFormatError`` when a source is invalid, out of order, inside another source's path, can't be
+    /// read or changes while it's read, or the cassette can't be written.
     @discardableResult
     package static func write(_ sources: [Source], to destination: URL, force: Bool = false) throws -> Bool {
         for source in sources {
@@ -183,6 +183,12 @@ package enum CassetteWriter {
             next.path
         ) {
             throw CassetteFormatError(.files, "the sources \(previous.path) and \(next.path) are out of order")
+        }
+        var paths = CassettePaths()
+        for source in sources {
+            if let file = paths.insert(source.path) {
+                throw CassetteFormatError(.files, "the source \(source.path) is inside \(file), which is a file")
+            }
         }
         let lengths = try sources.map(length(of:))
         var known = [UInt32?](repeating: nil, count: sources.count)

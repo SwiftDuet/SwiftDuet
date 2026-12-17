@@ -318,7 +318,7 @@ The table follows the header. Its value is an entry record for each file. Each e
 
 The offsets count from the end of the table, after the data record's own tag and length: the first file's offset is 0.
 
-**Paths.** A path is relative, such as `assets/app.js`, with `/` between its components. It's in Unicode's normalisation form C; it has no empty component, no `.` or `..`, and no `\` or NUL. The entries are sorted by the bytes of their paths, and no two have the same path. A directory has no entry of its own.
+**Paths.** A path is relative, such as `assets/app.js`, with `/` between its components. It's in Unicode's normalisation form C; it has no empty component, no `.` or `..`, and no `\` or NUL. The entries are sorted by the bytes of their paths, and no two have the same path. A directory has no entry of its own, and no entry's path is a directory of another's, as `a` is of `a/b`.
 
 **MIME types.** A MIME type is the file's `Content-Type`, such as `text/javascript` or `text/html; charset=iso-8859-1`: printable ASCII (`0x20`–`0x7E`), not empty. `pack` records it from the file name's extension, with the table that `LocalPage` uses, or as its `--mime` option says. Unlike `LocalPage`, it never falls back on the system's type database, which differs between machines: an extension that the table doesn't have is `application/octet-stream`, so that the same files give the same cassette everywhere. SwiftDuet adds `; charset=utf-8` to text types without parameters when it serves them.
 
@@ -378,6 +378,7 @@ A cassette is checked whole when it's opened, so that a damaged one is refused a
 | A path that isn't valid UTF-8, or breaks the rules of section 7.4 | malformed |
 | A MIME type that's empty or not printable ASCII | malformed |
 | Entries out of order, or two with the same path | malformed |
+| An entry whose path is a directory of another's, such as `a` and `a/b` | malformed |
 | An unknown method | unsupported |
 | Content before the end of the entry before it, or past the end of the data | malformed |
 | A stored entry whose stored length differs from its length | malformed |

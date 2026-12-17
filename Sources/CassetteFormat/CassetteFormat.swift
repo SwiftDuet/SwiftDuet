@@ -111,6 +111,36 @@ package enum CassetteFormat {
     }
 }
 
+// MARK: - CassettePaths
+
+/// The paths of a cassette's files, given in the table's order, to find one that another's file would need as a
+/// directory, such as `a/b` after `a`.
+///
+/// A path always comes before the paths that start with it and a `/`, so comparing each path's directories with the
+/// paths before it finds every such pair.
+package struct CassettePaths {
+    /// The paths given so far.
+    private var paths: Set<Substring> = []
+
+    /// Creates an empty set of paths.
+    package init() {}
+
+    /// Adds `path`, a valid path that comes after every path added before, and returns the one of those that is one of
+    /// its directories, or `nil` if there's none.
+    package mutating func insert(_ path: String) -> String? {
+        var index = path.utf8.startIndex
+        while let slash = path.utf8[index...].firstIndex(of: UInt8(ascii: "/")) {
+            let directory = path[..<slash]
+            if paths.contains(directory) {
+                return String(directory)
+            }
+            index = path.utf8.index(after: slash)
+        }
+        paths.insert(Substring(path))
+        return nil
+    }
+}
+
 // MARK: - CassetteTag
 
 /// The tags of a cassette's records. Bit 15 of a tag means a `u64` length, and bit 14 a critical record.

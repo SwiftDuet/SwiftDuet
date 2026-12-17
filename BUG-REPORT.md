@@ -79,6 +79,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/CassetteFormat/CassetteReader.swift:101-162`, `Sources/Cassette/CassettePage.swift:174-189`
 - **Root cause & impact:** A hand-crafted cassette containing both `"a"` and `"a/b"` passes validation. A `CassettePage` with `index: "a/b"` then serves `"a"` (outside directory `"a/"`) on requests for `"/"`, and `CassetteExtractor.extract(..., replacing: false)` passes pre-flight checks before failing mid-extraction when creating directory `"a"` over file `"a"`.
 - **Fix:** Reject path prefix collisions (where one entry's path is a directory prefix of another) in `CassetteReader` (and `CassetteWriter`).
+- **Status:** ✅ Fixed. New `CassettePaths` in `CassetteFormat` takes the paths in the table's order (a path always comes before those inside it) and finds one that is a directory of a later one; `CassetteReader` refuses such a cassette as malformed and `CassetteWriter.write(_:to:force:)` refuses such sources. `Cassette.md` (sections 7.4 and 7.8) says so. Tests: two new cases in `malformed`, `refusesASourceInsideAnotherSourcesPath`.
 
 ---
 
