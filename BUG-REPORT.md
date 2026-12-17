@@ -250,6 +250,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Platforms/AppKit/NativeStatusItem.swift:147-158`
 - **Root cause & impact:** `guard scale > 0` passes for `Double.infinity`, yielding a `0 × 0` `NSImage` instead of firing `programmingError`.
 - **Fix:** Change guard to `guard scale.isFinite, scale > 0`.
+- **Status:** ✅ Fixed. The guard is `scale.isFinite, scale > 0`, and the message and `AppKitStatusItemIcon.scale`'s documentation say "a finite number greater than 0". Test: `anIconMacOSCantDrawIsAProgrammingError` (macOS `AppKitStatusItemTests`) adds an infinite scale.
 
 ---
 

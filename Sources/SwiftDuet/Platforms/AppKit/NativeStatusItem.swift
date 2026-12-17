@@ -147,8 +147,8 @@ final class NativeStatusItem: NSObject {
             }
             return symbol
         case let .png(data):
-            guard scale > 0 else {
-                programmingError("\(ownerName) has an icon whose scale, \(scale), isn't greater than 0")
+            guard scale.isFinite, scale > 0 else {
+                programmingError("\(ownerName) has an icon whose scale, \(scale), isn't a finite number greater than 0")
                 return nil
             }
             guard data.starts(with: [0x89, 0x50, 0x4E, 0x47]), let representation = NSBitmapImageRep(data: data) else {

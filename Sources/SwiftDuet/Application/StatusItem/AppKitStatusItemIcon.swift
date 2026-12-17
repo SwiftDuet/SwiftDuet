@@ -32,8 +32,8 @@ public struct AppKitStatusItemIcon: Sendable, Hashable {
     /// How many of a PNG image's pixels make a point. The default is 2, for screens of high resolution: an image 36
     /// pixels high is an icon of 18 points.
     ///
-    /// A scale that isn't greater than 0 is a programming error, reported when the icon is shown; in release builds,
-    /// the item takes no room in the menu bar.
+    /// A scale that isn't a finite number greater than 0 is a programming error, reported when the icon is shown; in
+    /// release builds, the item takes no room in the menu bar.
     public var scale: Double = 2
 
     /// A Boolean value that indicates whether macOS paints the image to suit the menu bar, using only its opacity. The
