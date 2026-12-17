@@ -192,6 +192,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Application/Window.swift:87-96`, `712-727`, `1292-1311`
 - **Root cause & impact:** `fitsPageOnFirstLoad = false` is cleared before `measurePage` completes, and completion only checks `self.native === native`: an explicit `window.size = ...` set mid-measurement gets overwritten; `updatePage()` mid-measurement triggers a stale resize/`didLoad()` for the old page; detaching mid-measurement permanently disables first-load fitting on re-attach.
 - **Fix:** Track a page/load generation token and whether `size` was explicitly set during measurement; only clear `fitsPageOnFirstLoad` once measurement succeeds (or reset on re-attach if never shown).
+- **Status:** ✅ Fixed. A new `load(_:in:)` counts the loads (`pageLoads`); `pageDidLoad()` clears `fitsPageOnFirstLoad` only when a measurement arrives for the same native window and the same load, so one that arrives after a close or another load is dropped and the next load measures again, and it resizes only if no size was set meanwhile. Tests: `aWindowClosedWhileItsPageIsMeasuredFitsItWhenAttachedAgain`, `aSizeSetWhileThePageIsMeasuredWins` (macOS `WebViewTests`; both failed before the fix).
 
 ### 25. [Low] `windowsBeingDetached` stays set during `window.didClose()`
 - **Location:** `Sources/SwiftDuet/Application/Desktop.swift:297-314`

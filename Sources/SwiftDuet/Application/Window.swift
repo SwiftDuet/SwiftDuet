@@ -264,6 +264,9 @@ open class Window {
     /// Whether the page was asked to load and hasn't finished, so that a process that ends meanwhile makes it load
     /// again at once, even in a hidden window: its ``didLoad()`` was coming anyway.
     private var isLoadingPage = false
+    /// How many times the window asked its native window to load a page, so that a measurement of a page that another
+    /// replaced is dropped.
+    private var pageLoads = 0
     /// When the page was loaded again after its process ended, while the window is attached.
     private var contentProcessRestarts = ContentProcessRestarts()
     /// Whether the window is minimised, maximised or neither, as the native window last reported, while it's attached.
@@ -725,10 +728,8 @@ open class Window {
         guard AnyHashable(page) != loadedPage else {
             return
         }
-        loadedPage = AnyHashable(page)
         reloadsWhenShown = false
-        isLoadingPage = true
-        native.load(page)
+        load(page, in: native)
     }
 
     // MARK: Menus
@@ -1113,10 +1114,7 @@ open class Window {
         self.native = native
         native.setWebViewOpacity(webViewOpacity)
         native.updateShape()
-        let page = readPage()
-        loadedPage = AnyHashable(page)
-        isLoadingPage = true
-        native.load(page)
+        load(readPage(), in: native)
         didAttach()
     }
 
@@ -1269,9 +1267,14 @@ open class Window {
             bridge = nil
             return
         }
-        let page = readPage()
+        load(readPage(), in: native)
+    }
+
+    /// Has `native` load `page`, noting that it's the page shown and that it's loading.
+    private func load(_ page: any Page, in native: NativeWindow) {
         loadedPage = AnyHashable(page)
         isLoadingPage = true
+        pageLoads += 1
         native.load(page)
     }
 
@@ -1308,24 +1311,28 @@ open class Window {
     }
 
     /// The page finished loading: sizes the window to fit it the first time, if needed, then calls ``didLoad()``.
+    ///
+    /// The window is fitted only once a measurement arrives: one that arrives after the window was closed, or another
+    /// page loaded, is dropped, and the next load measures again; a size set meanwhile wins over the page's.
     func pageDidLoad() {
         isLoadingPage = false
         guard fitsPageOnFirstLoad, let native else {
             didLoad()
             return
         }
-        fitsPageOnFirstLoad = false
+        let load = pageLoads
         let smallest = clamped(Self.smallestFittedSize)
         native.measurePage(minimum: smallest, maximum: configuration.platformMaximumSize) { [weak self] measured in
-            guard let self, self.native === native else {
+            guard let self, self.native === native, pageLoads == load else {
                 return
             }
-            if let measured {
+            if fitsPageOnFirstLoad, let measured {
                 size = measured
                 if placesAfterFitting, placement.point == nil, let origin = origin(at: placement, of: native) {
                     native.setPosition(origin)
                 }
             }
+            fitsPageOnFirstLoad = false
             didLoad()
         }
     }

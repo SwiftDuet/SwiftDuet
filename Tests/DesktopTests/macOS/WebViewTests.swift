@@ -813,6 +813,43 @@ struct WebViewTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func aWindowClosedWhileItsPageIsMeasuredFitsItWhenAttachedAgain() async throws {
+        let html = #"<!doctype html><body style="margin:0"><div style="width:320px;height:170px"></div></body>"#
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = ProbeWindow(html: html)
+        Desktop.shared.attach(window)
+        // A measurement starts, and the window closes before it arrives.
+        window.pageDidLoad()
+        window.close()
+
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        let deadline = Date.now.addingTimeInterval(20)
+        while window.loads == 0, Date.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(window.sizeWhenLoaded == Size(width: 320, height: 170))
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aSizeSetWhileThePageIsMeasuredWins() async throws {
+        let html = #"<!doctype html><body style="margin:0"><div style="width:320px;height:170px"></div></body>"#
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = ProbeWindow(html: html)
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        // A measurement starts, and a size is set before it arrives.
+        window.pageDidLoad()
+        window.size = Size(width: 250, height: 150)
+        let deadline = Date.now.addingTimeInterval(20)
+        while window.loads < 2, Date.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(window.size == Size(width: 250, height: 150))
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func swiftAsksThePage() async throws {
         let html = """
         <!doctype html>
