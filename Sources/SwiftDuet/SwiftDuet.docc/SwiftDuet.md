@@ -1,5 +1,7 @@
 # ``SwiftDuet``
 
+Native, multi-platform desktop applications in Swift with a web frontend.
+
 ## Topics
 
 ### Essentials

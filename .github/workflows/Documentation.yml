@@ -29,7 +29,7 @@ env:
   SWIFT_VERSION: "6.4.2"
   VERSION: ${{ github.event.release.tag_name || inputs.version }}
   # The public modules, each after those that it depends on, whose symbols its documentation links to.
-  MODULES: SwiftDuet LoopbackRedirect Cassette CassettePacking
+  MODULES: SwiftDuet Cassette CassettePacking LoopbackRedirect
 
 jobs:
   build:
@@ -77,6 +77,7 @@ jobs:
           mkdir "$archives"
 
           dependencies=()
+          archives_list=()
           for module in $MODULES; do
             # The module's own symbols, and those that it adds to other modules' types, without its dependencies'.
             mkdir "$symbols/$module"
@@ -102,11 +103,66 @@ jobs:
               --source-service-base-url "$SOURCE_URL" \
               --output-path "$archives/$module.doccarchive"
             dependencies+=(--dependency "$archives/$module.doccarchive")
+            archives_list+=("$archives/$module.doccarchive")
           done
 
-          xcrun docc merge "$archives"/*.doccarchive \
+          # Merge in $MODULES order so the sidebar keeps SwiftDuet first.
+          xcrun docc merge "${archives_list[@]}" \
             --synthesized-landing-page-name "SwiftDuet $VERSION" \
             --output-path "$RUNNER_TEMP/site"
+
+          # DocC sorts the synthesised landing page's topics alphabetically; group and highlight SwiftDuet first.
+          python3 - "$RUNNER_TEMP/site/data/documentation.json" << 'EOF'
+          import json
+          import sys
+          from pathlib import Path
+
+          path = Path(sys.argv[1])
+          data = json.loads(path.read_text(encoding="utf-8"))
+          refs = data["references"]
+
+          def find_ref(module: str) -> str:
+              suffix = f"/documentation/{module.lower()}"
+              matches = [
+                  ident for ident, ref in refs.items()
+                  if ref.get("url", "").lower() == suffix or ref.get("title") == module
+              ]
+              if len(matches) != 1:
+                  raise SystemExit(f"Expected 1 reference for {module}, got {matches}")
+              return matches[0]
+
+          swiftduet = find_ref("SwiftDuet")
+          cassette = find_ref("Cassette")
+          cassette_packing = find_ref("CassettePacking")
+          loopback_redirect = find_ref("LoopbackRedirect")
+
+          data["abstract"] = [
+              {
+                  "type": "text",
+                  "text": "Native, multi-platform desktop applications in Swift with a web frontend.",
+              }
+          ]
+          data.pop("primaryContentSections", None)
+          data["topicSections"] = [
+              {
+                  "title": "SwiftDuet",
+                  "anchor": "swiftduet",
+                  "identifiers": [swiftduet],
+              },
+              {
+                  "title": "Cassette",
+                  "anchor": "cassette",
+                  "identifiers": [cassette, cassette_packing],
+              },
+              {
+                  "title": "Goodies",
+                  "anchor": "goodies",
+                  "identifiers": [loopback_redirect],
+              },
+          ]
+
+          path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+          EOF
 
           # DocC has no page at the root of the site, so it leads to the list of modules.
           echo '<!doctype html><meta charset="utf-8"><title>SwiftDuet</title><meta http-equiv="refresh" content="0; url=documentation/">' \
