@@ -205,7 +205,9 @@ private final class WebViewContext: Sendable {
     }
 }
 
-/// C callback invoked on the windows thread; forwards relevant events to the owner on the main actor.
+/// Receives the events of the layer's webviews, on the windows' thread, and passes on, to their owners, those that
+/// still matter: those of the page loaded last, and failures. A request of a page loaded before is abandoned, rather
+/// than answered with the content of the page that took its place.
 private func receiveWebViewEvent(_ context: UnsafeMutableRawPointer, _ event: UnsafePointer<WLWebViewEvent>) {
     guard let converted = LayerWebViewEvent(event.pointee) else {
         return
@@ -217,7 +219,7 @@ private func receiveWebViewEvent(_ context: UnsafeMutableRawPointer, _ event: Un
             return
         }
         switch converted {
-        case .failed, .resourceRequested, .processFailed:
+        case .failed, .processFailed:
             owner.receive(converted)
         default:
             if page == owner.page {

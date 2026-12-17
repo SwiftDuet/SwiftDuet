@@ -162,6 +162,8 @@ final class WebView2: LayerWebViewOwner {
         source = PageSource(page, windowName: ownerName)
         gate.set(source?.rules)
         guard let source else {
+            // No page loads, but what the last one still sends is no longer the window's page's.
+            self.page += 1
             return
         }
         guard source.hasBridge else {
@@ -324,8 +326,9 @@ final class WebView2: LayerWebViewOwner {
         }
     }
 
-    /// Handles WebView2 process failures. Reloads the page if the render process exited; otherwise leaves the window
-    /// blank if the browser process itself died.
+    /// Logs that one of the browser's processes ended. If it's the page's, the window loads its page again; if it's the
+    /// browser's, the webview is gone with it, and the window stays blank: its bridge is closed, so that the questions
+    /// waiting end, and those asked afterwards fail at once.
     private func processFailed(_ code: Int, isPageLost: Bool) {
         if isPageLost {
             SDLogger.swiftDuet.error("\(ownerName): the webview's content process terminated")
@@ -333,7 +336,7 @@ final class WebView2: LayerWebViewOwner {
                 owner?.contentProcessDidEnd()
             }
             else {
-                owner?.bridge?.navigationStarted()
+                owner?.bridge = nil
             }
         }
         else {

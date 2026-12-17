@@ -314,6 +314,77 @@ struct MenuTests {
         #expect(identities.id(for: ["3"]) == 3)
     }
 
+    @Test func itemsStillShownKeepTheirIdentifiersWhenTheyRunOut() {
+        let identities = MenuItemIdentities()
+        let largest = Int(MenuItemIdentities.largest)
+        identities.beginResolution()
+        for number in 1 ... largest {
+            _ = identities.id(for: ["\(number)"])
+        }
+        identities.beginResolution()
+        #expect(identities.id(for: ["10"]) == 10)
+        #expect(identities.id(for: ["\(largest)"]) == MenuItemIdentities.largest)
+        // A new item before them doesn't take the identifiers of the items after it that were shown.
+        identities.beginResolution()
+        let new = identities.id(for: ["new"])
+        #expect(identities.id(for: ["10"]) == 10)
+        #expect(identities.id(for: ["\(largest)"]) == MenuItemIdentities.largest)
+        #expect(new != 10 && new != MenuItemIdentities.largest)
+        // Many new items never take one that an item of the same resolution has, going round past the largest.
+        for round in 0 ..< 3 {
+            identities.beginResolution()
+            var given: Set<MenuItemID> = [identities.id(for: ["10"]), identities.id(for: ["\(largest)"])]
+            var repeated = 0
+            for number in 0 ..< largest / 2 {
+                if !given.insert(identities.id(for: ["\(round) \(number)"])).inserted {
+                    repeated += 1
+                }
+            }
+            #expect(repeated == 0)
+            #expect(given.contains(10) && given.contains(MenuItemIdentities.largest))
+        }
+    }
+
+    @Test func shortcutsThatThePlatformDoesntTellApartAreTheSame() throws {
+        #if os(macOS)
+            let pairs: [(KeyboardShortcut, KeyboardShortcut)] = [
+                (KeyboardShortcut(.delete), KeyboardShortcut(.backspace)),
+            ]
+            let different = [KeyboardShortcut("s"), KeyboardShortcut("s", modifiers: .control)]
+        #else
+            let pairs: [(KeyboardShortcut, KeyboardShortcut)] = [
+                (KeyboardShortcut("s"), KeyboardShortcut("s", modifiers: .control)),
+                (KeyboardShortcut("s"), KeyboardShortcut("s", modifiers: [.command, .control])),
+                (KeyboardShortcut(.delete), KeyboardShortcut(.forwardDelete)),
+            ]
+            let different = [KeyboardShortcut(.delete), KeyboardShortcut(.backspace)]
+        #endif
+        for (first, second) in pairs {
+            let errors = ProgrammingErrorRecorder()
+            let bar = resolve(MenuBar {
+                Menu("&File") {
+                    MenuItem("&One", shortcut: first) {
+                    }
+                    MenuItem("&Two", shortcut: second) {
+                    }
+                }
+            }, errors: errors)
+            #expect(bar.menus[0].items.map(\.shortcut) == [first, nil])
+            #expect(errors.messages.count == 1)
+        }
+        let errors = ProgrammingErrorRecorder()
+        let bar = resolve(MenuBar {
+            Menu("&File") {
+                MenuItem("&One", shortcut: different[0]) {
+                }
+                MenuItem("&Two", shortcut: different[1]) {
+                }
+            }
+        }, errors: errors)
+        #expect(bar.menus[0].items.map(\.shortcut) == different)
+        #expect(errors.messages.isEmpty)
+    }
+
     @Test func shortcutsAreChecked() throws {
         let errors = ProgrammingErrorRecorder()
         let bar = resolve(MenuBar {

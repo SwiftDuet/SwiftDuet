@@ -67,7 +67,10 @@ final class NativeFileDialog: PlatformFileDialog {
                     folder: memory.text(folder),
                     fileName: isSaving && !settings.fileName.isEmpty ? memory.text(settings.fileName) : nil,
                     fileNameLabel: isSaving ? memory.text(settings.fileNameLabel) : nil,
-                    defaultExtension: isSaving ? memory.text(settings.fileTypes.first?.extensions.first) : nil,
+                    // The first type that the dialog lists: one without extensions isn't listed.
+                    defaultExtension: isSaving
+                        ? memory.text(settings.fileTypes.first { !$0.extensions.isEmpty }?.extensions.first)
+                        : nil,
                     identifier: identifier.flatMap { memory.bytes($0) },
                     fileTypes: types.baseAddress,
                     fileTypeCount: types.count

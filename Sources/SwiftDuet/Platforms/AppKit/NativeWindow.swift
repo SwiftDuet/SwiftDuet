@@ -45,6 +45,9 @@ final class NativeWindow: NSObject {
     let shaper: WindowShaper?
     /// Ensures the warning about custom shapes on framed or status-item windows is logged only once.
     private var hasReportedShapeOfFramedWindow = false
+    /// Whether the window is going into full screen, which `styleMask` says only once it's there, so that it's made a
+    /// rectangle before the transition.
+    private var isEnteringFullScreen = false
 
     /// Creates the hidden native window and webview for `owner` with the given content size, macOS settings, and menu
     /// bar, optionally sharing the web process with `peer`, and positions it via `place`.
@@ -487,7 +490,7 @@ final class NativeWindow: NSObject {
             return
         }
         let size = contentSize
-        if window.styleMask.contains(.fullScreen) {
+        if isEnteringFullScreen || window.styleMask.contains(.fullScreen) {
             shaper.apply(.rectangle, size: size)
         }
         else {
@@ -692,6 +695,15 @@ extension NativeWindow: NSWindowDelegate {
 
     /// Resets the window shape to rectangular before entering full screen.
     func windowWillEnterFullScreen(_ notification: Notification) {
+        isEnteringFullScreen = true
+        if shaper != nil {
+            updateShape()
+        }
+    }
+
+    /// Gives the window its shape back when it couldn't go into full screen.
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) {
+        isEnteringFullScreen = false
         if shaper != nil {
             updateShape()
         }
@@ -699,6 +711,7 @@ extension NativeWindow: NSWindowDelegate {
 
     /// Re-evaluates shape and maximised state upon entering full screen.
     func windowDidEnterFullScreen(_ notification: Notification) {
+        isEnteringFullScreen = false
         if shaper != nil {
             updateShape()
         }

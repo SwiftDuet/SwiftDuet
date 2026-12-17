@@ -57,7 +57,8 @@ final class NativePrintDialog: PlatformPrintDialog {
                 "\(ownerName): a print's scale factor must be from 0.1 to 2, but is \(settings.scaleFactor)"
             )
         }
-        requested.scaleFactor = min(max(settings.scaleFactor, 0.1), 2)
+        // `min` and `max` give back a NaN, which isn't within the range, so it's the default scale instead.
+        requested.scaleFactor = settings.scaleFactor.isNaN ? 1 : min(max(settings.scaleFactor, 0.1), 2)
         return requested
     }
 

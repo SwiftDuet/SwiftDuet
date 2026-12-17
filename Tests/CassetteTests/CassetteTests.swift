@@ -214,6 +214,30 @@ struct CassetteFormatTests {
         #expect(try state(of: url).0 != past)
     }
 
+    @Test func neverReplacesADirectory() throws {
+        let fixture = try Fixture()
+        let destination = fixture.base.appending(path: "Directory.cassette")
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        try Data("kept".utf8).write(to: destination.appending(path: "file.txt"))
+        #expect(throws: CassetteFormatError.self) {
+            try CassetteWriter.write(CassetteWriter.sources(in: fixture.page), to: destination)
+        }
+        #expect(try Data(contentsOf: destination.appending(path: "file.txt")) == Data("kept".utf8))
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: fixture.base.path)
+        #expect(!leftovers.contains { $0.hasSuffix(".partial") })
+    }
+
+    @Test func replacesASymbolicLinkToNothing() throws {
+        guard SymbolicLinks.canBeMade else {
+            return
+        }
+        let fixture = try Fixture()
+        let destination = fixture.base.appending(path: "Link.cassette")
+        try FileManager.default.createSymbolicLink(atPath: destination.path, withDestinationPath: "nothing")
+        try CassetteWriter.write(CassetteWriter.sources(in: fixture.page), to: destination)
+        #expect(try Cassette(contentsOf: destination).contents(at: "index.html") == Data("<p>index</p>".utf8))
+    }
+
     @Test(arguments: ["content", "rename", "add", "remove", "length", "mime"])
     func packsAgainWhenSomethingChanged(change: String) throws {
         let fixture = try Fixture()
@@ -235,6 +259,18 @@ struct CassetteFormatTests {
         #expect(try CassetteReader(Data(contentsOf: url)).entries.map(\.path) == sources.map(\.path))
     }
 
+    @Test func refusesASourceInsideAnotherSourcesPath() throws {
+        let fixture = try Fixture()
+        let file = fixture.page.appending(path: "index.html")
+        let sources = ["a", "a-b", "a/b"].map { CassetteWriter.Source(path: $0, mimeType: "text/plain", file: file) }
+        #expect(throws: CassetteFormatError.self) {
+            try CassetteWriter.write(sources, to: fixture.base.appending(path: "Main.cassette"))
+        }
+        let alike = ["a", "a-b", "ab/c"].map { CassetteWriter.Source(path: $0, mimeType: "text/plain", file: file) }
+        try CassetteWriter.write(alike, to: fixture.base.appending(path: "Main.cassette"))
+        #expect(try Cassette(contentsOf: fixture.base.appending(path: "Main.cassette")).entries.count == 3)
+    }
+
     @Test func mimeTypesCanBeGivenForExtensions() throws {
         let fixture = try Fixture()
         let cassette = try Cassette(contentsOf: fixture.pack(mimeTypes: ["MD": "text/plain; charset=utf-8"]))
@@ -242,6 +278,26 @@ struct CassetteFormatTests {
         #expect(throws: CassetteFormatError.self) {
             try CassetteWriter.sources(in: fixture.page, mimeTypes: ["md": "text/é"])
         }
+    }
+
+    @Test func mimeTypesDontDependOnTheMachine() throws {
+        let fixture = try Fixture()
+        for name in ["a.zst", "a.7z", "a.bz2", "a.xz", "a.rar", "a.unknown-to-swiftduet", "a.docx"] {
+            try Data(repeating: 0x61, count: 1000).write(to: fixture.page.appending(path: name))
+        }
+        let reader = try CassetteReader(Data(contentsOf: fixture.pack()))
+        let types = Dictionary(uniqueKeysWithValues: reader.entries.map { ($0.path, $0) })
+        #expect(types["a.zst"]?.mimeType == "application/zstd")
+        #expect(types["a.7z"]?.mimeType == "application/x-7z-compressed")
+        #expect(types["a.bz2"]?.mimeType == "application/x-bzip2")
+        #expect(types["a.xz"]?.mimeType == "application/x-xz")
+        #expect(types["a.rar"]?.mimeType == "application/vnd.rar")
+        for archive in ["a.zst", "a.7z", "a.bz2", "a.xz", "a.rar"] {
+            #expect(types[archive]?.method == .stored, "\(archive)")
+        }
+        // The system's type database knows .docx on Apple's platforms, but packing never asks it.
+        #expect(types["a.docx"]?.mimeType == "application/octet-stream")
+        #expect(types["a.unknown-to-swiftduet"]?.mimeType == "application/octet-stream")
     }
 
     @Test(arguments: ["a", "a/b", ".a", "a.", "...", "a/.b/c..", "caf\u{E9}/\u{E9}.txt"])
@@ -290,6 +346,23 @@ struct CassetteFormatTests {
         #expect(try Data(contentsOf: output.appending(path: "index.html")) == Data("<p>index</p>".utf8))
     }
 
+    @Test func unpackingADamagedFileLeavesTheOneThere() throws {
+        let output = FileManager.default.temporaryDirectory.appending(path: "CassetteTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: output) }
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        try Data("old".utf8).write(to: output.appending(path: "a.txt"))
+        // The CRC-32 is that of other bytes of the same length.
+        let cassette = rawCassette(entries: [
+            RawEntry(path: "a.txt", content: Data("new".utf8), original: Data("now".utf8)),
+            RawEntry(path: "b.txt", content: Data("new".utf8), original: Data("now".utf8)),
+        ])
+        #expect(throws: CassetteFormatError.self) {
+            try CassetteExtractor.extract(cassette, to: output, replacing: true)
+        }
+        #expect(try Data(contentsOf: output.appending(path: "a.txt")) == Data("old".utf8))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: output.path) == ["a.txt"])
+    }
+
     @Test func readsHandWrittenCassettes() throws {
         let data = rawCassette(entries: [
             RawEntry(path: "a.txt", content: Data("first".utf8)),
@@ -329,6 +402,37 @@ struct CassetteFormatTests {
             .unsupported
         ),
         ("critical at the end", rawCassette(trailing: [record(0xCFFF, Data())], entries: []), .unsupported),
+        ("data in the header", rawCassette(headerExtra: [record(0xC003, Data())], entries: []), .malformed),
+        ("entry in the header", rawCassette(headerExtra: [record(0x4201, Data())], entries: []), .malformed),
+        ("path in the header", rawCassette(headerExtra: [record(0x4301, Data("a".utf8))], entries: []), .malformed),
+        (
+            "checksum in the header",
+            rawCassette(headerExtra: [record(0x0307, bigEndian(UInt32(0)))], entries: []),
+            .malformed
+        ),
+        (
+            "checksum in the table",
+            rawCassette(tableExtra: [record(0x0307, bigEndian(UInt32(0)))], entries: []),
+            .malformed
+        ),
+        (
+            "magic in the table",
+            rawCassette(tableExtra: [record(0x4101, Data("CASSETTE".utf8))], entries: []),
+            .malformed
+        ),
+        (
+            "header in an entry",
+            rawCassette(entries: [RawEntry(path: "a", extra: [record(0x4001, Data())])]),
+            .malformed
+        ),
+        (
+            "version in an entry",
+            rawCassette(entries: [RawEntry(path: "a", extra: [record(0x4102, bigEndian(UInt16(1)))])]),
+            .malformed
+        ),
+        ("table in an entry", rawCassette(entries: [RawEntry(path: "a", extra: [record(0xC002, Data())])]), .malformed),
+        ("path at the end", rawCassette(trailing: [record(0x4301, Data("a".utf8))], entries: []), .malformed),
+        ("checksum at the end", rawCassette(trailing: [record(0x0307, bigEndian(UInt32(0)))], entries: []), .malformed),
         ("second data", rawCassette(trailing: [record(0xC003, Data())], entries: []), .malformed),
         ("no data", rawCassette(entries: []).dropLast(10), .malformed),
         ("no path", rawCassette(entries: [RawEntry(path: "a", omitted: [0x4301])]), .malformed),
@@ -336,6 +440,16 @@ struct CassetteFormatTests {
         ("method", rawCassette(entries: [RawEntry(path: "a", method: 2)]), .unsupported),
         ("LZ4 of nothing", rawCassette(entries: [RawEntry(path: "a", method: 1, length: 0)]), .malformed),
         ("order", rawCassette(entries: [RawEntry(path: "b"), RawEntry(path: "a")]), .malformed),
+        (
+            "a file as a directory",
+            rawCassette(entries: [RawEntry(path: "a"), RawEntry(path: "a-b"), RawEntry(path: "a/b")]),
+            .malformed
+        ),
+        (
+            "a file as a deeper directory",
+            rawCassette(entries: [RawEntry(path: "a/b"), RawEntry(path: "a/b/c/d")]),
+            .malformed
+        ),
         ("repeated", rawCassette(entries: [RawEntry(path: "a"), RawEntry(path: "a")]), .malformed),
         ("dot dot", rawCassette(entries: [RawEntry(path: "../a")]), .malformed),
         ("absolute", rawCassette(entries: [RawEntry(path: "/a")]), .malformed),
@@ -407,8 +521,16 @@ struct CassetteFormatTests {
         #expect(text.contains("#embed \"Main.cassette\""))
         #expect(text.contains("{ \"Ma\\\"in\\\\\\303\\251\", cassette, sizeof cassette, NULL }"))
         #expect(text.contains("swiftduet_cassette_register_v1(&node);"))
-        #expect(throws: CassetteFormatError.self) {
-            try CassetteCSource.text(name: "Main", cassetteFileName: "Ma\"in.cassette")
+        for fileName in [
+            "Ma\"in.cassette",
+            "Ma'in.cassette",
+            "Ma\\in.cassette",
+            "a//Main.cassette",
+            "a/*Main.cassette",
+        ] {
+            #expect(throws: CassetteFormatError.self) {
+                try CassetteCSource.text(name: "Main", cassetteFileName: fileName)
+            }
         }
     }
 }
@@ -515,6 +637,21 @@ struct CassettePageTests {
         #expect(CassettePage(cassette) == CassettePage(cassette))
         #expect(CassettePage(cassette) != CassettePage(cassette, index: "settings/index.html"))
         #expect(try CassettePage(cassette) != CassettePage(Cassette(contentsOf: url)))
+    }
+
+    @Test func indexFilesInAnotherNormalisationFormAreTheSame() async throws {
+        let fixture = try Fixture()
+        let manager = FileManager.default
+        try manager.createDirectory(at: fixture.page.appending(path: "caf\u{E9}"), withIntermediateDirectories: true)
+        try Data("<p>caf\u{E9}</p>".utf8).write(to: fixture.page.appending(path: "caf\u{E9}/index.html"))
+        let cassette = try Cassette(contentsOf: fixture.pack())
+        let recorder = ProgrammingErrorRecorder()
+        let page = ProgrammingErrors.$recorder.withValue(recorder) {
+            CassettePage(cassette, index: "cafe\u{301}/index.html")
+        }
+        #expect(recorder.messages.isEmpty)
+        #expect(page == CassettePage(cassette, index: "caf\u{E9}/index.html"))
+        #expect(try await respond(page, "/index.html").body == Data("<p>caf\u{E9}</p>".utf8))
     }
 
     @Test func aMissingIndexFileIsAProgrammingError() throws {
@@ -657,6 +794,26 @@ struct CompressionTests {
                 .contents(at: path) == (try? Data(contentsOf: directory.appending(path: "page\(index).html"))))
         }
         #expect(reader.entries.filter { $0.path.hasPrefix("pages/") }.allSatisfy { $0.method == .lz4 })
+    }
+
+    @Test func filesThatCompressWellOnTheirOwnShareADictionaryToo() throws {
+        let fixture = try Fixture()
+        let directory = fixture.page.appending(path: "styles")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        // Each file repeats its first rule, so that its start compresses to less than half on its own.
+        for index in 0 ..< 60 {
+            let rule = ".theme-component-wrapper > .card-container { display: grid; gap: 12px; }\n"
+            let css = String(repeating: rule, count: 4) + ".page-\(index) { order: \(index); }\n"
+            try Data(css.utf8).write(to: directory.appending(path: "page\(index).css"))
+        }
+        let url = try fixture.pack()
+        let reader = try CassetteReader(Data(contentsOf: url))
+        #expect(!reader.dictionary.isEmpty)
+        let cassette = try Cassette(contentsOf: url)
+        for index in 0 ..< 60 {
+            let file = directory.appending(path: "page\(index).css")
+            #expect(cassette.contents(at: "styles/page\(index).css") == (try? Data(contentsOf: file)))
+        }
     }
 
     @Test func readsHandWrittenLZ4Entries() throws {

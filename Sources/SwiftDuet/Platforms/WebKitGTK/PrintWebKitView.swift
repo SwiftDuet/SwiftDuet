@@ -66,11 +66,10 @@ final class PrintWebKitView {
         switch event {
         case .started, .message, .location, .callback:
             break
-        case let .failed(_, isProvisional):
+        case .failed:
+            // Provisional or not, the document to print isn't whole, and a failed load never finishes.
             SDLogger.swiftDuet.warning("\(ownerName): the document to print could not be loaded")
-            if isProvisional {
-                end(loaded: false)
-            }
+            end(loaded: false)
         case .finished:
             end(loaded: true)
         case let .request(_, request):

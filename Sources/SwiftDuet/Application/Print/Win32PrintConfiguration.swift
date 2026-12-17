@@ -25,8 +25,8 @@ public struct Win32PrintConfiguration: Sendable {
     /// (`ShouldPrintHeaderAndFooter`; defaults to `false`).
     public var printsHeaderAndFooter = false
 
-    /// Content scaling factor from `0.1` to `2.0` (`ScaleFactor`; defaults to `1.0`). Out-of-range values log a
-    /// programming error and clamp in release builds.
+    /// How much the content is scaled, from 0.1 to 2, like WebView2's `ScaleFactor`. The default is 1. A value outside
+    /// that range is a programming error; in release builds, it's clamped to it, and NaN is 1.
     public var scaleFactor = 1.0
 
     /// Creates default Windows print configuration settings.

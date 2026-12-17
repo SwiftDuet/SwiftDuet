@@ -61,7 +61,9 @@ final class PrintWebView: NSObject {
 // MARK: - PrintWebView + WKNavigationDelegate
 
 extension PrintWebView: WKNavigationDelegate {
-    /// Allows loading the print page and its same-origin subframes while blocking and logging any other navigation.
+    /// Allows the page and its frames within its origin, as the other platforms do, so that a page whose address WebKit
+    /// completes, such as with a `/` after the host, or that redirects within its origin, is printed; anything else is
+    /// ignored, with a warning.
     func webView(
         _ webView: WKWebView,
         decidePolicyFor navigationAction: WKNavigationAction,
@@ -71,9 +73,7 @@ extension PrintWebView: WKNavigationDelegate {
             decisionHandler(.cancel)
             return
         }
-        let isPage = navigationAction.targetFrame?.isMainFrame == true && url == source.url
-        let isFrame = navigationAction.targetFrame?.isMainFrame == false
-        guard isPage || isFrame, Origin(url) == source.origin else {
+        guard navigationAction.targetFrame != nil, Origin(url) == source.origin else {
             SDLogger.swiftDuet.warning("\(windowName): a page to print can't go to \(url)")
             decisionHandler(.cancel)
             return

@@ -135,7 +135,8 @@ private struct Resolver {
     let identities: MenuItemIdentities
     /// Owner label for diagnostic messages.
     let owner: String
-    /// Shortcuts already claimed in this menu bar to catch duplicates.
+    /// The shortcuts already given to an item, as the platform tells them apart: their
+    /// ``KeyboardShortcut/platformEquivalent``.
     var shortcuts: Set<KeyboardShortcut> = []
     /// Collected action closures keyed by assigned ID.
     var actions: [MenuItemID: @MainActor () -> Void] = [:]
@@ -313,10 +314,10 @@ private struct Resolver {
             )
             return nil
         }
-        guard shortcuts.insert(shortcut).inserted else {
+        guard shortcuts.insert(shortcut.platformEquivalent).inserted else {
             programmingError(
-                "\(item) has the shortcut '\(shortcut.text)', which another item of the menu bar already has; it is "
-                    + "left out"
+                "\(item) has the shortcut '\(shortcut.text)', which another item of the menu bar already has on this "
+                    + "platform; it is left out"
             )
             return nil
         }
@@ -351,23 +352,30 @@ private struct Resolver {
 
 /// Allocates stable ``MenuItemID`` values scoped to a window or the application.
 ///
-/// Unchanged title paths retain their IDs across updates so delayed activations never fire stale actions. New paths
-/// claim unused IDs sequentially, recycling defunct IDs only after wrapping past ``largest``.
+/// An item keeps its identifier while its path of titles stays the same, so that a choice that arrives late finds the
+/// same item, or none. New paths get identifiers that weren't used before; when there are none left, those of the items
+/// that neither the resolution in course nor the one before shows are used again, so an item that is still shown, later
+/// in the same menu bar, keeps its own.
 final class MenuItemIdentities {
     /// Maximum assignable ID (`0xF000...` is reserved by Win32 for system commands).
     static let largest: MenuItemID = 0xEFFF
 
     /// Assigned IDs keyed by menu path.
     private var ids: [[String]: MenuItemID] = [:]
-    /// IDs currently active in the in-progress resolution pass.
+    /// The path of each identifier.
+    private var paths: [MenuItemID: [String]] = [:]
+    /// The identifiers given in the resolution in course.
     private var used: Set<MenuItemID> = []
-    /// Next candidate ID to assign.
+    /// The identifiers given in the resolution before, whose items may still be shown, and chosen.
+    private var shown: Set<MenuItemID> = []
+    /// The next identifier to try.
     private var next: MenuItemID = 1
     /// Whether allocation has wrapped around ``largest``, requiring collision checks against active IDs.
     private var hasWrapped = false
 
     /// Begins a new menu bar resolution pass.
     func beginResolution() {
+        shown = used
         used = []
     }
 
@@ -378,7 +386,11 @@ final class MenuItemIdentities {
             return id
         }
         let id = allocate()
+        if let previous = paths[id] {
+            ids[previous] = nil
+        }
         ids[path] = id
+        paths[id] = path
         used.insert(id)
         return id
     }
@@ -386,29 +398,47 @@ final class MenuItemIdentities {
     /// Clears all assigned IDs when the owner tears down its menu bar.
     func reset() {
         ids = [:]
+        paths = [:]
         used = []
+        shown = []
         next = 1
         hasWrapped = false
     }
 
-    /// Returns the next unused ID, compacting stale paths on wraparound.
+    /// An identifier that no item of this resolution has, and none of the one before if there's one left; its path, if
+    /// it had one, is forgotten by ``id(for:)``.
     private func allocate() -> MenuItemID {
-        if next > Self.largest {
-            // Keep only IDs still active in the current pass before recycling old slots.
-            ids = ids.filter { used.contains($0.value) }
-            next = 1
+        if !hasWrapped {
+            if next <= Self.largest {
+                defer {
+                    next += 1
+                }
+                return next
+            }
             hasWrapped = true
         }
-        if hasWrapped {
-            let taken = Set(ids.values)
-            while taken.contains(next), next < Self.largest {
-                next += 1
+        if let id = firstIdentifier(where: { !used.contains($0) && !shown.contains($0) })
+            ?? firstIdentifier(where: { !used.contains($0) }) {
+            return id
+        }
+        programmingError("a menu bar has more than \(Self.largest) items")
+        return Self.largest
+    }
+
+    /// The first identifier from `next`, going round to 1 after ``largest``, that satisfies `isFree`, after which
+    /// `next` is left; `nil` if none does.
+    private func firstIdentifier(where isFree: (MenuItemID) -> Bool) -> MenuItemID? {
+        for _ in 0 ..< Int(Self.largest) {
+            if next > Self.largest || next < 1 {
+                next = 1
+            }
+            let id = next
+            next += 1
+            if isFree(id) {
+                return id
             }
         }
-        defer {
-            next += 1
-        }
-        return next
+        return nil
     }
 }
 

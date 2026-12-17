@@ -100,20 +100,6 @@ public struct PrintDialog: Sendable {
         appKit { $0.showsPrintPanel = shows }.win32 { $0.showsDialog = shows }.gtk { $0.showsDialog = shows }
     }
 
-    /// Returns a copy controlling whether the system print dialog is displayed (if `false`, prints directly to the
-    /// default printer using default settings).
-    ///
-    /// Sets ``AppKitPrintConfiguration/showsPrintPanel`` on macOS, ``Win32PrintConfiguration/showsDialog`` on Windows,
-    /// and ``GTK4PrintConfiguration/showsDialog`` on Linux.
-    ///
-    /// - Parameter shows: Whether to show the print dialog (`true` by default).
-    /// - Returns: Updated print dialog copy.
-    public func showsDialog(_ shows: Bool) -> PrintDialog {
-        appKit { $0.showsPrintPanel = shows }
-            .win32 { $0.showsDialog = shows }
-            .gtk { $0.showsDialog = shows }
-    }
-
     /// Returns a copy controlling whether web page CSS backgrounds (colours and images) are printed (PDF documents are
     /// always printed intact).
     ///

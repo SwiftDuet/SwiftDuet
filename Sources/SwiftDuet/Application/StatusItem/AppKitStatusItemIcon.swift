@@ -27,7 +27,8 @@ public struct AppKitStatusItemIcon: Sendable, Hashable {
 
     /// Pixel-to-point density for PNG icons (defaults to `2`, so a 36 px image renders at 18 pt).
     ///
-    /// Non-positive values log a programming error and hide the item in release builds.
+    /// A scale that isn't a finite number greater than 0 is a programming error, reported when the icon is shown; in
+    /// release builds, the item takes no room in the menu bar.
     public var scale: Double = 2
 
     /// Whether macOS treats the icon as a monochrome opacity template adapted to the menu bar appearance (defaults to

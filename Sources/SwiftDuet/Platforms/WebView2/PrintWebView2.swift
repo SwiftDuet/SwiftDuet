@@ -32,8 +32,8 @@ final class PrintWebView2: LayerWebViewOwner {
     /// Completion callback for `load(completion:)`, cleared once invoked.
     private var completion: (@MainActor (Bool) -> Void)?
 
-    /// Creates a hidden window and WebView2 instance to print `source` for `owner`, or returns `nil` if window creation
-    /// fails.
+    /// Creates the hidden window and webview that print `source` for `owner`, or `nil` if the window or the webview
+    /// can't be created.
     init?(source: PageSource, owner: Window) {
         self.source = source
         self.owner = owner
@@ -54,16 +54,23 @@ final class PrintWebView2: LayerWebViewOwner {
         layerView = createLayerView(in: window, drawsBackground: true) { url in
             URL(string: url).flatMap { Origin($0) } == origin
         }
+        guard layerView != nil else {
+            SDLogger.swiftDuet.warning("\(ownerName): the webview that prints could not be created")
+            destroyLayerWindow()
+            return nil
+        }
     }
 
     isolated deinit {
         destroyLayerWindow()
     }
 
-    /// Starts loading the document and calls `completion` once with whether loading succeeded.
+    /// Loads the document, and calls `completion`, once, with whether it loaded: `false` at once if the webview was
+    /// torn down.
     func load(completion: @escaping @MainActor (Bool) -> Void) {
         self.completion = completion
         guard let layerView else {
+            end(loaded: false)
             return
         }
         page += 1
@@ -130,6 +137,10 @@ final class PrintWebView2: LayerWebViewOwner {
             }
             else if !isAllowed {
                 SDLogger.swiftDuet.warning("\(ownerName): a document to print can't go to \(url)")
+                // The document itself isn't allowed: no navigation of its will complete.
+                if navigation == nil {
+                    end(loaded: false)
+                }
             }
         case let .contentLoading(id, isErrorPage):
             if id == navigation {

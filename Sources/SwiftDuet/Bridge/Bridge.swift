@@ -175,7 +175,8 @@ final class Bridge {
     /// Registers a new question, starts its timeout timer (in seconds), and dispatches it immediately if the page is
     /// ready.
     ///
-    /// Non-finite timeouts such as `.infinity` behave identically to `nil` (no timeout).
+    /// A time limit that isn't finite, such as `.infinity`, is no limit, as `nil` is. The question is kept before it's
+    /// sent, so that an answer, a navigation or the bridge's closing that sending brings about at once finds it.
     private func start(_ id: Int, _ question: Question, timeout: TimeInterval?) {
         var question = question
         if let timeout, timeout.isFinite {
@@ -188,11 +189,11 @@ final class Bridge {
                 }
             }
         }
-        if isReady {
-            question.isSent = true
+        question.isSent = isReady
+        questions[id] = question
+        if question.isSent {
             send(question.message)
         }
-        questions[id] = question
     }
 
     /// Dispatches queued questions in the order they were asked once the page becomes ready.

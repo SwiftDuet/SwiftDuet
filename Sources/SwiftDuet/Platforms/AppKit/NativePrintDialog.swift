@@ -20,7 +20,10 @@ final class NativePrintDialog: NSObject, PlatformPrintDialog {
     private var webView: PrintWebView?
     /// AppKit window hosting the print sheet while active.
     private weak var sheetWindow: NSWindow?
-    /// Completion callback invoked when printing ends; `nil` before start and after completion.
+    /// The window that holds the sheet when the dialog's window isn't on the screen, while the operation runs
+    /// (``SheetHost``).
+    private var hostWindow: NSWindow?
+    /// What to call when printing ends; `nil` before it starts and after it ended.
     private var completion: (@MainActor (PrintOutcome) -> Void)?
     /// Optional PDF output URL bypassing print panels and physical printers (used by tests).
     var savingURL: URL?
@@ -114,7 +117,8 @@ final class NativePrintDialog: NSObject, PlatformPrintDialog {
         run(operation, on: window)
     }
 
-    /// Runs `operation` as a sheet on `window`, deminiaturising it first if minimised.
+    /// Runs `operation` as a sheet of `window`, after restoring it if it's minimised, or of a ``SheetHost`` if it isn't
+    /// on the screen, as a status item's window, in a popover, never is.
     private func run(_ operation: NSPrintOperation, on window: NativeWindow) {
         guard completion != nil else {
             return
@@ -126,7 +130,11 @@ final class NativePrintDialog: NSObject, PlatformPrintDialog {
         operation.showsPrintPanel = settings.showsPrintPanel && savingURL == nil
         operation.showsProgressPanel = settings.showsProgressPanel && savingURL == nil
         operation.printPanel.options.formUnion([.showsPaperSize, .showsOrientation, .showsScaling, .showsPreview])
-        let sheetWindow = window.window
+        var sheetWindow = window.window
+        if !SheetHost.canHoldSheet(sheetWindow) {
+            sheetWindow = SheetHost.make()
+            hostWindow = sheetWindow
+        }
         if sheetWindow.isMiniaturized {
             sheetWindow.deminiaturize(nil)
         }
@@ -163,12 +171,17 @@ final class NativePrintDialog: NSObject, PlatformPrintDialog {
         end(with: .cancelled)
     }
 
-    /// Invokes the completion callback on first call and tears down any hidden webview.
+    /// Passes on the outcome, the first time it's called, releases the webview, and closes the window that held the
+    /// sheet, if the dialog made one.
     private func end(with outcome: PrintOutcome) {
         let completion = completion
         self.completion = nil
         webView?.tearDown()
         webView = nil
+        if let hostWindow {
+            self.hostWindow = nil
+            SheetHost.close(hostWindow)
+        }
         completion?(outcome)
     }
 }

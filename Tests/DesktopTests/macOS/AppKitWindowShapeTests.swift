@@ -119,6 +119,21 @@ struct AppKitWindowShapeTests {
         #expect(!native.ignoresMouseEvents)
     }
 
+    @Test func aShapedWindowIsARectangleBeforeItGoesIntoFullScreen() throws {
+        let window = ShapedWindow()
+        window.nextShape = .roundedRectangle(cornerRadius: 16)
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        let native = try #require(window.native)
+        let notification = Notification(name: NSWindow.willEnterFullScreenNotification, object: native.window)
+
+        native.windowWillEnterFullScreen(notification)
+        #expect(try shapedLayer(of: window).mask == nil)
+        // A transition that fails gives the window its shape back.
+        native.windowDidFailToEnterFullScreen(native.window)
+        #expect(try shapedLayer(of: window).mask?.cornerRadius == 16)
+    }
+
     @Test func pathsMaskTheWindowWithAShapeLayer() throws {
         let window = ShapedWindow()
         window.nextShape = .path(ShapePath { $0.addEllipse(in: Rect(x: 0, y: 0, width: 200, height: 100)) })

@@ -22,8 +22,10 @@ import Foundation
 /// ``CassetteTag/length`` (`u64`) · ``CassetteTag/checksum`` (`u32` CRC-32) |
 /// | ``CassetteTag/data`` | concatenated entry payloads matching table order |
 ///
-/// Child records within a container may appear in any order without duplicates. Offsets are relative to the start of
-/// ``CassetteTag/data``'s payload, non-overlapping in table order, and bounded within ``CassetteTag/data``.
+/// Inside a record, the records may come in any order, and none twice. A record that a reader knows belongs only in its
+/// ``CassetteTag/parent``: anywhere else, it makes the cassette malformed, critical or not. An entry's offset counts
+/// from the first byte of the data record's value, right after the table and the data record's own tag and length. Each
+/// entry's content starts at or after the end of the entry before it, and ends within the data.
 ///
 /// Paths are unique, relative, NFC-normalised, `/` separated, and free of empty segments, `.`, `..`, `\`, and NUL. MIME
 /// types are non-empty printable ASCII (e.g. `text/javascript`, `text/html; charset=iso-8859-1`).
@@ -101,6 +103,37 @@ package enum CassetteFormat {
     }
 }
 
+// MARK: - CassettePaths
+
+/// The paths of a cassette's files, given in the table's order, to find one that another's file would need as a
+/// directory, such as `a/b` after `a`.
+///
+/// A path always comes before the paths that start with it and a `/`, so comparing each path's directories with the
+/// paths before it finds every such pair.
+package struct CassettePaths {
+    /// The paths given so far.
+    private var paths: Set<Substring> = []
+
+    /// Creates an empty set of paths.
+    package init() {
+    }
+
+    /// Adds `path`, a valid path that comes after every path added before, and returns the one of those that is one of
+    /// its directories, or `nil` if there's none.
+    package mutating func insert(_ path: String) -> String? {
+        var index = path.utf8.startIndex
+        while let slash = path.utf8[index...].firstIndex(of: UInt8(ascii: "/")) {
+            let directory = path[..<slash]
+            if paths.contains(directory) {
+                return String(directory)
+            }
+            index = path.utf8.index(after: slash)
+        }
+        paths.insert(Substring(path))
+        return nil
+    }
+}
+
 // MARK: - CassetteTag
 
 /// TLV record tags in a cassette (bit 15 indicates `u64` length; bit 14 marks critical records).
@@ -146,6 +179,17 @@ package enum CassetteTag: UInt16, Sendable, CaseIterable {
     case length = 0x4306
     /// CRC-32 checksum of the original uncompressed file (`u32`; non-critical).
     case checksum = 0x0307
+
+    /// The record that a record with this tag goes in: `nil` for the cassette's own records. A known record anywhere
+    /// else makes the cassette malformed, critical or not.
+    package var parent: CassetteTag? {
+        switch self {
+        case .header, .table, .data, .dictionary: nil
+        case .magic, .version, .tableLength: .header
+        case .entry: .table
+        case .path, .mimeType, .method, .offset, .storedLength, .length, .checksum: .entry
+        }
+    }
 }
 
 // MARK: - CassetteMethod

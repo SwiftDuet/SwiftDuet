@@ -246,18 +246,48 @@ const notify = name => {
 };
 
 /**
- * Converts a thrown value or rejection reason into an `ErrorFields` payload.
+ * Converts a value to text, as `String` does, without throwing: a value that can't be converted, such as an object
+ * without a prototype, is described instead.
  *
- * @param {unknown} error - Thrown error or rejection reason.
- * @returns {ErrorFields} Error name and message, defaulting to `type: "Error"` and `String(error)` for non-`Error` values.
+ * @param {unknown} value - The value.
+ * @returns {string} The value as text.
  */
-const errorFields = error => error instanceof Error
-  ? { type: error.name, message: error.message }
-  : { type: "Error", message: String(error) };
+const textOf = value => {
+  try {
+    return String(value);
+  } catch {
+    return "a value that can't be converted to text";
+  }
+};
 
 /**
- * Dispatches a Swift question to its registered handler and replies with `ok` (`null` for `undefined`) or `error`.
- * Sends `NoAnswer` if no handler is registered, or serialisation errors if encoding fails.
+ * Describes a thrown value for an `answer` message, without throwing.
+ *
+ * @param {unknown} error - What a handler threw, or the reason with which its promise was rejected.
+ * @returns {ErrorFields} The error's name and message, or, for a value that isn't an `Error`, the type `Error` and
+ *   the value as text. A name that isn't a string is `Error`, and a message that isn't one is converted to text, or
+ *   empty when it's `undefined`.
+ */
+const errorFields = error => {
+  try {
+    if (error instanceof Error) {
+      const { name, message } = error;
+      return {
+        type: typeof name === "string" ? name : "Error",
+        message: typeof message === "string" ? message : message === undefined ? "" : textOf(message),
+      };
+    }
+  } catch {
+    // A proxy, or a getter of name or message, threw: the value is described as text instead.
+  }
+  return { type: "Error", message: textOf(error) };
+};
+
+/**
+ * Answers a question from Swift with the handler registered for it, and sends the `answer` message: the value that
+ * the handler returned or fulfilled its promise with (`null` for `undefined`), or the error. A question that no
+ * handler answers gets the error `NoAnswer`. A value that can't be serialised to JSON, such as a function, a symbol,
+ * a circular structure or a `BigInt`, makes an error too, so every question gets a well-formed answer.
  *
  * @param {AskMessage} message - Incoming question from Swift.
  * @returns {Promise<void>} Resolves once the reply has been sent.
@@ -271,7 +301,9 @@ const answerQuestion = async ({ id, name, args }) => {
   let text;
   try {
     const value = await entry.handler(args);
-    text = JSON.stringify({ t: "answer", id, ok: value === undefined ? null : value });
+    const ok = JSON.stringify(value === undefined ? null : value);
+    if (ok === undefined) throw new TypeError(`the answer to "${name}" can't be serialised to JSON`);
+    text = `{"t":"answer","id":${JSON.stringify(id)},"ok":${ok}}`;
   } catch (error) {
     text = JSON.stringify({ t: "answer", id, error: errorFields(error) });
   }
@@ -338,11 +370,12 @@ const be = Object.freeze({
    *
    * Registering the same callback multiple times creates independent subscriptions.
    *
-   * @param {string} name - Property name.
-   * @param {(value: unknown) => void} callback - Invoked with the property value; thrown errors are surfaced via
-   *   `reportError` without affecting other listeners.
-   * @returns {() => void} Idempotent unsubscribe function.
-   * @throws {TypeError} If `name` is not a string or `callback` is not a function.
+   * @param {string} name - The property's name.
+   * @param {(value: unknown) => void} callback - Called with the property's value. If it throws, the error is
+   *   reported, as an uncaught one would be, and the other listeners are still called; a throw in the first call,
+   *   with the current value, is reported too, and `callback` stays registered.
+   * @returns {() => void} A function that stops calling `callback`. Calling it again does nothing.
+   * @throws {TypeError} If `name` isn't a string or `callback` isn't a function.
    * @example
    * const stop = be.listen("count", value => { label.textContent = value; });
    * // later
@@ -358,7 +391,13 @@ const be = Object.freeze({
     }
     const listener = value => callback(value);
     set.add(listener);
-    if (name in state) listener(state[name]);
+    if (name in state) {
+      try {
+        listener(state[name]);
+      } catch (error) {
+        reportError(error);
+      }
+    }
     return () => { set.delete(listener); };
   },
 

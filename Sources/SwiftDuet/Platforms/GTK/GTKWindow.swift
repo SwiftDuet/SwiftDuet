@@ -108,7 +108,10 @@ final class GTKWindow: @unchecked Sendable {
     private var requestedSize: Size?
     /// Number of resize attempts applied for ``requestedSize`` while mapped.
     private var resizeAttempts = 0
-    /// Whether GTK has performed a layout pass since the window was last shown.
+    /// Whether a check of the requested size is scheduled, so that sizes asked for one after the other share one chain
+    /// of checks instead of each starting its own.
+    private var isResizeCheckScheduled = false
+    /// Whether GTK laid the window out since it was last shown.
     private var isLaidOutSinceShown = false
     /// Whether to keep reapplying ``requestedSize`` across intermediate GTK layout passes until it sticks or attempts
     /// run out.
@@ -351,7 +354,12 @@ final class GTKWindow: @unchecked Sendable {
             gdk_toplevel_layout_unref(layout)
         }
         resizeAttempts += 1
+        guard !isResizeCheckScheduled else {
+            return
+        }
+        isResizeCheckScheduled = true
         let box = CallbackBox<Void> { [weak self] in
+            self?.isResizeCheckScheduled = false
             self?.checkRequestedSize()
         }
         g_timeout_add_once(100, handleResizeCheck, box.retainedData())
@@ -480,8 +488,12 @@ final class GTKWindow: @unchecked Sendable {
         for host in overlays {
             removeOverlay(host)
         }
+        // The window holds the group while it lives; this reference is the window's own. Freeing the group frees its
+        // actions, which disconnects their handlers and releases what they hold.
         if let actions {
             signals.disconnect(from: UnsafeMutableRawPointer(actions))
+            g_object_unref(UnsafeMutableRawPointer(actions))
+            self.actions = nil
         }
         gtk_window_destroy(window)
         g_object_unref(window)
@@ -558,7 +570,12 @@ final class GTKWindow: @unchecked Sendable {
                 closeSection()
             case let .submenu(children):
                 let submenu = self.menu(of: children, actions: actions, shortcuts: shortcuts)
-                g_menu_append_submenu(section, item.title, submenu)
+                if item.isEnabled {
+                    g_menu_append_submenu(section, item.title, submenu)
+                }
+                else {
+                    addDisabledSubmenu(item, submenu, to: section, actions: actions)
+                }
                 g_object_unref(UnsafeMutableRawPointer(submenu))
                 isEmpty = false
             case .command:
@@ -571,7 +588,29 @@ final class GTKWindow: @unchecked Sendable {
         return gObject(UnsafeMutableRawPointer(menu))
     }
 
-    /// Adds a command item to `section` along with its `GSimpleAction` and optional shortcut.
+    /// Adds a submenu that is disabled to a section of a menu: GTK shows an item insensitive while its action is
+    /// disabled, so the submenu's item has an action of its own that never is enabled. Its items are disabled too.
+    private func addDisabledSubmenu(
+        _ item: GTKMenuItem,
+        _ submenu: UnsafeMutablePointer<GMenuModel>,
+        to section: OpaquePointer,
+        actions: UnsafeMutablePointer<GSimpleActionGroup>
+    ) {
+        guard let menuItem = g_menu_item_new_submenu(item.title, submenu) else {
+            return
+        }
+        let name = "submenu\(item.id)"
+        if let action = g_simple_action_new(name, nil) {
+            g_simple_action_set_enabled(action, 0)
+            g_action_map_add_action(OpaquePointer(actions), action)
+            g_object_unref(UnsafeMutableRawPointer(action))
+            g_menu_item_set_attribute_value(menuItem, "action", g_variant_new_string("\(Self.actionPrefix).\(name)"))
+        }
+        g_menu_append_item(section, menuItem)
+        g_object_unref(UnsafeMutableRawPointer(menuItem))
+    }
+
+    /// Adds an item that does something to a section of a menu, with its action and its shortcut.
     private func addCommand(
         _ item: GTKMenuItem,
         to section: OpaquePointer,

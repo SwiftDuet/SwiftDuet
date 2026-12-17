@@ -10,11 +10,15 @@
 /// MenuItem("&Reload", shortcut: KeyboardShortcut(.function(5), modifiers: [])) { reload() }
 /// ```
 ///
-/// Write character keys in lowercase and combine ``Modifiers/shift`` explicitly (uppercase characters log a programming
-/// error and normalise to lowercase). Except for function keys, shortcuts must include ``Modifiers/command``,
-/// ``Modifiers/control``, or ``Modifiers/option`` so they do not intercept plain typing or editing keys; whitespace and
-/// control characters must use named ``Key`` cases instead. Duplicate shortcuts within the same menu bar also log a
-/// programming error (only the first item keeps the shortcut).
+/// Write letters in lowercase, and add ``Modifiers/shift`` for Shift: an uppercase letter is a programming error, and
+/// the letter is taken in lowercase. Except for the function keys, a shortcut needs ``Modifiers/command``,
+/// ``Modifiers/control`` or ``Modifiers/option``, so that it doesn't take from the page the keys that type and edit,
+/// such as letters, Space, Return or the arrows; without one, it's a programming error, and it's left out. So is a
+/// character that isn't a key, such as a space or a line break, which have keys of their own in ``Key``. Two items of a
+/// menu bar with the same shortcut are a programming error too, and only the first keeps it; so are two that are the
+/// same on the platform the application runs on, such as ``Modifiers/command`` and ``Modifiers/control`` with the same
+/// key on Windows and Linux, or ``Key/delete`` and ``Key/backspace`` on macOS. These rules are checked when the menu
+/// bar is read.
 ///
 /// Custom items and non-editing standard items (such as ``MenuItem/quit`` or ``MenuItem/close``) handle shortcuts in
 /// the menu bar before the web page; editing standard items (such as ``MenuItem/copy``) go to the web page first.

@@ -68,13 +68,20 @@ public struct WindowPosition: Sendable {
         case cascade
         /// Aligned within the screen's visible work area inset by `margin`.
         case screen(horizontal: Alignment, vertical: Alignment, margin: Double)
-        /// Placed adjacent to another window separated by `spacing` points.
-        case beside(Window, Side, spacing: Double)
-        /// Fixed top-left frame origin.
+        /// Beside another window, `spacing` points away from it, which the position doesn't keep alive.
+        case beside(WeakWindow, Side, spacing: Double)
+        /// With the window's top-left corner at a point.
         case point(Point)
     }
 
-    /// Default screen edge margin in points.
+    /// A window that a position refers to without keeping it alive, so that a window placed beside another, which may
+    /// keep it, doesn't keep the other.
+    struct WeakWindow: Sendable {
+        /// The window, or `nil` once it's released.
+        weak var window: Window?
+    }
+
+    /// The margin from the edges of the screen when none is given, in points.
     static let defaultMargin = 20.0
 
     /// Horizontal and vertical cascade offset in points.
@@ -199,8 +206,10 @@ public struct WindowPosition: Sendable {
 
     /// Positions the window beside `window` along `side`.
     ///
-    /// `window` must already be attached (otherwise a programming error is logged and the window centres instead).
-    /// Calculated once from `window`'s frame at attachment time without tracking later movement.
+    /// The other window must be attached first; placing a window beside one that isn't attached is a programming error,
+    /// after which the window is centred. The position is worked out from the other window's frame at that moment, and
+    /// the window doesn't follow it afterwards. The position doesn't keep the other window alive: if it's released
+    /// before the window is attached, the window is cascaded, as it is without a position.
     ///
     /// ```swift
     /// super.init(title: "Tools", position: .beside(mainWindow, .rightTop))
@@ -212,7 +221,7 @@ public struct WindowPosition: Sendable {
     ///   - spacing: Gap between the two window frames in points (default `8`).
     /// - Returns: The computed position.
     public static func beside(_ window: Window, _ side: Side, spacing: Double = 8) -> WindowPosition {
-        .init(kind: .beside(window, side, spacing: spacing))
+        .init(kind: .beside(WeakWindow(window: window), side, spacing: spacing))
     }
 
     /// Places the window's top-left frame origin at `point` without clamping to screen bounds.

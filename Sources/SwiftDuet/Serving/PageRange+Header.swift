@@ -39,9 +39,11 @@ extension PageRange {
         }
     }
 
-    /// Parses a decimal integer from `text`, clamping overflows to `Int.max` and returning `nil` if non-numeric.
+    /// The number that a part of the header writes in decimal digits, `Int.max` if it's larger, or `nil` if it isn't a
+    /// number. Only the ASCII digits count, compared by their bytes: a `Character` with a combining mark, such as
+    /// `0\u{301}`, falls within `"0" ... "9"`.
     private static func number(_ text: Substring) -> Int? {
-        guard !text.isEmpty, text.allSatisfy({ ("0" ... "9").contains($0) }) else {
+        guard !text.isEmpty, text.utf8.allSatisfy({ (UInt8(ascii: "0") ... UInt8(ascii: "9")).contains($0) }) else {
             return nil
         }
         return Int(text) ?? .max

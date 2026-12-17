@@ -195,7 +195,9 @@ private final class MenuActionTarget: NSObject, NSMenuItemValidation {
 extension KeyboardShortcut {
     /// Whether `event` triggers this shortcut.
     ///
-    /// Ignores an extra `.shift` modifier for non-letter characters typed via Shift (such as `?`).
+    /// Shift doesn't need to be in the shortcut of a character that the keyboard types with it, such as `?`. It does in
+    /// that of a letter, which Shift only capitalises, and of a key of its own, such as an arrow, Tab, Return, Space or
+    /// ⌫, which types the same with Shift and without it: ⌘⇧← isn't ⌘←.
     func isPressed(by event: NSEvent) -> Bool {
         guard var pressed = event.charactersIgnoringModifiers?.lowercased(), !pressed.isEmpty else {
             return false
@@ -212,7 +214,10 @@ extension KeyboardShortcut {
         if flags == equivalent.modifiers {
             return true
         }
-        let isLetter = equivalent.key.unicodeScalars.allSatisfy { CharacterSet.letters.contains($0) }
+        guard case let .character(character) = key else {
+            return false
+        }
+        let isLetter = character.unicodeScalars.allSatisfy { CharacterSet.letters.contains($0) }
         return !isLetter && flags == equivalent.modifiers.union(.shift)
     }
 }

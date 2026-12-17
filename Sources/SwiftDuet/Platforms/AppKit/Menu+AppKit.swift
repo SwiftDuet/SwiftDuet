@@ -86,7 +86,13 @@ extension MenuBar {
 // MARK: - KeyboardShortcut + AppKit
 
 extension KeyboardShortcut {
-    /// Key equivalent string and AppKit modifier mask for `NSMenuItem`.
+    /// The shortcut as macOS tells it apart from others: ``Key/delete`` and ``Key/backspace`` are both ⌫, so two items
+    /// with them are caught as having the same shortcut.
+    var platformEquivalent: KeyboardShortcut {
+        key == .backspace ? KeyboardShortcut(.delete, modifiers: modifiers) : self
+    }
+
+    /// The shortcut as an `NSMenuItem` takes it: the key equivalent and its modifiers.
     var appKitKeyEquivalent: (key: String, modifiers: NSEvent.ModifierFlags) {
         var flags: NSEvent.ModifierFlags = []
         if modifiers.contains(.command) {

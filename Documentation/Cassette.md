@@ -290,7 +290,7 @@ Data    0xC003   critical, u64 length
    the files' stored content, one after the other, in the order of the table
 ```
 
-Records that a reader doesn't know may follow the data record, and may appear inside the header, the table and the entries: those that aren't critical are skipped. The known records of the header and of an entry may come in any order, but each only once, and they're all required. A writer writes them in the order above.
+Records that a reader doesn't know may follow the data record, and may appear inside the header, the table and the entries: those that aren't critical are skipped. A record that the reader knows belongs only where the tree above puts it: one anywhere else, such as a path in the header or a CRC-32 in the table, makes the cassette malformed, critical or not. The known records of the header and of an entry may come in any order, but each only once, and they're all required. A writer writes them in the order above.
 
 ### 7.3 Header
 
@@ -318,9 +318,9 @@ The table follows the header. Its value is an entry record for each file. Each e
 
 The offsets count from the end of the table, after the data record's own tag and length: the first file's offset is 0.
 
-**Paths.** A path is relative, such as `assets/app.js`, with `/` between its components. It's in Unicode's normalisation form C; it has no empty component, no `.` or `..`, and no `\` or NUL. The entries are sorted by the bytes of their paths, and no two have the same path. A directory has no entry of its own.
+**Paths.** A path is relative, such as `assets/app.js`, with `/` between its components. It's in Unicode's normalisation form C; it has no empty component, no `.` or `..`, and no `\` or NUL. The entries are sorted by the bytes of their paths, and no two have the same path. A directory has no entry of its own, and no entry's path is a directory of another's, as `a` is of `a/b`.
 
-**MIME types.** A MIME type is the file's `Content-Type`, such as `text/javascript` or `text/html; charset=iso-8859-1`: printable ASCII (`0x20`–`0x7E`), not empty. `pack` records it from the file name's extension, with the table that `LocalPage` uses, or as its `--mime` option says. SwiftDuet adds `; charset=utf-8` to text types without parameters when it serves them.
+**MIME types.** A MIME type is the file's `Content-Type`, such as `text/javascript` or `text/html; charset=iso-8859-1`: printable ASCII (`0x20`–`0x7E`), not empty. `pack` records it from the file name's extension, with the table that `LocalPage` uses, or as its `--mime` option says. Unlike `LocalPage`, it never falls back on the system's type database, which differs between machines: an extension that the table doesn't have is `application/octet-stream`, so that the same files give the same cassette everywhere. SwiftDuet adds `; charset=utf-8` to text types without parameters when it serves them.
 
 An entry's value has a `u16` length, so its path and MIME type together take at most 65,535 bytes less the 57 of its other records.
 
@@ -342,7 +342,7 @@ An LZ4 block is the raw block of LZ4's block format, as `LZ4_compress_HC_continu
 
 The dictionary holds bytes that every LZ4 block may refer to as if they came right before it, so that small files, which have little to refer to in themselves, compress well. It's a record of its own, between the header and the table, and optional; a cassette has at most one, of at most 65,536 bytes, since LZ4's matches reach no further back.
 
-`pack` makes it from the starts of the files that it compresses, taken evenly across them, of between 256 bytes and 4 KiB each, as many as fit: the starts of a page's files share much, such as `<!DOCTYPE html>`, licence comments and imports. A start that the dictionary so far already holds most of, which LZ4 would compress to less than half against it, is left out, so that alike files don't fill it with the same bytes. Every file is then compressed both with and without it, and the cassette has the dictionary only if the blocks with it, plus its own length, are shorter than the blocks without it.
+`pack` makes it from the starts of the files that it compresses, taken evenly across them, of between 256 bytes and 4 KiB each, as many as fit: the starts of a page's files share much, such as `<!DOCTYPE html>`, licence comments and imports. A start that the dictionary so far already holds most of, which LZ4 would compress against it to less than half of what it compresses to on its own, is left out, so that alike files don't fill it with the same bytes. Every file is then compressed both with and without it, and the cassette has the dictionary only if the blocks with it, plus its own length, are shorter than the blocks without it.
 
 ### 7.7 CRC-32
 
@@ -372,11 +372,13 @@ A cassette is checked whole when it's opened, so that a damaged one is refused a
 | A dictionary longer than 65,536 bytes | malformed |
 | A critical record that the reader doesn't know, anywhere | unsupported |
 | A known record missing, twice in the same record, or of the wrong size | malformed |
+| A known record outside its place, such as a path in the header or a CRC-32 in the table | malformed |
 | A table that doesn't follow the header, or whose length differs from the header's | malformed |
 | A data record that doesn't follow the table, or a second header, dictionary, table or data | malformed |
 | A path that isn't valid UTF-8, or breaks the rules of section 7.4 | malformed |
 | A MIME type that's empty or not printable ASCII | malformed |
 | Entries out of order, or two with the same path | malformed |
+| An entry whose path is a directory of another's, such as `a` and `a/b` | malformed |
 | An unknown method | unsupported |
 | Content before the end of the entry before it, or past the end of the data | malformed |
 | A stored entry whose stored length differs from its length | malformed |

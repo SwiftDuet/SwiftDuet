@@ -79,8 +79,12 @@ public struct CassettePage: Page {
         self.init(cassette, index: index, queryItems: queryItems)
     }
 
-    /// Initialises without verifying `index` existence in `cassette`.
+    /// Creates a page of `cassette` that starts at `index` with `queryItems`, without checking that it's there.
+    ///
+    /// `index` is normalised to form C first, as the cassette's paths are, so that an index file written in another
+    /// form is the same one.
     private init(cassette: Cassette?, index: String, queryItems: [URLQueryItem]) {
+        let index = index.precomposedStringWithCanonicalMapping
         if !CassetteFormat.isValidPath(index) {
             programmingError("a cassette page's index must be a relative path without . or .., but is \"\(index)\"")
         }
