@@ -242,7 +242,8 @@ open class Window {
     private var fitsPageOnFirstLoad: Bool
     /// Whether the window is placed again after it's sized to fit its page, because no point was given.
     private var placesAfterFitting: Bool
-    /// Whether ``shouldClose()`` is being asked, so a second close request is ignored.
+    /// Whether ``shouldClose()`` is being asked, for a close request or the application's termination, so that it isn't
+    /// asked twice at once.
     private var isAskingToClose = false
     /// Whether ``menuBar`` is being read, so that updating it meanwhile is caught.
     private var isReadingMenuBar = false
@@ -250,9 +251,9 @@ open class Window {
     private var isReadingPage = false
     /// Whether ``shape(for:)`` is being called, so that invalidating the shape meanwhile is caught.
     private var isReadingShape = false
-    /// The last shape that ``shape(for:)`` returned and couldn't be drawn, so that it's reported once, not at every
-    /// resize.
-    private var reportedImpossibleShape: WindowShape?
+    /// Why the last shape that ``shape(for:)`` returned couldn't be drawn, so that it's reported once, not at every
+    /// resize. The problem is kept rather than the shape, since a shape with a NaN is never equal to itself.
+    private var reportedShapeProblem: String?
     /// The address of the page shown, while the window is attached.
     private var location: URL?
     /// The page loaded in the webview, while the window is attached, so that ``updatePage()`` loads only a new one.
@@ -260,6 +261,12 @@ open class Window {
     /// Whether the page is loaded again when the window is shown, because the web engine's process that showed it ended
     /// while the window was hidden.
     private var reloadsWhenShown = false
+    /// Whether the page was asked to load and hasn't finished, so that a process that ends meanwhile makes it load
+    /// again at once, even in a hidden window: its ``didLoad()`` was coming anyway.
+    private var isLoadingPage = false
+    /// How many times the window asked its native window to load a page, so that a measurement of a page that another
+    /// replaced is dropped.
+    private var pageLoads = 0
     /// When the page was loaded again after its process ended, while the window is attached.
     private var contentProcessRestarts = ContentProcessRestarts()
     /// Whether the window is minimised, maximised or neither, as the native window last reported, while it's attached.
@@ -721,9 +728,8 @@ open class Window {
         guard AnyHashable(page) != loadedPage else {
             return
         }
-        loadedPage = AnyHashable(page)
         reloadsWhenShown = false
-        native.load(page)
+        load(page, in: native)
     }
 
     // MARK: Menus
@@ -979,7 +985,9 @@ open class Window {
     ///
     /// SwiftDuet calls this method when the user clicks the close button or presses ⌘W, and before the application
     /// terminates. It isn't called by ``close()``. The method is asynchronous so the answer can depend on the page, for
-    /// example to ask whether there are unsaved changes.
+    /// example to ask whether there are unsaved changes. It's never asked twice at once: a request to close the window
+    /// while it's being asked is ignored, and the application doesn't terminate if it's asked to while the window is
+    /// being asked for a request to close it.
     ///
     /// - Returns: `true` to let the window close; `false` to cancel closing, or termination. The default implementation
     /// returns `true`.
@@ -1106,17 +1114,20 @@ open class Window {
         self.native = native
         native.setWebViewOpacity(webViewOpacity)
         native.updateShape()
-        let page = readPage()
-        loadedPage = AnyHashable(page)
-        native.load(page)
+        load(readPage(), in: native)
         didAttach()
     }
 
     /// Where the window's top-left corner goes when it's attached. A cascade becomes a point, or the centre for the
     /// first window, so that fitting the page later keeps it.
     private func initialOrigin(of native: NativeWindow) -> Point {
+        if case let .beside(other, _, _) = placement.kind, other.window == nil {
+            // The window to be beside was released, so it's closed: the window goes where it goes without a position.
+            placement = .cascade
+        }
         if case .cascade = placement.kind {
-            let previous = Desktop.shared.windows.last { $0 !== self && $0.isAttached }?.native
+            // A status item's window is in a popover, or beside its icon, so it isn't one to cascade from.
+            let previous = Desktop.shared.windows.last { $0 !== self && $0.isAttached && $0.statusItem == nil }?.native
             let origin = placement.origin(
                 of: native.frame.size,
                 in: previous?.screenArea ?? native.screenArea,
@@ -1128,7 +1139,7 @@ open class Window {
         if let origin = origin(at: placement, of: native) {
             return origin
         }
-        if case let .beside(other, _, _) = placement.kind {
+        if case let .beside(other, _, _) = placement.kind, let other = other.window {
             programmingError(
                 "\(type(of: self)) was placed beside \(type(of: other)), which is not attached; it is centred instead"
             )
@@ -1142,7 +1153,7 @@ open class Window {
     private func origin(at position: WindowPosition, of native: NativeWindow) -> Point? {
         switch position.kind {
         case let .beside(other, _, _):
-            guard let reference = other.native else {
+            guard let reference = other.window?.native else {
                 return nil
             }
             return position.origin(of: native.frame.size, in: reference.screenArea, reference: reference.frame)
@@ -1167,14 +1178,16 @@ open class Window {
         }
         native.tearDown()
         self.native = nil
+        isAskingToClose = false
         webProcessGroup = nil
         bridge = nil
         loadedPage = nil
         location = nil
         reloadsWhenShown = false
+        isLoadingPage = false
         contentProcessRestarts = ContentProcessRestarts()
         displayState = .normal
-        reportedImpossibleShape = nil
+        reportedShapeProblem = nil
         menuIdentities.reset()
     }
 
@@ -1221,16 +1234,17 @@ open class Window {
     /// The web engine's process that showed the page ended, as it does when it crashes or when the system takes its
     /// memory back, and left the window blank.
     ///
-    /// The page loads again at once if the window is shown, and when it's next shown otherwise, so that a hidden window
-    /// doesn't appear by itself when ``didLoad()`` shows it. A page that makes its process end over and over isn't
-    /// loaded again after ``ContentProcessRestarts/limit`` times within ``ContentProcessRestarts/period``: the window
-    /// stays blank, with an error in the log.
+    /// The page loads again at once if the window is shown or its page hadn't finished loading, and when it's next
+    /// shown otherwise, so that a hidden window doesn't appear by itself when ``didLoad()`` shows it. A page that makes
+    /// its process end over and over isn't loaded again after ``ContentProcessRestarts/limit`` times within
+    /// ``ContentProcessRestarts/period``: the window stays blank, with an error in the log, and its bridge is closed,
+    /// so that its questions end.
     func contentProcessDidEnd() {
         bridge?.navigationStarted()
         guard let native else {
             return
         }
-        if native.isShown {
+        if native.isShown || isLoadingPage {
             reloadAfterContentProcessEnded()
         }
         else {
@@ -1249,10 +1263,18 @@ open class Window {
                 "\(type(of: self)): the page isn't loaded again, because the process that showed it ended more than "
                     + "\(ContentProcessRestarts.limit) times in \(Int(ContentProcessRestarts.period)) seconds"
             )
+            // No page will say hello to it: the questions waiting, and those asked until a page loads, are cancelled.
+            bridge = nil
             return
         }
-        let page = readPage()
+        load(readPage(), in: native)
+    }
+
+    /// Has `native` load `page`, noting that it's the page shown and that it's loading.
+    private func load(_ page: any Page, in native: NativeWindow) {
         loadedPage = AnyHashable(page)
+        isLoadingPage = true
+        pageLoads += 1
         native.load(page)
     }
 
@@ -1264,17 +1286,17 @@ open class Window {
     }
 
     /// Calls ``shape(for:)``, noting meanwhile that it's being called. A shape that can't be drawn is a programming
-    /// error, reported once while the window keeps returning it, and becomes a rectangle.
+    /// error, reported once while the window keeps returning shapes with the same problem, and becomes a rectangle.
     func readShape(for size: Size) -> WindowShape {
         isReadingShape = true
         let shape = shape(for: size)
         isReadingShape = false
         guard let problem = shape.problem else {
-            reportedImpossibleShape = nil
+            reportedShapeProblem = nil
             return shape
         }
-        if shape != reportedImpossibleShape {
-            reportedImpossibleShape = shape
+        if problem != reportedShapeProblem {
+            reportedShapeProblem = problem
             programmingError("\(type(of: self)).shape(for:) returned \(problem), so the window stays rectangular")
         }
         return .rectangle
@@ -1289,40 +1311,72 @@ open class Window {
     }
 
     /// The page finished loading: sizes the window to fit it the first time, if needed, then calls ``didLoad()``.
+    ///
+    /// The window is fitted only once a measurement arrives: one that arrives after the window was closed, or another
+    /// page loaded, is dropped, and the next load measures again; a size set meanwhile wins over the page's.
     func pageDidLoad() {
+        isLoadingPage = false
         guard fitsPageOnFirstLoad, let native else {
             didLoad()
             return
         }
-        fitsPageOnFirstLoad = false
+        let load = pageLoads
         let smallest = clamped(Self.smallestFittedSize)
         native.measurePage(minimum: smallest, maximum: configuration.platformMaximumSize) { [weak self] measured in
-            guard let self, self.native === native else {
+            guard let self, self.native === native, pageLoads == load else {
                 return
             }
-            if let measured {
+            if fitsPageOnFirstLoad, let measured {
                 size = measured
                 if placesAfterFitting, placement.point == nil, let origin = origin(at: placement, of: native) {
                     native.setPosition(origin)
                 }
             }
+            fitsPageOnFirstLoad = false
             didLoad()
         }
     }
 
     /// The user asked to close the window (close button, ⌘W).
+    ///
+    /// The answer of ``shouldClose()`` counts only if the window is still in the same attachment: one that was closed
+    /// and attached again meanwhile is another, which the user hasn't asked to close.
     func requestClose() {
-        guard !isAskingToClose else {
+        guard !isAskingToClose, let native else {
             return
         }
         isAskingToClose = true
         Task {
             let answer = await shouldClose()
+            guard self.native === native else {
+                return
+            }
             isAskingToClose = false
             if answer {
                 close()
             }
         }
+    }
+
+    /// Asks ``shouldClose()`` for the application's termination.
+    ///
+    /// - Returns: The answer; `false` if the window is already being asked, by a request to close it, so that
+    /// termination doesn't wait for that answer nor ask twice; `true` if the window isn't attached, or was closed
+    /// meanwhile; and `false` if it was attached again meanwhile, since that attachment wasn't asked.
+    func shouldCloseForTermination() async -> Bool {
+        guard let native else {
+            return true
+        }
+        guard !isAskingToClose else {
+            return false
+        }
+        isAskingToClose = true
+        let answer = await shouldClose()
+        guard self.native === native else {
+            return self.native == nil
+        }
+        isAskingToClose = false
+        return answer
     }
 
     /// The page pressed one of its drag regions, the elements marked with `data-be-drag`, with the given number of

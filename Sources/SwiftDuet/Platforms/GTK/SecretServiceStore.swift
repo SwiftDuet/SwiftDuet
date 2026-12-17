@@ -238,10 +238,13 @@ private final class SecretServiceSession {
     /// Shows a prompt, if there's one, and waits for the user to complete or dismiss it.
     ///
     /// The `Completed` signal is received in a main context of the call's own, the thread's default while it waits, so
-    /// that GIO calls its handler here, on this thread, and nothing else runs meanwhile.
+    /// that GIO calls its handler here, on this thread, and nothing else runs meanwhile. Only the service's signal
+    /// counts, not one that another client of the bus sends. The wait ends too if the service leaves the bus, or the
+    /// bus closes, which a source that wakes the context every second notices.
     ///
     /// - Parameter prompt: The prompt's path, or `/` for none.
-    /// - Throws: ``SecretsError/denied`` if the user dismissed it, or the service couldn't show it.
+    /// - Throws: ``SecretsError/denied`` if the user dismissed it, or the service couldn't show it, and
+    /// ``SecretsError/failed(_:)`` if the service left the bus, or the bus closed, before it completed.
     private func prompt(_ prompt: String) throws(SecretsError) {
         guard prompt != "/" else {
             return
@@ -255,7 +258,7 @@ private final class SecretServiceSession {
         let outcome = PromptOutcome()
         let subscription = g_dbus_connection_signal_subscribe(
             bus,
-            nil,
+            Self.service,
             "org.freedesktop.Secret.Prompt",
             "Completed",
             prompt,
@@ -266,11 +269,34 @@ private final class SecretServiceSession {
             nil
         )
         defer { g_dbus_connection_signal_unsubscribe(bus, subscription) }
+        let ownerSubscription = g_dbus_connection_signal_subscribe(
+            bus,
+            "org.freedesktop.DBus",
+            "org.freedesktop.DBus",
+            "NameOwnerChanged",
+            "/org/freedesktop/DBus",
+            Self.service,
+            CGTKDBusSignalNone,
+            promptServiceChangedOwner,
+            Unmanaged.passUnretained(outcome).toOpaque(),
+            nil
+        )
+        defer { g_dbus_connection_signal_unsubscribe(bus, ownerSubscription) }
+        let wake = g_timeout_source_new_seconds(1)
+        g_source_set_callback(wake, wakePromptWait, nil, nil)
+        g_source_attach(wake, context)
+        defer {
+            g_source_destroy(wake)
+            g_source_unref(wake)
+        }
         // The window's identifier is empty: the application doesn't give the service one of its windows.
         let reply = try call(prompt, "org.freedesktop.Secret.Prompt", "Prompt", DBusValue.tuple([DBusValue.string("")]))
         g_variant_unref(reply)
-        while !outcome.isCompleted {
+        while !outcome.isCompleted, !outcome.hasLostService, g_dbus_connection_is_closed(bus) == 0 {
             g_main_context_iteration(context, 1)
+        }
+        guard outcome.isCompleted else {
+            throw .failed("the Secret Service left the bus, or the bus closed, before the user answered its prompt")
         }
         if outcome.isDismissed {
             throw .denied
@@ -340,6 +366,9 @@ private final class PromptOutcome {
     var isCompleted = false
     /// Whether the user dismissed it.
     var isDismissed = false
+    /// Whether the service's name changed owner, as it does when the service ends or starts again, which ends the
+    /// prompt without its signal.
+    var hasLostService = false
 }
 
 /// The `GDBusSignalCallback` of a prompt's `Completed (b dismissed, v result)` signal, whose data is the
@@ -359,4 +388,26 @@ private func promptCompleted(
     let outcome = Unmanaged<PromptOutcome>.fromOpaque(data).takeUnretainedValue()
     outcome.isDismissed = DBusValue.child(of: parameters, at: 0) { g_variant_get_boolean($0) != 0 }
     outcome.isCompleted = true
+}
+
+/// The `GDBusSignalCallback` of the bus's `NameOwnerChanged` signal for the Secret Service's name, whose data is the
+/// ``PromptOutcome`` that the waiting call keeps alive.
+private func promptServiceChangedOwner(
+    _ connection: OpaquePointer?,
+    _ sender: UnsafePointer<gchar>?,
+    _ path: UnsafePointer<gchar>?,
+    _ interface: UnsafePointer<gchar>?,
+    _ signal: UnsafePointer<gchar>?,
+    _ parameters: OpaquePointer?,
+    _ data: gpointer?
+) {
+    guard let data else {
+        return
+    }
+    Unmanaged<PromptOutcome>.fromOpaque(data).takeUnretainedValue().hasLostService = true
+}
+
+/// The `GSourceFunc` that wakes the wait for a prompt every second, so that it notices a bus that closed.
+private func wakePromptWait(_ data: gpointer?) -> gboolean {
+    1
 }

@@ -162,11 +162,14 @@ struct AppKitStatusItemTests {
             #expect(NativeStatusItem.image(StatusItemIcon.png(Data("<svg/>".utf8)).appKit, ownerName: "Test") == nil)
             let scaled = StatusItemIcon.png(Data([0x89, 0x50, 0x4E, 0x47])).appKit { $0.scale = 0 }.appKit
             #expect(NativeStatusItem.image(scaled, ownerName: "Test") == nil)
+            let infinite = StatusItemIcon.png(Data([0x89, 0x50, 0x4E, 0x47])).appKit { $0.scale = .infinity }.appKit
+            #expect(NativeStatusItem.image(infinite, ownerName: "Test") == nil)
         }
         #expect(errors.messages == [
             "Test has the icon 'no.such.symbol.anywhere', which isn't a symbol of SF Symbols",
             "Test has an icon whose bytes aren't a PNG image",
-            "Test has an icon whose scale, 0.0, isn't greater than 0",
+            "Test has an icon whose scale, 0.0, isn't a finite number greater than 0",
+            "Test has an icon whose scale, inf, isn't a finite number greater than 0",
         ])
     }
 

@@ -24,6 +24,8 @@ final class NativeModalDialog: PlatformModalDialog {
     let escapeButton: Int?
     /// The window the alert is a sheet of, while it's shown.
     private var sheetWindow: NSWindow?
+    /// The window that holds the sheet when the dialog's window isn't on the screen, while it's shown (``SheetHost``).
+    private var hostWindow: NSWindow?
     /// The monitor that takes the Escape and Return keys, while the alert is shown.
     private var keyMonitor: Any?
     /// What to call when the dialog ends; `nil` before it's shown and after it ended.
@@ -89,10 +91,15 @@ final class NativeModalDialog: PlatformModalDialog {
 
     // MARK: Showing
 
-    /// Shows the alert as a sheet of `window`, after restoring it if it's minimised.
+    /// Shows the alert as a sheet of `window`, after restoring it if it's minimised, or of a ``SheetHost`` if it isn't
+    /// on the screen, as a status item's window, in a popover, never is.
     func run(on window: NativeWindow, completion: @escaping @MainActor (ModalDialogAnswer) -> Void) {
         self.completion = completion
-        let sheetWindow = window.window
+        var sheetWindow = window.window
+        if !SheetHost.canHoldSheet(sheetWindow) {
+            sheetWindow = SheetHost.make()
+            hostWindow = sheetWindow
+        }
         if sheetWindow.isMiniaturized {
             sheetWindow.deminiaturize(nil)
         }
@@ -200,13 +207,18 @@ final class NativeModalDialog: PlatformModalDialog {
         return .ignored
     }
 
-    /// Passes on the answer, the first time it's called, and stops taking the Escape and Return keys.
+    /// Passes on the answer, the first time it's called, stops taking the Escape and Return keys, and closes the window
+    /// that held the sheet, if the dialog made one.
     private func end(with answer: ModalDialogAnswer) {
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)
             self.keyMonitor = nil
         }
         sheetWindow = nil
+        if let hostWindow {
+            self.hostWindow = nil
+            SheetHost.close(hostWindow)
+        }
         let completion = completion
         self.completion = nil
         completion?(answer)

@@ -74,6 +74,26 @@ struct AskTests {
         #expect(try await task.value == true)
     }
 
+    @Test func anAnswerGivenWhileTheQuestionIsSentIsTaken() async throws {
+        final class Box {
+            var bridge: Bridge?
+        }
+        let box = Box()
+        let window = CounterWindow()
+        let bridge = Bridge(window: window) { message in
+            if message.hasPrefix(#"{"t":"ask""#) {
+                box.bridge?.receive(#"{"t":"answer","id":1,"ok":true}"#)
+            }
+        }
+        box.bridge = bridge
+        window.bridge = bridge
+        bridge.receive(#"{"t":"hello"}"#)
+        let task = Task {
+            try await window.__swiftDuetAsk("isPlaying", ["video": "intro"], as: Bool.self, timeout: 2)
+        }
+        #expect(try await task.value == true)
+    }
+
     @Test func questionsWaitForHelloAndFollowTheState() async throws {
         let connection = Connection(CounterWindow())
         let task = ask(connection, "canClose", as: Bool.self)

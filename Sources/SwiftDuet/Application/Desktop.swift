@@ -295,18 +295,18 @@ public final class Desktop {
             return
         }
         windowsBeingDetached.insert(id)
-        defer {
-            windowsBeingDetached.remove(id)
-        }
         for owned in windows where owned !== window && owned.configuration.platformOwner === window {
             detach(owned)
         }
         // Closing the owned windows changed the list, and so the window's index.
         guard let index = windows.firstIndex(where: { $0 === window }) else {
+            windowsBeingDetached.remove(id)
             return
         }
         window.detachNative()
         windows.remove(at: index)
+        // Detached by now, so that a didClose() that attaches the window again can close it again.
+        windowsBeingDetached.remove(id)
         window.didClose()
         if terminatesAfterLastWindowClosed, Self.isLast(window, remaining: windows) {
             terminate()
@@ -346,8 +346,9 @@ public final class Desktop {
         guard let index = statusItems.firstIndex(where: { $0 === statusItem }) else {
             return
         }
-        statusItem.detachNative()
+        // Removed first: closing the item's window calls its didClose(), which may detach status items too.
         statusItems.remove(at: index)
+        statusItem.detachNative()
     }
 
     /// Whether a window that closed was the last that keeps the application running, given the windows that remain: the
@@ -559,10 +560,11 @@ public final class Desktop {
         return true
     }
 
-    /// Asks each attached window and then the delegate. A single `false` cancels termination.
+    /// Asks each attached window and then the delegate. A single `false` cancels termination, and so does a window that
+    /// is already being asked whether it should close, by a request to close it.
     private func shouldTerminate() async -> Bool {
         for window in windows where window.isAttached {
-            guard await window.shouldClose() else {
+            guard await window.shouldCloseForTermination() else {
                 return false
             }
         }

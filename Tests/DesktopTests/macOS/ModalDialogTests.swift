@@ -409,6 +409,24 @@ struct ModalDialogTests {
         #expect(dialog.response(toKey: 53, modifiers: none, characters: "\u{1b}") == .ignored)
     }
 
+    @Test func theAlertOfAWindowThatIsntOnTheScreenIsASheetOfOneThatIs() async throws {
+        let window = attachedWindow()
+        defer { window.close() }
+        let native = try #require(window.native)
+        #expect(!native.window.isVisible)
+        let request = ModalDialogRequest(title: "", message: "", fields: [], buttons: ["OK"], cancelIndex: nil)
+        let dialog = NativeModalDialog(request)
+        var answers: [ModalDialogAnswer] = []
+        dialog.run(on: native) { answers.append($0) }
+        let host = try #require(dialog.alert.window.sheetParent)
+        #expect(host !== native.window)
+        #expect(host.isVisible)
+
+        dialog.cancel()
+        #expect(answers == [ModalDialogAnswer(button: nil, texts: [])])
+        #expect(!host.isVisible)
+    }
+
     @Test func withoutACancelActionEscapeIsTakenAndChoosesNothing() {
         let request = ModalDialogRequest(
             title: "",

@@ -61,6 +61,8 @@ open class StatusItem {
     private var hasReportedMissingIcon = false
     /// The window that a click shows, as ``window`` gave it last, while the item is attached.
     private(set) var shownWindow: Window?
+    /// How many times the properties were read to be shown, so that a reading that another overtook isn't shown.
+    private var readings = 0
 
     /// Creates a status item, which isn't shown until it's attached.
     public init() {
@@ -176,14 +178,26 @@ open class StatusItem {
         guard let native else {
             return
         }
-        native.update(resolved())
+        show(in: native)
     }
 
     /// Creates the platform's status item, and shows the item.
     func attachNative() {
         let native = NativeStatusItem(owner: self)
         self.native = native
-        native.update(resolved())
+        show(in: native)
+    }
+
+    /// Reads the properties and shows them in `native`, unless reading them detached the item, or updated it again with
+    /// newer ones: closing the window that the item gave before calls its ``Window/didClose()``.
+    private func show(in native: NativeStatusItem) {
+        readings += 1
+        let reading = readings
+        let resolved = resolved()
+        guard self.native === native, readings == reading else {
+            return
+        }
+        native.update(resolved)
     }
 
     /// Removes the platform's status item, and closes its window.
@@ -213,20 +227,29 @@ open class StatusItem {
     }
 
     /// Makes a window the one that a click shows, attaching it, hidden, and closes the one before.
+    ///
+    /// The one before is no longer the item's before it's closed, since its ``Window/didClose()`` may update the item,
+    /// which adopts the window that the item gives then, or detach it; either way, that call has the last word.
     private func adopt(_ window: Window?) {
         guard window !== shownWindow else {
             return
         }
         if let previous = shownWindow {
+            shownWindow = nil
             // Detached while it's still the item's, so closing it doesn't terminate the application.
             Desktop.shared.detach(previous)
-            previous.statusItem = nil
-            shownWindow = nil
+            if previous.statusItem === self, shownWindow !== previous {
+                previous.statusItem = nil
+            }
+            guard native != nil, shownWindow == nil else {
+                return
+            }
         }
         guard let window else {
             return
         }
-        if window.isAttached || window.statusItem != nil {
+        // A window whose item is still this one is the one before, being closed, which its didClose() gave again.
+        if window.isAttached || (window.statusItem != nil && window.statusItem !== self) {
             programmingError(
                 "\(type(of: self)) gave the window \(type(of: window)), which is attached or another status item's"
             )

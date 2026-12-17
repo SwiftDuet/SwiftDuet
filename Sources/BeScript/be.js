@@ -247,20 +247,48 @@ const notify = name => {
 };
 
 /**
- * Describes a thrown value for an `answer` message.
+ * Converts a value to text, as `String` does, without throwing: a value that can't be converted, such as an object
+ * without a prototype, is described instead.
+ *
+ * @param {unknown} value - The value.
+ * @returns {string} The value as text.
+ */
+const textOf = value => {
+  try {
+    return String(value);
+  } catch {
+    return "a value that can't be converted to text";
+  }
+};
+
+/**
+ * Describes a thrown value for an `answer` message, without throwing.
  *
  * @param {unknown} error - What a handler threw, or the reason with which its promise was rejected.
  * @returns {ErrorFields} The error's name and message, or, for a value that isn't an `Error`, the type `Error` and
- *   the value as text.
+ *   the value as text. A name that isn't a string is `Error`, and a message that isn't one is converted to text, or
+ *   empty when it's `undefined`.
  */
-const errorFields = error => error instanceof Error
-  ? { type: error.name, message: error.message }
-  : { type: "Error", message: String(error) };
+const errorFields = error => {
+  try {
+    if (error instanceof Error) {
+      const { name, message } = error;
+      return {
+        type: typeof name === "string" ? name : "Error",
+        message: typeof message === "string" ? message : message === undefined ? "" : textOf(message),
+      };
+    }
+  } catch {
+    // A proxy, or a getter of name or message, threw: the value is described as text instead.
+  }
+  return { type: "Error", message: textOf(error) };
+};
 
 /**
  * Answers a question from Swift with the handler registered for it, and sends the `answer` message: the value that
  * the handler returned or fulfilled its promise with (`null` for `undefined`), or the error. A question that no
- * handler answers gets the error `NoAnswer`. A value that can't be serialised to JSON makes an error too.
+ * handler answers gets the error `NoAnswer`. A value that can't be serialised to JSON, such as a function, a symbol,
+ * a circular structure or a `BigInt`, makes an error too, so every question gets a well-formed answer.
  *
  * @param {AskMessage} message - The question.
  * @returns {Promise<void>} Fulfilled once the answer is sent.
@@ -274,7 +302,9 @@ const answerQuestion = async ({ id, name, args }) => {
   let text;
   try {
     const value = await entry.handler(args);
-    text = JSON.stringify({ t: "answer", id, ok: value === undefined ? null : value });
+    const ok = JSON.stringify(value === undefined ? null : value);
+    if (ok === undefined) throw new TypeError(`the answer to "${name}" can't be serialised to JSON`);
+    text = `{"t":"answer","id":${JSON.stringify(id)},"ok":${ok}}`;
   } catch (error) {
     text = JSON.stringify({ t: "answer", id, error: errorFields(error) });
   }
@@ -345,7 +375,8 @@ const be = Object.freeze({
    *
    * @param {string} name - The property's name.
    * @param {(value: unknown) => void} callback - Called with the property's value. If it throws, the error is
-   *   reported, as an uncaught one would be, and the other listeners are still called.
+   *   reported, as an uncaught one would be, and the other listeners are still called; a throw in the first call,
+   *   with the current value, is reported too, and `callback` stays registered.
    * @returns {() => void} A function that stops calling `callback`. Calling it again does nothing.
    * @throws {TypeError} If `name` isn't a string or `callback` isn't a function.
    * @example
@@ -363,7 +394,13 @@ const be = Object.freeze({
     }
     const listener = value => callback(value);
     set.add(listener);
-    if (name in state) listener(state[name]);
+    if (name in state) {
+      try {
+        listener(state[name]);
+      } catch (error) {
+        reportError(error);
+      }
+    }
     return () => { set.delete(listener); };
   },
 

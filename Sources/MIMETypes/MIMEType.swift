@@ -124,12 +124,28 @@ package enum MIMEType {
         // Archives
         "zip": "application/zip",
         "gz": "application/gzip",
+        "zst": "application/zstd",
+        "7z": "application/x-7z-compressed",
+        "bz2": "application/x-bzip2",
+        "xz": "application/x-xz",
+        "rar": "application/vnd.rar",
     ]
 
     /// The MIME type for a file name extension.
-    package static func forExtension(_ fileExtension: String) -> String {
+    ///
+    /// The types of the usual files of a web page are SwiftDuet's own, the same on every platform. For another
+    /// extension, the system's type database is asked on Apple's platforms when `consultsSystem` is `true`: its answer
+    /// depends on the machine, so `sd-cli cassette`, whose cassettes must be the same wherever they're packed, doesn't.
+    /// An extension that's still unknown is `application/octet-stream`.
+    ///
+    /// - Parameters:
+    ///   - fileExtension: The extension, without the dot, in any case.
+    ///   - consultsSystem: Whether to ask the system's type database about an extension that SwiftDuet doesn't know.
+    /// - Returns: The MIME type.
+    package static func forExtension(_ fileExtension: String, consultsSystem: Bool = true) -> String {
         let fileExtension = fileExtension.lowercased()
-        return known[fileExtension] ?? systemType(forExtension: fileExtension) ?? "application/octet-stream"
+        return known[fileExtension] ?? (consultsSystem ? systemType(forExtension: fileExtension) : nil)
+            ?? "application/octet-stream"
     }
 
     /// The MIME type that the system's type database gives an extension, where there's one.

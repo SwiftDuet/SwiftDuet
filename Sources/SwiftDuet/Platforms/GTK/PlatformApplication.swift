@@ -119,9 +119,12 @@ final class PlatformApplication {
     }
 
     /// Makes a window that is being attached the one that shows the application's menu bar, if no other window is
-    /// attached.
+    /// attached. A status item's window neither shows it nor counts.
     func windowWillAttach(_ window: Window) {
-        if !Desktop.shared.windows.contains(where: { $0 !== window && $0.isAttached }) {
+        guard window.statusItem == nil else {
+            return
+        }
+        if !Desktop.shared.windows.contains(where: { $0 !== window && $0.isAttached && $0.statusItem == nil }) {
             menuBarWindow = window
         }
     }

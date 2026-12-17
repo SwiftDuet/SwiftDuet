@@ -59,7 +59,9 @@ package enum CassetteWriter {
     /// The files of `directory` and its subdirectories, sorted as a cassette's table is, each with its MIME type.
     ///
     /// Symbolic links are followed. Names that start with a dot, such as `.DS_Store`, are left out. Each path is in
-    /// normalisation form C, as a cassette's paths are.
+    /// normalisation form C, as a cassette's paths are. The MIME types are SwiftDuet's own, never the system's type
+    /// database's, so that packing the same files gives the same cassette on every machine; an extension that SwiftDuet
+    /// doesn't know is `application/octet-stream`, unless `mimeTypes` gives its type.
     ///
     /// - Parameters:
     ///   - directory: The directory to pack.
@@ -75,7 +77,8 @@ package enum CassetteWriter {
         var sources: [Source] = []
         try collect(directory, path: [], visited: [], into: &sources) { name in
             let fileExtension = URL(fileURLWithPath: name, isDirectory: false).pathExtension.lowercased()
-            return overrides[fileExtension] ?? MIMEType.forExtension(fileExtension)
+            // Only SwiftDuet's own types, not the system's, so that the cassette is the same on every machine.
+            return overrides[fileExtension] ?? MIMEType.forExtension(fileExtension, consultsSystem: false)
         }
         sources.sort { CassetteFormat.precedes($0.path, $1.path) }
         for (previous, next) in zip(sources, sources.dropFirst()) where previous.path == next.path {
@@ -155,16 +158,16 @@ package enum CassetteWriter {
     /// page; the cassette has it only when it saves more than its own length. The files are compressed in parallel.
     ///
     /// The stored files are copied a mebibyte at a time, so the cassette is never in memory whole: only the blocks are.
-    /// It's written beside `destination` first and then moved there, so a cassette that fails to be written leaves the
-    /// one before.
+    /// It's written beside `destination` first and then moved there in one step, replacing the one before, so a
+    /// cassette that fails to be written leaves the one before. A directory at `destination` is never replaced.
     ///
     /// - Parameters:
     ///   - sources: The files, sorted by their paths, with no two alike, as ``sources(in:mimeTypes:)`` gives them.
     ///   - destination: Where to write the cassette.
     ///   - force: Whether to write the cassette even if the one at `destination` already holds the files.
     /// - Returns: `true` if the cassette was written, or `false` if the one at `destination` already held the files.
-    /// - Throws: ``CassetteFormatError`` when a source is invalid, out of order, can't be read or changes while it's
-    /// read, or the cassette can't be written.
+    /// - Throws: ``CassetteFormatError`` when a source is invalid, out of order, inside another source's path, can't be
+    /// read or changes while it's read, or the cassette can't be written.
     @discardableResult
     package static func write(_ sources: [Source], to destination: URL, force: Bool = false) throws -> Bool {
         for source in sources {
@@ -180,6 +183,12 @@ package enum CassetteWriter {
             next.path
         ) {
             throw CassetteFormatError(.files, "the sources \(previous.path) and \(next.path) are out of order")
+        }
+        var paths = CassettePaths()
+        for source in sources {
+            if let file = paths.insert(source.path) {
+                throw CassetteFormatError(.files, "the source \(source.path) is inside \(file), which is a file")
+            }
         }
         let lengths = try sources.map(length(of:))
         var known = [UInt32?](repeating: nil, count: sources.count)
@@ -262,10 +271,7 @@ package enum CassetteWriter {
             }
             try output.synchronize()
             try output.close()
-            if FileManager.default.fileExists(atPath: destination.path) {
-                try FileManager.default.removeItem(at: destination)
-            }
-            try FileManager.default.moveItem(at: partial, to: destination)
+            try FileReplacement.move(partial, to: destination)
             return true
         }
         catch {
@@ -349,8 +355,10 @@ package enum CassetteWriter {
             guard dictionary.count + sample.count <= LZ4.dictionaryLimit else {
                 break
             }
-            // A start that the dictionary already holds most of compresses to less than half against it.
-            if let block = compressor.compress(sample, dictionary: dictionary), block.count < sample.count / 2 {
+            // A start that the dictionary so far already holds most of compresses, against it, to less than half of
+            // what it compresses to on its own: a start that's only repetitive in itself still goes in.
+            if !dictionary.isEmpty, let shared = compressor.compress(sample, dictionary: dictionary),
+               shared.count < (compressor.compress(sample)?.count ?? sample.count) / 2 {
                 continue
             }
             dictionary.append(sample)

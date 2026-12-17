@@ -658,7 +658,17 @@ final class GTKStatusItem: @unchecked Sendable {
             guard let node = menuNodes[id] else {
                 throw .unknownItem(id)
             }
-            guard let value = Self.properties(of: node).first(where: { $0.0 == name })?.1 else {
+            // The values are floating: the one asked for goes into the answer, and the others are freed.
+            var value: OpaquePointer?
+            for (property, made) in Self.properties(of: node) {
+                if property == name, value == nil {
+                    value = made
+                }
+                else {
+                    g_variant_unref(g_variant_ref_sink(made))
+                }
+            }
+            guard let value else {
                 throw .unknownProperty(name)
             }
             return DBusValue.tuple([DBusValue.variant(value)])

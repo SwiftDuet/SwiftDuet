@@ -69,10 +69,17 @@ public struct WindowPosition: Sendable {
         case cascade
         /// In the screen's visible area, aligned on each axis, `margin` points in from its edges.
         case screen(horizontal: Alignment, vertical: Alignment, margin: Double)
-        /// Beside another window, `spacing` points away from it.
-        case beside(Window, Side, spacing: Double)
+        /// Beside another window, `spacing` points away from it, which the position doesn't keep alive.
+        case beside(WeakWindow, Side, spacing: Double)
         /// With the window's top-left corner at a point.
         case point(Point)
+    }
+
+    /// A window that a position refers to without keeping it alive, so that a window placed beside another, which may
+    /// keep it, doesn't keep the other.
+    struct WeakWindow: Sendable {
+        /// The window, or `nil` once it's released.
+        weak var window: Window?
     }
 
     /// The margin from the edges of the screen when none is given, in points.
@@ -202,7 +209,8 @@ public struct WindowPosition: Sendable {
     ///
     /// The other window must be attached first; placing a window beside one that isn't attached is a programming error,
     /// after which the window is centred. The position is worked out from the other window's frame at that moment, and
-    /// the window doesn't follow it afterwards.
+    /// the window doesn't follow it afterwards. The position doesn't keep the other window alive: if it's released
+    /// before the window is attached, the window is cascaded, as it is without a position.
     ///
     /// ```swift
     /// super.init(title: "Tools", position: .beside(mainWindow, .rightTop))
@@ -214,7 +222,7 @@ public struct WindowPosition: Sendable {
     ///   - spacing: The distance between the two windows' frames, in points.
     /// - Returns: The position.
     public static func beside(_ window: Window, _ side: Side, spacing: Double = 8) -> WindowPosition {
-        .init(kind: .beside(window, side, spacing: spacing))
+        .init(kind: .beside(WeakWindow(window: window), side, spacing: spacing))
     }
 
     /// With the window's top-left corner, including its frame, at the given point.

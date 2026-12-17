@@ -33,6 +33,18 @@ struct WindowPositionTests {
         #expect(WindowPosition.bottomRight.origin(of: large, in: screen, reference: nil) == Point(x: 0, y: 25))
     }
 
+    @Test func aPositionBesideAWindowDoesntKeepItAlive() {
+        weak var released: Window?
+        var position: WindowPosition?
+        do {
+            let other = Window()
+            released = other
+            position = .beside(other, .rightTop)
+        }
+        #expect(released == nil)
+        #expect(position != nil)
+    }
+
     @Test func windowsArePlacedBesideOthers() {
         let other = Window()
         let reference = Rect(origin: Point(x: 300, y: 200), size: Size(width: 240, height: 180))

@@ -65,6 +65,10 @@ final class ProbeWindow: Window {
     @Ask func twice() async throws(AskError) -> String
     @Ask func removed() async throws(AskError) -> Bool
     @Ask func broken() async throws(AskError) -> Bool
+    @Ask func closure() async throws(AskError) -> Bool
+    @Ask func circular() async throws(AskError) -> Bool
+    @Ask func bare() async throws(AskError) -> Bool
+    @Ask func nameless() async throws(AskError) -> Bool
 
     private(set) var sizeWhenLoaded: Size?
 
@@ -152,6 +156,75 @@ struct WebViewTests {
             bridgeInIframe: false
         ))
         #expect(window.loads == 1)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aListenerThatThrowsAtOnceCanStillBeStopped() async throws {
+        let html = """
+        <!doctype html>
+        <script>
+          (async () => {
+            await be.ready;
+            const seen = [];
+            let threw = false;
+            let stop;
+            try {
+              stop = be.listen("count", value => { seen.push(value); throw new Error("listener"); });
+            } catch { threw = true; }
+            await be.invoke("click", { direction: "up" });
+            if (typeof stop === "function") stop();
+            await be.invoke("click", { direction: "up" });
+            await be.invoke("report", { text: JSON.stringify({ threw, seen }) });
+          })();
+        </script>
+        """
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = ProbeWindow(html: html)
+        window.contentSecurityPolicy = nil
+        window.count = 41
+        Desktop.shared.attach(window)
+        defer { window.close() }
+
+        let deadline = Date.now.addingTimeInterval(20)
+        while window.report == nil, Date.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(window.report == #"{"threw":false,"seen":[41,42]}"#)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aHiddenWindowWhoseProcessEndsWhileItLoadsLoadsAgainAtOnce() async throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = ProbeWindow(html: "<!doctype html><p>loading</p>")
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        // The probe's didLoad() doesn't show it, so it stays hidden.
+        window.contentProcessDidEnd()
+
+        let deadline = Date.now.addingTimeInterval(20)
+        while window.loads == 0, Date.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(window.loads == 1)
+        // The page was loaded again already, so showing the window doesn't load it a second time.
+        window.show()
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(window.loads == 1)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aPageWhoseProcessEndsTooOftenClosesItsBridge() async throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = ProbeWindow(html: "<!doctype html><p>crashing</p>")
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        window.show()
+        for _ in 0 ..< ContentProcessRestarts.limit {
+            window.contentProcessDidEnd()
+            #expect(window.bridge != nil)
+        }
+        window.contentProcessDidEnd()
+        #expect(window.bridge == nil)
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -740,6 +813,43 @@ struct WebViewTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func aWindowClosedWhileItsPageIsMeasuredFitsItWhenAttachedAgain() async throws {
+        let html = #"<!doctype html><body style="margin:0"><div style="width:320px;height:170px"></div></body>"#
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = ProbeWindow(html: html)
+        Desktop.shared.attach(window)
+        // A measurement starts, and the window closes before it arrives.
+        window.pageDidLoad()
+        window.close()
+
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        let deadline = Date.now.addingTimeInterval(20)
+        while window.loads == 0, Date.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(window.sizeWhenLoaded == Size(width: 320, height: 170))
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aSizeSetWhileThePageIsMeasuredWins() async throws {
+        let html = #"<!doctype html><body style="margin:0"><div style="width:320px;height:170px"></div></body>"#
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = ProbeWindow(html: html)
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        // A measurement starts, and a size is set before it arrives.
+        window.pageDidLoad()
+        window.size = Size(width: 250, height: 150)
+        let deadline = Date.now.addingTimeInterval(20)
+        while window.loads < 2, Date.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(window.size == Size(width: 250, height: 150))
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func swiftAsksThePage() async throws {
         let html = """
         <!doctype html>
@@ -753,6 +863,10 @@ struct WebViewTests {
           let twice = "no error";
           try { be.answer("sum", () => 0); } catch (error) { twice = error.name; }
           be.answer("twice", () => twice);
+          be.answer("closure", () => () => true);
+          be.answer("circular", () => { const value = {}; value.self = value; return value; });
+          be.answer("bare", () => { throw Object.create(null); });
+          be.answer("nameless", () => { const error = new Error(); error.name = undefined; error.message = 7; throw error; });
         </script>
         """
         Desktop.shared.terminatesAfterLastWindowClosed = false
@@ -791,6 +905,34 @@ struct WebViewTests {
         }
         catch {
             Issue.record("expected .failed, got \(error)")
+        }
+
+        // Answers that can't be serialised, and errors that can't be described as they are, still answer.
+        let failures: [(String, String, String?)] = [
+            ("closure", "TypeError", #"the answer to "closure" can't be serialised to JSON"#),
+            ("circular", "TypeError", nil),
+            ("bare", "Error", "a value that can't be converted to text"),
+            ("nameless", "Error", "7"),
+        ]
+        for (name, expectedType, expectedMessage) in failures {
+            do {
+                switch name {
+                case "closure": _ = try await window.closure()
+                case "circular": _ = try await window.circular()
+                case "bare": _ = try await window.bare()
+                default: _ = try await window.nameless()
+                }
+                Issue.record("\(name): expected .failed")
+            }
+            catch let .failed(type, message) {
+                #expect(type == expectedType, "\(name)")
+                if let expectedMessage {
+                    #expect(message == expectedMessage, "\(name)")
+                }
+            }
+            catch {
+                Issue.record("\(name): expected .failed, got \(error)")
+            }
         }
     }
 
