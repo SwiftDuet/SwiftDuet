@@ -156,7 +156,8 @@ struct SchemeResponse {
             guard count > 0 else {
                 return "an empty part"
             }
-            guard offset >= 0, offset <= (length ?? .max) - count else {
+            let total = length ?? .max
+            guard offset >= 0, total >= count, offset <= total - count else {
                 let whole = length.map { "the \($0) bytes of the content" } ?? "the content"
                 return "a part of \(count) bytes at \(offset), which isn't within \(whole)"
             }

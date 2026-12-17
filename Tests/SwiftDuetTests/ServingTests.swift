@@ -477,6 +477,9 @@ struct ServingTests {
         ("bytes=990-", .part(Data(count: 20), at: 990, of: 1000, mimeType: "audio/wav")),
         ("bytes=-5", .part(Data(count: 5), at: 995, of: nil, mimeType: "audio/wav")),
         ("bytes=-0", .part(Data(count: 5), at: 0, of: 1000, mimeType: "audio/wav")),
+        ("bytes=0-9", .part(Data(count: 5), at: 0, of: 3, mimeType: "audio/wav")),
+        ("bytes=0-9", .part(Data(count: 5), at: 0, of: -1, mimeType: "audio/wav")),
+        ("bytes=0-9", .part(Data(count: 5), at: 0, of: .min, mimeType: "audio/wav")),
         ("bytes=0-9", .rangeNotSatisfiable(length: 1000)),
         (nil, .rangeNotSatisfiable(length: 1000)),
     ]

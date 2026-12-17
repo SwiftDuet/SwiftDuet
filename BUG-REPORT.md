@@ -104,6 +104,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Serving/SchemeResponse.swift:159`
 - **Root cause & impact:** `guard offset >= 0, offset <= (length ?? .max) - count` traps with signed integer underflow if a custom `Page` returns `.part(body, at: 0, of: Int.min, mimeType: ...)` with `count > 0` instead of returning a `problem` string.
 - **Fix:** Check `length >= count` (e.g., `guard offset >= 0, let total = length ?? .max, total >= count, offset <= total - count`) before subtracting.
+- **Status:** ✅ Fixed. `SchemeResponse.problem(of:for:)` checks that the whole length is at least the part's before subtracting, so a negative or too short length is a problem, not a trap. Test: three new cases in `responsesThatDontFitTheRange`.
 
 ### 12. [Low] `be.listen` leaks the listener if its immediate callback throws
 - **Location:** `Sources/BeScript/be.js:364-367`
