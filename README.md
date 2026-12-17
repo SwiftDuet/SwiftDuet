@@ -1,113 +1,126 @@
 # SwiftDuet
 
-**SwiftDuet is** an open-source framework for making native, graphical, multi-platform applications (Windows, macOS and Linux) in Swift. The interface is written in HTML, CSS and JavaScript, and drawn by the operating system's own web engine.
+**SwiftDuet** is an open-source framework for building native, graphical, multi-platform applications (Windows, macOS and Linux) in Swift. The interface is written in HTML, CSS and JavaScript, and drawn by the operating system's own web engine.
 
-**Swift:** We think that it is the best programming language today for writing and maintaining a safe and efficient application of any kind and of any complexity. It's a mature language, and its expressiveness invites humans to read, write and test code. That matters more than ever: today we can develop software without writing the code, but someone still has to understand it.
+- **Why Swift?** Swift is a mature, expressive language for writing safe, efficient applications of any complexity. Expressiveness matters more than ever: even when tools help write the code, someone still has to read, test and understand it.
+- **Why a web frontend?** Modern OS web engines handle rich documents, complex controls, assistive technologies and custom branding with a strong balance of versatility and resource efficiency—and many engineers and designers already know them well.
 
-**Web front-end:** We also think that the web engines that come with today's operating systems are the best way to show a rich document on the screen, to offer complex controls, with support for assistive technologies, and to give an application the look of its brand. On the technical side, they offer the best balance between versatility and good use of resources. On the human side, many engineers and designers already know them well.
+### How it works
 
-**In technical terms,** SwiftDuet is an object-oriented, main-actor-isolated runtime that couples each native window, the sole owner of its state, to a document in an out-of-process web engine, through a strictly typed, asynchronous JSON message-passing bridge, whose dispatch tables are synthesised by macros at compile time, and whose only primitives are one-way state replication (`@Tell`), remote procedure call (`@Invocable`) and time-bounded query (`@Ask`).
+SwiftDuet is an object-oriented, main-actor-isolated runtime that pairs each native window (the sole owner of its state) with a document in an out-of-process web engine. They communicate over a strictly typed, asynchronous JSON message-passing bridge whose dispatch tables are synthesised by macros at compile time using just three primitives:
+
+| Primitive | Direction | Role |
+|---|---|---|
+| `@Tell` | Swift → page | One-way state replication to the page |
+| `@Invocable` | page → Swift | Remote procedure call from the page to Swift |
+| `@Ask` | Swift ↔ page | Time-bounded query from Swift to the page |
 
 ## What does SwiftDuet do for me?
 
-In essence, SwiftDuet shows windows with a web page inside. Both the window and the engine that draws the page are native to the platform that you build your application for:
+SwiftDuet shows native windows with a web page inside. Both the window and the engine that draws the page are native to the platform you build for:
 
 | Platform | Window | Web engine |
 |---|---|---|
 | macOS | AppKit | WebKit |
-| Windows | Win32 | WebView2, based on Chromium |
+| Windows | Win32 | WebView2 (based on Chromium) |
 | Linux | GTK 4 | WebKitGTK |
 
-Write the page with whatever you like: React, Svelte, Angular, three.js, or plain HTML. If the web engine can draw it, SwiftDuet can show it.
+Write your page with whatever you like—React, Svelte, Angular, three.js or plain HTML. If the web engine can draw it, SwiftDuet can show it.
 
-SwiftDuet also has the features that we think most graphical applications need, such as:
+SwiftDuet also provides the essentials that most graphical applications need:
 
-- dialogs to open and save files;
-- an icon in the system tray (the menu bar on macOS);
-- a place for sensitive data, such as the user's tokens, which the system keeps encrypted;
-- menus, printing, the clipboard and the user's settings.
+- **File dialogs** to open and save files
+- **System tray icon** (in the menu bar on macOS)
+- **Encrypted storage** for sensitive data such as user tokens
+- **Native integration** for menus, printing, the clipboard and user settings
 
-To help you develop your application, SwiftDuet comes with a command-line tool, `sd-cli`:
+### Command-line tools (`sd-cli`)
 
-- `sd-cli generate` writes the JavaScript or TypeScript code with which a page talks to its window. This makes it easy to cross the barrier between Swift and JavaScript, and your editor catches mistakes as you type. See its [manual](Documentation/GeneratorManual.md).
-- `sd-cli cassette` packs the whole frontend into a single file, which can also be embedded in the executable or in a dynamic library. We call these files [**cassettes**](#what-are-cassettes).
-- `sd-cli bundle` turns your project into something ready to distribute to end users: an application bundle on macOS, and a folder or a single executable on Windows and Linux. It can also pack them into a zip or a tar. Run it on each platform that you want to support. See its [manual](Documentation/BundlerManual.md).
+To help you develop and ship your application, SwiftDuet includes the `sd-cli` tool:
+
+- **`sd-cli generate`** — Writes the JavaScript or TypeScript bindings that let a page talk to its window, so your editor catches mistakes as you type. See the [Generator Manual](Documentation/GeneratorManual.md).
+- **`sd-cli cassette`** — Packs an entire frontend into a single [**cassette**](#what-are-cassettes) file, which can live on disk or be embedded in your executable or dynamic library.
+- **`sd-cli bundle`** — Turns your project into a distributable package (an application bundle on macOS, or a folder or single executable on Windows and Linux, optionally packed into a zip or tar). Run it on each platform you want to support. See the [Bundler Manual](Documentation/BundlerManual.md).
 
 ## What SwiftDuet isn't
 
-- **A lowest common denominator.** We want to make it easy to write an application once and run it anywhere. But when a platform has a special feature with no equivalent on the others, we don't keep it from you: we offer it, and document what to expect on each platform.
-- **Bloatware.** We keep the main framework, SwiftDuet, to what's essential to make an application. We may offer more features, but only in separate libraries or frameworks.
+- **A lowest common denominator.** Making an application easy to write once and run anywhere shouldn't hide platform strengths. When a platform offers a capability with no equivalent on the others, SwiftDuet still offers it and documents what to expect on each platform.
+- **Bloatware.** The core `SwiftDuet` framework stays focused on what is essential to build an application. Extra capabilities live in separate libraries or frameworks.
 
 ## I want to use SwiftDuet in my Swift package
 
-The easiest way to start a new project is [Create App Assistant](https://github.com/SwiftDuet/CreateAppAssistant), an application made with SwiftDuet that writes the project for you. [Download it](https://github.com/SwiftDuet/CreateAppAssistant/releases/latest) for macOS, Windows or Linux. The [sample apps](Documentation/SampleApps.md) show what you can make.
+### Start a new project
 
-To add SwiftDuet to a package of your own, you need Swift 6.4 or later. Your application will run on:
+The easiest way to begin is [Create App Assistant](https://github.com/SwiftDuet/CreateAppAssistant), a project-setup app made with SwiftDuet itself. [Download it](https://github.com/SwiftDuet/CreateAppAssistant/releases/latest) for macOS, Windows or Linux, or browse the [sample apps](Documentation/SampleApps.md) to see what you can build.
 
-- **macOS** 12 or later;
-- **Windows** 10 or 11, with the WebView2 Runtime, which is already a part of Windows 11;
-- **Linux**, with GTK 4.14 and WebKitGTK 2.40, or later. To build it on Ubuntu 24.04, first run `sudo apt install pkg-config libgtk-4-dev libwebkitgtk-6.0-dev`.
+### Requirements
+
+To add SwiftDuet to a package of your own, you need **Swift 6.4 or later**. Your application will run on:
+
+- **macOS** 12 or later
+- **Windows** 10 or 11 with the WebView2 Runtime (already included in Windows 11)
+- **Linux** with GTK 4.14 and WebKitGTK 2.40 or later (to build on Ubuntu 24.04, first run `sudo apt install pkg-config libgtk-4-dev libwebkitgtk-6.0-dev`)
+
+### Add the dependency
 
 Add these lines to your `Package.swift`:
 
 ```swift
-// In the dependencies of the package
+// In your package dependencies
 .package(url: "https://github.com/SwiftDuet/SwiftDuet.git", from: "1.0.0"),
 
-// In the dependencies of your target
+// In your target dependencies
 .product(name: "SwiftDuet", package: "SwiftDuet"),
 ```
 
 ## What are cassettes?
 
-First of all, cassettes are completely optional. You can keep the files of your frontend however you like: as loose files on the disk, in a `.zip` file, on a remote server, or generated by your own code. For this, SwiftDuet has a protocol, `Page`: SwiftDuet asks the page for each file that the window needs, and the page answers, as a web server would. You can write your own, or use one that's ready, such as `LocalPage`, which serves a directory on the disk.
+A **cassette** is an archive format—like `tar` or `zip`, but designed specifically to hold web frontends:
 
-A cassette is an archive, like a `tar` or a `zip`, but designed specifically to hold the files of a frontend:
+- **Extremely simple.** You don't add extra code for features you don't need, and you add none at all if you don't use cassettes.
+- **Minimal metadata.** Each entry keeps its MIME type so the web engine knows what the file is, without storing dates or access permissions.
+- **Small and fast.** Files are compressed with LZ4 using one shared dictionary—so even small files compress well—and decompress roughly as fast as a fast SSD can read.
 
-- **It's extremely simple.** You don't add a lot of code to your application for features that you don't need, and you add none at all if you don't use cassettes.
-- **It has only the metadata that it needs.** It keeps each file's MIME type, which tells the web engine what the file is, but not dates or access permissions.
-- **It's small and fast.** The files are compressed with LZ4, which decompresses about as fast as a fast SSD can read. They share one dictionary, so even the small ones compress well.
+Your application can read a `.cassette` file from disk, or embed it inside its executable or one of its libraries. Read the [Cassette documentation](Documentation/Cassette.md) to learn more.
 
-Your application can read a `.cassette` file from the disk, or carry it inside its executable or one of its libraries. To learn more, read the [documentation on cassettes](Documentation/Cassette.md).
+**Cassettes are completely optional.** You can store your frontend however you like: as loose files on disk, in a `.zip` file, on a remote server or generated by your own code. SwiftDuet uses a `Page` protocol that answers requests for files as a web server would—write your own implementation, or use a built-in one such as `LocalPage` to serve a directory on disk.
 
 ## What do the version numbers mean?
 
-SwiftDuet follows [Semantic Versioning](https://semver.org), or SemVer. With SemVer, the version isn't just a counter: it tells you what to expect when you update. It has three numbers, `MAJOR.MINOR.PATCH`, and each one goes up for a different reason:
+SwiftDuet follows [Semantic Versioning](https://semver.org) (SemVer). With SemVer, the version number (`MAJOR.MINOR.PATCH`) tells you what to expect when you update:
 
-| Number | For example | It goes up when | Your code |
+| Number | Example | Increments when… | Your code |
 |---|---|---|---|
-| MAJOR | `1.4.2` to `2.0.0` | the public API changes in a way that breaks code written for the version before | may need changes |
-| MINOR | `1.4.2` to `1.5.0` | there's something new | keeps working |
-| PATCH | `1.4.2` to `1.4.3` | there are only fixes | keeps working |
+| `MAJOR` | `1.4.2` → `2.0.0` | The public API changes in a way that breaks older code | May need changes |
+| `MINOR` | `1.4.2` → `1.5.0` | New backwards-compatible functionality is added | Keeps working |
+| `PATCH` | `1.4.2` → `1.4.3` | Only backwards-compatible fixes are made | Keeps working |
 
-When a number goes up, the ones after it go back to zero.
+When a number goes up, the numbers after it reset to zero.
 
-The public API is everything that your project uses from SwiftDuet: the types and functions in Swift, the `be` object that connects a page to its window, and the commands, options and files of `sd-cli`. How SwiftDuet works inside isn't part of it, and can change in any version.
+SwiftDuet's **public API** is everything your project uses from it: the public types and functions in Swift, the `be` bridge object that connects a page to its window, and the commands, options and files of `sd-cli`. How SwiftDuet works inside is not part of the public API and can change in any release.
 
-In `Package.swift`, `from: "1.0.0"` accepts any version before 2.0.0. So an update doesn't break your code by surprise: you choose when to move to a new MAJOR.
-
-The [release notes](https://github.com/SwiftDuet/SwiftDuet/releases) on GitHub tell you what changed in each version.
+In `Package.swift`, `from: "1.0.0"` accepts any version before `2.0.0`, so updates won't break your code by surprise—you choose when to move to a new `MAJOR`. See the GitHub [release notes](https://github.com/SwiftDuet/SwiftDuet/releases) for what changed in each version.
 
 ### When we break the API
 
-SemVer says how to number a change that breaks the API, but not how often to make one. Many projects avoid it for as long as they can, and keep old mistakes for years, so that nobody has to change their code. We're less conservative than that: when there's a good reason, such as a design that turned out to be wrong, or a simpler way to do the same thing, we break the public API and release a new MAJOR.
+SemVer says how to number a breaking change, not how often to make one. Many projects avoid breaking changes for as long as possible, keeping old design mistakes for years so nobody has to update their code. We are less conservative: when there is a good reason—such as a design that turned out to be wrong, or a simpler way to do the same thing—we break the public API and release a new `MAJOR`.
 
-We can do this because breaking an API costs much less today than it used to. The real cost was always the migration: someone had to find every place that used the old API, and change it by hand. Today we have the help of AI tools, which are already fast and efficient at tasks like migrating code. So the cost of a change is small, and you pay it only once, while a better API helps you every day.
+Breaking an API costs much less today than it used to. The real cost was always migration: finding every place that used the old API and changing it by hand. Today's AI tools handle code migration quickly and reliably, so you pay a small cost once while a better API helps you every day afterwards.
 
-We don't break the API without a reason, and we don't hide it when we do. The version number shows it, and the release notes have a migration guide, which says what changed and how to update your application. You can follow the guide yourself, or give it to the AI tool that you use.
+We never break the API without a reason, and we never hide it when we do. The `MAJOR` version signals the change, and the release notes include a migration guide explaining what changed and how to update—whether you follow it yourself or hand it to your AI tool.
 
 ## I want to contribute to SwiftDuet
 
-Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Contributions are welcome—see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-To learn how SwiftDuet works inside, read its [architecture and design](Documentation/ArchitectureDesign.md), and the [decisions](Documentation/Decisions.md) behind it.
+To learn how SwiftDuet works inside, start with the [Architecture Summary](Documentation/ArchitectureSummary.md), then read [Architecture and Design](Documentation/ArchitectureDesign.md) and the [design decisions](Documentation/Decisions.md) behind it.
 
 ## Licence
 
-SwiftDuet is released under the [MIT License](LICENSE). You can use it, change it and distribute it, as long as you keep its copyright notice and the text of the licence.
+SwiftDuet is released under the [MIT License](LICENSE). You may use, change and distribute it as long as you keep its copyright notice and the text of the licence.
 
 ### Use in closed-source applications
 
-You can use SwiftDuet in closed-source applications, commercial ones included. You don't have to pay, ask for permission or publish your code.
+You can use SwiftDuet in closed-source applications, commercial ones included, without paying, asking for permission or publishing your code.
 
-You only have to include some licences with your application: SwiftDuet's, and those of the third-party code that SwiftDuet brings with it. `sd-cli bundle` copies the ones that your application needs into what it makes. If you distribute your application in another way, take them from the [`Licenses`](Licenses/README.md) directory, which has the files for each platform.
+You only need to include the relevant licence files with your application: SwiftDuet's own licence, and those of the third-party code SwiftDuet brings with it. `sd-cli bundle` copies the ones your application needs automatically; if you distribute your application another way, take them from the [`Licenses`](Licenses/README.md) directory, which has the files for each platform.
