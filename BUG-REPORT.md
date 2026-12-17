@@ -55,6 +55,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/CassetteWriting/CassetteWriter.swift:352-356`
 - **Root cause & impact:** `dictionary(of:)` executes `if let block = compressor.compress(sample, dictionary: dictionary), block.count < sample.count / 2 { continue }` without checking `!dictionary.isEmpty` or comparing against self-compression. Because LZ4 compresses `sample` against both `dictionary` and itself, any file whose first 256–4096 bytes compress below 50% on their own (e.g., repetitive HTML/CSS/JS/JSON) is skipped even at `position == 0`, which can leave the dictionary empty for highly similar files.
 - **Fix:** Skip the dictionary-effectiveness check when `dictionary.isEmpty`, or compare `compress(sample, dictionary: dictionary)` against `compress(sample)` (without a dictionary) to measure actual dictionary gain.
+- **Status:** ✅ Fixed. Both: the first start always goes in, and a later one is left out only when it compresses against the dictionary to less than half of what it compresses to on its own. `Cassette.md` (section 7.6) updated. Test: `filesThatCompressWellOnTheirOwnShareADictionaryToo` (failed before the fix).
 
 ### 5. [Medium] Platform-dependent MIME lookup breaks reproducibility and compresses pre-compressed archives on Linux/Windows
 - **Location:** `Sources/MIMETypes/MIMEType.swift:130-142`, `Sources/CassetteWriting/CassetteWriter.swift:52-56`

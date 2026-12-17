@@ -731,6 +731,26 @@ struct CompressionTests {
         #expect(reader.entries.filter { $0.path.hasPrefix("pages/") }.allSatisfy { $0.method == .lz4 })
     }
 
+    @Test func filesThatCompressWellOnTheirOwnShareADictionaryToo() throws {
+        let fixture = try Fixture()
+        let directory = fixture.page.appending(path: "styles")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        // Each file repeats its first rule, so that its start compresses to less than half on its own.
+        for index in 0 ..< 60 {
+            let rule = ".theme-component-wrapper > .card-container { display: grid; gap: 12px; }\n"
+            let css = String(repeating: rule, count: 4) + ".page-\(index) { order: \(index); }\n"
+            try Data(css.utf8).write(to: directory.appending(path: "page\(index).css"))
+        }
+        let url = try fixture.pack()
+        let reader = try CassetteReader(Data(contentsOf: url))
+        #expect(!reader.dictionary.isEmpty)
+        let cassette = try Cassette(contentsOf: url)
+        for index in 0 ..< 60 {
+            let file = directory.appending(path: "page\(index).css")
+            #expect(cassette.contents(at: "styles/page\(index).css") == (try? Data(contentsOf: file)))
+        }
+    }
+
     @Test func readsHandWrittenLZ4Entries() throws {
         let dictionary = Data("export function shared() { return 'a dictionary' }\n".utf8)
         let original = Self.script(50) + dictionary

@@ -346,8 +346,10 @@ package enum CassetteWriter {
             guard dictionary.count + sample.count <= LZ4.dictionaryLimit else {
                 break
             }
-            // A start that the dictionary already holds most of compresses to less than half against it.
-            if let block = compressor.compress(sample, dictionary: dictionary), block.count < sample.count / 2 {
+            // A start that the dictionary so far already holds most of compresses, against it, to less than half of
+            // what it compresses to on its own: a start that's only repetitive in itself still goes in.
+            if !dictionary.isEmpty, let shared = compressor.compress(sample, dictionary: dictionary),
+               shared.count < (compressor.compress(sample)?.count ?? sample.count) / 2 {
                 continue
             }
             dictionary.append(sample)

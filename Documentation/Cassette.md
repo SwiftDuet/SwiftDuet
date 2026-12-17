@@ -342,7 +342,7 @@ An LZ4 block is the raw block of LZ4's block format, as `LZ4_compress_HC_continu
 
 The dictionary holds bytes that every LZ4 block may refer to as if they came right before it, so that small files, which have little to refer to in themselves, compress well. It's a record of its own, between the header and the table, and optional; a cassette has at most one, of at most 65,536 bytes, since LZ4's matches reach no further back.
 
-`pack` makes it from the starts of the files that it compresses, taken evenly across them, of between 256 bytes and 4 KiB each, as many as fit: the starts of a page's files share much, such as `<!DOCTYPE html>`, licence comments and imports. A start that the dictionary so far already holds most of, which LZ4 would compress to less than half against it, is left out, so that alike files don't fill it with the same bytes. Every file is then compressed both with and without it, and the cassette has the dictionary only if the blocks with it, plus its own length, are shorter than the blocks without it.
+`pack` makes it from the starts of the files that it compresses, taken evenly across them, of between 256 bytes and 4 KiB each, as many as fit: the starts of a page's files share much, such as `<!DOCTYPE html>`, licence comments and imports. A start that the dictionary so far already holds most of, which LZ4 would compress against it to less than half of what it compresses to on its own, is left out, so that alike files don't fill it with the same bytes. Every file is then compressed both with and without it, and the cassette has the dictionary only if the blocks with it, plus its own length, are shorter than the blocks without it.
 
 ### 7.7 CRC-32
 
