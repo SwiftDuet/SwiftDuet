@@ -238,6 +238,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Platforms/AppleWK/PrintWebView.swift:74-80`
 - **Root cause & impact:** `let isPage = navigationAction.targetFrame?.isMainFrame == true && url == source.url` uses exact URL equality. Printing a `WebSitePage` or `ExternalPage` without a trailing slash (`https://example.com` → `https://example.com/`) or any redirecting URL fails `url == source.url` and cancels printing.
 - **Fix:** Check `Origin(url) == source.origin` for main-frame navigations, matching Windows `PrintWebView2` and Linux `PrintWebKitView` (per Decision #6).
+- **Status:** ✅ Fixed. `PrintWebView` allows every navigation of the page or its frames within the source's origin (`Origin(url) == source.origin`), as `PrintWebView2` and `PrintWebKitView` do (per Decision #6). Not covered by a new test: it needs a page that redirects, or a web site; the printing tests still pass.
 
 ### 32. [Low] `windowWillEnterFullScreen` fails to reset a shaped window to rectangular before the transition
 - **Location:** `Sources/SwiftDuet/Platforms/AppKit/NativeWindow.swift:699-704`
