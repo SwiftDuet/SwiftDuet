@@ -260,6 +260,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Platforms/WebKitGTK/PrintWebKitView.swift:68-74`, `Sources/SwiftDuet/Platforms/WebKitGTK/WebKitView.swift:462-474`
 - **Root cause & impact:** `WebKitView.loadFailed` sets `hasFailed = true` and sends `.failed(page: page, isProvisional: event == WEBKIT_LOAD_STARTED)` (also missing `WEBKIT_LOAD_REDIRECTED`, so `WebKitGTKWebView` fails to call `bridge?.navigationFailed()` after a redirect). `PrintWebKitView.receive` ignores `.failed` when `isProvisional == false`, and when WebKit subsequently emits `WEBKIT_LOAD_FINISHED`, `WebKitView.loadChanged` suppresses `.finished` because `hasFailed` is `true`. `PrintWebKitView.completion` is never called, permanently hanging `NativePrintDialog` and `DialogPresenter`.
 - **Fix:** Treat both `WEBKIT_LOAD_STARTED` and `WEBKIT_LOAD_REDIRECTED` as provisional in `WebKitView.loadFailed`, and in `PrintWebKitView.receive`, call `end(loaded: false)` on `.failed` regardless of `isProvisional`.
+- **Status:** ✅ Fixed. `WebKitView.loadFailed(_:error:)` counts a failure after `WEBKIT_LOAD_REDIRECTED` as provisional too, so `WebKitGTKWebView` restores the bridge after it, and `PrintWebKitView` ends with `loaded: false` on any failure. Not compiled or tested here (no Linux machine): left to CI and `PrintDialog` tests on Linux.
 
 ### 35. [High] `GTKWindow.destroy()` leaks `GSimpleActionGroup`, all `GSimpleAction`s, and their `SignalReceiver`s
 - **Location:** `Sources/SwiftDuet/Platforms/GTK/GTKWindow.swift:489-494`

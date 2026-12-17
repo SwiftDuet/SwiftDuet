@@ -468,10 +468,11 @@ final class WebKitView: @unchecked Sendable {
         }
     }
 
-    /// Sends that a load failed, and why, unless it was cancelled.
+    /// Sends that a load failed, and why, unless it was cancelled. A load that fails before it commits, after it
+    /// started or was redirected, is provisional: the last document is still there.
     fileprivate func loadFailed(_ event: WebKitLoadEvent, error: UnsafeMutablePointer<GError>?) {
         hasFailed = true
-        send(.failed(page: page, isProvisional: event == WEBKIT_LOAD_STARTED))
+        send(.failed(page: page, isProvisional: event == WEBKIT_LOAD_STARTED || event == WEBKIT_LOAD_REDIRECTED))
         guard let error else {
             return
         }
