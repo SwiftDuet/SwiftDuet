@@ -56,7 +56,7 @@ extension KeyboardShortcut {
             modifiers.subtract(.control)
             modifiers.insert(.command)
         }
-        return KeyboardShortcut(key == .forwardDelete ? .delete : key, modifiers: modifiers)
+        return .init(key == .forwardDelete ? .delete : key, modifiers: modifiers)
     }
 }
 

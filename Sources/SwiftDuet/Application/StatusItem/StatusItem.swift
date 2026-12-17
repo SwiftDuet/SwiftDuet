@@ -188,8 +188,8 @@ open class StatusItem {
         show(in: native)
     }
 
-    /// Reads the properties and shows them in `native`, unless reading them detached the item, or updated it again
-    /// with newer ones: closing the window that the item gave before calls its ``Window/didClose()``.
+    /// Reads the properties and shows them in `native`, unless reading them detached the item, or updated it again with
+    /// newer ones: closing the window that the item gave before calls its ``Window/didClose()``.
     private func show(in native: NativeStatusItem) {
         readings += 1
         let reading = readings

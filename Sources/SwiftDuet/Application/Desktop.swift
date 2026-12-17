@@ -560,8 +560,8 @@ public final class Desktop {
         return true
     }
 
-    /// Asks each attached window and then the delegate. A single `false` cancels termination, and so does a window
-    /// that is already being asked whether it should close, by a request to close it.
+    /// Asks each attached window and then the delegate. A single `false` cancels termination, and so does a window that
+    /// is already being asked whether it should close, by a request to close it.
     private func shouldTerminate() async -> Bool {
         for window in windows where window.isAttached {
             guard await window.shouldCloseForTermination() else {

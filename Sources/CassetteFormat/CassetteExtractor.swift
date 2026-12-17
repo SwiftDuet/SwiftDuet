@@ -11,9 +11,9 @@ package enum CassetteExtractor {
     /// need.
     ///
     /// The paths were checked when the table was read, so none leaves `directory`; each is checked again before it's
-    /// written. Each file's content, decompressed if it's compressed, is checked against its CRC-32. Each file is written
-    /// beside its place first, and moved there only once it's checked, so that a damaged file leaves the one that was
-    /// there, if any, and nothing in its place otherwise.
+    /// written. Each file's content, decompressed if it's compressed, is checked against its CRC-32. Each file is
+    /// written beside its place first, and moved there only once it's checked, so that a damaged file leaves the one
+    /// that was there, if any, and nothing in its place otherwise.
     ///
     /// - Parameters:
     ///   - data: The cassette.

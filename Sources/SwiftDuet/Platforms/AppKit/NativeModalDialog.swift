@@ -207,8 +207,8 @@ final class NativeModalDialog: PlatformModalDialog {
         return .ignored
     }
 
-    /// Passes on the answer, the first time it's called, stops taking the Escape and Return keys, and closes the
-    /// window that held the sheet, if the dialog made one.
+    /// Passes on the answer, the first time it's called, stops taking the Escape and Return keys, and closes the window
+    /// that held the sheet, if the dialog made one.
     private func end(with answer: ModalDialogAnswer) {
         if let keyMonitor {
             NSEvent.removeMonitor(keyMonitor)

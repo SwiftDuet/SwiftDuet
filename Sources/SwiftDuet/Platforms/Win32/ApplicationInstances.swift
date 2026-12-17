@@ -68,7 +68,7 @@ enum ApplicationInstances {
             return .max
         }
         let fraction = (attoseconds + 999_999_999_999_999) / 1_000_000_000_000_000
-        return UInt32(clamping: whole + fraction)
+        return .init(clamping: whole + fraction)
     }
 
     /// Passes a message of a later instance on to the main actor.

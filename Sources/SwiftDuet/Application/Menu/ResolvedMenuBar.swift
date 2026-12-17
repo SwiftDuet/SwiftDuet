@@ -359,8 +359,8 @@ private struct Resolver {
 ///
 /// An item keeps its identifier while its path of titles stays the same, so that a choice that arrives late finds the
 /// same item, or none. New paths get identifiers that weren't used before; when there are none left, those of the items
-/// that neither the resolution in course nor the one before shows are used again, so an item that is still shown,
-/// later in the same menu bar, keeps its own.
+/// that neither the resolution in course nor the one before shows are used again, so an item that is still shown, later
+/// in the same menu bar, keeps its own.
 final class MenuItemIdentities {
     /// The largest identifier. Win32 keeps those from 0xF000 for its own commands.
     static let largest: MenuItemID = 0xEFFF
