@@ -609,6 +609,21 @@ struct CassettePageTests {
         #expect(try CassettePage(cassette) != CassettePage(Cassette(contentsOf: url)))
     }
 
+    @Test func indexFilesInAnotherNormalisationFormAreTheSame() async throws {
+        let fixture = try Fixture()
+        let manager = FileManager.default
+        try manager.createDirectory(at: fixture.page.appending(path: "caf\u{E9}"), withIntermediateDirectories: true)
+        try Data("<p>caf\u{E9}</p>".utf8).write(to: fixture.page.appending(path: "caf\u{E9}/index.html"))
+        let cassette = try Cassette(contentsOf: fixture.pack())
+        let recorder = ProgrammingErrorRecorder()
+        let page = ProgrammingErrors.$recorder.withValue(recorder) {
+            CassettePage(cassette, index: "cafe\u{301}/index.html")
+        }
+        #expect(recorder.messages.isEmpty)
+        #expect(page == CassettePage(cassette, index: "caf\u{E9}/index.html"))
+        #expect(try await respond(page, "/index.html").body == Data("<p>caf\u{E9}</p>".utf8))
+    }
+
     @Test func aMissingIndexFileIsAProgrammingError() throws {
         let fixture = try Fixture()
         let cassette = try Cassette(contentsOf: fixture.pack())

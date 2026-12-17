@@ -67,6 +67,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/Cassette/CassettePage.swift:100-102`
 - **Root cause & impact:** `Cassette.entry(at:)` supports NFD-to-NFC lookups via Swift string equality, but `CassettePage.init` checks `CassetteFormat.isValidPath(index)`, which rejects NFD strings and fires `programmingError` (trapping in debug builds).
 - **Fix:** Normalize `index` with `.precomposedStringWithCanonicalMapping` before validating with `CassetteFormat.isValidPath`, or validate structural rules on the canonical form.
+- **Status:** ✅ Fixed. The private `CassettePage.init(cassette:index:queryItems:)` normalises `index` to form C before checking it, and keeps that form, so an index file named in form D is the same page. Test: `indexFilesInAnotherNormalisationFormAreTheSame`.
 
 ### 7. [Low] `#embed` filename validation misses C23 header-name UB sequences
 - **Location:** `Sources/CassetteWriting/CassetteCSource.swift:23-27`
