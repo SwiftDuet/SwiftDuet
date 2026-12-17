@@ -244,6 +244,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Platforms/AppKit/NativeWindow.swift:699-704`
 - **Root cause & impact:** Calls `updateShape()`, which checks `window.styleMask.contains(.fullScreen)`. During `windowWillEnterFullScreen`, `.fullScreen` is not yet in `styleMask`, so `updateShape()` re-applies the non-rectangular shape instead of `.rectangle`.
 - **Fix:** Track an `isEnteringFullScreen` flag (or pass an explicit `isFullScreen: Bool` parameter to `updateShape()`), resetting it in `windowDidEnterFullScreen` / `windowDidFailToEnterFullScreen`.
+- **Status:** ✅ Fixed. `NativeWindow` keeps `isEnteringFullScreen` from `windowWillEnterFullScreen(_:)` to `windowDidEnterFullScreen(_:)` or the new `windowDidFailToEnterFullScreen(_:)`, which gives the window its shape back, and `updateShape()` draws a rectangle meanwhile. Test: `aShapedWindowIsARectangleBeforeItGoesIntoFullScreen` (macOS `AppKitWindowShapeTests`).
 
 ### 33. [Low] `AppKitStatusItemIcon` PNG scale validation allows `.infinity`
 - **Location:** `Sources/SwiftDuet/Platforms/AppKit/NativeStatusItem.swift:147-158`
