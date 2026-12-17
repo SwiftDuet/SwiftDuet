@@ -108,6 +108,8 @@ enum Archive: Equatable, Sendable {
     ///
     /// - Parameters:
     ///   - output: Absolute path to the output directory (created if missing).
+    ///   - subject: File name of the disk image or installer package that `assemble` puts in the staging directory
+    /// instead of the distributable, for the progress message, or `nil`.
     ///   - toolbox: Resolved tools including ``requiredTools``.
     ///   - report: Progress callback.
     ///   - assemble: Closure populating the provided empty staging directory (already scoped to ``rootDirectory`` if
@@ -116,6 +118,7 @@ enum Archive: Equatable, Sendable {
     /// - Throws: ``BundlerError`` if assembly, archiving, or copying fails.
     func make(
         in output: String,
+        subject: String? = nil,
         toolbox: Toolbox,
         report: (BundlerMessage) -> Void,
         assemble: (String) throws(BundlerError) -> Void
@@ -131,16 +134,19 @@ enum Archive: Equatable, Sendable {
         let archive = output.appendingPathComponent(fileName)
         try FileSystem.createDirectory(output)
         try FileSystem.copy(packed, to: archive)
-        report(.progress(packingDescription))
+        report(.progress(packingDescription(subject: subject)))
         return archive
     }
 
-    /// Progress summary reported after ``make(in:toolbox:report:assemble:)`` finishes.
-    private var packingDescription: String {
+    /// Progress summary reported after ``make(in:subject:toolbox:report:assemble:)`` finishes.
+    ///
+    /// - Parameter subject: File name of the disk image or installer package that was zipped, or `nil` for the
+    /// distributable itself.
+    private func packingDescription(subject: String?) -> String {
         let inside = rootDirectory.map { ", in \($0)" } ?? ""
         return switch self {
         case let .ditto(options):
-            "Zipped the bundle into \(fileName) with ditto, at compression level \(options.level)"
+            "Zipped \(subject ?? "the bundle") into \(fileName) with ditto, at compression level \(options.level)"
         case let .compressArchive(options):
             """
             Zipped the folder into \(fileName)\(inside) with Compress-Archive, at compression level \

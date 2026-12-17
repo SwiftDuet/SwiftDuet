@@ -141,9 +141,16 @@ struct NotarizationTests {
             )
             return MacOSAppBundle(profile: base, options: options, configurationDirectory: "/Project")
         }
-        #expect(try profile("Apple Development: Example (ABCDE12345)").warnings.count == 1)
-        #expect(try profile("Developer ID Application: Example (ABCDE12345)").warnings.isEmpty)
-        #expect(try profile("0123456789ABCDEF0123456789ABCDEF01234567").warnings.isEmpty)
+        /// The warnings about the identity, apart from the one that Distribution: Internal gives for Notarization.
+        func identityWarnings(_ identity: String) throws -> [String] {
+            try profile(identity).warnings.filter { $0.contains("will likely refuse") }
+        }
+        #expect(try identityWarnings("Apple Development: Example (ABCDE12345)").count == 1)
+        #expect(try identityWarnings("Developer ID Application: Example (ABCDE12345)").isEmpty)
+        #expect(try identityWarnings("0123456789ABCDEF0123456789ABCDEF01234567").isEmpty)
+        #expect(try profile("Developer ID Application: Example (ABCDE12345)").warnings.contains {
+            $0.contains("Distribution: DeveloperID")
+        })
         let bundle = try profile("Developer ID Application: Example (ABCDE12345)")
         #expect(bundle.requiredTools.contains(.notarytool))
         #expect(bundle.requiredTools.contains(.stapler))

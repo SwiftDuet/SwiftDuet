@@ -34,6 +34,9 @@ protocol DistributableFormat {
     var warnings: [String] { get }
     /// Optional archive wrapper written to the output directory instead of leaving the raw distributable on disk.
     var archive: Archive? { get }
+    /// File name of the disk image or installer package that holds the distributable, which the output directory (or
+    /// the archive) gets instead of it, or `nil` when the format puts it in none.
+    var containerFileName: String? { get }
 
     /// Marker file name inside the output directory indicating an existing distributable that requires `--force` to
     /// replace (used by flat folder formats whose ``destination(in:)`` is `output` itself; `nil` for self-contained
@@ -57,6 +60,14 @@ protocol DistributableFormat {
     /// - Throws: ``BundlerError`` if a prerequisite is missing or the version is invalid for this format.
     func checkBeforeBuilding(toolbox: Toolbox, version: AppVersion) throws(BundlerError)
 
+    /// Checks the package and the product before building, such as the traits of its dependencies.
+    ///
+    /// - Parameters:
+    ///   - package: The package graph.
+    ///   - product: The product to build.
+    /// - Throws: ``BundlerError`` if the format can't be made from them.
+    func checkPackage(_ package: PackageGraph, product: PackageGraph.Product) throws(BundlerError)
+
     /// Assembles the distributable at `destination`.
     ///
     /// - Parameters:
@@ -64,12 +75,34 @@ protocol DistributableFormat {
     ///   - destination: Empty target path for the distributable.
     /// - Throws: ``BundlerError`` if file operations or external tools fail.
     func assemble(_ context: AssemblyContext, at destination: String) throws(BundlerError)
+
+    /// Puts the assembled distributable in its container, at `path`, when ``containerFileName`` isn't `nil`.
+    ///
+    /// - Parameters:
+    ///   - distributable: The assembled distributable.
+    ///   - path: Where to write the container, in a directory that exists.
+    ///   - context: Build products and package context.
+    /// - Throws: ``BundlerError`` if file operations or external tools fail.
+    func makeContainer(of distributable: String, at path: String, context: AssemblyContext) throws(BundlerError)
 }
 
 extension DistributableFormat {
     /// No warnings by default.
     var warnings: [String] {
         []
+    }
+
+    /// No container by default.
+    var containerFileName: String? {
+        nil
+    }
+
+    /// Nothing to check in the package by default.
+    func checkPackage(_: PackageGraph, product _: PackageGraph.Product) throws(BundlerError) {
+    }
+
+    /// Nothing to make without a container.
+    func makeContainer(of _: String, at _: String, context _: AssemblyContext) throws(BundlerError) {
     }
 
     /// No marker file by default (for formats creating a dedicated subdirectory in `output`).

@@ -87,6 +87,9 @@ public struct Bundler {
         /// Whether `sd-cli bundle` is running inside a SwiftPM command plugin sandbox (disables nested SwiftPM
         /// sandboxing).
         public var runsInPlugin = false
+        /// Whether to check a macOS bundle against Apple's rules before signing it (`--apple-compliance-check`); it has
+        /// no effect on other platforms.
+        public var checksAppleCompliance = true
 
         /// Creates bundler options, resolving relative paths against the current working directory.
         ///
@@ -198,8 +201,13 @@ public struct Bundler {
     private func format(of profile: Profile) throws(BundlerError) -> any DistributableFormat {
         let configurationDirectory = options.configuration.removingLastPathComponent
         switch profile.format {
-        case let .macOSAppBundle(options):
-            return MacOSAppBundle(profile: profile, options: options, configurationDirectory: configurationDirectory)
+        case let .macOSAppBundle(macOSOptions):
+            return MacOSAppBundle(
+                profile: profile,
+                options: macOSOptions,
+                configurationDirectory: configurationDirectory,
+                checksAppleCompliance: options.checksAppleCompliance
+            )
         case let .linuxElfFolder(options):
             return LinuxElfFolder(profile: profile, options: options, configurationDirectory: configurationDirectory)
         case let .windowsExeFolder(options):
@@ -222,14 +230,18 @@ public struct Bundler {
         let profile = try loadProfile()
         let format = try format(of: profile)
         let archive = format.archive
+        let container = format.containerFileName
         for warning in format.warnings + (archive?.fileNameWarning(profile: profile.name).map { [$0] } ?? []) {
             report(.warning(warning))
+        }
+        if !options.checksAppleCompliance, profile.format.key == .macOSAppBundle {
+            report(.warning("--apple-compliance-check false: the bundle isn't checked against Apple's rules"))
         }
 
         let destination = format.destination(in: output)
         let isMadeInOutput = destination == output
-        if let archive {
-            let path = output.appendingPathComponent(archive.fileName)
+        if let file = archive?.fileName ?? container {
+            let path = output.appendingPathComponent(file)
             if FileSystem.exists(path), !options.force {
                 throw BundlerError("\(path) already exists: remove it, or replace it with --force")
             }
@@ -258,6 +270,7 @@ public struct Bundler {
             traitArguments: profile.traits.arguments
         )
         let product = try package.executableProduct(named: profile.product)
+        try format.checkPackage(package, product: product)
         if archive == nil, let marker = format.outputMarker(for: product),
            FileSystem.exists(output.appendingPathComponent(marker)), !options.force {
             throw BundlerError("\(output) already holds a distributable: replace it with --force")
@@ -272,7 +285,7 @@ public struct Bundler {
         )
         let binDirectory = try build(product, of: package, profile: profile, format: format, swift: swift)
 
-        if archive == nil, !isMadeInOutput, FileSystem.exists(destination) {
+        if archive == nil, container == nil, !isMadeInOutput, FileSystem.exists(destination) {
             try FileSystem.remove(destination)
         }
         try FileSystem.createDirectory(output)
@@ -288,11 +301,36 @@ public struct Bundler {
             sandboxArguments: sandboxArguments,
             report: report
         )
+        /// Assembles the distributable into `folder`, or, with a container, assembles it apart and puts the container
+        /// into `folder`.
+        func make(into folder: String) throws(BundlerError) {
+            guard let container else {
+                try format.assemble(context, at: format.destination(in: folder))
+                return
+            }
+            let staging = temporaryDirectory.appendingPathComponent("Distributable")
+            let distributable = format.destination(in: staging)
+            try FileSystem.createDirectory(staging)
+            try format.assemble(context, at: distributable)
+            try FileSystem.createDirectory(folder)
+            try format.makeContainer(of: distributable, at: folder.appendingPathComponent(container), context: context)
+        }
+
         let made: String
         if let archive {
-            made = try archive.make(in: output, toolbox: toolbox, report: report) { folder throws(BundlerError) in
-                try format.assemble(context, at: format.destination(in: folder))
-            }
+            made = try archive.make(
+                in: output,
+                subject: container,
+                toolbox: toolbox,
+                report: report,
+                assemble: make
+            )
+        }
+        else if let container {
+            let staging = temporaryDirectory.appendingPathComponent("Container")
+            try make(into: staging)
+            made = output.appendingPathComponent(container)
+            try FileSystem.copy(staging.appendingPathComponent(container), to: made)
         }
         else {
             try format.assemble(context, at: destination)

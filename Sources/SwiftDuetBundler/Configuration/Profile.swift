@@ -183,14 +183,26 @@ public struct MacOSAppBundleOptions: Equatable, Sendable {
     public var category: String?
     /// Custom `Info.plist` entries merged over bundler-generated defaults.
     public var infoPlist: ConfigMapping
+    /// How the application reaches its users, which decides what the profile needs (`Internal` by default).
+    public var distribution: MacOSDistribution = .internal
+    /// What the application needs from the system, which gives the entitlements and the usage descriptions.
+    public var capabilities = MacOSCapabilities()
+    /// The application's own privacy manifest, merged with SwiftDuet's, or `nil` for SwiftDuet's alone.
+    public var privacyManifest: PrivacyManifestSource?
     /// Code-signing configuration, or `nil` to skip signing.
     public var signature: Signature?
     /// Notarisation configuration, or `nil` to skip notarisation.
     public var notarization: Notarization?
-    /// Zip archive settings, or `nil` to leave the `.app` bundle unarchived in the output directory.
+    /// Installer package that holds the bundle, or `nil`.
+    public var installerPackage: InstallerPackage?
+    /// Disk image that holds the bundle, or `nil`.
+    public var diskImage: DiskImage?
+    /// Zip archive settings, or `nil` to leave the `.app` bundle (or its disk image or package) unarchived in the
+    /// output directory.
     public var zipArchive: ZipArchive?
 
-    /// Zip archive created with `ditto` from the finished `.app` bundle (with the bundle at archive root).
+    /// Zip archive created with `ditto` from the finished `.app` bundle, or from its disk image or installer package,
+    /// at the archive's root.
     public struct ZipArchive: Equatable, Sendable {
         /// Archive file name inside the output directory (such as `MyApp.zip`).
         public var fileName: String
@@ -211,6 +223,24 @@ public struct MacOSAppBundleOptions: Equatable, Sendable {
         public var hardenedRuntime: Bool
         /// Whether to embed a secure timestamp from Apple's timestamp server.
         public var timestamp: Bool
+        /// Provisioning profile path (relative to the configuration file), embedded as
+        /// `Contents/embedded.provisionprofile`, or `nil`.
+        public var provisioningProfile: String?
+
+        /// Creates signing settings.
+        public init(
+            identity: String,
+            entitlements: String? = nil,
+            hardenedRuntime: Bool,
+            timestamp: Bool,
+            provisioningProfile: String? = nil
+        ) {
+            self.identity = identity
+            self.entitlements = entitlements
+            self.hardenedRuntime = hardenedRuntime
+            self.timestamp = timestamp
+            self.provisioningProfile = provisioningProfile
+        }
 
         /// Whether this configures an unsigned ad-hoc signature (`-`).
         public var isAdHoc: Bool {
@@ -544,11 +574,27 @@ extension MacOSAppBundleOptions {
                 identity: identity,
                 entitlements: signature["Entitlements"]?.text,
                 hardenedRuntime: signature["HardenedRuntime"]?.bool ?? !isAdHoc,
-                timestamp: timestamp
+                timestamp: timestamp,
+                provisioningProfile: signature["ProvisioningProfile"]?.text
             )
         }
         else {
             signature = nil
+        }
+        distribution = values["Distribution"]?.text.flatMap(MacOSDistribution.init) ?? .internal
+        if let capabilities = values["Capabilities"]?.mapping {
+            self.capabilities = try MacOSCapabilities(capabilities, path: "\(path).Capabilities")
+        }
+        if let privacyManifest = values["PrivacyManifest"] {
+            if let file = privacyManifest.text {
+                guard !file.isEmpty else {
+                    throw BundlerError("\(path).PrivacyManifest must be a file, or a dictionary of declarations")
+                }
+                self.privacyManifest = .file(file)
+            }
+            else if let mapping = privacyManifest.mapping {
+                self.privacyManifest = try .declared(PrivacyManifest(mapping, path: "\(path).PrivacyManifest"))
+            }
         }
         if let notarization = values["Notarization"]?.mapping {
             self.notarization = try Notarization(notarization, signature: signature, path: "\(path).Notarization")
@@ -556,12 +602,19 @@ extension MacOSAppBundleOptions {
         else {
             notarization = nil
         }
+        if let installerPackage = values["InstallerPackage"]?.mapping {
+            self.installerPackage = try InstallerPackage(installerPackage, path: "\(path).InstallerPackage")
+        }
+        if let diskImage = values["DiskImage"]?.mapping {
+            self.diskImage = try DiskImage(diskImage, path: "\(path).DiskImage")
+        }
         if let zipArchive = values["ZipArchive"]?.mapping {
             self.zipArchive = try ZipArchive(zipArchive, path: "\(path).ZipArchive")
         }
         else {
             zipArchive = nil
         }
+        try checkDistribution(path: path)
     }
 }
 

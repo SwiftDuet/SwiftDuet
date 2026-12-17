@@ -2,7 +2,7 @@
 
 `sd-cli bundle` turns a SwiftDuet application into something to distribute. It reads the package's `Package.swift` and a configuration file, `Distribute.yaml`, builds the product with the Swift toolchain, and puts the executable, the dynamic libraries it links, its resource bundles, its icon and SwiftDuet's licences where the platform expects them, with the application's identity: its ID, its name and its version. This manual explains the configuration file, its profiles and keys, how to run the tool, and what its errors mean.
 
-sd-cli bundle makes application bundles for macOS, signed and notarised if you ask, and folders for Windows and Linux, and packs them into a zip or a tar if you ask. Installers, disk images, Linux packages, Homebrew, winget and the app stores come later.
+sd-cli bundle makes application bundles for macOS, and folders for Windows and Linux, and packs them into a zip or a tar if you ask. On macOS, it also signs and notarises the bundle, puts it in a disk image or, for the App Store, in an installer package, and checks it against Apple's rules, as the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md) explains. Installers for Windows, Linux packages, Homebrew, winget and the Microsoft Store come later.
 
 ## 1. What it does
 
@@ -128,7 +128,7 @@ Base:
 
 ### 3.2 Virtual and concrete profiles
 
-A profile with a format after inheritance, `MacOSAppBundle`, `WindowsExeFolder` or `LinuxElfFolder`, is concrete: it makes that distributable. A profile without one is virtual: it only gives values to the profiles that inherit from it, and choosing it with `-p` is an error. A concrete profile has exactly one format. The distributables made from another are dictionaries inside its format, as the archives are (section 4.7); a disk image made from an application bundle will be one too.
+A profile with a format after inheritance, `MacOSAppBundle`, `WindowsExeFolder` or `LinuxElfFolder`, is concrete: it makes that distributable. A profile without one is virtual: it only gives values to the profiles that inherit from it, and choosing it with `-p` is an error. A concrete profile has exactly one format. The distributables made from another are dictionaries inside its format, as the archives are (section 4.7), and as the disk image and the installer package made from an application bundle are.
 
 ### 3.3 Keys
 
@@ -172,9 +172,14 @@ A value of the wrong type, such as text where `true` or `false` goes, is an erro
 | `MinimumSystemVersion` | the macOS platform of the package's `Package.swift`, or else that of the SwiftDuet it depends on | `LSMinimumSystemVersion`, and the oldest macOS for which `actool` compiles `AppIcon`. |
 | `Category` | | The App Store's category, `LSApplicationCategoryType`, such as `public.app-category.productivity`. |
 | `InfoPlist` | | A dictionary of keys for `Info.plist`, which go over those sd-cli bundle writes. YAML's strings, numbers, Booleans, lists and dictionaries become the property list's. |
-| `Signature` | not signed | How to sign the bundle (section 4.2). |
-| `Notarization` | not notarised | How to notarise the signed bundle (section 4.2). |
-| `ZipArchive` | not archived | A zip into which the finished bundle is packed, which the output directory holds instead of it (section 4.7). |
+| `Distribution` | `Internal` | How the application reaches its users: `Internal`, `DeveloperID` or `AppStore`, which decides what the profile needs and how strict the compliance check is ([BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 1). |
+| `Capabilities` | none | What the application needs from the system, the App Sandbox, the network, files, devices, personal information, from which sd-cli bundle writes the entitlements and the usage descriptions ([BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 2). |
+| `PrivacyManifest` | SwiftDuet's declarations only | The application's privacy manifest, a dictionary or a file, merged with SwiftDuet's into `Contents/Resources/PrivacyInfo.xcprivacy` ([BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 3). |
+| `Signature` | not signed | How to sign the bundle, with its entitlements and provisioning profile ([BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 4). |
+| `Notarization` | not notarised | How to notarise the signed bundle ([BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 5). |
+| `DiskImage` | none | A disk image that holds the finished bundle, which the output directory holds instead of it ([BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 6). |
+| `InstallerPackage` | none | An installer package for the App Store that holds the finished bundle, which the output directory holds instead of it ([BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 7). |
+| `ZipArchive` | not archived | A zip into which the finished bundle, or its disk image or installer package, is packed, which the output directory holds instead of it (section 4.7). |
 
 sd-cli bundle writes these keys in `Info.plist`: `CFBundleIdentifier`, `CFBundleName`, `CFBundleDisplayName`, `CFBundleExecutable`, `CFBundlePackageType` (`APPL`), `CFBundleShortVersionString`, `CFBundleVersion`, `CFBundleDevelopmentRegion` (`en`), `CFBundleInfoDictionaryVersion`, `LSMinimumSystemVersion`, `NSHighResolutionCapable`, `NSPrincipalClass` (`NSApplication`), and, when the profile gives them, `NSHumanReadableCopyright`, `LSApplicationCategoryType`, `CFBundleIconFile`, `CFBundleIconName` and `CFBundleURLTypes`, with one type named after the `AppID` that has the `URLSchemes`. `InfoPlist` adds keys and replaces any of them:
 
@@ -186,59 +191,9 @@ MacOSAppBundle:
       NSAllowsLocalNetworking: true
 ```
 
-### 4.2 `Signature` and `Notarization`
+### 4.2 Signing, notarisation and the App Store
 
-Without `Signature`, the bundle isn't signed, which is enough to run it on the Mac it was made on: the linker already signs the executable and the libraries, ad hoc. With it, sd-cli bundle signs the libraries in `Contents/Frameworks` and then the bundle with `codesign` when it's complete, and checks the signature with `codesign --verify --strict`. The entitlements are the executable's only.
-
-| Key | Default | Meaning |
-|---|---|---|
-| `Identity` | required | `-` for an ad-hoc signature, with no certificate; or the name or hash of a certificate in the keychain, such as `Developer ID Application: Example (TEAMID)`, which sd-cli bundle checks with `security find-identity` before building. |
-| `Entitlements` | | An `.entitlements` file. |
-| `HardenedRuntime` | `true` with a certificate, `false` ad hoc | Whether to sign with the hardened runtime, `--options runtime`, which notarisation requires. |
-| `Timestamp` | `true` with a certificate, `false` ad hoc | Whether to ask Apple's server for a secure timestamp. An ad-hoc signature can't have one. |
-
-```yaml
-"Release: Mac":
-  MacOSAppBundle:
-    Signature:
-      Identity: "Developer ID Application: Example (ABCDE12345)"
-      Entitlements: App.entitlements
-```
-
-With `Notarization`, sd-cli bundle then notarises the signed bundle: it zips it with `ditto`, sends it to Apple's notary service with `notarytool`, waits for the answer, and staples the ticket to the bundle with `stapler`, so that Gatekeeper opens it on other Macs without asking Apple's server. Notarisation needs a signature that Apple accepts: a `Developer ID Application` certificate, which sd-cli bundle warns about when the identity is named otherwise, with the hardened runtime and a secure timestamp, which are the defaults with a certificate; an ad-hoc signature, `HardenedRuntime: false` or `Timestamp: false` are errors.
-
-The credentials never go in the file. They're a profile of the keychain, which you make once on each Mac with `xcrun notarytool store-credentials`, or an App Store Connect API key, whose `.p8` file stays out of the repository, as on a CI machine, which writes it from a secret before running sd-cli bundle. sd-cli bundle checks them with `notarytool history` before building.
-
-| Key | Default | Meaning |
-|---|---|---|
-| `KeychainProfile` | | The name of the profile that `xcrun notarytool store-credentials` made, with an Apple ID and an app-specific password, or with an API key. |
-| `Keychain` | the default keychain | With `KeychainProfile`, the keychain file that holds it. |
-| `APIKey` | | An App Store Connect API key's `.p8` file, instead of `KeychainProfile`. |
-| `APIKeyID` | required with `APIKey` | The key's ID. |
-| `APIIssuer` | | The issuer's ID, a UUID, which a team's key needs and an individual key doesn't have. |
-| `Timeout` | as long as it takes | How long to wait for the service's answer, in seconds, or followed by `s`, `m` or `h`, such as `30m`. The submission goes on after it, and sd-cli bundle stops with its ID. |
-| `Staple` | `true` | Whether to staple the ticket to the bundle. Without it, Gatekeeper asks Apple's server the first time the application opens. |
-
-```yaml
-"Signed: Mac":
-  MacOSAppBundle:
-    Signature:
-      Identity: "Developer ID Application: Example (ABCDE12345)"
-
-"Release: Signed":
-  MacOSAppBundle:
-    Notarization:
-      KeychainProfile: Example           # xcrun notarytool store-credentials Example
-
-"CI: Signed":
-  MacOSAppBundle:
-    Notarization:
-      APIKey: AuthKey.p8                 # written from a secret, never committed
-      APIKeyID: ABCDE12345
-      APIIssuer: 69a6de7e-0000-47e3-e053-5b8c7c11a4d1
-```
-
-When the service doesn't accept the bundle, sd-cli bundle stops with the issues of its log, each with its file. A disk image to carry the bundle comes later.
+What Apple requires of a macOS application, and the keys with which sd-cli bundle meets it, `Distribution`, `Capabilities`, `PrivacyManifest`, `Signature`, `Notarization`, `DiskImage` and `InstallerPackage`, with the check of the bundle before it's signed, are in the annex to this manual, [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md).
 
 ### 4.3 Traits
 
@@ -335,7 +290,7 @@ With `wrappe`, sd-cli bundle makes the folder as `copy` does, in a temporary dir
 
 ### 4.7 `ZipArchive` and `TapeArchive`
 
-An archive packs the distributable into one file, which is all that the output directory then gets: no `.app`, and none of the folder's executable, libraries, resource bundles, `Licenses` or, on Linux, `.desktop` file, icons and `install.sh`. sd-cli bundle makes the distributable in a temporary directory, as it would without the archive, and packs only what it made there, so the archive never has the output directory's other files, such as the `.gitignore` that keeps it empty in git, or what an earlier distributable left; those stay where they are. On macOS, the bundle is signed, notarised and stapled before it's zipped.
+An archive packs the distributable into one file, which is all that the output directory then gets: no `.app`, and none of the folder's executable, libraries, resource bundles, `Licenses` or, on Linux, `.desktop` file, icons and `install.sh`. sd-cli bundle makes the distributable in a temporary directory, as it would without the archive, and packs only what it made there, so the archive never has the output directory's other files, such as the `.gitignore` that keeps it empty in git, or what an earlier distributable left; those stay where they are. On macOS, the bundle is signed, notarised and stapled before it's zipped; with a `DiskImage` or an `InstallerPackage`, the zip holds the disk image or the package instead of the bundle, as the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md) explains.
 
 | Format | Key | Made with | Default level |
 |---|---|---|---|
@@ -505,6 +460,7 @@ sd-cli bundle [Package.swift] [Distribute.yaml] -p <profile> -o <directory> [-f|
 | `-o`, `--output` | The directory the distributable goes into, created if needed: `Distributables/UUIDBar.app` on macOS. On Windows and Linux, the folder is the directory itself: sd-cli bundle writes its files there, and leaves the others. With an archive, the directory gets only the archive (section 4.7). |
 | `-f`, `--force` | Replaces the distributable if it's already there; without it, that's an error, checked before building. On Windows, a distributable is there when the output directory has its `<ExecutableName>.exe`, and on Linux its `<AppID>.desktop`; its files are replaced, and those that the new one doesn't make, such as Swift's libraries after a change to `Packaging: static`, stay. With an archive, it's there when the output directory has a file of its `FileName`. |
 | `-c`, `--clean` | Removes `.bundlerBuild` once the distributable is made, to free the disk it takes. A build that fails leaves it. The next run starts from nothing (section 9.3). |
+| `--apple-compliance-check` | `true` or `false`, `true` by default: whether to check a macOS bundle against Apple's rules before signing it ([BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 9). No effect on Windows and Linux. |
 | `-h`, `--help` | Shows the options. |
 
 It exits with status 0 when it has made the distributable, and 1 at the first error.
@@ -533,7 +489,7 @@ Add `.bundlerBuild` to the package's `.gitignore`, as `.build` is:
 
 ## 10. The tools it needs
 
-sd-cli bundle finds the tools on the `PATH`, and checks every one the profile needs before building.
+sd-cli bundle finds the tools on the `PATH`, and checks every one the profile needs before building. Those of signing, notarisation, disk images, installer packages and the compliance check on macOS are in the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 10.
 
 | Tool | When | Where it comes from |
 |---|---|---|
@@ -548,11 +504,7 @@ sd-cli bundle finds the tools on the `PATH`, and checks every one the profile ne
 | `git` | a string of the profile uses `#GitTag` or `#GitCommit` | Xcode's Command Line Tools, or git's own installer. |
 | `sips`, `iconutil` | `MacOSAppBundle` with only `Icon` | macOS. |
 | `actool` | `MacOSAppBundle` with `AppIcon` | Xcode, found with `xcrun`. |
-| `codesign` | `MacOSAppBundle` with `Signature` | macOS. |
-| `security` | `Signature` with a certificate | macOS. |
-| `ditto` | `Notarization` and `ZipArchive` of `MacOSAppBundle`, to zip the bundle | macOS. |
-| `notarytool` | `Notarization` | Xcode or its Command Line Tools, found with `xcrun`. |
-| `stapler` | `Notarization` with `Staple: true` | Xcode or its Command Line Tools, found with `xcrun`. |
+| `ditto` | `ZipArchive` of `MacOSAppBundle`, to zip the bundle | macOS. |
 | `pwsh` | `ZipArchive` of `WindowsExeFolder` | PowerShell 7: `winget install Microsoft.PowerShell`. |
 | `tar` | `TapeArchive` | GNU tar, such as Debian's `tar`. |
 | `xz` | `TapeArchive` with `Compressor: xz` | XZ Utils, such as Debian's `xz-utils`. |
@@ -561,6 +513,8 @@ sd-cli bundle finds the tools on the `PATH`, and checks every one the profile ne
 ## 11. Errors
 
 Errors are printed to standard error as `sd-cli bundle: <message>`, and warnings as `sd-cli bundle: warning: <message>`.
+
+The errors of signing, notarisation, the provisioning profile, `Distribution`, `Capabilities`, `PrivacyManifest`, the disk image, the installer package and the compliance check are in the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 11.
 
 | Error | What to do |
 |---|---|
@@ -586,12 +540,6 @@ Errors are printed to standard error as `sd-cli bundle: <message>`, and warnings
 | `… imports …, which isn't in the build, the toolchain or the system's directory, and must come with the system` (a warning) | The same on Windows: the system that runs it must have that DLL. |
 | `the version, …, and BuildNumber, …, must be numbers of 65535 or less on Windows` | Windows's executables hold four numbers of 16 bits: give smaller ones. |
 | `… can't take its resources: error …` | Windows couldn't change the executable, which another program, such as an antivirus or the application itself, may have open: try again. |
-| `the signing identity "…" isn't in the keychain` | Install the certificate, or correct its name; `security find-identity -v -p codesigning` lists those that can sign. |
-| `… Notarization needs credentials`, `… has KeychainProfile and APIKey`, `… APIKey needs APIKeyID` | Give a `KeychainProfile`, or an `APIKey` with its `APIKeyID`, but not both. |
-| `… Notarization needs Signature with a Developer ID Application certificate`, `… needs the hardened runtime`, `… needs a secure timestamp` | Sign with a certificate, and leave `HardenedRuntime` and `Timestamp` at their defaults. |
-| `Apple's notary service doesn't accept the credentials of Notarization` | Make the keychain's profile again with `xcrun notarytool store-credentials`, or check the API key, its ID and its issuer. |
-| `the notary service didn't accept …: the submission … is Invalid`, with its issues | Fix what the issues say, usually a binary signed without the hardened runtime or a timestamp, and make the bundle again. |
-| `the notary service hadn't answered about the submission … when the Timeout of Notarization ran out` | Wait with `xcrun notarytool wait <ID>`, and staple with `xcrun stapler staple`, or give a longer `Timeout`. |
 | `… ZipArchive needs FileName`, `… TapeArchive needs FileName` | Give the archive's name, with its extension, such as `MyApp.zip`. |
 | `… FileName must be a file's name`, `… RootDirectory must be a file's name` | Give a name without `/`, and on Windows without `\ : * ? " < > \|` either, other than `.` and `..`. |
 | `… Compress needs Compressor: xz or gz` | Add `Compressor` to `Compress`. |

@@ -17,7 +17,9 @@ struct BundleCommand: ParsableCommand {
         The bundler builds the product in .bundlerBuild (separate from normal builds), then copies the executable, \
         resource bundles, icon, and SwiftDuet licences into the distributable. Required system tools are checked \
         before building. Only the current host platform's distributables can be built until Swift supports \
-        cross-compilation. See Documentation/BundlerManual.md for profile configuration keys.
+        cross-compilation. See Documentation/BundlerManual.md for profile configuration keys, and \
+        Documentation/BundlerManual-AppleCompliance.md for signing, notarisation, the App Store, disk images and the \
+        compliance check on macOS.
         """
     )
 
@@ -41,6 +43,16 @@ struct BundleCommand: ParsableCommand {
 
     @Flag(name: [.short, .long], help: "Remove .bundlerBuild after building the distributable.")
     var clean = false
+
+    @Option(
+        name: .customLong("apple-compliance-check"),
+        help: ArgumentHelp(
+            "Whether to check a macOS bundle against Apple's rules before signing it.",
+            discussion: "true or false; no effect on Windows and Linux.",
+            valueName: "true|false"
+        )
+    )
+    var appleComplianceCheck = true
 
     @Flag(help: .hidden)
     var inPlugin = false
@@ -75,6 +87,7 @@ struct BundleCommand: ParsableCommand {
         options.force = force
         options.cleansUp = clean
         options.runsInPlugin = inPlugin
+        options.checksAppleCompliance = appleComplianceCheck
         let bundler = Bundler(options: options) { message in
             switch message {
             case let .progress(text):

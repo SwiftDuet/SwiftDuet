@@ -273,7 +273,8 @@ public struct WindowConfiguration: Sendable {
     /// Returns a copy setting whether the window omits its frame and title bar.
     ///
     /// A frameless window shows only the page. Users move it by dragging elements marked with `data-be-drag`, and
-    /// double-clicking those regions triggers standard title-bar double-click behaviour:
+    /// double-clicking those regions does what double-clicking a title bar does: on macOS, it zooms the window, if the
+    /// user can resize it; on Windows and Linux, what the system does with a title bar's double click:
     ///
     /// ```html
     /// <header data-be-drag>

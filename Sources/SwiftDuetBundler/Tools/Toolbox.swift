@@ -25,8 +25,17 @@ public enum Tool: String, CaseIterable, Sendable {
     case notarytool
     /// Apple ticket stapling tool (`xcrun stapler`).
     case stapler
-    /// Xcode Command Line Tools inspector used to list Mach-O load commands and linked libraries.
+    /// Xcode Command Line Tools inspector used to list Mach-O load commands and linked libraries, and the Objective-C
+    /// selectors that the compliance check looks for.
     case otool
+    /// Xcode Command Line Tools symbol lister, whose imported symbols the compliance check looks for.
+    case nm
+    /// macOS property list tool, which checks the property lists written into a bundle.
+    case plutil
+    /// macOS disk utility, whose `image` command makes `DiskImage`.
+    case diskutil
+    /// macOS installer package builder, which makes `InstallerPackage`.
+    case productbuild
     /// GNU/libc tool listing shared library dependencies and resolved paths for ELF binaries.
     case ldd
     /// ImageMagick 7 CLI used to resize PNG icons on Windows and Linux.
@@ -69,7 +78,9 @@ public enum Tool: String, CaseIterable, Sendable {
         case .codesign, .security, .ditto: "it comes with macOS, in /usr/bin"
         case .notarytool, .stapler:
             "Notarization needs it, from Xcode or its Command Line Tools: install them with xcode-select --install"
-        case .otool: "it comes with Xcode's Command Line Tools: install them with xcode-select --install"
+        case .otool, .nm: "it comes with Xcode's Command Line Tools: install them with xcode-select --install"
+        case .plutil, .productbuild: "it comes with macOS, in /usr/bin"
+        case .diskutil: "it comes with macOS, in /usr/sbin"
         case .ldd: "it comes with the GNU C Library: install your distribution's package of it, such as libc-bin"
         case .magick:
             #if os(Windows)
@@ -146,6 +157,11 @@ public struct Toolbox: Sendable {
                 return nil
             }
             return Paths.absolute(path)
+        }
+        if tool == .diskutil {
+            // /usr/sbin isn't on every PATH, such as a command plugin's.
+            return onPath(tool.programName)
+                ?? (FileManager.default.isExecutableFile(atPath: "/usr/sbin/diskutil") ? "/usr/sbin/diskutil" : nil)
         }
         return onPath(tool.programName)
     }

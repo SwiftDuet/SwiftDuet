@@ -546,20 +546,14 @@ final class NativeWindow: NSObject {
         }
     }
 
-    /// Executes the user's configured System Settings action for double-clicking a window title bar (minimise, zoom, or
-    /// none).
+    /// Zooms the window, as double-clicking a title bar does by default, if the user can resize it.
+    ///
+    /// The user's choice in System Settings, `AppleActionOnDoubleClick`, is a setting of the system, which only
+    /// `UserDefaults` reads, and Apple's reasons for `UserDefaults` in a privacy manifest cover only the application's
+    /// own information, so a drag region always zooms.
     private func doubleClickTitleBar() {
-        switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
-        case "Minimize":
-            if window.styleMask.contains(.miniaturizable) {
-                window.miniaturize(nil)
-            }
-        case "None":
-            break
-        default:
-            if window.styleMask.contains(.resizable) {
-                window.zoom(nil)
-            }
+        if window.styleMask.contains(.resizable) {
+            window.zoom(nil)
         }
     }
 

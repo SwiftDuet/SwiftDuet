@@ -22,9 +22,16 @@ struct MacOSAppBundle: DistributableFormat {
     let options: MacOSAppBundleOptions
     /// Directory containing the configuration file, used to resolve relative profile paths.
     let configurationDirectory: String
+    /// Whether to check the bundle against Apple's rules before signing it (`--apple-compliance-check`).
+    var checksAppleCompliance = true
 
     /// Base icon file name (without extension) written to `Resources` when built from `Icns` or `Icon`.
     static let iconName = "AppIcon"
+
+    /// Dot-separated path of the format's key, for diagnostics.
+    private var path: String {
+        "\(profile.name).\(FormatKey.macOSAppBundle.rawValue)"
+    }
 
     /// External CLI tools required for this configuration.
     var requiredTools: [Tool] {
@@ -47,25 +54,32 @@ struct MacOSAppBundle: DistributableFormat {
                 tools.append(.stapler)
             }
         }
+        if checksAppleCompliance {
+            tools += [.nm, .plutil]
+        }
+        if options.diskImage != nil {
+            tools += [.ditto, .diskutil]
+        }
+        if let package = options.installerPackage {
+            tools.append(.productbuild)
+            if package.identity != nil {
+                tools.append(.security)
+            }
+        }
         return tools
     }
 
-    /// Warning emitted when notarisation is configured with a non-Developer ID signing identity (other than a SHA-1
-    /// hash, whose certificate type cannot be inferred from the name).
+    /// Warnings about what the profile's `Distribution` advises against, and about the extensions of the container's
+    /// file name.
     var warnings: [String] {
-        guard options.notarization != nil, let identity = options.signature?.identity,
-              !identity.hasPrefix("Developer ID Application"), !Self.isCertificateHash(identity) else {
-            return []
+        var warnings = options.distributionWarnings(path: path)
+        if let diskImage = options.diskImage, !diskImage.fileName.lowercased().hasSuffix(".dmg") {
+            warnings.append("\(path).DiskImage.FileName is \(diskImage.fileName), which doesn't end in .dmg")
         }
-        return ["""
-        \(profile.name).MacOSAppBundle.Notarization needs a Developer ID Application certificate, and the signing \
-        identity is "\(identity)", which Apple's notary service will likely refuse
-        """]
-    }
-
-    /// Returns whether `identity` looks like a 40-hex-digit SHA-1 certificate hash rather than a named identity.
-    static func isCertificateHash(_ identity: String) -> Bool {
-        identity.count == 40 && identity.allSatisfy(\.isHexDigit)
+        if let package = options.installerPackage, !package.fileName.lowercased().hasSuffix(".pkg") {
+            warnings.append("\(path).InstallerPackage.FileName is \(package.fileName), which doesn't end in .pkg")
+        }
+        return warnings
     }
 
     /// `swift build` arguments adding `--arch` flags and `@executable_path/../Frameworks` as an rpath.
@@ -99,6 +113,12 @@ struct MacOSAppBundle: DistributableFormat {
         if let entitlements = options.signature?.entitlements {
             files.append(("\(FormatKey.macOSAppBundle.rawValue).Signature.Entitlements", entitlements))
         }
+        if let provisioningProfile = options.signature?.provisioningProfile {
+            files.append(("\(FormatKey.macOSAppBundle.rawValue).Signature.ProvisioningProfile", provisioningProfile))
+        }
+        if case let .file(manifest)? = options.privacyManifest {
+            files.append(("\(FormatKey.macOSAppBundle.rawValue).PrivacyManifest", manifest))
+        }
         switch options.notarization?.credentials {
         case let .keychainProfile(_, keychain?):
             files.append(("\(FormatKey.macOSAppBundle.rawValue).Notarization.Keychain", keychain))
@@ -110,14 +130,40 @@ struct MacOSAppBundle: DistributableFormat {
         return files + licenceFiles
     }
 
-    /// Verifies that the signing identity is present in the keychain and that Apple's notary service accepts configured
-    /// credentials.
+    /// Verifies that the signing identities are present in the keychain, that Apple's notary service accepts configured
+    /// credentials, and that the provisioning profile can sign the application, and reads the privacy manifest's file
+    /// and the entitlements' file, so that a mistake in them stops the bundler before it builds.
     ///
     /// - Parameters:
     ///   - toolbox: Resolved CLI tools (including `security`, plus `notarytool` when notarising).
     ///   - version: Application version (unused by this format's pre-build check).
-    /// - Throws: ``BundlerError`` if the signing identity is missing or notary credentials are rejected.
+    /// - Throws: ``BundlerError`` if an identity is missing, notary credentials are rejected, the provisioning profile
+    /// doesn't match, or a file can't be read.
     func checkBeforeBuilding(toolbox: Toolbox, version _: AppVersion) throws(BundlerError) {
+        _ = try ownPrivacyManifest()
+        let requested = try requestedEntitlements()
+        if options.diskImage != nil {
+            let image = try Subprocess.complete(toolbox.path(of: .diskutil), ["image", "create", "from", "--help"])
+            guard image.succeeded else {
+                // An older macOS's diskutil hasn't got the command; a sandbox, such as the command plugin's, can keep
+                // it from running too, so what diskutil says goes with the message.
+                let said = (image.errors.isEmpty ? image.output : image.errors).trimmingWhitespace()
+                let saying = said.isEmpty ? "" : "; diskutil says: " + said
+                throw BundlerError("""
+                \(path).DiskImage needs diskutil image create from, which doesn't run here: this macOS's diskutil \
+                hasn't got the image command, or a sandbox keeps it from the disks\(saying)
+                """)
+            }
+        }
+        if let identity = options.installerPackage?.identity {
+            let installers = try Subprocess.run(toolbox.path(of: .security), ["find-identity", "-v"])
+            guard ProvisioningProfile.certificateHash(of: identity, in: installers) != nil else {
+                throw BundlerError("""
+                the installer identity "\(identity)" of InstallerPackage isn't in the keychain; \
+                security find-identity -v lists those that are
+                """)
+            }
+        }
         guard let signature = options.signature, !signature.isAdHoc else {
             return
         }
@@ -137,11 +183,79 @@ struct MacOSAppBundle: DistributableFormat {
             toolbox.path(of: .security),
             ["find-identity", "-v", "-p", "codesigning"]
         )
-        guard identities.contains("\"\(signature.identity)\"") || identities.contains(signature.identity + " ") else {
+        guard ProvisioningProfile.certificateHash(of: signature.identity, in: identities) != nil else {
             throw BundlerError("""
             the signing identity "\(signature.identity)" isn't in the keychain; \
             security find-identity -v -p codesigning lists those that are
             """)
+        }
+        if let provisioningProfile = try self.provisioningProfile(security: toolbox.path(of: .security)) {
+            try provisioningProfile.check(
+                appID: profile.appID,
+                distribution: options.distribution,
+                certificateHash: ProvisioningProfile.certificateHash(of: signature.identity, in: identities),
+                requested: requested,
+                path: "\(path).Signature.ProvisioningProfile"
+            )
+        }
+    }
+
+    /// Refuses SwiftDuet's `ApplePrivateAPIs` trait with `Distribution: AppStore`, since the App Store doesn't allow
+    /// Apple's private APIs.
+    ///
+    /// - Parameters:
+    ///   - package: The package graph, with the traits of its dependencies.
+    ///   - product: The product to build (unused).
+    /// - Throws: ``BundlerError`` if the trait is on for an App Store build.
+    func checkPackage(_ package: PackageGraph, product _: PackageGraph.Product) throws(BundlerError) {
+        guard options.distribution == .appStore, package.swiftDuet?.traits.contains("ApplePrivateAPIs") == true else {
+            return
+        }
+        throw BundlerError("""
+        \(path).Distribution: AppStore can't have SwiftDuet's ApplePrivateAPIs trait, whose code the App Store \
+        doesn't allow: remove it from Traits, or from the dependency's traits in Package.swift
+        """)
+    }
+
+    // MARK: Entitlements and privacy
+
+    /// The profile's own privacy manifest, read from its file or its declarations, or `nil`.
+    ///
+    /// - Throws: ``BundlerError`` if the file can't be read or isn't a privacy manifest.
+    func ownPrivacyManifest() throws(BundlerError) -> PrivacyManifest? {
+        switch options.privacyManifest {
+        case let .file(file)?: try PrivacyManifest(contentsOf: resolve(file))
+        case let .declared(manifest)?: manifest
+        case nil: nil
+        }
+    }
+
+    /// The entitlements the profile asks for, before the provisioning profile's identifiers: those of `Capabilities`,
+    /// with those of `Signature.Entitlements` over them, key by key.
+    ///
+    /// - Throws: ``BundlerError`` if the entitlements' file can't be read or isn't a dictionary.
+    func requestedEntitlements() throws(BundlerError) -> [String: Any] {
+        var entitlements = options.capabilities.entitlements(for: options.distribution)
+        if let file = options.signature?.entitlements {
+            let path = resolve(file)
+            guard let data = FileManager.default.contents(atPath: path),
+                  let own = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any] else {
+                throw BundlerError(
+                    "\(self.path).Signature.Entitlements, \(path), isn't a property list of entitlements"
+                )
+            }
+            entitlements.merge(own) { _, file in file }
+        }
+        return entitlements
+    }
+
+    /// The decoded provisioning profile of `Signature.ProvisioningProfile`, or `nil`.
+    ///
+    /// - Parameter security: Path of the `security` tool.
+    /// - Throws: ``BundlerError`` if it can't be decoded.
+    private func provisioningProfile(security: String) throws(BundlerError) -> ProvisioningProfile? {
+        try options.signature?.provisioningProfile.map { file throws(BundlerError) in
+            try ProvisioningProfile.decode(resolve(file), security: security)
         }
     }
 
@@ -174,6 +288,19 @@ struct MacOSAppBundle: DistributableFormat {
 
         try copyLicences(for: .macOS, to: resources.appendingPathComponent("Licenses"), context: context)
 
+        var plists: [String] = []
+        let (manifest, modules) = try context.privacyManifest(own: ownPrivacyManifest())
+        // A manifest that the profile gives is written even if it declares nothing, which says so.
+        if !manifest.isEmpty || options.privacyManifest != nil {
+            let file = resources.appendingPathComponent("PrivacyInfo.xcprivacy")
+            try FileSystem.write(manifest.data(), to: file)
+            plists.append(file)
+            let sources = (options.privacyManifest == nil ? [] : ["the profile's"])
+                + modules.map { "\($0)'s" }
+            context
+                .report(.progress("Wrote the privacy manifest, with \(sources.joined(separator: ", ")) declarations"))
+        }
+
         let plist = try Self.infoPlist(
             profile: profile,
             options: options,
@@ -182,16 +309,65 @@ struct MacOSAppBundle: DistributableFormat {
             minimumSystemVersion: minimumSystemVersion,
             iconKeys: iconKeys
         )
-        try FileSystem.write(Self.encode(plist), to: contents.appendingPathComponent("Info.plist"))
+        let infoPlist = contents.appendingPathComponent("Info.plist")
+        try FileSystem.write(Self.encode(plist), to: infoPlist)
+        plists.append(infoPlist)
         try FileSystem.write(Data("APPL????".utf8), to: contents.appendingPathComponent("PkgInfo"))
 
+        var entitlements = try requestedEntitlements()
+        if let signature = options.signature, let file = signature.provisioningProfile {
+            let provisioningProfile = try ProvisioningProfile.decode(
+                resolve(file),
+                security: context.toolbox.path(of: .security)
+            )
+            entitlements.merge(provisioningProfile.identifierEntitlements(appID: profile.appID)) { own, _ in own }
+            try FileSystem.copy(resolve(file), to: contents.appendingPathComponent("embedded.provisionprofile"))
+            context.report(.progress("Embedded the provisioning profile \"\(provisioningProfile.name)\""))
+        }
+        var entitlementsFile: String?
+        if !entitlements.isEmpty {
+            let file = context.temporaryDirectory.appendingPathComponent("App.entitlements")
+            try FileSystem.write(Self.encode(entitlements, what: "the entitlements"), to: file)
+            plists.append(file)
+            entitlementsFile = file
+        }
+
+        if checksAppleCompliance {
+            try MacOSCompliance.check(
+                destination,
+                binaries: [executable] + Self.binaries(in: contents.appendingPathComponent("Frameworks")),
+                manifest: manifest,
+                entitlements: entitlements,
+                infoPlist: plist,
+                plists: plists,
+                distribution: options.distribution,
+                context: context
+            )
+        }
+
         if let signature = options.signature {
-            try sign(destination, with: signature, toolbox: context.toolbox)
+            try sign(destination, with: signature, entitlements: entitlementsFile, toolbox: context.toolbox)
             context
                 .report(.progress("Signed \(destination.lastPathComponent ?? destination) with \(signature.identity)"))
         }
         if let notarization = options.notarization {
             try notarize(destination, with: notarization, context: context)
+        }
+    }
+
+    /// The binaries of the libraries in `Contents/Frameworks`: each `.dylib`, and the executable of each framework.
+    ///
+    /// - Parameter frameworks: The bundle's `Contents/Frameworks`, which may not exist.
+    /// - Returns: Absolute paths.
+    private static func binaries(in frameworks: String) throws(BundlerError) -> [String] {
+        guard FileSystem.exists(frameworks) else {
+            return []
+        }
+        return try FileSystem.contents(of: frameworks).map { name in
+            let library = frameworks.appendingPathComponent(name)
+            return name.hasSuffix(".framework")
+                ? library.appendingPathComponent(String(name.dropLast(".framework".count)))
+                : library
         }
     }
 
@@ -268,6 +444,7 @@ struct MacOSAppBundle: DistributableFormat {
             ]
         }
         plist.merge(iconKeys) { _, icon in icon }
+        plist.merge(options.capabilities.infoPlistKeys) { _, description in description }
         for entry in options.infoPlist.entries {
             plist[entry.key] = try propertyListValue(
                 entry.value,
@@ -315,12 +492,16 @@ struct MacOSAppBundle: DistributableFormat {
     }
 
     /// Serialises a property list dictionary as XML data.
-    private static func encode(_ plist: [String: Any]) throws(BundlerError) -> Data {
+    ///
+    /// - Parameters:
+    ///   - plist: The dictionary.
+    ///   - what: What it is, for the message if it can't be written.
+    private static func encode(_ plist: [String: Any], what: String = "the Info.plist") throws(BundlerError) -> Data {
         do {
             return try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
         }
         catch {
-            throw BundlerError("the Info.plist can't be written: \(error.localizedDescription)")
+            throw BundlerError("\(what) can't be written: \(error.localizedDescription)")
         }
     }
 
@@ -481,10 +662,11 @@ struct MacOSAppBundle: DistributableFormat {
     // MARK: Signature
 
     /// Signs bundled libraries in `Contents/Frameworks` and then signs and strictly verifies the app bundle via
-    /// `codesign`.
+    /// `codesign`, with the entitlements of `entitlements`, a property list file, if there are any.
     private func sign(
         _ bundle: String,
         with signature: MacOSAppBundleOptions.Signature,
+        entitlements: String?,
         toolbox: Toolbox
     ) throws(BundlerError) {
         var arguments = ["--force", "--sign", signature.identity]
@@ -500,8 +682,8 @@ struct MacOSAppBundle: DistributableFormat {
                 try Subprocess.run(codesign, arguments + [frameworks.appendingPathComponent(library)])
             }
         }
-        if let entitlements = signature.entitlements {
-            arguments += ["--entitlements", resolve(entitlements)]
+        if let entitlements {
+            arguments += ["--entitlements", entitlements]
         }
         try Subprocess.run(codesign, arguments + [bundle])
         try Subprocess.run(codesign, ["--verify", "--strict", bundle])
@@ -535,12 +717,12 @@ struct MacOSAppBundle: DistributableFormat {
         let issues: [Issue]?
     }
 
-    /// Submits the signed bundle for notarisation (`ditto` + `notarytool`), awaits the result, and staples the ticket
-    /// via `stapler` unless `Staple` is `false`.
+    /// Submits the signed bundle or disk image for notarisation (`notarytool`, after zipping a bundle with `ditto`),
+    /// awaits the result, and staples the ticket via `stapler` unless `Staple` is `false`.
     ///
     /// - Throws: ``BundlerError`` if submission fails, the service rejects the bundle (including log issues), or the
     /// wait deadline expires.
-    private func notarize(
+    func notarize(
         _ bundle: String,
         with notarization: MacOSAppBundleOptions.Notarization,
         context: AssemblyContext
@@ -548,8 +730,15 @@ struct MacOSAppBundle: DistributableFormat {
         let notarytool = context.toolbox.path(of: .notarytool)
         let credentials = notarization.credentials.arguments(resolve: resolve)
         let name = bundle.lastPathComponent ?? bundle
-        let archive = context.temporaryDirectory.appendingPathComponent(name.separateExtension.base + ".zip")
-        try Subprocess.run(context.toolbox.path(of: .ditto), ["-c", "-k", "--keepParent", bundle, archive])
+        let archive: String
+        if FileSystem.isDirectory(bundle) {
+            archive = context.temporaryDirectory.appendingPathComponent(name.separateExtension.base + ".zip")
+            try Subprocess.run(context.toolbox.path(of: .ditto), ["-c", "-k", "--keepParent", bundle, archive])
+        }
+        else {
+            // The notary service takes a disk image as it is.
+            archive = bundle
+        }
 
         context.report(.progress("Sending \(name) to Apple's notary service"))
         let submitted = try Subprocess.run(
