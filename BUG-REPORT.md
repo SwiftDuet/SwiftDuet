@@ -168,6 +168,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Application/WindowPosition.swift:73`, `Sources/SwiftDuet/Application/Window.swift:240`
 - **Root cause & impact:** Unlike `WindowConfiguration`'s `weak var owner`, `.beside(Window, ...)` stores a strong reference in `Window.placement`. A parent holding a child configured with `.beside(self, ...)` forms a retain cycle (permanent leak if never attached or on Linux/Wayland where `native.position` is `nil`, and keeps closed reference windows alive while the child is open).
 - **Fix:** Store the target `Window` inside a weak wrapper box and fall back to `.automatic` if the weak reference is `nil` at placement time (per Decision #5).
+- **Status:** ✅ Fixed. `Kind.beside` holds a `WeakWindow`, a struct with a `weak var window`; a window whose reference was released before it's attached is cascaded, as it is without a position, without a programming error (per Decision #5, the default position being the cascade). `beside(_:_:spacing:)`'s documentation says so. Test: `aPositionBesideAWindowDoesntKeepItAlive`.
 
 ### 21. [Medium] `Window.initialOrigin(of:)` cascades ordinary windows from `StatusItem` windows
 - **Location:** `Sources/SwiftDuet/Application/Window.swift:1117-1127`

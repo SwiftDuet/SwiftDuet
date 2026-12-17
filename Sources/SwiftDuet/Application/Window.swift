@@ -1123,6 +1123,10 @@ open class Window {
     /// Where the window's top-left corner goes when it's attached. A cascade becomes a point, or the centre for the
     /// first window, so that fitting the page later keeps it.
     private func initialOrigin(of native: NativeWindow) -> Point {
+        if case let .beside(other, _, _) = placement.kind, other.window == nil {
+            // The window to be beside was released, so it's closed: the window goes where it goes without a position.
+            placement = .cascade
+        }
         if case .cascade = placement.kind {
             let previous = Desktop.shared.windows.last { $0 !== self && $0.isAttached }?.native
             let origin = placement.origin(
@@ -1136,7 +1140,7 @@ open class Window {
         if let origin = origin(at: placement, of: native) {
             return origin
         }
-        if case let .beside(other, _, _) = placement.kind {
+        if case let .beside(other, _, _) = placement.kind, let other = other.window {
             programmingError(
                 "\(type(of: self)) was placed beside \(type(of: other)), which is not attached; it is centred instead"
             )
@@ -1150,7 +1154,7 @@ open class Window {
     private func origin(at position: WindowPosition, of native: NativeWindow) -> Point? {
         switch position.kind {
         case let .beside(other, _, _):
-            guard let reference = other.native else {
+            guard let reference = other.window?.native else {
                 return nil
             }
             return position.origin(of: native.frame.size, in: reference.screenArea, reference: reference.frame)
