@@ -326,6 +326,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Platforms/WebView2/WebView2.swift:336-345`
 - **Root cause & impact:** When `isPageLost == true` and `code != renderProcessExited` (browser process exited, leaving the window permanently blank), line 343 only calls `owner?.bridge?.navigationStarted()` instead of closing the bridge (`owner?.bridge = nil`), leaving unsent and future `@Ask(timeout: nil)` calls suspended forever.
 - **Fix:** Close the bridge (`owner?.bridge = nil`) on non-recoverable process loss.
+- **Status:** ✅ Fixed. When the page is lost with the browser's process, `processFailed(_:isPageLost:)` closes the window's bridge (`owner?.bridge = nil`) instead of only telling it that a navigation started. Not compiled or tested here (no Windows machine).
 
 ### 45. [Medium] `scaleFactor == .nan` bypasses clamping and is passed to WebView2
 - **Location:** `Sources/SwiftDuet/Platforms/Win32/NativePrintDialog.swift:54-59`
