@@ -332,6 +332,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Platforms/Win32/NativePrintDialog.swift:54-59`
 - **Root cause & impact:** In Swift, `min(max(.nan, 0.1), 2)` evaluates to `.nan`. In release builds (where `programmingError` does not trap), `NaN` is passed directly to `ICoreWebView2PrintSettings_put_ScaleFactor`.
 - **Fix:** Check `settings.scaleFactor.isFinite` and fall back to `1.0` when non-finite before clamping.
+- **Status:** ✅ Fixed. A NaN scale factor, still a programming error, becomes 1, the default, before the value reaches WebView2; `Win32PrintConfiguration.scaleFactor`'s documentation says so. Infinities were already clamped. Not compiled or tested here (no Windows machine).
 
 ### 46. [Low] `send(_:toFirstInstanceNamed:timeout:)` truncates sub-second `Duration`s to `0` ms
 - **Location:** `Sources/SwiftDuet/Platforms/Win32/ApplicationInstances.swift:51`
