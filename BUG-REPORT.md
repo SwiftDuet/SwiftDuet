@@ -344,3 +344,4 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Platforms/Win32/NativeFileDialog.swift:70`
 - **Root cause & impact:** Unlike `fileTypes(of:)` at line 85 (which filters `!$0.extensions.isEmpty`), line 70 reads `settings.fileTypes.first?.extensions.first`, returning `nil` if the first `FileType` has an empty extensions list.
 - **Fix:** Use `settings.fileTypes.first { !$0.extensions.isEmpty }?.extensions.first`.
+- **Status:** ✅ Fixed. The default extension is the first of the first file type with extensions, the first type that the dialog lists. Not compiled or tested here (no Windows machine).
