@@ -98,6 +98,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Bridge/Bridge.swift:189-193`
 - **Root cause & impact:** `send(question.message)` runs before `questions[id] = question`. If `send` synchronously re-enters `receive` (delivering an answer), `close()`, or `navigationStarted()`, `questions[id]` is not yet present; the event is dropped and line 193 inserts an orphaned question whose continuation hangs forever.
 - **Fix:** Insert `questions[id] = question` (with `isSent = isReady`) *before* calling `send(question.message)`.
+- **Status:** ✅ Fixed. `Bridge.start(_:_:timeout:)` keeps the question, with `isSent = isReady`, before sending it. Test: `anAnswerGivenWhileTheQuestionIsSentIsTaken` (failed before the fix).
 
 ### 11. [Medium] Signed integer underflow trap on negative `ContentRange.part` length
 - **Location:** `Sources/SwiftDuet/Serving/SchemeResponse.swift:159`
