@@ -358,15 +358,20 @@ private struct Resolver {
 ///
 /// An item keeps its identifier while its path of titles stays the same, so that a choice that arrives late finds the
 /// same item, or none. New paths get identifiers that weren't used before; when there are none left, those of the items
-/// that are no longer shown are used again.
+/// that neither the resolution in course nor the one before shows are used again, so an item that is still shown,
+/// later in the same menu bar, keeps its own.
 final class MenuItemIdentities {
     /// The largest identifier. Win32 keeps those from 0xF000 for its own commands.
     static let largest: MenuItemID = 0xEFFF
 
     /// The identifier of each path.
     private var ids: [[String]: MenuItemID] = [:]
+    /// The path of each identifier.
+    private var paths: [MenuItemID: [String]] = [:]
     /// The identifiers given in the resolution in course.
     private var used: Set<MenuItemID> = []
+    /// The identifiers given in the resolution before, whose items may still be shown, and chosen.
+    private var shown: Set<MenuItemID> = []
     /// The next identifier to try.
     private var next: MenuItemID = 1
     /// Whether every identifier was given once, so that the next ones must be checked.
@@ -374,6 +379,7 @@ final class MenuItemIdentities {
 
     /// Starts a resolution of the menu bar.
     func beginResolution() {
+        shown = used
         used = []
     }
 
@@ -384,7 +390,11 @@ final class MenuItemIdentities {
             return id
         }
         let id = allocate()
+        if let previous = paths[id] {
+            ids[previous] = nil
+        }
         ids[path] = id
+        paths[id] = path
         used.insert(id)
         return id
     }
@@ -392,29 +402,47 @@ final class MenuItemIdentities {
     /// Forgets every identifier, when the owner no longer shows its menu bar.
     func reset() {
         ids = [:]
+        paths = [:]
         used = []
+        shown = []
         next = 1
         hasWrapped = false
     }
 
-    /// An identifier that no path has.
+    /// An identifier that no item of this resolution has, and none of the one before if there's one left; its path, if
+    /// it had one, is forgotten by ``id(for:)``.
     private func allocate() -> MenuItemID {
-        if next > Self.largest {
-            // Only the items of this resolution keep theirs.
-            ids = ids.filter { used.contains($0.value) }
-            next = 1
+        if !hasWrapped {
+            if next <= Self.largest {
+                defer {
+                    next += 1
+                }
+                return next
+            }
             hasWrapped = true
         }
-        if hasWrapped {
-            let taken = Set(ids.values)
-            while taken.contains(next), next < Self.largest {
-                next += 1
+        if let id = firstIdentifier(where: { !used.contains($0) && !shown.contains($0) })
+            ?? firstIdentifier(where: { !used.contains($0) }) {
+            return id
+        }
+        programmingError("a menu bar has more than \(Self.largest) items")
+        return Self.largest
+    }
+
+    /// The first identifier from `next`, going round to 1 after ``largest``, that satisfies `isFree`, after which
+    /// `next` is left; `nil` if none does.
+    private func firstIdentifier(where isFree: (MenuItemID) -> Bool) -> MenuItemID? {
+        for _ in 0 ..< Int(Self.largest) {
+            if next > Self.largest || next < 1 {
+                next = 1
+            }
+            let id = next
+            next += 1
+            if isFree(id) {
+                return id
             }
         }
-        defer {
-            next += 1
-        }
-        return next
+        return nil
     }
 }
 
