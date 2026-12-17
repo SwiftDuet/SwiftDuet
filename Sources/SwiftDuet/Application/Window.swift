@@ -260,6 +260,9 @@ open class Window {
     /// Whether the page is loaded again when the window is shown, because the web engine's process that showed it ended
     /// while the window was hidden.
     private var reloadsWhenShown = false
+    /// Whether the page was asked to load and hasn't finished, so that a process that ends meanwhile makes it load again
+    /// at once, even in a hidden window: its ``didLoad()`` was coming anyway.
+    private var isLoadingPage = false
     /// When the page was loaded again after its process ended, while the window is attached.
     private var contentProcessRestarts = ContentProcessRestarts()
     /// Whether the window is minimised, maximised or neither, as the native window last reported, while it's attached.
@@ -723,6 +726,7 @@ open class Window {
         }
         loadedPage = AnyHashable(page)
         reloadsWhenShown = false
+        isLoadingPage = true
         native.load(page)
     }
 
@@ -1108,6 +1112,7 @@ open class Window {
         native.updateShape()
         let page = readPage()
         loadedPage = AnyHashable(page)
+        isLoadingPage = true
         native.load(page)
         didAttach()
     }
@@ -1173,6 +1178,7 @@ open class Window {
         loadedPage = nil
         location = nil
         reloadsWhenShown = false
+        isLoadingPage = false
         contentProcessRestarts = ContentProcessRestarts()
         displayState = .normal
         reportedImpossibleShape = nil
@@ -1222,16 +1228,17 @@ open class Window {
     /// The web engine's process that showed the page ended, as it does when it crashes or when the system takes its
     /// memory back, and left the window blank.
     ///
-    /// The page loads again at once if the window is shown, and when it's next shown otherwise, so that a hidden window
-    /// doesn't appear by itself when ``didLoad()`` shows it. A page that makes its process end over and over isn't
-    /// loaded again after ``ContentProcessRestarts/limit`` times within ``ContentProcessRestarts/period``: the window
-    /// stays blank, with an error in the log.
+    /// The page loads again at once if the window is shown or its page hadn't finished loading, and when it's next shown
+    /// otherwise, so that a hidden window doesn't appear by itself when ``didLoad()`` shows it. A page that makes its
+    /// process end over and over isn't loaded again after ``ContentProcessRestarts/limit`` times within
+    /// ``ContentProcessRestarts/period``: the window stays blank, with an error in the log, and its bridge is closed,
+    /// so that its questions end.
     func contentProcessDidEnd() {
         bridge?.navigationStarted()
         guard let native else {
             return
         }
-        if native.isShown {
+        if native.isShown || isLoadingPage {
             reloadAfterContentProcessEnded()
         }
         else {
@@ -1250,10 +1257,13 @@ open class Window {
                 "\(type(of: self)): the page isn't loaded again, because the process that showed it ended more than "
                     + "\(ContentProcessRestarts.limit) times in \(Int(ContentProcessRestarts.period)) seconds"
             )
+            // No page will say hello to it: the questions waiting, and those asked until a page loads, are cancelled.
+            bridge = nil
             return
         }
         let page = readPage()
         loadedPage = AnyHashable(page)
+        isLoadingPage = true
         native.load(page)
     }
 
@@ -1291,6 +1301,7 @@ open class Window {
 
     /// The page finished loading: sizes the window to fit it the first time, if needed, then calls ``didLoad()``.
     func pageDidLoad() {
+        isLoadingPage = false
         guard fitsPageOnFirstLoad, let native else {
             didLoad()
             return

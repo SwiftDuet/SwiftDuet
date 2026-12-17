@@ -193,6 +193,41 @@ struct WebViewTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func aHiddenWindowWhoseProcessEndsWhileItLoadsLoadsAgainAtOnce() async throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = ProbeWindow(html: "<!doctype html><p>loading</p>")
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        // The probe's didLoad() doesn't show it, so it stays hidden.
+        window.contentProcessDidEnd()
+
+        let deadline = Date.now.addingTimeInterval(20)
+        while window.loads == 0, Date.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(window.loads == 1)
+        // The page was loaded again already, so showing the window doesn't load it a second time.
+        window.show()
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(window.loads == 1)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aPageWhoseProcessEndsTooOftenClosesItsBridge() async throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = ProbeWindow(html: "<!doctype html><p>crashing</p>")
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        window.show()
+        for _ in 0 ..< ContentProcessRestarts.limit {
+            window.contentProcessDidEnd()
+            #expect(window.bridge != nil)
+        }
+        window.contentProcessDidEnd()
+        #expect(window.bridge == nil)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func pagesOfCassettesTalkToTheBackend() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "SwiftDuetCassette-\(UUID().uuidString)")
         let pages = directory.appending(path: "Main/pages")
