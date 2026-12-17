@@ -16,8 +16,10 @@
 /// ``Modifiers/control`` or ``Modifiers/option``, so that it doesn't take from the page the keys that type and edit,
 /// such as letters, Space, Return or the arrows; without one, it's a programming error, and it's left out. So is a
 /// character that isn't a key, such as a space or a line break, which have keys of their own in ``Key``. Two items of a
-/// menu bar with the same shortcut are a programming error too, and only the first keeps it. These rules are checked
-/// when the menu bar is read.
+/// menu bar with the same shortcut are a programming error too, and only the first keeps it; so are two that are the
+/// same on the platform the application runs on, such as ``Modifiers/command`` and ``Modifiers/control`` with the same
+/// key on Windows and Linux, or ``Key/delete`` and ``Key/backspace`` on macOS. These rules are checked when the menu
+/// bar is read.
 ///
 /// The shortcuts of items of your own, and of the standard items that aren't about editing, such as
 /// ``MenuItem/quit`` or ``MenuItem/close``, reach the menu before the page, which doesn't receive the key. Those of the

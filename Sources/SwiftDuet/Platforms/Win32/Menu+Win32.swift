@@ -44,6 +44,22 @@ extension StandardMenuItem {
     }
 }
 
+// MARK: - KeyboardShortcut + Win32
+
+extension KeyboardShortcut {
+    /// The shortcut as Windows tells it apart from others: ``Modifiers/command`` and ``Modifiers/control`` are both
+    /// Ctrl, and ``Key/delete`` and ``Key/forwardDelete`` are both Delete, so two items with such shortcuts are caught
+    /// as having the same one.
+    var platformEquivalent: KeyboardShortcut {
+        var modifiers = modifiers
+        if !modifiers.isDisjoint(with: [.command, .control]) {
+            modifiers.subtract(.control)
+            modifiers.insert(.command)
+        }
+        return KeyboardShortcut(key == .forwardDelete ? .delete : key, modifiers: modifiers)
+    }
+}
+
 // MARK: - MenuItem + Win32
 
 extension MenuItem {

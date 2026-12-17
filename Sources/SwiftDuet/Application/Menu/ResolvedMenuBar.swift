@@ -140,7 +140,8 @@ private struct Resolver {
     let identities: MenuItemIdentities
     /// The owner, for messages.
     let owner: String
-    /// The shortcuts already given to an item.
+    /// The shortcuts already given to an item, as the platform tells them apart: their
+    /// ``KeyboardShortcut/platformEquivalent``.
     var shortcuts: Set<KeyboardShortcut> = []
     /// The actions of the application's items.
     var actions: [MenuItemID: @MainActor () -> Void] = [:]
@@ -318,10 +319,10 @@ private struct Resolver {
             )
             return nil
         }
-        guard shortcuts.insert(shortcut).inserted else {
+        guard shortcuts.insert(shortcut.platformEquivalent).inserted else {
             programmingError(
-                "\(item) has the shortcut '\(shortcut.text)', which another item of the menu bar already has; it is "
-                    + "left out"
+                "\(item) has the shortcut '\(shortcut.text)', which another item of the menu bar already has on this "
+                    + "platform; it is left out"
             )
             return nil
         }

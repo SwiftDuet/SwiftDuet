@@ -180,6 +180,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Application/Menu/ResolvedMenuBar.swift:144`, `321-327`
 - **Root cause & impact:** `Resolver.shortcuts` compares raw `KeyboardShortcut` values, missing `.command` / `.control` / `[.command, .control]` equivalence on Windows & Linux, `.delete` / `.forwardDelete` on Windows & Linux, and `.delete` / `.backspace` on macOS.
 - **Fix:** Normalize `KeyboardShortcut` to the current platform's effective modifiers/key before inserting into `Resolver.shortcuts` (per Decision #4).
+- **Status:** ✅ Fixed. Each port gives `KeyboardShortcut.platformEquivalent` (macOS: `.backspace` as `.delete`; Windows and Linux: `.command`, `.control` or both as `.command`, and `.forwardDelete` as `.delete`), which `Resolver.checked(_:of:takesKeyFirst:)` keeps to find duplicates (per Decision #4). `KeyboardShortcut`'s documentation says so. Test: `shortcutsThatThePlatformDoesntTellApartAreTheSame` (Windows and Linux cases not run here).
 
 ### 23. [Low] `Window.readShape(for:)` fails to deduplicate `programmingError` for `NaN` shapes
 - **Location:** `Sources/SwiftDuet/Application/Window.swift:1268-1281`

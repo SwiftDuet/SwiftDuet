@@ -345,6 +345,46 @@ struct MenuTests {
         }
     }
 
+    @Test func shortcutsThatThePlatformDoesntTellApartAreTheSame() throws {
+        #if os(macOS)
+            let pairs: [(KeyboardShortcut, KeyboardShortcut)] = [
+                (KeyboardShortcut(.delete), KeyboardShortcut(.backspace)),
+            ]
+            let different = [KeyboardShortcut("s"), KeyboardShortcut("s", modifiers: .control)]
+        #else
+            let pairs: [(KeyboardShortcut, KeyboardShortcut)] = [
+                (KeyboardShortcut("s"), KeyboardShortcut("s", modifiers: .control)),
+                (KeyboardShortcut("s"), KeyboardShortcut("s", modifiers: [.command, .control])),
+                (KeyboardShortcut(.delete), KeyboardShortcut(.forwardDelete)),
+            ]
+            let different = [KeyboardShortcut(.delete), KeyboardShortcut(.backspace)]
+        #endif
+        for (first, second) in pairs {
+            let errors = ProgrammingErrorRecorder()
+            let bar = resolve(MenuBar {
+                Menu("&File") {
+                    MenuItem("&One", shortcut: first) {
+                    }
+                    MenuItem("&Two", shortcut: second) {
+                    }
+                }
+            }, errors: errors)
+            #expect(bar.menus[0].items.map(\.shortcut) == [first, nil])
+            #expect(errors.messages.count == 1)
+        }
+        let errors = ProgrammingErrorRecorder()
+        let bar = resolve(MenuBar {
+            Menu("&File") {
+                MenuItem("&One", shortcut: different[0]) {
+                }
+                MenuItem("&Two", shortcut: different[1]) {
+                }
+            }
+        }, errors: errors)
+        #expect(bar.menus[0].items.map(\.shortcut) == different)
+        #expect(errors.messages.isEmpty)
+    }
+
     @Test func shortcutsAreChecked() throws {
         let errors = ProgrammingErrorRecorder()
         let bar = resolve(MenuBar {
