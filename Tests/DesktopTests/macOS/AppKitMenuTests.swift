@@ -251,6 +251,20 @@ struct AppKitMenuTests {
         // A character that the keyboard types with Shift is pressed with it.
         #expect(try KeyboardShortcut("?").isPressed(by: keyDown("?", modifiers: [.command, .shift])))
         #expect(try !KeyboardShortcut("a").isPressed(by: keyDown("a", modifiers: [.command, .shift])))
+        // The keys of their own type the same with Shift, which is then another shortcut.
+        let shifted: [(KeyboardShortcut, String)] = [
+            (KeyboardShortcut(.leftArrow), String(UnicodeScalar(UInt16(NSLeftArrowFunctionKey))!)),
+            (KeyboardShortcut(.tab), "\t"),
+            (KeyboardShortcut(.return), "\r"),
+            (KeyboardShortcut(.space), " "),
+            (KeyboardShortcut(.delete), "\u{7F}"),
+            (KeyboardShortcut(.function(5), modifiers: []), String(UnicodeScalar(UInt16(NSF5FunctionKey))!)),
+        ]
+        for (shortcut, characters) in shifted {
+            let modifiers = shortcut.appKitKeyEquivalent.modifiers
+            #expect(try shortcut.isPressed(by: keyDown(characters, modifiers: modifiers)))
+            #expect(try !shortcut.isPressed(by: keyDown(characters, modifiers: modifiers.union(.shift))))
+        }
     }
 
     @Test func shortcutsReachTheMenuBeforeThePage() throws {

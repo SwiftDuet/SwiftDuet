@@ -220,6 +220,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Platforms/AppKit/MenuBarRenderer.swift:202-220`
 - **Root cause & impact:** `return !isLetter && flags == equivalent.modifiers.union(.shift)` matches Shift for all non-letter keys. Because arrow keys, `Tab`, `Return`, `Space`, `Delete`, `Escape`, `Home`, `End`, `PageUp`, `PageDown`, and `F1–F12` produce the same `charactersIgnoringModifiers` with or without Shift, menu shortcuts like `⌘←`, `⌘Tab`, `⌘Return`, `⌘Space`, or `⌘⌫` falsely intercept and swallow `⌘⇧←` (text selection), `⌘⇧Tab`, `⌘⇧Return`, `⌘⇧Space`, and `⌘⇧⌫`.
 - **Fix:** Only allow Shift-tolerant matching for printable non-letter punctuation/symbol characters (excluding control characters, whitespace, and AppKit function keys `0xF700...0xF8FF`), or match `event.characters` against the target character when Shift is held.
+- **Status:** ✅ Fixed. `isPressed(by:)` lets Shift be missing from the shortcut only for a `.character` key that isn't a letter, never for the keys of their own (arrows, Tab, Return, Space, ⌫, ⌦, Esc, Home, End, the pages and the function keys). Test: `eventsPressTheShortcuts` (macOS `AppKitMenuTests`; six new cases, all of which failed before the fix).
 
 ### 29. [High] Presenting `ModalDialog` or `PrintDialog` on a `StatusItem` window attaches a sheet to an invisible `NSWindow` and hangs
 - **Location:** `Sources/SwiftDuet/Platforms/AppKit/NativeModalDialog.swift:93-117`, `Sources/SwiftDuet/Platforms/AppKit/NativePrintDialog.swift:129-140`
