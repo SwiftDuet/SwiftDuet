@@ -107,7 +107,7 @@ struct MacOSAppBundle: DistributableFormat {
         default:
             break
         }
-        return files
+        return files + licenceFiles
     }
 
     /// Verifies that the signing identity is present in the keychain and that Apple's notary service accepts configured
@@ -172,9 +172,7 @@ struct MacOSAppBundle: DistributableFormat {
         )
         let iconKeys = try makeIcon(in: resources, minimumSystemVersion: minimumSystemVersion, context: context)
 
-        if profile.includesLicences {
-            try context.copyLicences(for: .macOS, to: resources.appendingPathComponent("Licenses"))
-        }
+        try copyLicences(for: .macOS, to: resources.appendingPathComponent("Licenses"), context: context)
 
         let plist = try Self.infoPlist(
             profile: profile,

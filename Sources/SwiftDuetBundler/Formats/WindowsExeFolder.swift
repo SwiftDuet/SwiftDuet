@@ -83,9 +83,9 @@ struct WindowsExeFolder: DistributableFormat {
     /// Profile-referenced input files (`.ico` or PNG icon) that must exist before building.
     var namedFiles: [(key: String, path: String)] {
         if let ico = options.ico {
-            return [("\(FormatKey.windowsExeFolder.rawValue).Ico", ico)]
+            return [("\(FormatKey.windowsExeFolder.rawValue).Ico", ico)] + licenceFiles
         }
-        return profile.icon.map { [("Icon", $0)] } ?? []
+        return (profile.icon.map { [("Icon", $0)] } ?? []) + licenceFiles
     }
 
     /// Marker `.exe` file name indicating an existing installation in `output`.
@@ -147,13 +147,12 @@ struct WindowsExeFolder: DistributableFormat {
                 context: context
             )
         }
-        if profile.includesLicences {
-            try context.copyLicences(
-                for: .windows,
-                to: destination.appendingPathComponent("Licenses"),
-                packsWithWrappe: isPacked
-            )
-        }
+        try copyLicences(
+            for: .windows,
+            to: destination.appendingPathComponent("Licenses"),
+            context: context,
+            packsWithWrappe: isPacked
+        )
     }
 
     // MARK: The executable's identity

@@ -10,6 +10,29 @@ enum FileSystem {
         FileManager.default.fileExists(atPath: path)
     }
 
+    /// Returns whether `path` is a directory (following a symbolic link).
+    static func isDirectory(_ path: String) -> Bool {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) && isDirectory.boolValue
+    }
+
+    /// Returns the sorted paths, relative to `directory` and with `/` as the separator, of the files inside it and its
+    /// subdirectories; directories themselves aren't listed.
+    ///
+    /// - Throws: ``BundlerError`` if `directory` can't be read.
+    static func files(below directory: String) throws(BundlerError) -> [String] {
+        guard let enumerator = FileManager.default.enumerator(atPath: directory) else {
+            throw BundlerError("\(directory) can't be read")
+        }
+        var files: [String] = []
+        while let relative = enumerator.nextObject() as? String {
+            if !isDirectory(directory.appendingPathComponent(relative)) {
+                files.append(relative.replacingOccurrences(of: "\\", with: "/"))
+            }
+        }
+        return files.sorted()
+    }
+
     /// Creates `path` and any missing parent directories.
     static func createDirectory(_ path: String) throws(BundlerError) {
         do {

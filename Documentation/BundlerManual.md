@@ -156,7 +156,7 @@ A value of the wrong type, such as text where `true` or `false` goes, is an erro
 | `Icon` | no | the system's generic icon | A PNG, from which each format makes its icon (section 6). |
 | `Copyright` | no | | The copyright notice. On macOS, `NSHumanReadableCopyright`, which the About panel shows. On Windows, the executable's `LegalCopyright`. |
 | `URLSchemes` | no | | A list of the schemes of the URLs that the application opens, such as `[myapp]` for `myapp://callback`: an ASCII letter followed by ASCII letters, digits, `+`, `-` and `.`, and not `http`, `https`, `file` or `mailto`. On macOS, `CFBundleURLTypes` in `Info.plist`; on Linux, `x-scheme-handler/<scheme>` in the `.desktop` file's `MimeType`, with `%U` in `Exec`, and `install.sh` makes the application their handler. Windows has no file that declares them: the application registers them as it runs, from `Desktop.shared.urlSchemes`, which `AppIdentity.urlSchemes` gives it (section 8). |
-| `Licenses` | no | `true` | Whether SwiftDuet's licences go with the application (section 7). |
+| `Licenses` | no | SwiftDuet's licences, and nothing else | Which licences go with the application: SwiftDuet's, and the files and directories you name (section 7). A dictionary, or `true` or `false` for `SwiftDuetLicenses`. |
 | `MacOSAppBundle` | one format | | An application bundle for macOS (section 4.1). |
 | `WindowsExeFolder` | one format | | A folder with the executable for Windows (section 4.5). |
 | `LinuxElfFolder` | one format | | A folder with the executable for Linux (section 4.4). |
@@ -421,7 +421,24 @@ An application that uses SwiftDuet distributes code that isn't its own, whose li
 - `SwiftLog.txt` and `SwiftLogNotice.txt`, on Windows and Linux, if SwiftDuet has its `WithAppleSwiftLog` trait, which the application enables in its `Package.swift` or in `Traits`.
 - `Wrappe.txt`, on Windows and Linux with `Packaging: wrappe`.
 
-Set `Licenses: false` to show them some other way, such as in an About window, and copy them yourself.
+`Licenses` chooses which licences go in, with these keys:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `SwiftDuetLicenses` | `true` | Whether the licences of what SwiftDuet brings, the files above, go with the application. |
+| `Copy` | | A list of files and directories to copy into the same directory, relative to the configuration file's directory: a file is copied under its own name, and a directory's contents, subdirectories included, go directly into it, without the directory's name. |
+
+```yaml
+Base:
+  Licenses:
+    Copy:
+      - ThirdParty/Licenses        # LICENSE-Foo.txt, … go into Licenses/
+      - Artwork/LICENSE.txt        # goes into Licenses/LICENSE.txt
+```
+
+`Copy` is for the licences of your own dependencies, which `SwiftDuetLicenses` doesn't cover. Every path must exist, and two files that would be written to the same place, whatever the case of their letters, or one of them and a licence of SwiftDuet, are an error that names both, checked before building. As with any list, a profile's `Copy` replaces its parents' whole.
+
+`Licenses: true` and `Licenses: false` are `SwiftDuetLicenses: true` and `SwiftDuetLicenses: false`. Set it to `false` to show SwiftDuet's licences some other way, such as in an About window, and copy them yourself.
 
 ## 8. The identity in the application's code
 
@@ -557,7 +574,8 @@ Errors are printed to standard error as `sd-cli bundle: <message>`, and warnings
 | `the profile Windows makes a WindowsExeFolder, which can only be made on Windows, until Swift cross-compiles` | Run sd-cli bundle on that platform. |
 | `the profile needs tools that aren't on this system` | Install the tools listed, as section 10 says. |
 | `Mac.URLSchemes has "…", which isn't a URL scheme` or `… which is the browser's, not the application's` | Give schemes of the application's own, such as `myapp`, made of ASCII letters, digits, `+`, `-` and `.`, starting with a letter. |
-| `… names …, which doesn't exist` | A path of the profile, such as `Icon`, is wrong; it's relative to the configuration file. |
+| `… names …, which doesn't exist` | A path of the profile, such as `Icon` or an element of `Licenses.Copy`, is wrong; it's relative to the configuration file. |
+| `… Licenses.Copy would write … from …, and … from …, into the same place` | Rename one of the files, or leave one out of `Copy`. |
 | `… already exists: remove it, or replace it with --force`, `… already holds a distributable: replace it with --force` | Add `--force`, or choose another output directory. |
 | `#GitTag needs a git tag` | Tag the commit, as in `git tag v1.0.0`. |
 | `the version, …, doesn't start with X.Y.Z` | Give `Version` three numbers, such as `1.0.0`; with `#GitTag`, give them to the tag, as in `git tag v1.0.0`. |

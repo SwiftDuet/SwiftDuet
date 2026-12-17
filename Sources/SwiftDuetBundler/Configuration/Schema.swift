@@ -18,6 +18,8 @@ indirect enum SchemaType: Sendable {
     case choiceList([String])
     /// Nested mapping with fixed schema fields.
     case dictionary([SchemaField])
+    /// Boolean, or nested mapping with fixed schema fields.
+    case boolOrDictionary([SchemaField])
     /// Arbitrary mapping passed through without key validation (such as `InfoPlist`).
     case freeform
 }
@@ -124,7 +126,10 @@ enum Schema {
         SchemaField("Icon", .string),
         SchemaField("Copyright", .string),
         SchemaField("URLSchemes", .stringList),
-        SchemaField("Licenses", .bool),
+        SchemaField("Licenses", .boolOrDictionary([
+            SchemaField("SwiftDuetLicenses", .bool),
+            SchemaField("Copy", .stringList),
+        ])),
         SchemaField(FormatKey.macOSAppBundle.rawValue, .dictionary(macOSAppBundle)),
         SchemaField(FormatKey.windowsExeFolder.rawValue, .dictionary(windowsExeFolder)),
         SchemaField(FormatKey.linuxElfFolder.rawValue, .dictionary(linuxElfFolder)),
@@ -206,6 +211,14 @@ enum Schema {
         case let .dictionary(fields):
             guard case let .mapping(mapping) = value else {
                 throw BundlerError("\(path) must be a dictionary, not \(value.kindName)")
+            }
+            try check(mapping, fields: fields, path: path, warnings: &warnings)
+        case let .boolOrDictionary(fields):
+            if case let .scalar(scalar) = value, scalar.kind == .bool {
+                break
+            }
+            guard case let .mapping(mapping) = value else {
+                throw BundlerError("\(path) must be true or false, or a dictionary, not \(value.kindName)")
             }
             try check(mapping, fields: fields, path: path, warnings: &warnings)
         case .freeform:

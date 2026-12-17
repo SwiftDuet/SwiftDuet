@@ -58,7 +58,7 @@ struct LinuxElfFolder: DistributableFormat {
 
     /// Profile-referenced input files that must exist before building.
     var namedFiles: [(key: String, path: String)] {
-        profile.icon.map { [("Icon", $0)] } ?? []
+        (profile.icon.map { [("Icon", $0)] } ?? []) + licenceFiles
     }
 
     /// Marker file name (`.desktop`) indicating an existing installation in `output`.
@@ -113,13 +113,12 @@ struct LinuxElfFolder: DistributableFormat {
         if let icon = profile.icon {
             try makeIcons(from: resolve(icon), in: destination, context: context)
         }
-        if profile.includesLicences {
-            try context.copyLicences(
-                for: .linux,
-                to: destination.appendingPathComponent("Licenses"),
-                packsWithWrappe: isPacked
-            )
-        }
+        try copyLicences(
+            for: .linux,
+            to: destination.appendingPathComponent("Licenses"),
+            context: context,
+            packsWithWrappe: isPacked
+        )
 
         let entry = Self.desktopEntry(
             profile: profile,

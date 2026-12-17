@@ -190,7 +190,7 @@ struct ConfigurationTests {
         #expect(profile.displayName == "Example")
         #expect(profile.version == "1.2.3")
         #expect(profile.configuration == .release)
-        #expect(profile.includesLicences)
+        #expect(profile.licences == LicencesOptions())
         guard case let .macOSAppBundle(options) = profile.format else {
             Issue.record("the format isn't MacOSAppBundle")
             return
@@ -230,7 +230,7 @@ struct ConfigurationTests {
     }
 
     @Test(arguments: [
-        ("Licenses: yes please", "Bad.Licenses must be true or false"),
+        ("Licenses: yes please", "Bad.Licenses must be true or false, or a dictionary"),
         ("BuildNumber: -1", "Bad.BuildNumber must be an integer of zero or more"),
         ("Configuration: fast", "Bad.Configuration must be one of release, debug"),
         ("Traits: Fast", "Bad.Traits must be a list of strings"),

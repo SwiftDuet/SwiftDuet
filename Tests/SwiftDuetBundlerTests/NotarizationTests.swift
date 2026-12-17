@@ -136,7 +136,7 @@ struct NotarizationTests {
                 swiftBuildFlags: [],
                 icon: nil,
                 copyright: nil,
-                includesLicences: true,
+                licences: LicencesOptions(),
                 format: .macOSAppBundle(options)
             )
             return MacOSAppBundle(profile: base, options: options, configurationDirectory: "/Project")

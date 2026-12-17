@@ -240,6 +240,10 @@ public struct Bundler {
         for (key, path) in format.namedFiles where !FileSystem.exists(format.resolve(path)) {
             throw BundlerError("\(profile.name).\(key) names \(format.resolve(path)), which doesn't exist")
         }
+        try Licences.checkNoClash(
+            Licences.copiedFiles(of: profile.licences.copy.map(format.resolve)),
+            key: "\(profile.name).Licenses.Copy"
+        )
 
         let toolbox = try Toolbox(finding: [Tool.swift] + format.requiredTools + (archive?.requiredTools ?? []))
         let version = try AppVersion(profile.version)

@@ -19,7 +19,7 @@ struct MailboxTests {
             swiftBuildFlags: [],
             icon: nil,
             copyright: copyright,
-            includesLicences: true,
+            licences: LicencesOptions(),
             format: .linuxElfFolder(LinuxElfFolderOptions(
                 executableName: nil,
                 packaging: .copy,

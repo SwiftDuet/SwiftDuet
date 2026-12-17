@@ -91,8 +91,8 @@ public struct Profile: Equatable, Sendable {
     public var copyright: String?
     /// Custom URL schemes handled by the application (such as `myapp`).
     public var urlSchemes: [String] = []
-    /// Whether to include SwiftDuet's licence files in the distributable.
-    public var includesLicences: Bool
+    /// Which licence files go in the distributable: SwiftDuet's, and the files and directories to copy.
+    public var licences: LicencesOptions
     /// Format-specific packaging configuration.
     public var format: Format
 
@@ -475,7 +475,7 @@ public extension ProfileDocument {
             icon: values["Icon"]?.text,
             copyright: values["Copyright"]?.text,
             urlSchemes: urlSchemes(values["URLSchemes"]?.texts ?? [], profile: name),
-            includesLicences: values["Licenses"]?.bool ?? true,
+            licences: LicencesOptions(values["Licenses"], path: "\(name).Licenses"),
             format: format
         )
     }

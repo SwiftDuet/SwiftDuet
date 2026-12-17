@@ -85,6 +85,41 @@ extension DistributableFormat {
     func resolve(_ path: String) -> String {
         Paths.absolute(path, from: configurationDirectory)
     }
+
+    /// The profile's `Licenses: Copy`, as input files that must exist before building.
+    var licenceFiles: [(key: String, path: String)] {
+        profile.licences.copy.map { ("Licenses.Copy", $0) }
+    }
+
+    /// The files and directories of the profile's `Licenses: Copy`, resolved, with the key to name them by.
+    var licencesToCopy: (items: [String], key: String) {
+        (profile.licences.copy.map(resolve), "\(profile.name).Licenses.Copy")
+    }
+
+    /// Copies the licences that the profile's `Licenses` chooses into `directory`.
+    ///
+    /// - Parameters:
+    ///   - platform: Target platform.
+    ///   - directory: Destination directory for licence files, created if there is something to copy.
+    ///   - context: Build products and package context.
+    ///   - packsWithWrappe: Whether the executable is packed with `wrappe` (whose licence must then be included).
+    /// - Throws: ``BundlerError`` if two files would be written to the same place, or if copying any of them fails.
+    func copyLicences(
+        for platform: Platform,
+        to directory: String,
+        context: AssemblyContext,
+        packsWithWrappe: Bool = false
+    ) throws(BundlerError) {
+        let (items, key) = licencesToCopy
+        try context.copyLicences(
+            for: platform,
+            to: directory,
+            licences: profile.licences,
+            copying: items,
+            key: key,
+            packsWithWrappe: packsWithWrappe
+        )
+    }
 }
 
 // MARK: - Shared steps
@@ -105,34 +140,66 @@ extension AssemblyContext {
         }
     }
 
-    /// Copies the required SwiftDuet licence files for `platform` into `directory` (creating `directory` if needed).
+    /// Copies the licences that `licences` chooses into `directory`: SwiftDuet's for `platform`, and what `items` name.
+    ///
+    /// A file in `items` is copied under its name, and a directory's contents, subdirectories included, go directly
+    /// into
+    /// `directory`. `directory` is created only if there is something to copy.
     ///
     /// - Parameters:
     ///   - platform: Target platform.
     ///   - directory: Destination directory for licence files.
+    ///   - licences: What the profile's `Licenses` chooses.
+    ///   - items: Absolute paths of the files and directories of `Licenses: Copy`, which exist.
+    ///   - key: Dot-separated path of `Copy` for diagnostics (such as `Mac.Licenses.Copy`).
     ///   - packsWithWrappe: Whether the executable is packed with `wrappe` (whose licence must then be included).
-    /// - Throws: ``BundlerError`` if copying any licence file fails.
+    /// - Throws: ``BundlerError`` if two files would be written to the same place, or if copying any of them fails.
     func copyLicences(
         for platform: Platform,
         to directory: String,
+        licences: LicencesOptions,
+        copying items: [String],
+        key: String,
         packsWithWrappe: Bool = false
     ) throws(BundlerError) {
-        guard let swiftDuet = package.swiftDuet else {
-            report(.warning("the package doesn't depend on SwiftDuet, so there are no licences of it to copy"))
+        var files: [String] = []
+        var source = ""
+        if licences.swiftDuetLicences {
+            if let swiftDuet = package.swiftDuet {
+                source = swiftDuet.path.appendingPathComponents(["Licenses", Licences.directory(for: platform)])
+                files = Licences.files(
+                    for: platform,
+                    usesCassette: package.usesCassette(product),
+                    usesSwiftLog: swiftDuet.traits.contains("WithAppleSwiftLog"),
+                    packsWithWrappe: packsWithWrappe
+                )
+            }
+            else {
+                report(.warning("the package doesn't depend on SwiftDuet, so there are no licences of it to copy"))
+            }
+        }
+        try Licences.checkNoClash(Licences.copiedFiles(of: items), reserved: files, key: key)
+        guard !files.isEmpty || !items.isEmpty else {
             return
         }
-        let source = swiftDuet.path.appendingPathComponents(["Licenses", Licences.directory(for: platform)])
-        let files = Licences.files(
-            for: platform,
-            usesCassette: package.usesCassette(product),
-            usesSwiftLog: swiftDuet.traits.contains("WithAppleSwiftLog"),
-            packsWithWrappe: packsWithWrappe
-        )
         try FileSystem.createDirectory(directory)
         for file in files {
             try FileSystem.copy(source.appendingPathComponent(file), to: directory.appendingPathComponent(file))
         }
-        report(.progress("Copied the licences: \(files.joined(separator: ", "))"))
+        if !files.isEmpty {
+            report(.progress("Copied the licences: \(files.joined(separator: ", "))"))
+        }
+        for item in items {
+            if FileSystem.isDirectory(item) {
+                for name in try FileSystem.contents(of: item) {
+                    try FileSystem.copy(item.appendingPathComponent(name), to: directory.appendingPathComponent(name))
+                }
+            }
+            else {
+                try FileSystem.copy(item, to: directory.appendingPathComponent(item.lastPathComponent ?? item))
+            }
+            report(.progress("Copied \(item) into the licences"))
+        }
     }
 }
 
