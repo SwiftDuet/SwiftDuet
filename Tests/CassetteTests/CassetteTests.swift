@@ -314,6 +314,23 @@ struct CassetteFormatTests {
         #expect(try Data(contentsOf: output.appending(path: "index.html")) == Data("<p>index</p>".utf8))
     }
 
+    @Test func unpackingADamagedFileLeavesTheOneThere() throws {
+        let output = FileManager.default.temporaryDirectory.appending(path: "CassetteTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: output) }
+        try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
+        try Data("old".utf8).write(to: output.appending(path: "a.txt"))
+        // The CRC-32 is that of other bytes of the same length.
+        let cassette = rawCassette(entries: [
+            RawEntry(path: "a.txt", content: Data("new".utf8), original: Data("now".utf8)),
+            RawEntry(path: "b.txt", content: Data("new".utf8), original: Data("now".utf8)),
+        ])
+        #expect(throws: CassetteFormatError.self) {
+            try CassetteExtractor.extract(cassette, to: output, replacing: true)
+        }
+        #expect(try Data(contentsOf: output.appending(path: "a.txt")) == Data("old".utf8))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: output.path) == ["a.txt"])
+    }
+
     @Test func readsHandWrittenCassettes() throws {
         let data = rawCassette(entries: [
             RawEntry(path: "a.txt", content: Data("first".utf8)),

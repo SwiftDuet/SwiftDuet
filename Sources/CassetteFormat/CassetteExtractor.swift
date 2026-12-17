@@ -11,7 +11,9 @@ package enum CassetteExtractor {
     /// need.
     ///
     /// The paths were checked when the table was read, so none leaves `directory`; each is checked again before it's
-    /// written. Each file's content, decompressed if it's compressed, is checked against its CRC-32.
+    /// written. Each file's content, decompressed if it's compressed, is checked against its CRC-32. Each file is written
+    /// beside its place first, and moved there only once it's checked, so that a damaged file leaves the one that was
+    /// there, if any, and nothing in its place otherwise.
     ///
     /// - Parameters:
     ///   - data: The cassette.
@@ -36,15 +38,19 @@ package enum CassetteExtractor {
             }
         }
         for (entry, file) in files {
+            // Each file is written beside its place, and moved there only once its content is checked, so that a
+            // damaged one leaves neither an empty nor a damaged file, nor takes the place of the one there.
+            let partial = file.deletingLastPathComponent()
+                .appendingPathComponent(".\(file.lastPathComponent).\(UUID().uuidString).partial", isDirectory: false)
             do {
                 try FileManager.default.createDirectory(
                     at: file.deletingLastPathComponent(),
                     withIntermediateDirectories: true
                 )
-                guard FileManager.default.createFile(atPath: file.path, contents: nil) else {
+                guard FileManager.default.createFile(atPath: partial.path, contents: nil) else {
                     throw CassetteFormatError(.files, "\(file.path) can't be created")
                 }
-                let output = try FileHandle(forWritingTo: file)
+                let output = try FileHandle(forWritingTo: partial)
                 defer { try? output.close() }
                 switch entry.method {
                 case .stored:
@@ -72,11 +78,14 @@ package enum CassetteExtractor {
                     try output.write(contentsOf: content)
                 }
                 try output.close()
+                try FileReplacement.move(partial, to: file)
             }
             catch let error as CassetteFormatError {
+                try? FileManager.default.removeItem(at: partial)
                 throw error
             }
             catch {
+                try? FileManager.default.removeItem(at: partial)
                 throw CassetteFormatError(.files, "\(file.path) can't be written: \(error.localizedDescription)")
             }
         }

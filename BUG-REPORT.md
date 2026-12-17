@@ -49,6 +49,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/CassetteFormat/CassetteExtractor.swift:44-74`
 - **Root cause & impact:** `createFile(atPath:contents:nil)` runs before decompression or CRC-32 verification. For `.lz4` entries, decompression failure or checksum mismatch leaves a 0-byte file on disk (clobbering any prior file when `replacing: true`). For `.stored` entries, unverified chunks are written to disk before CRC verification at line 60 and are not removed on failure.
 - **Fix:** Write extracted content to a temporary file in the target directory (or buffer/verify before creating the destination file), verify CRC-32, and only move into place on success; remove the temporary file on any error.
+- **Status:** ✅ Fixed. Each file is written to a `.<name>.<UUID>.partial` file beside its place, checked, and only then moved into place with `FileReplacement.move(_:to:)` (#1); the partial file is removed on any error. Test: `unpackingADamagedFileLeavesTheOneThere`.
 
 ### 4. [Medium] Dictionary builder skips self-compressible files even when the dictionary is empty
 - **Location:** `Sources/CassetteWriting/CassetteWriter.swift:352-356`
