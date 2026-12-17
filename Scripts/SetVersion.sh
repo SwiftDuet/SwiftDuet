@@ -1,8 +1,9 @@
 #!/bin/zsh
 #
 # Sets the version of SwiftDuet, which its tool, sd-cli, prints with --version, everywhere it's
-# written: in the code, in the documentation that tells how to depend on SwiftDuet, and, when the
-# website's repository is beside this one (../Learn), in the site and in its examples' packages.
+# written: in the code, in the documentation (including that of the code) that tells how to depend
+# on SwiftDuet, and, when the website's repository is beside this one (../Learn), in the site and in
+# its examples' packages.
 # Usage: Scripts/SetVersion.sh X.Y.Z[-prerelease]
 # Without an argument, prints the current version.
 #
@@ -47,7 +48,8 @@ substitute() {
         perl -0pi -e "\$n += $substitution; END { exit(\$n ? 0 : 3) }" $file; then
         missing+=($file)
     fi
-    if [[ $before != $(shasum $file) ]]; then
+    # A file that several substitutions change, such as the README, is listed once.
+    if [[ $before != $(shasum $file) ]] && (( ! ${changed[(Ie)$file]} )); then
         changed+=($file)
     fi
 }
@@ -65,6 +67,7 @@ else
     substitute README.md $dependency
     substitute README.md 's#(`from: ")[^"]*("` accepts any version before `)[0-9]+\.0\.0(`)#$1$ENV{SD_VERSION}$2$ENV{SD_NEXT_MAJOR}$3#g'
     substitute Documentation/GeneratorManual.md $dependency
+    substitute Sources/SwiftDuet/Application/WindowConfig/WindowConfiguration.swift $dependency
 
     # The site, with the examples whose packages its lessons show.
     learn=../Learn
@@ -86,5 +89,7 @@ fi
 if (( $#missing > 0 )); then
     echo "warning: the version wasn't found where this script expects it in:" >&2
     printf '  %s\n' $missing >&2
+    echo "error: fix those files, or teach this script how they are written, before committing and tagging." >&2
+    exit 1
 fi
 echo "Commit, in SwiftDuet and, if it changed, in Learn; then tag SwiftDuet's commit: git tag $version"
