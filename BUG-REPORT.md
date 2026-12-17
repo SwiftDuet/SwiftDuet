@@ -174,6 +174,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Application/Window.swift:1117-1127`
 - **Root cause & impact:** Line 1119 filters `$0 !== self && $0.isAttached` without `$0.statusItem == nil`. On macOS/Windows, the first ordinary window attached after a `StatusItem` window cascades from the status item's hidden/popover frame instead of centering.
 - **Fix:** Add `&& $0.statusItem == nil` to the filter predicate.
+- **Status:** ✅ Fixed. `initialOrigin(of:)` cascades only from an attached window that isn't a status item's. Not covered by a test: the cascade depends on the screen; checked by reading.
 
 ### 22. [Medium] Duplicate shortcut detection misses platform-equivalent shortcuts
 - **Location:** `Sources/SwiftDuet/Application/Menu/ResolvedMenuBar.swift:144`, `321-327`

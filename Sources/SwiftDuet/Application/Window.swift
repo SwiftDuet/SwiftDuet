@@ -261,8 +261,8 @@ open class Window {
     /// Whether the page is loaded again when the window is shown, because the web engine's process that showed it ended
     /// while the window was hidden.
     private var reloadsWhenShown = false
-    /// Whether the page was asked to load and hasn't finished, so that a process that ends meanwhile makes it load again
-    /// at once, even in a hidden window: its ``didLoad()`` was coming anyway.
+    /// Whether the page was asked to load and hasn't finished, so that a process that ends meanwhile makes it load
+    /// again at once, even in a hidden window: its ``didLoad()`` was coming anyway.
     private var isLoadingPage = false
     /// When the page was loaded again after its process ended, while the window is attached.
     private var contentProcessRestarts = ContentProcessRestarts()
@@ -1128,7 +1128,8 @@ open class Window {
             placement = .cascade
         }
         if case .cascade = placement.kind {
-            let previous = Desktop.shared.windows.last { $0 !== self && $0.isAttached }?.native
+            // A status item's window is in a popover, or beside its icon, so it isn't one to cascade from.
+            let previous = Desktop.shared.windows.last { $0 !== self && $0.isAttached && $0.statusItem == nil }?.native
             let origin = placement.origin(
                 of: native.frame.size,
                 in: previous?.screenArea ?? native.screenArea,
@@ -1235,9 +1236,9 @@ open class Window {
     /// The web engine's process that showed the page ended, as it does when it crashes or when the system takes its
     /// memory back, and left the window blank.
     ///
-    /// The page loads again at once if the window is shown or its page hadn't finished loading, and when it's next shown
-    /// otherwise, so that a hidden window doesn't appear by itself when ``didLoad()`` shows it. A page that makes its
-    /// process end over and over isn't loaded again after ``ContentProcessRestarts/limit`` times within
+    /// The page loads again at once if the window is shown or its page hadn't finished loading, and when it's next
+    /// shown otherwise, so that a hidden window doesn't appear by itself when ``didLoad()`` shows it. A page that makes
+    /// its process end over and over isn't loaded again after ``ContentProcessRestarts/limit`` times within
     /// ``ContentProcessRestarts/period``: the window stays blank, with an error in the log, and its bridge is closed,
     /// so that its questions end.
     func contentProcessDidEnd() {
