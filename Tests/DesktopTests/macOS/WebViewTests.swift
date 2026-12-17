@@ -65,6 +65,10 @@ final class ProbeWindow: Window {
     @Ask func twice() async throws(AskError) -> String
     @Ask func removed() async throws(AskError) -> Bool
     @Ask func broken() async throws(AskError) -> Bool
+    @Ask func closure() async throws(AskError) -> Bool
+    @Ask func circular() async throws(AskError) -> Bool
+    @Ask func bare() async throws(AskError) -> Bool
+    @Ask func nameless() async throws(AskError) -> Bool
 
     private(set) var sizeWhenLoaded: Size?
 
@@ -753,6 +757,10 @@ struct WebViewTests {
           let twice = "no error";
           try { be.answer("sum", () => 0); } catch (error) { twice = error.name; }
           be.answer("twice", () => twice);
+          be.answer("closure", () => () => true);
+          be.answer("circular", () => { const value = {}; value.self = value; return value; });
+          be.answer("bare", () => { throw Object.create(null); });
+          be.answer("nameless", () => { const error = new Error(); error.name = undefined; error.message = 7; throw error; });
         </script>
         """
         Desktop.shared.terminatesAfterLastWindowClosed = false
@@ -791,6 +799,34 @@ struct WebViewTests {
         }
         catch {
             Issue.record("expected .failed, got \(error)")
+        }
+
+        // Answers that can't be serialised, and errors that can't be described as they are, still answer.
+        let failures: [(String, String, String?)] = [
+            ("closure", "TypeError", #"the answer to "closure" can't be serialised to JSON"#),
+            ("circular", "TypeError", nil),
+            ("bare", "Error", "a value that can't be converted to text"),
+            ("nameless", "Error", "7"),
+        ]
+        for (name, expectedType, expectedMessage) in failures {
+            do {
+                switch name {
+                case "closure": _ = try await window.closure()
+                case "circular": _ = try await window.circular()
+                case "bare": _ = try await window.bare()
+                default: _ = try await window.nameless()
+                }
+                Issue.record("\(name): expected .failed")
+            }
+            catch let .failed(type, message) {
+                #expect(type == expectedType, "\(name)")
+                if let expectedMessage {
+                    #expect(message == expectedMessage, "\(name)")
+                }
+            }
+            catch {
+                Issue.record("\(name): expected .failed, got \(error)")
+            }
         }
     }
 
