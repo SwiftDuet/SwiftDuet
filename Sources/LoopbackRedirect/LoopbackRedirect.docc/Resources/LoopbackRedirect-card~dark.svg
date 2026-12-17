@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="320" height="180" role="img" aria-label="A request leaving an app for the browser and returning" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<g stroke="#39342b" stroke-width="1"><path d="M24 146H296"/><path d="M24 152H296"/><path d="M24 158H296"/><path d="M24 164H296"/><path d="M24 170H296"/></g>
+
+<g stroke="#c4a6ec">
+  <rect x="44" y="72" width="84" height="58" rx="6"/>
+  <path d="M44 86h84"/><circle cx="54" cy="79" r="1.5"/>
+  <path d="M58 100h36M58 111h22"/>
+  <rect x="192" y="72" width="84" height="58" rx="6"/>
+  <path d="M192 86h84"/><circle cx="202" cy="79" r="1.5"/>
+  <rect x="212" y="92" width="48" height="8" rx="4"/>
+  <path d="M86 66C106 22 214 22 234 66"/>
+  <path d="M234 66l-3-10M234 66l-10-5"/>
+  <path d="M186 108H134M142 101l-7 7 7 7"/>
+</g>
+
+</svg>
