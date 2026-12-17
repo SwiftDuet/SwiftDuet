@@ -61,6 +61,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/MIMETypes/MIMEType.swift:130-142`, `Sources/CassetteWriting/CassetteWriter.swift:52-56`
 - **Root cause & impact:** On Apple platforms, `MIMEType.forExtension` falls back to `UTType(filenameExtension:)` (LaunchServices database, machine-dependent and absent on Linux/Windows), breaking `Cassette.md`'s reproducible-build guarantee. Additionally, `CassetteWriter.compressedTypes` lists `application/zstd`, `application/x-7z-compressed`, `application/x-bzip2`, `application/x-xz`, and `application/vnd.rar`, but `MIMEType.known` omits `.zst`, `.7z`, `.bz2`, `.xz`, and `.rar`, so on Linux/Windows they become `application/octet-stream` and get LZ4-compressed instead of stored.
 - **Fix:** Add `.zst`, `.7z`, `.bz2`, `.xz`, and `.rar` to `MIMEType.known`, and use only the deterministic `MIMEType.known` lookup inside `CassetteWriter` (per Decision #1).
+- **Status:** ✅ Fixed. The five archive extensions are in `MIMEType.known`, and `MIMEType.forExtension(_:consultsSystem:)` lets `CassetteWriter.sources` skip `UTType` (`consultsSystem: false`); `LocalPage` and `Page` still use it for live serving. `Cassette.md` (section 7.4) updated. Test: `mimeTypesDontDependOnTheMachine`.
 
 ### 6. [Low] `CassettePage.init` rejects non-NFC `index` paths despite normalization-insensitive lookup
 - **Location:** `Sources/Cassette/CassettePage.swift:100-102`

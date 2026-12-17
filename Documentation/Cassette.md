@@ -320,7 +320,7 @@ The offsets count from the end of the table, after the data record's own tag and
 
 **Paths.** A path is relative, such as `assets/app.js`, with `/` between its components. It's in Unicode's normalisation form C; it has no empty component, no `.` or `..`, and no `\` or NUL. The entries are sorted by the bytes of their paths, and no two have the same path. A directory has no entry of its own.
 
-**MIME types.** A MIME type is the file's `Content-Type`, such as `text/javascript` or `text/html; charset=iso-8859-1`: printable ASCII (`0x20`–`0x7E`), not empty. `pack` records it from the file name's extension, with the table that `LocalPage` uses, or as its `--mime` option says. SwiftDuet adds `; charset=utf-8` to text types without parameters when it serves them.
+**MIME types.** A MIME type is the file's `Content-Type`, such as `text/javascript` or `text/html; charset=iso-8859-1`: printable ASCII (`0x20`–`0x7E`), not empty. `pack` records it from the file name's extension, with the table that `LocalPage` uses, or as its `--mime` option says. Unlike `LocalPage`, it never falls back on the system's type database, which differs between machines: an extension that the table doesn't have is `application/octet-stream`, so that the same files give the same cassette everywhere. SwiftDuet adds `; charset=utf-8` to text types without parameters when it serves them.
 
 An entry's value has a `u16` length, so its path and MIME type together take at most 65,535 bytes less the 57 of its other records.
 

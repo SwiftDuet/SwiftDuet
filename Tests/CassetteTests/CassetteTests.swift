@@ -268,6 +268,26 @@ struct CassetteFormatTests {
         }
     }
 
+    @Test func mimeTypesDontDependOnTheMachine() throws {
+        let fixture = try Fixture()
+        for name in ["a.zst", "a.7z", "a.bz2", "a.xz", "a.rar", "a.unknown-to-swiftduet", "a.docx"] {
+            try Data(repeating: 0x61, count: 1000).write(to: fixture.page.appending(path: name))
+        }
+        let reader = try CassetteReader(Data(contentsOf: fixture.pack()))
+        let types = Dictionary(uniqueKeysWithValues: reader.entries.map { ($0.path, $0) })
+        #expect(types["a.zst"]?.mimeType == "application/zstd")
+        #expect(types["a.7z"]?.mimeType == "application/x-7z-compressed")
+        #expect(types["a.bz2"]?.mimeType == "application/x-bzip2")
+        #expect(types["a.xz"]?.mimeType == "application/x-xz")
+        #expect(types["a.rar"]?.mimeType == "application/vnd.rar")
+        for archive in ["a.zst", "a.7z", "a.bz2", "a.xz", "a.rar"] {
+            #expect(types[archive]?.method == .stored, "\(archive)")
+        }
+        // The system's type database knows .docx on Apple's platforms, but packing never asks it.
+        #expect(types["a.docx"]?.mimeType == "application/octet-stream")
+        #expect(types["a.unknown-to-swiftduet"]?.mimeType == "application/octet-stream")
+    }
+
     @Test(arguments: ["a", "a/b", ".a", "a.", "...", "a/.b/c..", "caf\u{E9}/\u{E9}.txt"])
     func pathsCanHaveDotsInTheirNames(path: String) {
         #expect(CassetteFormat.isValidPath(path))

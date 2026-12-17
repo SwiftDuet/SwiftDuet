@@ -59,7 +59,9 @@ package enum CassetteWriter {
     /// The files of `directory` and its subdirectories, sorted as a cassette's table is, each with its MIME type.
     ///
     /// Symbolic links are followed. Names that start with a dot, such as `.DS_Store`, are left out. Each path is in
-    /// normalisation form C, as a cassette's paths are.
+    /// normalisation form C, as a cassette's paths are. The MIME types are SwiftDuet's own, never the system's type
+    /// database's, so that packing the same files gives the same cassette on every machine; an extension that SwiftDuet
+    /// doesn't know is `application/octet-stream`, unless `mimeTypes` gives its type.
     ///
     /// - Parameters:
     ///   - directory: The directory to pack.
@@ -75,7 +77,8 @@ package enum CassetteWriter {
         var sources: [Source] = []
         try collect(directory, path: [], visited: [], into: &sources) { name in
             let fileExtension = URL(fileURLWithPath: name, isDirectory: false).pathExtension.lowercased()
-            return overrides[fileExtension] ?? MIMEType.forExtension(fileExtension)
+            // Only SwiftDuet's own types, not the system's, so that the cassette is the same on every machine.
+            return overrides[fileExtension] ?? MIMEType.forExtension(fileExtension, consultsSystem: false)
         }
         sources.sort { CassetteFormat.precedes($0.path, $1.path) }
         for (previous, next) in zip(sources, sources.dropFirst()) where previous.path == next.path {
