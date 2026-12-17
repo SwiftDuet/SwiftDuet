@@ -338,6 +338,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Platforms/Win32/ApplicationInstances.swift:51`
 - **Root cause & impact:** `UInt32(clamping: timeout.components.seconds * 1000)` drops `attoseconds`, turning e.g. `.milliseconds(500)` into `0` ms.
 - **Fix:** Include `timeout.components.attoseconds / 1_000_000_000_000_000` (with safe overflow clamping).
+- **Status:** ✅ Fixed. The new `ApplicationInstances.milliseconds(of:)` counts the attoseconds too, rounded up so that a positive timeout never becomes 0, without overflow, from 0 to `UInt32.max`. Test: `timeoutsAreWholeMillisecondsRoundedUp` (`WindowsTests`, not run here; the same function, run on macOS, gave the expected values).
 
 ### 47. [Low] `defaultExtension` reads `fileTypes.first` instead of the first non-empty `FileType`
 - **Location:** `Sources/SwiftDuet/Platforms/Win32/NativeFileDialog.swift:70`

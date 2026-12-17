@@ -48,13 +48,27 @@ enum ApplicationInstances {
         toFirstInstanceNamed name: String,
         timeout: Duration = .seconds(10)
     ) throws(WindowsError) {
-        let milliseconds = UInt32(clamping: timeout.components.seconds * 1000)
+        let milliseconds = Self.milliseconds(of: timeout)
         let result = name.withUTF16Text { name in
             message.withUTF16Text { message in
                 WLSendToFirstInstance(name, message, milliseconds)
             }
         }
         try WindowsError.check(result)
+    }
+
+    /// `timeout` in whole milliseconds, rounded up, so that a positive one never becomes 0, from 0 to `UInt32.max`.
+    static func milliseconds(of timeout: Duration) -> UInt32 {
+        guard timeout > .zero else {
+            return 0
+        }
+        let (seconds, attoseconds) = timeout.components
+        let (whole, overflow) = seconds.multipliedReportingOverflow(by: 1000)
+        guard !overflow else {
+            return .max
+        }
+        let fraction = (attoseconds + 999_999_999_999_999) / 1_000_000_000_000_000
+        return UInt32(clamping: whole + fraction)
     }
 
     /// Passes a message of a later instance on to the main actor.

@@ -7,6 +7,16 @@ import WinSDK
 /// receives messages. The tests play both instances in one process, which can claim only once.
 @Suite(.serialized)
 struct ApplicationInstancesTests {
+    @Test func timeoutsAreWholeMillisecondsRoundedUp() {
+        #expect(ApplicationInstances.milliseconds(of: .seconds(10)) == 10000)
+        #expect(ApplicationInstances.milliseconds(of: .milliseconds(500)) == 500)
+        #expect(ApplicationInstances.milliseconds(of: .microseconds(1500)) == 2)
+        #expect(ApplicationInstances.milliseconds(of: .nanoseconds(1)) == 1)
+        #expect(ApplicationInstances.milliseconds(of: .zero) == 0)
+        #expect(ApplicationInstances.milliseconds(of: .milliseconds(-5)) == 0)
+        #expect(ApplicationInstances.milliseconds(of: .seconds(Int64.max)) == .max)
+    }
+
     @Test func theFirstInstanceReceivesTheMessagesOfLaterOnes() async throws {
         // Another instance holds the mutex of this name, so this process isn't the first.
         let taken = "SwiftDuetTests.\(UUID())"
