@@ -120,6 +120,51 @@ extension ScreenTests {
             #expect(Desktop.shared.statusItems.contains { $0 === later })
         }
 
+        @Test func aWindowThatUpdatesItsItemWhenItClosesLeavesTheNewOne() {
+            Desktop.shared.terminatesAfterLastWindowClosed = false
+            let item = PanelStatusItem()
+            let first = ClosingWindow()
+            let second = ClosingWindow()
+            item.panel = first
+            Desktop.shared.attach(item)
+            defer {
+                Desktop.shared.detach(item)
+            }
+            first.onClose = { item.update() }
+            item.panel = second
+            let errors = ProgrammingErrorRecorder()
+            ProgrammingErrors.$recorder.withValue(errors) {
+                item.update()
+            }
+            #expect(errors.messages.isEmpty)
+            #expect(!first.isAttached)
+            #expect(first.statusItem == nil)
+            #expect(second.isAttached)
+            #expect(second.statusItem === item)
+            #expect(item.shownWindow === second)
+        }
+
+        @Test func aWindowThatDetachesItsItemWhenItClosesLeavesNoWindow() {
+            Desktop.shared.terminatesAfterLastWindowClosed = false
+            let item = PanelStatusItem()
+            let first = ClosingWindow()
+            let second = ClosingWindow()
+            item.panel = first
+            Desktop.shared.attach(item)
+            first.onClose = { Desktop.shared.detach(item) }
+            item.panel = second
+            let errors = ProgrammingErrorRecorder()
+            ProgrammingErrors.$recorder.withValue(errors) {
+                item.update()
+            }
+            #expect(errors.messages.isEmpty)
+            #expect(!item.isAttached)
+            #expect(!first.isAttached)
+            #expect(!second.isAttached)
+            #expect(second.statusItem == nil)
+            #expect(item.shownWindow == nil)
+        }
+
         @Test func updatingWhileReadingIsAProgrammingError() {
             let item = TestStatusItem()
             Desktop.shared.attach(item)
