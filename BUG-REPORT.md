@@ -73,6 +73,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/CassetteWriting/CassetteCSource.swift:23-27`
 - **Root cause & impact:** Only rejects `"`, `\`, and control characters. Under C23 §6.4.7, `//`, `/*`, and `'` inside `#embed "..."` are undefined behavior.
 - **Fix:** Reject filenames containing `'`, `//`, or `/*`.
+- **Status:** ✅ Fixed. `CassetteCSource.text(name:cassetteFileName:)` also refuses a file name with `'`, `//` or `/*`. Test: `writesTheCSourceThatEmbedsTheCassette`.
 
 ### 8. [Low] Conflicting file/directory path prefixes (`"a"` and `"a/b"`) are accepted by the reader
 - **Location:** `Sources/CassetteFormat/CassetteReader.swift:101-162`, `Sources/Cassette/CassettePage.swift:174-189`

@@ -499,8 +499,10 @@ struct CassetteFormatTests {
         #expect(text.contains("#embed \"Main.cassette\""))
         #expect(text.contains("{ \"Ma\\\"in\\\\\\303\\251\", cassette, sizeof cassette, NULL }"))
         #expect(text.contains("swiftduet_cassette_register_v1(&node);"))
-        #expect(throws: CassetteFormatError.self) {
-            try CassetteCSource.text(name: "Main", cassetteFileName: "Ma\"in.cassette")
+        for fileName in ["Ma\"in.cassette", "Ma'in.cassette", "Ma\\in.cassette", "a//Main.cassette", "a/*Main.cassette"] {
+            #expect(throws: CassetteFormatError.self) {
+                try CassetteCSource.text(name: "Main", cassetteFileName: fileName)
+            }
         }
     }
 }
