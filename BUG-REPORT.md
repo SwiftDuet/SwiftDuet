@@ -314,6 +314,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Platforms/Win32/PlatformApplication.swift:113-117`
 - **Root cause & impact:** Same bug as Linux #37: checks `$0 !== window && $0.isAttached` without `$0.statusItem == nil`.
 - **Fix:** Add `&& $0.statusItem == nil` to the predicate.
+- **Status:** ✅ Fixed. As on Linux (#37): `windowWillAttach(_:)` ignores status items' windows, both as the window being attached and among the windows already attached. Not compiled or tested here (no Windows machine).
 
 ### 43. [Medium] Stale `.resourceRequested` events after `load(newPage)` are answered with the new page's content
 - **Location:** `Sources/SwiftDuet/Platforms/WebView2/LayerWebView.swift:220-227`, `Sources/SwiftDuet/Platforms/WebView2/WebView2.swift:243-250`
