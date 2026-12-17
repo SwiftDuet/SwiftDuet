@@ -214,6 +214,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Platforms/AppKit/NativeWindow.swift:207-214`
 - **Root cause & impact:** `NSWindow.setContentSize(_:)` anchors the **bottom-left** corner, shifting the top-left corner vertically whenever height changes—violating the doc comment (*"keeping its top-left corner in place"*) and diverging from Windows.
 - **Fix:** Compute the new frame rect from `window.frameRect(forContentRect:)` preserving `oldFrame.maxY` (top) and `oldFrame.minX` (left), then call `window.setFrame(newFrame, display: true)`.
+- **Status:** ❎ Not a bug. `NSWindow.setContentSize(_:)` keeps the top-left corner: a throwaway program on macOS 27, with a window hidden and then shown, went from the frame `(100, 300, 400, 332)` to `(100, 100, 300, 532)` for a content size of 300 × 500, its `maxY` staying 632. Nothing changed.
 
 ### 28. [High] `KeyboardShortcut.isPressed(by:)` steals Shift-modified non-letter shortcuts
 - **Location:** `Sources/SwiftDuet/Platforms/AppKit/MenuBarRenderer.swift:202-220`
