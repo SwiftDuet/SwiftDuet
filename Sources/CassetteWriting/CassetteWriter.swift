@@ -155,8 +155,8 @@ package enum CassetteWriter {
     /// page; the cassette has it only when it saves more than its own length. The files are compressed in parallel.
     ///
     /// The stored files are copied a mebibyte at a time, so the cassette is never in memory whole: only the blocks are.
-    /// It's written beside `destination` first and then moved there, so a cassette that fails to be written leaves the
-    /// one before.
+    /// It's written beside `destination` first and then moved there in one step, replacing the one before, so a
+    /// cassette that fails to be written leaves the one before. A directory at `destination` is never replaced.
     ///
     /// - Parameters:
     ///   - sources: The files, sorted by their paths, with no two alike, as ``sources(in:mimeTypes:)`` gives them.
@@ -262,10 +262,7 @@ package enum CassetteWriter {
             }
             try output.synchronize()
             try output.close()
-            if FileManager.default.fileExists(atPath: destination.path) {
-                try FileManager.default.removeItem(at: destination)
-            }
-            try FileManager.default.moveItem(at: partial, to: destination)
+            try FileReplacement.move(partial, to: destination)
             return true
         }
         catch {

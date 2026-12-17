@@ -214,6 +214,30 @@ struct CassetteFormatTests {
         #expect(try state(of: url).0 != past)
     }
 
+    @Test func neverReplacesADirectory() throws {
+        let fixture = try Fixture()
+        let destination = fixture.base.appending(path: "Directory.cassette")
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        try Data("kept".utf8).write(to: destination.appending(path: "file.txt"))
+        #expect(throws: CassetteFormatError.self) {
+            try CassetteWriter.write(CassetteWriter.sources(in: fixture.page), to: destination)
+        }
+        #expect(try Data(contentsOf: destination.appending(path: "file.txt")) == Data("kept".utf8))
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: fixture.base.path)
+        #expect(!leftovers.contains { $0.hasSuffix(".partial") })
+    }
+
+    @Test func replacesASymbolicLinkToNothing() throws {
+        guard SymbolicLinks.canBeMade else {
+            return
+        }
+        let fixture = try Fixture()
+        let destination = fixture.base.appending(path: "Link.cassette")
+        try FileManager.default.createSymbolicLink(atPath: destination.path, withDestinationPath: "nothing")
+        try CassetteWriter.write(CassetteWriter.sources(in: fixture.page), to: destination)
+        #expect(try Cassette(contentsOf: destination).contents(at: "index.html") == Data("<p>index</p>".utf8))
+    }
+
     @Test(arguments: ["content", "rename", "add", "remove", "length", "mime"])
     func packsAgainWhenSomethingChanged(change: String) throws {
         let fixture = try Fixture()

@@ -37,6 +37,7 @@ The following design decisions were approved for the fixes below:
   - Because `fileExists(atPath:)` returns `true` for directories, passing an existing directory as `destination` recursively deletes it.
   - If `destination` is a broken symlink, `fileExists` returns `false` and `moveItem` fails with file-exists.
 - **Fix:** Verify `destination` is not a directory (using `lstat`/resource values), and atomically replace `destination` with `partial` (`rename` on POSIX, `MoveFileExW(..., MOVEFILE_REPLACE_EXISTING)` on Windows, or `replaceItemAt` with appropriate handling).
+- **Status:** ✅ Fixed. New `FileReplacement.move(_:to:)` in `CassetteFormat` (shared with the extractor, #3) refuses a directory at the destination (checked without following symlinks) and replaces it in one step with `rename(2)` or `MoveFileExW(MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)`; a symlink, broken or not, is replaced itself. Tests: `neverReplacesADirectory`, `replacesASymbolicLinkToNothing`. PathWorks doesn't apply: the bug is about file-system operations, not path text.
 
 ### 2. [High] Misplaced known tags are silently accepted inside `header` and `entry`
 - **Location:** `Sources/CassetteFormat/CassetteReader.swift:74-79`, `94-99`, `189-207`
