@@ -217,7 +217,8 @@ extension ScreenTests {
             try await withWindow { window, record in
                 window.bar = MenuBar {
                     Menu("&File") {
-                        MenuItem("&Open", shortcut: "o") {}
+                        MenuItem("&Open", shortcut: "o") {
+                        }
                     }
                 }
                 let parent = try #require(window.native?.window)

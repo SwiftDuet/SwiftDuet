@@ -342,8 +342,8 @@ struct ArchiveTests {
             }
             #expect(path == output.appendingPathComponent("MyApp"))
             #expect(try FileSystem.contents(of: output) == [".gitignore", "MyApp", "Old.txt"])
-            // Listed by .NET, as the zip has them, and not by the tar on the PATH, which may be Git's GNU tar,
-            // which reads C: as a remote host.
+            // Listed by .NET, as the zip has them, and not by the tar on the PATH, which may be Git's GNU tar, which
+            // reads C: as a remote host.
             let listing = """
             Add-Type -AssemblyName System.IO.Compression.FileSystem; \
             $zip = [System.IO.Compression.ZipFile]::OpenRead($env:SDBUNDLER_TEST_ZIP); \
