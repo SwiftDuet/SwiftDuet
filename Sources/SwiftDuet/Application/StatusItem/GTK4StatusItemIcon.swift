@@ -2,24 +2,22 @@ import Foundation
 
 // MARK: - GTK4StatusItemIcon
 
-/// The icon of a status item in the panel of a Linux desktop: a name in the icon theme, a PNG image, or both.
+/// Linux desktop panel configuration for a ``StatusItem`` icon (freedesktop icon theme name, PNG fallback, or both).
 ///
-/// The panel looks the name up in the user's icon theme, where a name ending in `-symbolic` is drawn in the panel's
-/// colours. The PNG image is shown when there's no name, or the theme doesn't have it, as for an application that
-/// doesn't install its icons. ``StatusItemIcon``'s presets and modifiers change these settings for you; change them
-/// directly for what only Linux can do.
+/// The desktop panel looks up ``themeName`` in the active icon theme (`-symbolic` names follow panel foreground
+/// colours) and falls back to ``png`` when absent or uninstalled. ``StatusItemIcon`` presets and modifiers populate
+/// these properties automatically; customise them directly for Linux-specific icon names.
 ///
-/// The panel scales the PNG image to its icons' size, usually 16 to 24 pixels, or more on a screen with a larger scale;
-/// an image of 32 × 32 or 64 × 64 pixels serves most panels.
+/// Panels typically scale PNG icons to 16–24 px (or larger on HiDPI displays); 32×32 or 64×64 works well across
+/// environments.
 public struct GTK4StatusItemIcon: Sendable, Hashable {
-    /// The icon's name in the icon theme, such as `"mail-unread-symbolic"`, or `nil` for none. The default is `nil`.
+    /// Icon name in the user's icon theme (such as `"mail-unread-symbolic"`), or `nil` for none (default `nil`).
     public var themeName: String?
 
-    /// The bytes of a PNG image, shown when the theme has no icon of that name, or `nil` for none. The default is
-    /// `nil`.
+    /// Fallback PNG bytes shown when ``themeName`` is `nil` or missing from the icon theme (default `nil`).
     public var png: Data?
 
-    /// Creates the settings of an icon without an image.
+    /// Creates an empty Linux status icon configuration.
     public init() {
     }
 }

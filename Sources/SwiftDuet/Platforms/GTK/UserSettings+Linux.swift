@@ -3,8 +3,7 @@ import Foundation
 // MARK: - UserSettings + Linux
 
 extension UserSettings {
-    /// The store of the settings on Linux, a JSON file in the user's configuration directory, or `nil` if they aren't
-    /// saved on Linux.
+    /// Linux user settings store backed by a JSON file in the user's config directory, or `nil` if unconfigured.
     static func platformStore(
         appKit: AppKitUserSettingsConfiguration?,
         win32: Win32UserSettingsConfiguration?,

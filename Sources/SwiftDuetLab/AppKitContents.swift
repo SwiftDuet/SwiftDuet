@@ -2,12 +2,12 @@
     import AVKit
 
     extension AVPlayerView {
-        /// Plays a file in the player, with AVKit's controls, in place of the one that it had.
+        /// Loads and plays `file` using AVKit's built-in controls, replacing any existing item.
         ///
-        /// The video only starts if the view is still in a window once the system has looked at the file.
+        /// Playback starts automatically only if the view is still attached to a window after loading completes.
         ///
-        /// - Parameter file: The file to play.
-        /// - Returns: Whether the system can play it. If not, the player is left empty.
+        /// - Parameter file: URL of the media file to play.
+        /// - Returns: `true` if the asset is playable; otherwise `false` (leaving `player` set to `nil`).
         func playVideo(_ file: URL) async -> Bool {
             pauseVideo()
             player = nil
@@ -23,7 +23,7 @@
             return true
         }
 
-        /// Pauses the video, if there's one.
+        /// Pauses playback if a player item is loaded.
         func pauseVideo() {
             player?.pause()
         }

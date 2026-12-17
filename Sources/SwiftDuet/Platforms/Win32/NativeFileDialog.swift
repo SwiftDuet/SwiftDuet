@@ -3,18 +3,18 @@ import WindowsLayer
 
 // MARK: - NativeFileDialog
 
-/// A ``FileDialog`` on Windows, the system's, shown over a window or on its own.
+/// Native Windows implementation of ``FileDialog``, displayed over a window or standalone.
 ///
-/// It's open on the windows' thread, so the main actor goes on meanwhile. If several dialogs are shown at once, over
-/// different windows, the answers of the first ones wait for the last one to close.
+/// The dialog runs modally on the windows thread so the main actor remains responsive. If multiple dialogs are
+/// displayed concurrently over different windows, earlier ones finish only after the most recently opened one closes.
 @MainActor
 final class NativeFileDialog: PlatformFileDialog {
-    /// The layer's dialog, or `nil` if it couldn't be created.
+    /// Underlying `WLFileDialog` pointer, or `nil` if creation failed.
     private let layerDialog: OpaquePointer?
-    /// What to call when the dialog ends; `nil` before it's shown and after it ended.
+    /// Completion callback for `run(on:completion:)`, cleared once invoked.
     private var completion: (@MainActor ([URL]) -> Void)?
 
-    /// Creates the dialog of `request`, with its Windows settings, without showing it.
+    /// Creates a hidden `WLFileDialog` configured from `request`'s Windows settings.
     init(_ request: FileDialogRequest) {
         var dialog: OpaquePointer?
         let result = Self.withLayerOptions(of: request) { WLFileDialogCreate($0, &dialog) }
@@ -32,7 +32,7 @@ final class NativeFileDialog: PlatformFileDialog {
 
     // MARK: Settings
 
-    /// Passes to `body` what the dialog of a request is like, as the layer takes it.
+    /// Builds temporary `WLFileDialogOptions` from `request` and passes them to `body`.
     static func withLayerOptions<Result>(
         of request: FileDialogRequest,
         _ body: (UnsafePointer<WLFileDialogOptions>) -> Result
@@ -80,16 +80,15 @@ final class NativeFileDialog: PlatformFileDialog {
         }
     }
 
-    /// The types that the dialog lists: their names, and the patterns of the names of their files, separated by
-    /// semicolons, such as `*.png;*.jpg`.
+    /// Builds file-type filter entries (`name` and semicolon-separated glob patterns such as `*.png;*.jpg`).
     ///
-    /// A dialog that opens files starts with all the types at once, if there are several.
+    /// When opening files with multiple file types, a combined filter covering all types is prepended.
     private static func fileTypes(of request: FileDialogRequest) -> [(name: String, pattern: String)] {
         let types = request.win32.fileTypes.filter { !$0.extensions.isEmpty }
         guard !request.kind.choosesDirectories else {
             return []
         }
-        /// A type of the files with any of the extensions.
+        /// Formats a filter entry from a display name and extension list.
         func type(_ name: String, _ extensions: [String]) -> (name: String, pattern: String) {
             (name, extensions.map { "*." + $0 }.joined(separator: ";"))
         }
@@ -101,9 +100,9 @@ final class NativeFileDialog: PlatformFileDialog {
         return listed
     }
 
-    // MARK: Showing
+    // MARK: Display
 
-    /// Shows the dialog over `window`, if it's on the screen, or on its own.
+    /// Displays the dialog over `window` (if currently shown on screen) or standalone.
     func run(on window: NativeWindow?, completion: @escaping @MainActor ([URL]) -> Void) {
         self.completion = completion
         guard let layerDialog else {
@@ -123,7 +122,7 @@ final class NativeFileDialog: PlatformFileDialog {
         WLFileDialogShow(layerDialog, owner, finishFileDialog, answer.context)
     }
 
-    /// Dismisses the dialog, as if the user had cancelled it. If it isn't shown yet, it won't be.
+    /// Programmatically cancels the dialog (or prevents it from appearing if not yet shown).
     func cancel() {
         guard completion != nil else {
             return
@@ -134,7 +133,7 @@ final class NativeFileDialog: PlatformFileDialog {
         }
     }
 
-    /// Passes on the answer, the first time it's called.
+    /// Invokes `completion` once with `urls` and clears it.
     private func end(with urls: [URL]) {
         let completion = completion
         self.completion = nil
@@ -142,8 +141,7 @@ final class NativeFileDialog: PlatformFileDialog {
     }
 }
 
-/// Receives the answer of a file dialog: the paths that the user chose, none if the dialog was dismissed, or the
-/// system's error.
+/// C callback delivering selected file URLs (or cancellation / failure) from `WLFileDialogShow`.
 private func finishFileDialog(
     _ context: UnsafeMutableRawPointer,
     _ result: WLResult,

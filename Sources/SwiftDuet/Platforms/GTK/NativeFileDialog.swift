@@ -2,18 +2,18 @@ import Foundation
 
 // MARK: - NativeFileDialog
 
-/// A ``FileDialog`` on Linux: GTK's `GtkFileDialog`, shown over a window or on its own.
+/// Linux ``FileDialog`` backed by GTK's `GtkFileDialog`, presented either modally over a window or standalone.
 ///
-/// The dialog is a ``GTKFileDialog``, on GTK's thread, which answers asynchronously, so the main actor goes on
-/// meanwhile.
+/// The underlying ``GTKFileDialog`` runs on the GTK thread and reports its result asynchronously without blocking the
+/// main actor.
 @MainActor
 final class NativeFileDialog: PlatformFileDialog {
-    /// GTK's dialog, on GTK's thread.
+    /// Underlying GTK file dialog managed on the GTK thread.
     private let dialog: GTKFileDialog
-    /// What to call when the dialog ends; `nil` before it's shown and after it ended.
+    /// Completion callback invoked when the dialog closes; `nil` before presentation and after dismissal.
     private var completion: (@MainActor ([URL]) -> Void)?
 
-    /// Creates the dialog of `request`, with its Linux settings, without showing it.
+    /// Creates a file dialog configured for `request` without presenting it yet.
     init(_ request: FileDialogRequest) {
         let options = Self.options(of: request)
         dialog = GTKThread.sync {
@@ -23,7 +23,7 @@ final class NativeFileDialog: PlatformFileDialog {
 
     // MARK: Settings
 
-    /// What the dialog of a request is like.
+    /// Converts a platform-neutral request into GTK file dialog options.
     static func options(of request: FileDialogRequest) -> GTKFileDialog.Options {
         let settings = request.gtk
         var options = GTKFileDialog.Options()
@@ -52,9 +52,7 @@ final class NativeFileDialog: PlatformFileDialog {
         return options
     }
 
-    /// The types that the dialog lists: their names, and the extensions of their files.
-    ///
-    /// A dialog that opens files starts with all the types at once, if there are several.
+    /// Builds GTK file type filters from `request`, prepending a combined filter when opening multiple file types.
     private static func filters(of request: FileDialogRequest) -> [GTKFileDialog.Filter] {
         guard !request.kind.choosesDirectories else {
             return []
@@ -70,7 +68,7 @@ final class NativeFileDialog: PlatformFileDialog {
 
     // MARK: Showing
 
-    /// Shows the dialog over `window`, if it's on the screen, or on its own.
+    /// Presents the dialog over `window` (if currently on screen) or standalone.
     func run(on window: NativeWindow?, completion: @escaping @MainActor ([URL]) -> Void) {
         self.completion = completion
         let dialog = dialog
@@ -84,7 +82,7 @@ final class NativeFileDialog: PlatformFileDialog {
         }
     }
 
-    /// Passes on what the dialog answered.
+    /// Delivers the dialog result, logging a warning and returning an empty array on failure.
     private func finished(with result: Result<[URL], DialogFailure>) {
         switch result {
         case let .success(urls):
@@ -95,7 +93,7 @@ final class NativeFileDialog: PlatformFileDialog {
         }
     }
 
-    /// Dismisses the dialog, as if the user had cancelled it.
+    /// Cancels the active dialog programmatically and completes with an empty result.
     func cancel() {
         guard completion != nil else {
             return
@@ -107,7 +105,7 @@ final class NativeFileDialog: PlatformFileDialog {
         }
     }
 
-    /// Passes on the answer, the first time it's called.
+    /// Invokes the completion callback on first call and clears it afterwards.
     private func end(with urls: [URL]) {
         let completion = completion
         self.completion = nil

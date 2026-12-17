@@ -2,25 +2,25 @@ import WebKit
 
 // MARK: - PrintWebView
 
-/// A hidden WebKit webview that loads a page to print it, on Apple platforms.
+/// Hidden WebKit webview used to render and print a web page on Apple platforms.
 ///
-/// The page is served as its window's would be, through a ``SchemeHandler`` of its own, but has neither `be.js` nor the
-/// bridge, and can't go to another page.
+/// Pages are served via a dedicated ``SchemeHandler`` without injecting `be.js` or the bridge, and navigation to
+/// external pages is blocked.
 @MainActor
 final class PrintWebView: NSObject {
-    /// WebKit's view, which is never shown.
+    /// Hidden `WKWebView` instance used strictly for printing.
     let webView: WKWebView
-    /// Serves `be://be.localhost`.
+    /// Scheme handler serving `be://be.localhost` for this print job.
     private let schemeHandler: SchemeHandler
-    /// What the page is loaded from.
+    /// Source specification for the page being printed.
     private let source: PageSource
-    /// The name of the window that prints, for log messages.
+    /// Owning window class name, used in warning logs.
     private let windowName: String
-    /// What to call when the page has loaded, or failed to; `nil` before it starts and after it ended.
+    /// Completion callback invoked once loading succeeds or fails; `nil` before loading starts and after completion.
     private var completion: (@MainActor (Bool) -> Void)?
 
-    /// Creates the webview that prints `source` for `owner`, with the given size, printing the page's backgrounds or
-    /// not; before macOS 13.3, which has no setting for them, as WebKit does by default.
+    /// Creates a hidden print webview for `source` sized to `size`, optionally printing backgrounds (supported on macOS
+    /// 13.3+; earlier versions use WebKit's default).
     init(source: PageSource, owner: Window, size: CGSize, printsBackgrounds: Bool) {
         self.source = source
         windowName = String(describing: type(of: owner))
@@ -36,13 +36,13 @@ final class PrintWebView: NSObject {
         webView.navigationDelegate = self
     }
 
-    /// Loads the page, and calls `completion`, once, with whether it loaded.
+    /// Begins loading the page and invokes `completion` once with whether loading succeeded.
     func load(completion: @escaping @MainActor (Bool) -> Void) {
         self.completion = completion
         webView.load(URLRequest(url: source.url))
     }
 
-    /// Stops loading and disconnects everything, so nothing reaches the dialog afterwards.
+    /// Cancels loading and clears delegates so no further callbacks fire.
     func tearDown() {
         completion = nil
         webView.stopLoading()
@@ -50,7 +50,7 @@ final class PrintWebView: NSObject {
         schemeHandler.cancelAll()
     }
 
-    /// Passes on whether the page loaded, the first time it's called.
+    /// Invokes the completion callback on first call and clears it afterwards.
     private func end(loaded: Bool) {
         let completion = completion
         self.completion = nil
@@ -81,12 +81,12 @@ extension PrintWebView: WKNavigationDelegate {
         decisionHandler(.allow)
     }
 
-    /// The page is ready to print.
+    /// Notifies completion that the page loaded and is ready to print.
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation?) {
         end(loaded: true)
     }
 
-    /// The page couldn't be loaded.
+    /// Handles provisional navigation failures before content begins loading.
     func webView(
         _ webView: WKWebView,
         didFailProvisionalNavigation navigation: WKNavigation?,
@@ -96,7 +96,7 @@ extension PrintWebView: WKNavigationDelegate {
         end(loaded: false)
     }
 
-    /// The page failed to load after it started.
+    /// Handles navigation failures occurring after loading started.
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation?, withError error: any Error) {
         SDLogger.swiftDuet.warning("\(windowName): the page to print failed to load: \(error)")
         end(loaded: false)

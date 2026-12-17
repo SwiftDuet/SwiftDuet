@@ -1,4 +1,4 @@
-// The menu bars of the windows, and the keys that choose their items.
+// Window menu bars, popup menus, and keyboard shortcut dispatch.
 
 #include "Internal.h"
 #include <stdlib.h>
@@ -6,9 +6,9 @@
 #include <wchar.h>
 #include <wctype.h>
 
-// Text
+// Formatting menu labels
 
-/// Whether a key is on the part of the keyboard that the system calls extended, which its name depends on.
+/// Returns `true` if `virtualKey` is an extended key whose scan code requires the extended-key bit for `GetKeyNameTextW`.
 static bool isExtendedKey(UINT virtualKey) {
     switch (virtualKey) {
     case VK_INSERT:
@@ -27,7 +27,7 @@ static bool isExtendedKey(UINT virtualKey) {
     }
 }
 
-/// Adds the name of a key, as the keyboard's layout says it, such as "Ctrl" or "Del", to a text.
+/// Appends the localised key name (such as `"Ctrl"` or `"Del"`) for `virtualKey` to `text`.
 static void appendKeyName(wchar_t *text, size_t capacity, UINT virtualKey) {
     LONG parameter = (LONG)(MapVirtualKeyW(virtualKey, MAPVK_VK_TO_VSC) << 16);
     if (isExtendedKey(virtualKey)) {
@@ -39,7 +39,7 @@ static void appendKeyName(wchar_t *text, size_t capacity, UINT virtualKey) {
     }
 }
 
-/// Adds a shortcut, after a tab, to the text of an item, such as "\tCtrl+Shift+S", which the menu shows on the right.
+/// Appends a tab-separated shortcut label (such as `"\tCtrl+Shift+S"`) for right-aligned display in a menu item.
 static void appendShortcut(wchar_t *text, size_t capacity, const WLShortcut *shortcut) {
     wcscat_s(text, capacity, L"\t");
     if (shortcut->control) {
@@ -63,7 +63,7 @@ static void appendShortcut(wchar_t *text, size_t capacity, const WLShortcut *sho
     }
 }
 
-/// The text of an item, with its shortcut, which must be freed.
+/// Builds a heap-allocated menu item string combining its title and optional shortcut label (caller must `free`).
 static wchar_t *textOf(const WLMenuItem *item) {
     const wchar_t *title = item->title ? item->title : L"";
     size_t capacity = wcslen(title) + 128;
@@ -75,7 +75,7 @@ static wchar_t *textOf(const WLMenuItem *item) {
     return text;
 }
 
-/// The mnemonic of a title, in lowercase: the character after a single `&`; or zero if it has none.
+/// Returns the lowercase mnemonic character after a single `&` in `title`, or `0` if none exists.
 static wchar_t mnemonicOf(const wchar_t *title) {
     for (const wchar_t *character = title; character && *character; character++) {
         if (*character != L'&') {
@@ -89,18 +89,18 @@ static wchar_t mnemonicOf(const wchar_t *title) {
     return 0;
 }
 
-// Making a menu bar
+// Menu construction
 
-/// What a menu bar is made from, and how far it's made.
+/// State tracked while building an `HMENU` hierarchy from a flattened ``WLMenuItem`` array.
 typedef struct {
     const WLMenuItem *items;
     size_t count;
-    /// The next item to add.
+    /// Index of the next item to consume.
     size_t next;
     WLMenuBar *bar;
 } Builder;
 
-/// Adds the shortcut of an item to the menu bar's, if a key of the keyboard's layout presses it.
+/// Resolves `item`'s shortcut against the active keyboard layout and records it in `builder->bar`.
 static void addShortcut(Builder *builder, const WLMenuItem *item) {
     const WLShortcut *shortcut = &item->shortcut;
     WLMenuShortcut entry = {
@@ -111,7 +111,7 @@ static void addShortcut(Builder *builder, const WLMenuItem *item) {
         .identifier = item->identifier,
     };
     if (!shortcut->virtualKey) {
-        // The low byte is the key, and the high one the modifiers that the layout types the character with.
+        // Low byte is the virtual-key code; high byte holds required modifier flags (Shift, Ctrl, Alt).
         SHORT key = VkKeyScanW(shortcut->character);
         if (key == -1 || (HIBYTE(key) & 6)) {
             WLReport(
@@ -128,7 +128,7 @@ static void addShortcut(Builder *builder, const WLMenuItem *item) {
     builder->bar->shortcuts[builder->bar->shortcutCount++] = entry;
 }
 
-/// Adds items to a menu, at most `count`, each with the submenu that follows it.
+/// Populates `menu` with up to `count` items from `builder`, recursively creating any submenus.
 static void addItems(Builder *builder, HMENU menu, size_t count, bool isMenuBar) {
     for (size_t added = 0; added < count && builder->next < builder->count; added++) {
         const WLMenuItem *item = &builder->items[builder->next];
@@ -166,10 +166,10 @@ static void addItems(Builder *builder, HMENU menu, size_t count, bool isMenuBar)
     }
 }
 
-/// Makes a menu bar, or a menu whose items are those given, from its items.
+/// Builds either a top-level menu bar (`isMenuBar == true`) or a popup menu from `items`.
 static WLMenuBar *build(const WLMenuItem *items, size_t count, bool isMenuBar) {
     WLMenuBar *bar = WLNew(WLMenuBar);
-    // At most one for each item.
+    // Reserve one slot per item as an upper bound on intercepted shortcuts.
     bar->shortcuts = WLAllocate((count + 1) * sizeof(WLMenuShortcut));
     bar->mnemonics = WLAllocate((count + 1) * sizeof(wchar_t));
     if (count == 0) {
@@ -187,7 +187,7 @@ WLMenuBar *WLMenuBarCreate(const WLMenuItem *items, size_t count) {
 
 HMENU WLPopupMenuCreate(const WLMenuItem *items, size_t count) {
     WLMenuBar *bar = build(items, count, false);
-    // Only the menu is needed: no shortcut works while a menu that opens on its own is closed.
+    // Only the `HMENU` is needed; standalone popup menus do not intercept global shortcuts while closed.
     HMENU menu = bar->menu;
     bar->menu = NULL;
     WLMenuBarFree(bar);
@@ -196,7 +196,7 @@ HMENU WLPopupMenuCreate(const WLMenuItem *items, size_t count) {
 
 void WLMenuBarFree(WLMenuBar *bar) {
     if (bar->menu) {
-        // It destroys the submenus too.
+        // Recursively destroys attached submenus as well.
         DestroyMenu(bar->menu);
     }
     free(bar->shortcuts);
@@ -204,14 +204,14 @@ void WLMenuBarFree(WLMenuBar *bar) {
     free(bar);
 }
 
-/// What ``WLWindowSetMenuBar`` passes to the thread: copies of the items and their titles.
+/// Asynchronous request posted to the windows thread to replace a window's menu bar.
 typedef struct {
     WLWindow *window;
     WLMenuItem *items;
     size_t count;
 } MenuBarCall;
 
-/// Makes a menu bar and gives it to its window.
+/// Builds the menu bar from copied items and applies it to the target window.
 static void setMenuBar(void *payload) {
     MenuBarCall *call = payload;
     WLMenuBar *bar = WLMenuBarCreate(call->items, call->count);
@@ -238,20 +238,19 @@ void WLWindowSetMenuBar(WLWindow *window, const WLMenuItem *items, size_t count)
     WLPost(setMenuBar, call);
 }
 
-// Keys
+// Keyboard shortcuts and menu activation
 
-/// Whether a key is held now, as far as the messages handled so far say.
+/// Returns `true` if `virtualKey` is currently held according to thread message state.
 static bool isHeld(int virtualKey) {
     return GetKeyState(virtualKey) < 0;
 }
 
-/// Opens a window's menu bar, at the menu of a mnemonic, or at the first if it's zero, as the system does when the
-/// window has the keyboard.
+/// Opens `window`'s menu bar at `mnemonic` (or highlights the first menu when `mnemonic` is `0`).
 static void openMenuBar(WLWindow *window, wchar_t mnemonic) {
     PostMessageW(window->handle, WM_SYSCOMMAND, SC_KEYMENU, (LPARAM)mnemonic);
 }
 
-/// The key goes down: chooses the item whose shortcut it is.
+/// Checks if `virtualKey` + current modifiers matches an intercepted shortcut on `window` and activates it.
 static bool chooseShortcut(WLWindow *window, UINT virtualKey) {
     bool control = isHeld(VK_CONTROL);
     bool shift = isHeld(VK_SHIFT);
@@ -274,7 +273,8 @@ bool WLWindowHandleKey(WLWindow *window, UINT virtualKey, bool isDown, bool isSy
     if (isDown && chooseShortcut(window, virtualKey)) {
         return true;
     }
-    // The window's own messages open the menu bar by themselves.
+    // Native Win32 windows open the menu bar via normal `WM_SYSCOMMAND` processing; only WebView2 needs explicit
+    // forwarding.
     if (!isInWebView || !window->menu || window->isInMenuLoop) {
         return false;
     }
@@ -298,7 +298,7 @@ bool WLWindowHandleKey(WLWindow *window, UINT virtualKey, bool isDown, bool isSy
         return true;
     }
     if (isSystemKey && isHeld(VK_MENU) && !isHeld(VK_CONTROL) && window->mnemonics) {
-        // The character of the key without modifiers; letters are in uppercase.
+        // Unshifted character for `virtualKey` (letters come back uppercase).
         wchar_t character = (wchar_t)towlower((wint_t)MapVirtualKeyW(virtualKey, MAPVK_VK_TO_CHAR));
         if (character && wcschr(window->mnemonics, character)) {
             openMenuBar(window, character);

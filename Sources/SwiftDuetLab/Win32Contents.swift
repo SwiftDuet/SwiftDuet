@@ -5,12 +5,11 @@
     import WinSDK
 
     extension Win32Overlay {
-        /// An overlay filled by a single control, which is as large as the overlay's host.
+        /// Creates an overlay hosting a single child control resized to fill its container.
         ///
         /// - Parameters:
-        ///   - makeControl: Creates the control in the host it's given. It's called on the windows' thread.
-        ///   - notified: Receives what the control tells its parent with `WM_NOTIFY`. It's called on the windows'
-        /// thread.
+        ///   - makeControl: Callback invoked on the windows thread to create the child control inside the host HWND.
+        ///   - notified: Optional callback invoked on the windows thread when the child sends `WM_NOTIFY`.
         convenience init(
             control makeControl: @escaping @Sendable (HWND) -> Void,
             notified: (@Sendable (UnsafePointer<NMHDR>) -> Void)? = nil
@@ -35,16 +34,16 @@
             }
         }
 
-        /// A month calendar, one of Windows's controls.
+        /// Creates a Win32 month-calendar overlay (`SysMonthCal32`).
         ///
         /// - Parameters:
-        ///   - measured: Receives the size that the calendar needs, in points, once it exists.
-        ///   - chosen: Receives the date chosen, at first today's.
+        ///   - measured: Invoked on the main actor with the calendar's minimum required size in DIPs once created.
+        ///   - chosen: Invoked on the main actor whenever the selected date changes (and initially with today's date).
         static func calendar(
             measured: @escaping @MainActor @Sendable (Size) -> Void,
             chosen: @escaping @MainActor @Sendable (DateComponents) -> Void
         ) -> Win32Overlay {
-            /// Passes a date of the system's on to the main actor.
+            /// Converts a Win32 `SYSTEMTIME` date to `DateComponents` and delivers it to `chosen` on the main actor.
             @Sendable func pass(_ date: SYSTEMTIME) {
                 let date = DateComponents(year: Int(date.wYear), month: Int(date.wMonth), day: Int(date.wDay))
                 Task { @MainActor in
@@ -60,8 +59,8 @@
                 let calendar = "SysMonthCal32".withCString(encodedAs: UTF16.self) { name in
                     CreateWindowExW(0, name, nil, DWORD(WS_CHILD | WS_VISIBLE), 0, 0, 0, 0, host, nil, nil, nil)
                 }
-                // The system's font for text, in the size of the screen's scale. The calendar doesn't take it over, so
-                // it lasts as long as the process, as the calendar may.
+                // Use the DPI-scaled system message font. The calendar does not take ownership of the HFONT handle, so
+                // keep it alive for the process lifetime alongside the control.
                 let dpi = GetDpiForWindow(host)
                 var metrics = NONCLIENTMETRICSW()
                 metrics.cbSize = UINT(MemoryLayout<NONCLIENTMETRICSW>.size)
@@ -88,9 +87,9 @@
             }
         }
 
-        /// A video player, made with Media Foundation, which draws in a window of its own.
+        /// Creates a Media Foundation video player overlay rendered in a dedicated child window.
         ///
-        /// - Parameter failed: Called when the system can't play a file.
+        /// - Parameter failed: Invoked on the main actor if playback fails.
         static func video(failed: @escaping @MainActor @Sendable () -> Void) -> Win32Overlay {
             Win32Overlay { host in
                 _ = LabVideoCreate(host)
@@ -103,7 +102,7 @@
             }
         }
 
-        /// Plays a file in the player of ``video(failed:)``.
+        /// Loads and plays `file` in the player created by ``video(failed:)``.
         func playVideo(_ file: URL) {
             guard let player = GetWindow(handle, UINT(GW_CHILD)) else {
                 return
@@ -116,7 +115,7 @@
             }
         }
 
-        /// Pauses the player of ``video(failed:)``.
+        /// Pauses playback on the player created by ``video(failed:)``.
         func pauseVideo() {
             if let player = GetWindow(handle, UINT(GW_CHILD)) {
                 LabVideoPause(player)

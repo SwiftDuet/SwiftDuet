@@ -1,28 +1,27 @@
 // MARK: - Licences
 
-/// The licence files of SwiftDuet's `Licenses` directory that go with an application.
+/// Licence files from SwiftDuet's `Licenses` directory required by bundled applications.
 ///
-/// `Licenses/README.md` says which: SwiftDuet's own always, LZ4's when the application uses cassettes, WebView2's on
-/// Windows, swift-log's on Windows and Linux with the `WithAppleSwiftLog` trait, and wrappe's runner's on Windows and
-/// Linux with `Packaging: wrappe`.
+/// As documented in `Licenses/README.md`: SwiftDuet's licence is always included; LZ4's when using cassettes;
+/// WebView2's on Windows; swift-log's on Windows and Linux with `WithAppleSwiftLog`; and wrappe's on Windows and Linux
+/// when using `Packaging: wrappe`.
 public enum Licences {
-    /// The directory of a platform's files in `Licenses`.
+    /// Subdirectory in `Licenses` containing files for `platform`.
     ///
-    /// - Parameter platform: The platform.
-    /// - Returns: `macOS`, `Windows` or `Linux`.
+    /// - Parameter platform: Target platform.
+    /// - Returns: `macOS`, `Windows`, or `Linux`.
     public static func directory(for platform: Platform) -> String {
         platform.rawValue
     }
 
-    /// The files an application needs.
+    /// Returns the licence file names required for an application with the given configuration.
     ///
     /// - Parameters:
-    ///   - platform: The platform the application is for.
-    ///   - usesCassette: Whether it uses the `Cassette` product.
-    ///   - usesSwiftLog: Whether SwiftDuet has the `WithAppleSwiftLog` trait.
-    ///   - packsWithWrappe: Whether the executable is packed with wrappe, whose runner, with what it contains, goes
-    /// with the application, on Windows and Linux.
-    /// - Returns: The files' names, in the platform's directory.
+    ///   - platform: Target platform.
+    ///   - usesCassette: Whether the application depends on the `Cassette` product.
+    ///   - usesSwiftLog: Whether SwiftDuet uses the `WithAppleSwiftLog` trait.
+    ///   - packsWithWrappe: Whether the executable is packed with `wrappe` on Windows or Linux.
+    /// - Returns: Required licence file names within the platform directory.
     public static func files(
         for platform: Platform,
         usesCassette: Bool,

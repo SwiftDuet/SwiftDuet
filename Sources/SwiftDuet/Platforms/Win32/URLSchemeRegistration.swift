@@ -2,23 +2,20 @@ import Foundation
 
 // MARK: - URLSchemeRegistration
 
-/// Registers the application's URL schemes, ``Desktop/urlSchemes``, for the current user on Windows, which has no file
-/// that declares them: under `HKEY_CURRENT_USER\Software\Classes`, each scheme is a key that says it's a URL protocol,
-/// with the command that opens its URLs, the executable that runs, with the URL as its argument.
+/// Registers the application's ``Desktop/urlSchemes`` in `HKEY_CURRENT_USER\Software\Classes` so Windows routes those
+/// URLs to this executable with the URL passed as its argument.
 enum URLSchemeRegistration {
-    /// The command with which Windows's shell opens a URL of the application's schemes: the executable, in quotes, and
-    /// the URL, `%1`, in quotes.
+    /// Builds the shell `open` command string (`"<executable>" "%1"`).
     ///
-    /// - Parameter executable: The executable's path, as Windows writes it.
+    /// - Parameter executable: Windows path to the executable.
     static func command(executable: String) -> String {
         "\"\(executable)\" \"%1\""
     }
 
-    /// Registers each scheme for the executable that runs, unless it already is, so that a scheme registered for
-    /// another executable, such as an earlier copy of the application, or another application, is taken over. A scheme
-    /// that can't be registered gives a warning.
+    /// Registers each scheme to launch the running executable unless already pointing to it (updating stale paths from
+    /// previous installs or other apps). Logs a warning if registration fails.
     ///
-    /// - Parameter schemes: The schemes, which are valid.
+    /// - Parameter schemes: Valid URL schemes to register.
     static func register(_ schemes: [String]) {
         guard !schemes.isEmpty, let executable = Bundle.main.executableURL?.windowsPath else {
             return

@@ -1,7 +1,7 @@
-// The system's print dialog, in which the user chooses the printer and how to print.
+// Native `PrintDlgExW` print dialog.
 //
-// As with the file dialogs, the system shows it with a call that returns when the user closes it, and handles messages
-// meanwhile, and the windows' thread makes that call.
+// As with file dialogs, `PrintDlgExW` blocks in a modal message loop until closed and therefore runs on the windows
+// thread.
 
 #include "Internal.h"
 #include <commdlg.h>
@@ -9,23 +9,23 @@
 #include <wchar.h>
 
 struct WLPrintDialog {
-    /// The number of references: the layer's user's, and that of the call that shows it.
+    /// Reference count: 1 for the caller plus 1 while a show operation is pending or active.
     volatile LONG references;
-    /// The orientation that the dialog starts with.
+    /// Initial orientation passed to the dialog.
     WLPrintOrientation orientation;
-    /// The window that it's shown over, while the call that shows it hasn't returned.
+    /// Owner `HWND` while `PrintDlgExW` is active, or `NULL`.
     HWND owner;
-    /// Whether it was dismissed, so that it's not shown if it hasn't been.
+    /// Set if cancellation was requested before or during display.
     volatile LONG isCancelled;
 };
 
-/// The result of a dialog that was dismissed.
+/// Result returned when a dialog is cancelled by the user or programmatically.
 #define CANCELLED HRESULT_FROM_WIN32(ERROR_CANCELLED)
 
-/// The most pages that the user can write in the dialog's ranges.
+/// Upper bound on page numbers accepted in the dialog's page-range field.
 #define MAXIMUM_PAGE 9999
 
-/// The most ranges of pages that the user can write.
+/// Maximum number of page-range intervals accepted by the dialog.
 #define MAXIMUM_RANGES 32
 
 WLPrintDialog *WLPrintDialogCreate(WLPrintOrientation orientation) {
@@ -35,7 +35,7 @@ WLPrintDialog *WLPrintDialogCreate(WLPrintOrientation orientation) {
     return dialog;
 }
 
-/// Removes a reference from a dialog.
+/// Decrements `dialog`'s reference count and frees it when it reaches zero.
 static void release(void *payload) {
     WLPrintDialog *dialog = payload;
     if (InterlockedDecrement(&dialog->references) == 0) {
@@ -47,9 +47,10 @@ void WLPrintDialogRelease(WLPrintDialog *dialog) {
     WLPost(release, dialog);
 }
 
-// Answers
+// Extracting settings
 
-/// Gets the default printer's settings, in the given orientation, or leaves them `NULL` if there's no printer.
+/// Populates `mode` and `names` with the default printer's `DEVMODEW` and `DEVNAMES` (with `orientation` applied), or
+/// leaves them `NULL` if no printer is configured.
 static void defaults(HWND owner, WLPrintOrientation orientation, HGLOBAL *mode, HGLOBAL *names) {
     PRINTDLGEXW options = {
         .lStructSize = sizeof(options),
@@ -58,7 +59,7 @@ static void defaults(HWND owner, WLPrintOrientation orientation, HGLOBAL *mode, 
         .nStartPage = START_PAGE_GENERAL,
     };
     if (FAILED(PrintDlgExW(&options)) || !options.hDevMode) {
-        // Without a printer, the dialog says so.
+        // Leave `NULL` so `PrintDlgExW` handles reporting the missing-printer state.
         return;
     }
     *mode = options.hDevMode;
@@ -71,8 +72,8 @@ static void defaults(HWND owner, WLPrintOrientation orientation, HGLOBAL *mode, 
     GlobalUnlock(*mode);
 }
 
-/// Writes the size of the printer's paper in portrait, in inches, in `settings`, from a device context that the
-/// printer's settings make. Leaves it zero if there's no such context.
+/// Queries the printer's physical paper dimensions (stored in portrait orientation in inches) into `settings`, leaving
+/// them zero if a printer device context cannot be created.
 static void measurePaper(const wchar_t *printer, const DEVMODEW *devMode, WLPrintSettings *settings) {
     HDC context = CreateDCW(NULL, printer, NULL, devMode);
     if (!context) {
@@ -90,9 +91,9 @@ static void measurePaper(const wchar_t *printer, const DEVMODEW *devMode, WLPrin
     DeleteDC(context);
 }
 
-/// The ranges of pages that the user wrote, as `1-3,5`, which must be freed.
+/// Formats `ranges` as a heap-allocated string such as `"1-3,5"` (caller must `free`).
 static wchar_t *pageRanges(const PRINTPAGERANGE *ranges, DWORD count) {
-    // Each range has at most two numbers of 4 digits, a dash and a comma.
+    // Upper bound per range: two 4-digit numbers, a hyphen, and a comma.
     size_t capacity = count * 11 + 1;
     wchar_t *text = WLAllocate(capacity * sizeof(wchar_t));
     size_t length = 0;
@@ -109,7 +110,7 @@ static wchar_t *pageRanges(const PRINTPAGERANGE *ranges, DWORD count) {
     return text;
 }
 
-/// What the user chose in a dialog that prints, which must be freed with ``freeSettings``.
+/// Extracts ``WLPrintSettings`` from a completed `PRINTDLGEXW` (must be freed with ``freeSettings``).
 static WLPrintSettings chosenSettings(const PRINTDLGEXW *options) {
     WLPrintSettings settings = {.copies = 1, .collates = true, .scaleFactor = 1};
     DEVNAMES *names = options->hDevNames ? GlobalLock(options->hDevNames) : NULL;
@@ -151,15 +152,15 @@ static WLPrintSettings chosenSettings(const PRINTDLGEXW *options) {
     return settings;
 }
 
-/// Frees the texts of settings.
+/// Frees heap-allocated strings inside `settings`.
 static void freeSettings(WLPrintSettings *settings) {
     free((void *)settings->printerName);
     free((void *)settings->pageRanges);
 }
 
-// Showing
+// Display
 
-/// What ``WLPrintDialogShow`` passes to the thread.
+/// Parameters passed to the windows thread to show a print dialog.
 typedef struct {
     WLPrintDialog *dialog;
     WLWindow *owner;
@@ -167,7 +168,7 @@ typedef struct {
     void *context;
 } Showing;
 
-/// Shows a dialog, and returns when it ends.
+/// Displays the print dialog modally and invokes the completion callback.
 static void show(void *payload) {
     Showing showing = *(Showing *)payload;
     free(payload);
@@ -182,7 +183,7 @@ static void show(void *payload) {
     PRINTDLGEXW options = {
         .lStructSize = sizeof(options),
         .hwndOwner = owner,
-        // The copies and their order are read from the printer's settings, like everything else.
+        // Read copies and collation from `DEVMODEW` like all other printer settings.
         .Flags = PD_NOSELECTION | PD_NOCURRENTPAGE | PD_USEDEVMODECOPIESANDCOLLATE,
         .nMaxPageRanges = MAXIMUM_RANGES,
         .lpPageRanges = ranges,
@@ -196,7 +197,7 @@ static void show(void *payload) {
     dialog->owner = owner;
     HRESULT result = PrintDlgExW(&options);
     dialog->owner = NULL;
-    // The window may no longer exist afterwards.
+    // `showing.owner` may be destroyed inside `WLWindowDialogEnded` if destruction was deferred.
     WLWindowDialogEnded(showing.owner);
     if (SUCCEEDED(result) && options.dwResultAction == PD_RESULT_PRINT) {
         WLPrintSettings settings = chosenSettings(&options);
@@ -222,11 +223,11 @@ void WLPrintDialogShow(WLPrintDialog *dialog, WLWindow *owner, WLPrintDialogComp
     WLPost(show, showing);
 }
 
-/// Dismisses a dialog.
+/// Programmatically cancels an active print dialog.
 static void cancel(void *payload) {
     WLPrintDialog *dialog = payload;
     if (dialog->owner) {
-        // The dialog is the enabled window that its owner owns; pressing its Cancel button closes it.
+        // Locate the modal dialog popup owned by `dialog->owner` and send it Cancel.
         HWND window = GetWindow(dialog->owner, GW_ENABLEDPOPUP);
         if (window && window != dialog->owner) {
             PostMessageW(window, WM_COMMAND, IDCANCEL, 0);
@@ -236,7 +237,7 @@ static void cancel(void *payload) {
 }
 
 void WLPrintDialogCancel(WLPrintDialog *dialog) {
-    // The call that shows it may be about to start.
+    // Mark cancelled immediately in case `show` has not started yet.
     InterlockedExchange(&dialog->isCancelled, TRUE);
     InterlockedIncrement(&dialog->references);
     WLPost(cancel, dialog);

@@ -1,66 +1,66 @@
 import Foundation
 import SwiftDuet
 
-/// The lab's first window, with a button for each of the others.
+/// Launcher window providing buttons to open each of the lab's feature demonstration windows.
 ///
-/// It makes each window the first time its button is pressed, and attaches it, or shows it if it's already attached. A
-/// window that was closed is attached again.
+/// Each child window is created lazily when first requested, attached if closed or unattached, or brought to the front
+/// if already attached.
 @Exposed("Web/StartWindow.js")
 final class StartWindow: Window {
-    /// The window in which to try the dialogs.
+    /// Demonstration window for modal dialogs, file dialogs, and printing.
     private lazy var dialogs = DialogsWindow()
-    /// The window in which to try opening URLs in the browser and receiving a redirect on the loopback address.
+    /// Demonstration window for external URL launching and loopback redirect capture.
     private lazy var browser = BrowserWindow(beside: self)
-    /// The window without a frame, in which to try resizing it by its edges and corners.
+    /// Demonstration window for frameless edge-and-corner resizing.
     private lazy var frameless = FramelessWindow()
-    /// The window in which to try keeping secrets with ``Desktop/secrets``.
+    /// Demonstration window for ``Desktop/secrets``.
     private lazy var secrets = SecretsWindow(beside: self)
-    /// The window without a frame, in which to try its shapes.
+    /// Demonstration window for custom frameless window shapes.
     private lazy var shapes = ShapesWindow()
-    /// The window in which to try native views above the page.
+    /// Demonstration window for native overlay views positioned by page layout.
     private lazy var overlays = OverlayWindow()
 
-    /// The page with the buttons.
+    /// HTML page containing the launcher buttons.
     override var page: any Page {
         LocalPage(index: Bundle.module.url(forResource: "start", withExtension: "html")!)
     }
 
-    /// Creates the window.
+    /// Creates the launcher window.
     init() {
         super.init(title: "SwiftDuet Lab", size: Size(width: 300, height: 340), position: .topLeft)
     }
 
-    /// Opens the window in which to try the dialogs.
+    /// Opens the dialogs demonstration window.
     @Invocable func openDialogs() {
         open(dialogs)
     }
 
-    /// Opens the window in which to try the browser and the loopback redirect.
+    /// Opens the browser and loopback redirect demonstration window.
     @Invocable func openBrowser() {
         open(browser)
     }
 
-    /// Opens the window without a frame.
+    /// Opens the frameless window demonstration.
     @Invocable func openFrameless() {
         open(frameless)
     }
 
-    /// Opens the window in which to try the secrets.
+    /// Opens the secrets demonstration window.
     @Invocable func openSecrets() {
         open(secrets)
     }
 
-    /// Opens the window with a shape.
+    /// Opens the window shapes demonstration.
     @Invocable func openShapes() {
         open(shapes)
     }
 
-    /// Opens the window with native views above the page.
+    /// Opens the native overlays demonstration window.
     @Invocable func openOverlays() {
         open(overlays)
     }
 
-    /// Attaches a window, or shows it if it's already attached.
+    /// Attaches `window` if unattached, or raises it if already attached.
     private func open(_ window: Window) {
         if window.isAttached {
             window.show()

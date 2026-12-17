@@ -1,9 +1,10 @@
-// The file system.
+// Filesystem path helpers.
 
 #include "Internal.h"
 
 size_t WLFinalPath(const uint16_t *path, uint16_t *buffer, size_t capacity) {
-    // Without access to the contents, any file or directory can be opened; directories need backup semantics.
+    // Requesting zero access (`dwDesiredAccess == 0`) opens metadata without locking contents; backup semantics are
+    // required to open directory handles.
     HANDLE file = CreateFileW(
         path,
         0,

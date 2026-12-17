@@ -6,9 +6,8 @@ import PathWorks
 
 // MARK: - SHA256
 
-/// The SHA-256 digest of bytes given in parts, computed by Windows's CryptoAPI (`CryptCreateHash` with
-/// `CALG_SHA_256`), which only Windows has; sd-cli bundle needs it only there, and Swift's own would be slow in the
-/// debug build that `swift run` makes.
+/// Incremental SHA-256 hasher backed by Windows CryptoAPI (`CryptCreateHash` with `CALG_SHA_256`), used on Windows so
+/// unoptimised `swift run` debug builds do not spend excessive time in pure-Swift hashing.
 ///
 /// ```swift
 /// var hash = try SHA256()
@@ -17,15 +16,15 @@ import PathWorks
 /// ```
 struct SHA256: ~Copyable {
     #if os(Windows)
-        /// The cryptographic provider.
+        /// CryptoAPI provider handle.
         private let provider: HCRYPTPROV
-        /// The hash object.
+        /// CryptoAPI hash handle.
         private let hash: HCRYPTHASH
     #endif
 
-    /// Starts a digest.
+    /// Initialises a SHA-256 hasher (throws off Windows or if CryptoAPI fails).
     ///
-    /// - Throws: ``BundlerError`` if Windows can't, or elsewhere than on Windows.
+    /// - Throws: ``BundlerError`` if initialisation fails or when called outside Windows.
     init() throws(BundlerError) {
         #if os(Windows)
             var provider: HCRYPTPROV = 0
@@ -54,9 +53,9 @@ struct SHA256: ~Copyable {
         #endif
     }
 
-    /// Adds bytes.
+    /// Feeds additional bytes into the hash.
     ///
-    /// - Throws: ``BundlerError`` if Windows can't.
+    /// - Throws: ``BundlerError`` if CryptoAPI fails.
     mutating func update(_ bytes: [UInt8]) throws(BundlerError) {
         #if os(Windows)
             let added = bytes.withUnsafeBufferPointer { pointer in
@@ -68,9 +67,9 @@ struct SHA256: ~Copyable {
         #endif
     }
 
-    /// The digest of the bytes given, 32 bytes.
+    /// Completes the hash and returns the 32-byte digest.
     ///
-    /// - Throws: ``BundlerError`` if Windows can't.
+    /// - Throws: ``BundlerError`` if CryptoAPI fails.
     consuming func finalize() throws(BundlerError) -> [UInt8] {
         #if os(Windows)
             var digest = [UInt8](repeating: 0, count: 32)
@@ -87,21 +86,19 @@ struct SHA256: ~Copyable {
 
 // MARK: - FolderDigest
 
-/// The digest of a folder's files, which changes when any of them, or their names, change.
+/// Computes a deterministic digest covering all file names and contents inside a folder.
 enum FolderDigest {
-    /// The SHA-256 digest of every file in a folder and its subfolders, in hexadecimal, in the order of their relative
-    /// paths, with `/` between their components.
+    /// Computes the lowercase 64-character hex SHA-256 digest over all files in `folder`, ordered by `/` relative path.
     ///
-    /// On Windows, it's the digest of each path, a 0, the file's size in 8 bytes and its bytes, computed by Windows's
-    /// CryptoAPI. Elsewhere, it's `sha256sum`'s digest of the lines that `sha256sum` writes for the files, run in the
-    /// folder.
+    /// On Windows, feeds each path, a NUL byte, 8-byte little-endian length, and file bytes through CryptoAPI.
+    /// Elsewhere, delegates to `sha256sum`.
     ///
     /// - Parameters:
-    ///   - folder: The folder's absolute path.
-    ///   - toolbox: The tools, with `sha256sum` elsewhere than on Windows.
-    ///   - temporaryDirectory: A directory for the list of the files' digests, elsewhere than on Windows.
-    /// - Returns: The digest, 64 hexadecimal digits.
-    /// - Throws: ``BundlerError`` if a file can't be read, or the digest can't be computed.
+    ///   - folder: Absolute path to the folder.
+    ///   - toolbox: Resolved tools (including `sha256sum` on non-Windows hosts).
+    ///   - temporaryDirectory: Temporary directory for intermediate digest manifests on non-Windows hosts.
+    /// - Returns: 64-character hex digest string.
+    /// - Throws: ``BundlerError`` if reading files or running `sha256sum` fails.
     static func sha256(of folder: String, toolbox: Toolbox, temporaryDirectory: String) throws(BundlerError) -> String {
         let files = try self.files(in: folder)
         #if os(Windows)
@@ -126,7 +123,7 @@ enum FolderDigest {
         #endif
     }
 
-    /// The relative paths of the files in a folder and its subfolders, with `/` between their components, sorted.
+    /// Sorted relative `/` paths of all regular files beneath `folder`.
     private static func files(in folder: String) throws(BundlerError) -> [String] {
         guard let enumerator = FileManager.default.enumerator(atPath: folder) else {
             throw BundlerError("\(folder) can't be read")

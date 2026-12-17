@@ -3,41 +3,41 @@ import PDFKit
 
 // MARK: - NativePrintDialog
 
-/// A ``PrintDialog`` on macOS: an `NSPrintOperation` of a ``PrintWebView`` for a page, or of PDFKit for a PDF document,
-/// run as a sheet of the window.
+/// macOS ``PrintDialog`` backed by `NSPrintOperation` (using ``PrintWebView`` for web pages or PDFKit for PDF
+/// documents), presented as a window sheet.
 ///
-/// The operation is never run with `run()`. A dialog is shown by a main-actor task, and the nested run loop of
-/// `run()` wouldn't run any other until the user answered: the bridge would stop.
+/// Operations never use `runOperation()` because dialogs run inside a main-actor task, and a blocking nested modal run
+/// loop would prevent other main-actor tasks (including the JS bridge) from executing until dismissed.
 @MainActor
 final class NativePrintDialog: NSObject, PlatformPrintDialog {
-    /// What to print, and how.
+    /// Print dialog configuration and target document.
     let dialog: PrintDialog
-    /// The window that prints.
+    /// Owning window that initiated printing.
     private weak var owner: Window?
-    /// The name of the window that prints, for log messages.
+    /// Type name of the owning window, used in log messages.
     private let ownerName: String
-    /// The webview that loads a page to print, while there's one.
+    /// Hidden webview used to load a web page for printing, if any.
     private var webView: PrintWebView?
-    /// The AppKit window that the sheet belongs to, while the operation runs.
+    /// AppKit window hosting the print sheet while active.
     private weak var sheetWindow: NSWindow?
     /// The window that holds the sheet when the dialog's window isn't on the screen, while the operation runs
     /// (``SheetHost``).
     private var hostWindow: NSWindow?
     /// What to call when printing ends; `nil` before it starts and after it ended.
     private var completion: (@MainActor (PrintOutcome) -> Void)?
-    /// A PDF file that the document is saved to instead of a printer, without panels. Tests set it.
+    /// Optional PDF output URL bypassing print panels and physical printers (used by tests).
     var savingURL: URL?
 
-    /// Creates the dialog that prints for `owner`, without showing it.
+    /// Creates a print dialog for `owner` without presenting it yet.
     init(_ dialog: PrintDialog, owner: Window) {
         self.dialog = dialog
         self.owner = owner
         ownerName = String(describing: type(of: owner))
     }
 
-    /// The print settings of the dialog's macOS settings, starting from the application's shared ones.
+    /// Print settings built from ``NSPrintInfo/shared`` with dialog-specific orientation and output overrides.
     var printInfo: NSPrintInfo {
-        // NSPrintInfo's copy is always an NSPrintInfo.
+        // Copying NSPrintInfo always yields an NSPrintInfo.
         let info = (NSPrintInfo.shared.copy() as? NSPrintInfo) ?? NSPrintInfo()
         switch dialog.appKit.orientation {
         case .portrait?: info.orientation = .portrait
@@ -53,7 +53,7 @@ final class NativePrintDialog: NSObject, PlatformPrintDialog {
 
     // MARK: Running
 
-    /// Prepares the document, then runs the operation as a sheet of `window`.
+    /// Prepares the document and runs the print operation as a sheet on `window`.
     func run(on window: NativeWindow, completion: @escaping @MainActor (PrintOutcome) -> Void) {
         self.completion = completion
         switch dialog.document {
@@ -88,14 +88,14 @@ final class NativePrintDialog: NSObject, PlatformPrintDialog {
                     return
                 }
                 let operation = webView.webView.printOperation(with: info)
-                // Without a frame, WebKit's printing view has no size, and prints blank pages.
+                // Assign a non-empty frame to WebKit's print view so it does not print blank pages.
                 operation.view?.frame = CGRect(origin: .zero, size: info.paperSize)
                 run(operation, on: window)
             }
         }
     }
 
-    /// Runs the print operation of a PDF document, or fails if it couldn't be read; `name` names it in the log.
+    /// Runs the print operation for `document`, logging `name` if reading fails.
     private func run(_ document: PDFDocument?, on window: NativeWindow, describing name: String) {
         let settings = dialog.appKit
         let scaling: PDFPrintScalingMode =
@@ -147,9 +147,8 @@ final class NativePrintDialog: NSObject, PlatformPrintDialog {
         )
     }
 
-    /// AppKit's answer: whether the document was printed.
-    ///
-    /// AppKit may print, and answer, on a thread of its own, so the answer is passed to the main actor.
+    /// AppKit print completion callback, forwarded to `@MainActor` because printing may complete on a background
+    /// thread.
     @objc private nonisolated func printOperationDidRun(
         _ operation: NSPrintOperation,
         success: Bool,
@@ -160,12 +159,12 @@ final class NativePrintDialog: NSObject, PlatformPrintDialog {
         }
     }
 
-    /// Dismisses the dialog, as if the user had cancelled it.
+    /// Cancels an active print sheet programmatically.
     func cancel() {
         guard completion != nil else {
             return
         }
-        // Ending the sheet ends the operation, whose answer comes first.
+        // Ending the sheet aborts the print operation and triggers its completion callback first.
         if let sheetWindow, let sheet = sheetWindow.attachedSheet {
             sheetWindow.endSheet(sheet, returnCode: .cancel)
         }

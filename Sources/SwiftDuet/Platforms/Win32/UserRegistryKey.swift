@@ -3,48 +3,48 @@ import WindowsLayer
 
 // MARK: - UserRegistryKey
 
-/// A key of the current user's part of the registry, under `HKEY_CURRENT_USER`, and its values.
+/// A registry key under `HKEY_CURRENT_USER` and its values.
 ///
-/// It reads and writes on the calling thread, never on the windows' thread.
+/// Reads and writes run synchronously on the calling thread, never on the windows thread.
 struct UserRegistryKey: Sendable, Hashable {
-    /// A value of a key, by its type in the registry.
+    /// A registry value typed by its Windows Registry kind.
     enum Value: Sendable, Equatable {
-        /// `REG_SZ`: a text, which ends at its first zero, if it has one.
+        /// `REG_SZ`: null-terminated string (truncated at the first null character if present).
         case string(String)
 
-        /// `REG_EXPAND_SZ`: a text with environment variables, such as `%USERPROFILE%`, which aren't expanded.
+        /// `REG_EXPAND_SZ`: string containing unexpanded environment variables (e.g. `%USERPROFILE%`).
         case expandableString(String)
 
-        /// `REG_BINARY`: bytes.
+        /// `REG_BINARY`: raw binary data.
         case binary(Data)
 
-        /// `REG_DWORD`: a 32-bit number.
+        /// `REG_DWORD`: 32-bit unsigned integer.
         case dword(UInt32)
 
-        /// `REG_MULTI_SZ`: texts.
+        /// `REG_MULTI_SZ`: array of strings.
         ///
-        /// A text with a zero ends at it. The registry's other readers, such as `regedit`, stop at the first empty
-        /// text.
+        /// Strings containing a null character are truncated there; external tools such as `regedit` also stop at the
+        /// first empty string.
         case multiString([String])
 
-        /// `REG_QWORD`: a 64-bit number.
+        /// `REG_QWORD`: 64-bit unsigned integer.
         case qword(UInt64)
     }
 
-    /// The path of the key, under `HKEY_CURRENT_USER`, such as `Software\Example\Clicker`.
+    /// Registry subkey path under `HKEY_CURRENT_USER` (for example, `Software\Example\Clicker`).
     let path: String
 
-    /// Creates a key, which may not exist.
+    /// Creates a handle for the subkey at `path` (which need not exist yet).
     ///
-    /// - Parameter path: The path of the key, under `HKEY_CURRENT_USER`, such as `Software\Example\Clicker`.
+    /// - Parameter path: Registry subkey path under `HKEY_CURRENT_USER`.
     init(path: String) {
         self.path = path
     }
 
-    /// Reads the key's values, those of the types of ``Value``.
+    /// Reads all supported values stored under this key.
     ///
-    /// - Returns: The values, by name; none if the key doesn't exist.
-    /// - Throws: ``WindowsError`` if the key can't be read.
+    /// - Returns: Values keyed by name, or `[:]` if the key does not exist.
+    /// - Throws: ``WindowsError`` if reading fails.
     func values() throws(WindowsError) -> [String: Value] {
         var values: [String: Value] = [:]
         let result = path.withUTF16Text { path in
@@ -59,12 +59,12 @@ struct UserRegistryKey: Sendable, Hashable {
         return values
     }
 
-    /// Sets a value, and creates the key if it doesn't exist.
+    /// Writes `value` under `name`, creating the key if it does not exist.
     ///
     /// - Parameters:
-    ///   - value: The value.
-    ///   - name: The value's name.
-    /// - Throws: ``WindowsError`` if the value can't be set.
+    ///   - value: Value to write.
+    ///   - name: Value name.
+    /// - Throws: ``WindowsError`` if writing fails.
     func setValue(_ value: Value, named name: String) throws(WindowsError) {
         let (type, bytes) = value.registryBytes
         let result = path.withUTF16Text { path in
@@ -77,10 +77,10 @@ struct UserRegistryKey: Sendable, Hashable {
         try WindowsError.check(result)
     }
 
-    /// Deletes a value. A value or a key that doesn't exist is no failure.
+    /// Deletes the value named `name`. Succeeds if the key or value does not exist.
     ///
-    /// - Parameter name: The value's name.
-    /// - Throws: ``WindowsError`` if the value can't be deleted.
+    /// - Parameter name: Value name.
+    /// - Throws: ``WindowsError`` if deletion fails.
     func removeValue(named name: String) throws(WindowsError) {
         let result = path.withUTF16Text { path in
             name.withUTF16Text { name in
@@ -91,7 +91,7 @@ struct UserRegistryKey: Sendable, Hashable {
     }
 }
 
-/// Adds a value that the layer read to the dictionary at `context`.
+/// C callback appending an enumerated registry value to the dictionary pointer in `context`.
 private func receiveValue(
     _ context: UnsafeMutableRawPointer,
     _ name: UnsafePointer<UInt16>,
@@ -106,7 +106,7 @@ private func receiveValue(
 // MARK: - UserRegistryKey.Value + Bytes
 
 extension UserRegistryKey.Value {
-    /// Reads a value from its type and its bytes, as the registry keeps them.
+    /// Decodes a registry value from its raw `WLRegistryType` and byte payload.
     init(_ type: WLRegistryType, _ bytes: Data) {
         switch type {
         case .string:
@@ -124,7 +124,7 @@ extension UserRegistryKey.Value {
         }
     }
 
-    /// The value's type and bytes, as the registry keeps them.
+    /// Encodes the value as a `(WLRegistryType, Data)` pair in registry wire format.
     var registryBytes: (WLRegistryType, Data) {
         switch self {
         case let .string(text):
@@ -136,22 +136,21 @@ extension UserRegistryKey.Value {
         case let .dword(number):
             (.dword, withUnsafeBytes(of: number.littleEndian) { Data($0) })
         case let .multiString(texts):
-            // Each text with its zero, and a zero after the last: one zero alone for none.
+            // Null-terminate each string and append a final trailing null (or a single null pair for an empty list).
             (.multiString, Self.bytes(of: texts) + Data(count: 2))
         case let .qword(number):
             (.qword, withUnsafeBytes(of: number.littleEndian) { Data($0) })
         }
     }
 
-    /// The text of a `REG_SZ` or `REG_EXPAND_SZ`'s bytes, which ends at its first zero, or at its last byte if it has
-    /// none: the registry doesn't check that it has one.
+    /// Decodes a `REG_SZ` or `REG_EXPAND_SZ` payload up to its first null terminator (the registry does not guarantee
+    /// one is present).
     private static func text(_ bytes: Data) -> String {
         let units = utf16(bytes)
         return .init(decoding: units.prefix { $0 != 0 }, as: UTF16.self)
     }
 
-    /// The texts of a `REG_MULTI_SZ`'s bytes, each followed by a zero, with a zero after the last. The registry doesn't
-    /// check them, so the last zeros may be missing.
+    /// Decodes a `REG_MULTI_SZ` payload of null-separated UTF-16 strings (handling missing trailing null terminators).
     private static func texts(_ bytes: Data) -> [String] {
         var units = utf16(bytes)
         if units.last == 0 {
@@ -169,14 +168,14 @@ extension UserRegistryKey.Value {
         return texts
     }
 
-    /// The UTF-16 units of bytes, little-endian, without a last byte that is alone.
+    /// Decodes little-endian UTF-16 code units from `bytes`, ignoring any trailing odd byte.
     private static func utf16(_ bytes: Data) -> [UInt16] {
         stride(from: bytes.startIndex, to: bytes.endIndex - 1, by: 2).map { index in
             UInt16(bytes[index]) | UInt16(bytes[index + 1]) << 8
         }
     }
 
-    /// The bytes of texts, each followed by a zero, in UTF-16, little-endian.
+    /// Encodes `texts` as null-terminated little-endian UTF-16 code units.
     private static func bytes(of texts: [String]) -> Data {
         var bytes = Data()
         for text in texts {
@@ -188,7 +187,7 @@ extension UserRegistryKey.Value {
         return bytes
     }
 
-    /// The number of a value's bytes, little-endian; zero if it has fewer bytes than the number.
+    /// Decodes a little-endian integer of `type` from `bytes`, returning `0` if `bytes` is shorter than `type`.
     private static func number<Number: FixedWidthInteger>(_ bytes: Data, as type: Number.Type) -> Number {
         guard bytes.count >= MemoryLayout<Number>.size else {
             return 0

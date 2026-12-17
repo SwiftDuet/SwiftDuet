@@ -2,22 +2,23 @@ import Foundation
 
 // MARK: - PageRequests
 
-/// Answers the requests of a WebView2 page to SwiftDuet's own origin, and keeps those that wait for the page's
-/// provider.
+/// Handles requests to SwiftDuet's own origin from a WebView2 page, tracking asynchronous provider responses so they
+/// can be cancelled if the page changes or closes.
 @MainActor
 final class PageRequests {
-    /// The answers that wait for the page's provider, by number.
+    /// Active provider response tasks keyed by sequence number.
     private var answers: [Int: Task<Void, Never>] = [:]
-    /// The number of the last answer that waited for the page's provider.
+    /// Sequence number of the most recently started provider response task.
     private var lastAnswer = 0
 
-    /// Answers a request with an error at once, or with the response of the page's provider when it comes.
+    /// Responds to `request` immediately (for static content or errors), or starts an async task to wait for a custom
+    /// provider's response.
     ///
     /// - Parameters:
-    ///   - request: The request.
-    ///   - content: What SwiftDuet serves for the page.
-    ///   - contentSecurityPolicy: The window's `Content-Security-Policy` for HTML.
-    ///   - windowName: The window's class name, for log messages.
+    ///   - request: Intercepted resource request.
+    ///   - content: Page content served by SwiftDuet.
+    ///   - contentSecurityPolicy: Window's `Content-Security-Policy` header applied to HTML responses.
+    ///   - windowName: Window class name for log messages.
     func answer(
         _ request: ResourceRequest,
         content: SchemeResponse.Content,
@@ -40,7 +41,7 @@ final class PageRequests {
             let number = lastAnswer
             answers[number] = Task {
                 let response = await pending.response(windowName: windowName)
-                // A request that isn't answered is abandoned when it's released.
+                // Unanswered requests are abandoned automatically when `request` is deallocated.
                 guard answers.removeValue(forKey: number) != nil, let response else {
                     return
                 }
@@ -49,7 +50,7 @@ final class PageRequests {
         }
     }
 
-    /// Cancels every answer that waits for the page's provider: their page is gone.
+    /// Cancels all in-flight provider tasks because the page is navigating away or tearing down.
     func cancelAll() {
         for answer in answers.values {
             answer.cancel()
@@ -57,7 +58,7 @@ final class PageRequests {
         answers.removeAll()
     }
 
-    /// Sends a response to a request of the page.
+    /// Writes `response` back to the WebView2 resource request.
     private func respond(to request: ResourceRequest, with response: SchemeResponse) {
         request.respond(
             status: response.statusCode,

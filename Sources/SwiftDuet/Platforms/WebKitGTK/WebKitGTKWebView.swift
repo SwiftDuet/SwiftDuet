@@ -2,35 +2,34 @@ import Foundation
 
 // MARK: - WebKitGTKWebView
 
-/// The WebKitGTK webview of an attached ``Window``, on Linux.
+/// Main-actor coordinator for a ``Window``'s ``WebKitView`` on Linux.
 ///
-/// The webview, a ``WebKitView``, is on GTK's thread: this object tells it which page to load, carries the bridge's
-/// messages to it, answers the page's requests through ``PageRequests``, and turns its events, which arrive a moment
-/// after they happen, into the window's, such as where its page is. The platform's window shows ``view``.
+/// The underlying ``WebKitView`` lives on GTK's thread; this class sends page operations to it, serves custom-scheme
+/// requests via ``PageRequests``, forwards bridge messages, and translates relayed events into ``Window`` callbacks.
+/// ``NativeWindow`` embeds ``view``.
 @MainActor
 final class WebKitGTKWebView {
-    /// The window whose page this webview shows.
+    /// Owning window.
     private weak var owner: Window?
-    /// WebKit's webview, on GTK's thread.
+    /// Underlying WebKitGTK webview living on GTK's thread.
     let view: WebKitView
-    /// Passes on the webview's events.
+    /// Relays events from GTK's thread to the main actor.
     private let events = EventRelay<WebKitView.Event>()
-    /// Answers the page's requests to SwiftDuet's origin.
+    /// Handles requests to SwiftDuet's origin.
     private let requests = PageRequests()
-    /// The page to show, or `nil` if there's none.
+    /// Resolved page source for the current page, or `nil`.
     private var source: PageSource?
-    /// The number of the page to show, which the webview's events carry.
+    /// Sequence number of the current page load, used to filter stale events.
     private var page = 0
-    /// Opens a URL in the system's browser or mail client; set by the platform's window.
+    /// Callback to open a URL in the system browser or mail client; set by ``NativeWindow``.
     var openExternally: (URL) -> Void = { _ in }
 
-    /// The owner's class name, for log messages.
+    /// Owning window class name for log messages.
     private var ownerName: String {
         owner.map { String(describing: type(of: $0)) } ?? "Window"
     }
 
-    /// Creates the webview of `owner`, drawing a background under the page or not, and sharing the web process of
-    /// `peer` if it's given.
+    /// Creates the webview for `owner`, optionally painting a background and sharing the web process of `peer`.
     init(owner: Window, drawsBackground: Bool, sharingProcessWith peer: WebKitGTKWebView?) {
         self.owner = owner
         let send = events.sink()
@@ -43,7 +42,7 @@ final class WebKitGTKWebView {
         }
     }
 
-    /// Stops what the webview does for its page, and destroys it, before its window is destroyed.
+    /// Cancels pending requests and tears down the webview before its window is destroyed.
     func tearDown() {
         events.handle = nil
         requests.cancelAll()
@@ -55,8 +54,7 @@ final class WebKitGTKWebView {
 
     // MARK: Page
 
-    /// Loads a page, with the bridge for its origin: SwiftDuet's own, or that of an ``ExternalPage``. A
-    /// ``WebSitePage`` has none.
+    /// Loads `page`, configuring the bridge for local/external origins (``WebSitePage`` has no bridge).
     func load(_ page: any Page) {
         guard let owner else {
             return
@@ -80,8 +78,7 @@ final class WebKitGTKWebView {
         }
     }
 
-    /// Measures the size of the content area that fits the page, with ``MeasureScript``. The result is `nil` if the
-    /// page can't be measured.
+    /// Measures the content size that fits the page using ``MeasureScript``, passing `nil` if measurement fails.
     func measurePage(minimum: Size, maximum: Size, completion: @escaping @MainActor (Size?) -> Void) {
         let view = view
         let arguments: [String: WebKitView.Argument] = [
@@ -101,7 +98,7 @@ final class WebKitGTKWebView {
         }
     }
 
-    /// Has WebKit do an editing command in the page, such as `Copy`, as its menu item would.
+    /// Executes a WebKit editing command (such as `Copy`) in the page.
     func performEdit(_ command: String) {
         let view = view
         GTKThread.post {
@@ -109,7 +106,7 @@ final class WebKitGTKWebView {
         }
     }
 
-    /// Sends a message to the page's `be.js`.
+    /// Delivers a JSON bridge message to `be.js` in the page.
     private func deliver(_ message: String) {
         let view = view
         GTKThread.post {
@@ -119,14 +116,14 @@ final class WebKitGTKWebView {
 
     // MARK: Events
 
-    /// Handles an event of the webview. Those of a page that another took the place of are ignored.
+    /// Handles a webview event, discarding stale events from superseded pages.
     private func receive(_ event: WebKitView.Event) {
         switch event {
         case let .started(page):
             guard page == self.page else {
                 return
             }
-            // Changes wait for the new document's `hello`.
+            // Queue outgoing bridge updates until the new document sends `hello`.
             owner?.bridge?.navigationStarted()
         case let .failed(page, isProvisional):
             if page == self.page, isProvisional {

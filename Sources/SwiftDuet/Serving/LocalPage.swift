@@ -3,16 +3,15 @@ import MIMETypes
 
 // MARK: - LocalPage
 
-/// A frontend bundled with the application: every file in the directory of its index file, or the part of one that a
-/// range asks for.
+/// A bundled frontend served from the directory containing its index file, supporting range requests.
 ///
-/// The whole directory that contains the index file is served, including subdirectories, so the page can load its
-/// scripts, styles and images with relative paths. Requests for paths outside that directory are refused with
-/// `403 Forbidden`. The window starts at the index file, such as `/index.html`, with the query that
-/// ``startQueryItems`` gives, which the page's scripts read from `location.search`. A request's query doesn't change
-/// which file answers it, so `app.js?v=2` is `app.js`.
+/// Serves the entire directory containing `index` (including subdirectories) so relative script, stylesheet, and asset
+/// paths resolve cleanly. Requests outside that directory fail with `403 Forbidden`. The window starts at `index` (such
+/// as `/index.html`) with ``startQueryItems`` available via `location.search`. Request query strings do not affect file
+/// resolution (`app.js?v=2` resolves to `app.js`).
 ///
-/// The file read last is kept open for the requests that follow, such as those of a video for its parts.
+/// The most recently accessed file handle is kept open to speed up subsequent sequential or range reads (such as media
+/// playback).
 ///
 /// ```swift
 /// override var page: any Page {
@@ -22,58 +21,58 @@ import MIMETypes
 /// LocalPage(index: settingsIndex, queryItems: [URLQueryItem(name: "tab", value: "general")])
 /// ```
 ///
-/// An index URL that isn't a file URL is a programming error; in release builds, the window shows nothing.
+/// Passing a non-file URL for `index` is a programming error and leaves the window blank in release builds.
 public struct LocalPage: Page {
-    /// The most bytes that a response to a range request carries: media ask for the rest with other requests.
+    /// Maximum byte size returned per range response; media players request subsequent chunks on demand.
     static let partLimit = 1 << 20
 
-    /// The file URL of the index file, such as `index.html`.
+    /// File URL of the index document, such as `index.html`.
     public let index: URL
-    /// The items of the query with which the window starts, such as `tab=general` in `/index.html?tab=general`.
+    /// Initial query items appended when opening the window, such as `tab=general` in `/index.html?tab=general`.
     public let startQueryItems: [URLQueryItem]
-    /// The directory of the index file, with its rules about paths.
+    /// Sandboxed root directory containing the index file.
     let directory: LocalDirectory
-    /// The file read last, kept open for the requests that follow.
+    /// Most recently read file, kept open for subsequent range requests.
     let lastFile = LastFile()
 
-    /// Creates a page that serves the directory of the given index file, and starts at it with the given query.
+    /// Creates a page serving the directory that contains `index`.
     ///
     /// - Parameters:
-    ///   - index: The file URL of the index file, such as `index.html`.
-    ///   - queryItems: The items of the query with which the window starts, without percent-encoding; none by default.
+    ///   - index: File URL of the index document, such as `index.html`.
+    ///   - queryItems: Unencoded initial query items appended when the window opens. Defaults to empty.
     public init(index: URL, queryItems: [URLQueryItem] = []) {
         self.index = index
         startQueryItems = queryItems
         directory = LocalDirectory(root: index.deletingLastPathComponent())
     }
 
-    /// The path of the index file, such as `/index.html`, where the window starts.
+    /// Initial path of the index file (such as `/index.html`).
     public var startPath: String {
         "/" + index.lastPathComponent
     }
 
-    /// Returns a Boolean value that indicates whether two pages have the same index file and start with the same query.
+    /// Returns whether two local pages share the same index file and initial query items.
     ///
     /// - Parameters:
-    ///   - lhs: A page.
-    ///   - rhs: Another page.
-    /// - Returns: `true` if the pages have the same index file and query.
+    ///   - lhs: A page to compare.
+    ///   - rhs: Another page to compare.
+    /// - Returns: `true` if the index file and query items match.
     public static func == (lhs: LocalPage, rhs: LocalPage) -> Bool {
         lhs.index == rhs.index && lhs.startQueryItems == rhs.startQueryItems
     }
 
-    /// Hashes the index file and the query into the given hasher.
+    /// Hashes the index URL and initial query items into `hasher`.
     ///
-    /// - Parameter hasher: The hasher to use.
+    /// - Parameter hasher: The hasher to update.
     public func hash(into hasher: inout Hasher) {
         hasher.combine(index)
         hasher.combine(startQueryItems)
     }
 
-    /// Returns the file at the request's path, a part of it, or an error, read away from the main actor.
+    /// Serves the requested file (or byte range) off the main actor.
     ///
-    /// - Parameter request: The request, at SwiftDuet's origin.
-    /// - Returns: The file, the part of it that the request's range asks for, or ``PageResponse/notFound``.
+    /// - Parameter request: Incoming request at SwiftDuet's origin.
+    /// - Returns: The matching file response, requested byte slice, or ``PageResponse/notFound``.
     public func response(to request: PageRequest) async throws -> PageResponse {
         await lastFile.response(to: request, in: directory)
     }
@@ -81,31 +80,31 @@ public struct LocalPage: Page {
 
 // MARK: - LastFile
 
-/// The file that a ``LocalPage`` read last, kept open so that the requests that follow for it, such as those of a video
-/// for its parts, don't open it again. It's closed when another file is asked for, when reading it fails, and when the
-/// page goes.
+/// Caches the most recently accessed file handle for ``LocalPage`` so follow-up range requests (such as media seeking)
+/// avoid reopening the file. Closed when switching files, on read errors, or when the page is deallocated.
 ///
-/// A file replaced while it's open, by renaming another in its place, is still read from the one that was opened, until
-/// another file is asked for.
+/// If a file is atomically replaced while open, reads continue from the unlinked open descriptor until another file is
+/// requested.
 actor LastFile {
-    /// The error of a file that changed while it was read.
+    /// Error raised when a cached open file shrinks or changes mid-read.
     private struct FileChanged: Error {
     }
 
-    /// The URL of the open file.
+    /// URL of the currently open file.
     private var url: URL?
-    /// The open file.
+    /// Active open file handle.
     private var handle: FileHandle?
-    /// How many times a file was opened, for tests.
+    /// Open count recorded for test assertions.
     private(set) var openings = 0
 
     deinit {
         try? handle?.close()
     }
 
-    /// The response to a request for a file in `directory`: all of it, or the part that the request's range asks for,
-    /// of at most ``LocalPage/partLimit`` bytes. Only that part is read, and nothing for a `HEAD`. A file that can't be
-    /// read is not found.
+    /// Responds to a request inside `directory` with the whole file or a byte range capped at ``LocalPage/partLimit``.
+    ///
+    /// Reads only the requested slice (or nothing for `HEAD` requests) and returns `notFound` if the file cannot be
+    /// read.
     func response(to request: PageRequest, in directory: LocalDirectory) -> PageResponse {
         let file: URL
         switch directory.resolve(percentEncodedPath: request.url.encodedPath) {
@@ -136,7 +135,7 @@ actor LastFile {
         }
     }
 
-    /// The open file at `file`: the one read last, or the file opened in its place.
+    /// Returns the cached handle for `file` if already open, or closes the old handle and opens `file`.
     private func open(_ file: URL) throws -> FileHandle {
         if file == url, let handle {
             return handle
@@ -149,7 +148,7 @@ actor LastFile {
         return handle
     }
 
-    /// Reads `bytes` of the open file. Throws if they can't all be read.
+    /// Reads `bytes` from `handle`, throwing `FileChanged` if fewer bytes than expected are returned.
     private func read(_ bytes: Range<Int>, from handle: FileHandle) throws -> Data {
         try handle.seek(toOffset: UInt64(bytes.lowerBound))
         let data = try handle.read(upToCount: bytes.count) ?? Data()
@@ -159,7 +158,7 @@ actor LastFile {
         return data
     }
 
-    /// Closes the open file, if there's one.
+    /// Closes the cached file handle if one is open.
     private func close() {
         try? handle?.close()
         handle = nil

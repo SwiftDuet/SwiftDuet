@@ -1,57 +1,52 @@
 // MARK: - Win32UserSettingsConfiguration
 
-/// Where Windows keeps the user's settings: a key of the registry,
-/// `HKEY_CURRENT_USER\Software\<company>\<application>`.
+/// Windows user settings location stored in the registry under `HKEY_CURRENT_USER\Software\<company>\<application>`.
 ///
-/// Each setting is a value of the key, named after the setting's key. The registry's names don't tell upper and lower
-/// case apart, so ``UserSettings`` doesn't take a key that differs only in case from another, on any platform.
+/// Registry value names are case-insensitive, so ``UserSettings`` rejects keys differing only in case across all
+/// platforms.
 ///
-/// | ``UserSetting`` | Registry |
+/// | ``UserSetting`` | Registry value type |
 /// |---|---|
-/// | ``UserSetting/bool(_:)`` | `REG_DWORD`, 0 or 1 |
+/// | ``UserSetting/bool(_:)`` | `REG_DWORD` (`0` or `1`) |
 /// | ``UserSetting/int(_:)`` | `REG_QWORD` |
-/// | ``UserSetting/double(_:)`` | `REG_SZ`, the number's text, as Swift writes it: `1.25`, `2.0`, `1e-07` |
+/// | ``UserSetting/double(_:)`` | `REG_SZ` text representation (e.g. `1.25`, `2.0`, `1e-07`) |
 /// | ``UserSetting/string(_:)`` | `REG_SZ` |
 /// | ``UserSetting/strings(_:)`` | `REG_MULTI_SZ` |
 /// | ``UserSetting/data(_:)`` | `REG_BINARY` |
 ///
-/// The registry has no type for floating-point numbers, so a `Double` is kept as a text, as other programs keep them,
-/// and reads back as a ``UserSetting/string(_:)``: read it with ``UserSetting/double``, which reads numbers from texts
-/// too. A text ends at its first zero character, if it has one, as the registry's other readers take it. A value
-/// written by someone else is read by its type: a `REG_DWORD` other than 0 or 1 as an integer, a `REG_EXPAND_SZ` as a
-/// text whose variables aren't expanded, and the other types not at all. ``UserSettings/removeAll()`` removes the
-/// values it read, and keeps the key, its subkeys and the values of other types.
+/// Because the Windows Registry lacks a native floating-point type, `Double` values persist as text (`REG_SZ`) and read
+/// back as ``UserSetting/string(_:)``—use ``UserSetting/double`` to parse both numeric and text forms seamlessly.
+/// Strings truncate at any embedded null character, `REG_DWORD` values outside `0...1` decode as integers,
+/// `REG_EXPAND_SZ` values read unexpanded, and unsupported registry types are ignored. ``UserSettings/removeAll()``
+/// deletes only recognised values while preserving the key, subkeys, and unrecognised entries.
 ///
 /// ```swift
 /// let win32 = Win32UserSettingsConfiguration(company: "Example", application: "Clicker")
 /// ```
 public struct Win32UserSettingsConfiguration: Sendable, Hashable {
-    /// The name of the company, or of the developer, under which the application keeps its settings.
-    ///
-    /// An empty name is a programming error, and so is one with a backslash, which would name another key.
+    /// Vendor/company key name under `HKEY_CURRENT_USER\Software` (empty strings or names containing `\` log a
+    /// programming error).
     public var company: String
 
-    /// The name of the application.
-    ///
-    /// An empty name is a programming error, and so is one with a backslash, which would name another key.
+    /// Application subkey name under ``company`` (empty strings or names containing `\` log a programming error).
     public var application: String
 
-    /// Creates a configuration that keeps the settings in the key `HKEY_CURRENT_USER\Software\<company>\<application>`.
+    /// Creates a Windows Registry settings configuration at `HKEY_CURRENT_USER\Software\<company>\<application>`.
     ///
     /// - Parameters:
-    ///   - company: The name of the company, or of the developer, under which the application keeps its settings.
-    ///   - application: The name of the application.
+    ///   - company: Vendor/company name under `Software`.
+    ///   - application: Application name under `company`.
     public init(company: String, application: String) {
         self.company = company
         self.application = application
     }
 
-    /// The path of the key, under `HKEY_CURRENT_USER`: `Software\<company>\<application>`.
+    /// Relative registry path beneath `HKEY_CURRENT_USER` (`Software\<company>\<application>`).
     public var keyPath: String {
         #"Software\"# + company + #"\"# + application
     }
 
-    /// Why the configuration names no key, or `nil` if it names one.
+    /// Validation error message if the registry key path is invalid, or `nil` if valid.
     var problem: String? {
         for (name, value) in [("company", company), ("application", application)] {
             if value.isEmpty {

@@ -3,15 +3,15 @@
     import Foundation
     import SwiftDuet
 
-    // The lab is in SwiftDuet's package, so it uses SwiftDuet's own module of GTK, `CGTK`. An application declares a
-    // system library target of its own instead, as `GTKOverlay`'s documentation says, and uses it in the same way.
+    // Because the lab lives inside the SwiftDuet package, it imports SwiftDuet's internal `CGTK` module directly.
+    // External apps should declare their own system library target as documented on `GTKOverlay`.
 
     extension GTKOverlay {
-        /// A `GtkCalendar`, one of GTK's widgets.
+        /// Creates a `GtkCalendar` overlay widget.
         ///
         /// - Parameters:
-        ///   - measured: Receives the size that the calendar needs, in points, once it exists.
-        ///   - chosen: Receives the date chosen, at first today's.
+        ///   - measured: Invoked on the main actor with the calendar's natural size in points once constructed.
+        ///   - chosen: Invoked on the main actor whenever the selected date changes (and initially with today's date).
         static func calendar(
             measured: @escaping @MainActor @Sendable (Size) -> Void,
             chosen: @escaping @MainActor @Sendable (DateComponents) -> Void
@@ -37,7 +37,7 @@
             }
         }
 
-        /// A `GtkVideo`, which plays a file through GStreamer, with its own controls.
+        /// Creates a `GtkVideo` overlay player backed by GStreamer with built-in playback controls.
         static func video() -> GTKOverlay {
             GTKOverlay { host in
                 guard let video = gtk_video_new() else {
@@ -48,11 +48,11 @@
             }
         }
 
-        /// Plays a file in the player of ``video()``.
+        /// Loads and plays `file` in the player created by ``video()``.
         ///
         /// - Parameters:
-        ///   - file: The file to play.
-        ///   - failed: Called when GTK can't play it.
+        ///   - file: Media file URL to play.
+        ///   - failed: Invoked on the main actor if GTK reports a playback error.
         func playVideo(_ file: URL, failed: @escaping @MainActor @Sendable () -> Void) {
             let path = file.path
             let failure = SignalHandler(hasParameter: true) { stream in
@@ -66,7 +66,7 @@
                 guard let video = gtk_widget_get_first_child(UnsafeMutablePointer(host)) else {
                     return
                 }
-                // Each file has a stream of its own.
+                // Each file receives a distinct GMediaStream instance, so reconnect the error signal per file.
                 gtk_video_set_filename(OpaquePointer(video), path)
                 if let stream = gtk_video_get_media_stream(OpaquePointer(video)) {
                     failure.connect(UnsafeMutableRawPointer(stream), "notify::error")
@@ -74,7 +74,7 @@
             }
         }
 
-        /// Pauses the player of ``video()``.
+        /// Pauses playback on the player created by ``video()``.
         func pauseVideo() {
             perform { host in
                 if let video = gtk_widget_get_first_child(UnsafeMutablePointer(host)),
@@ -85,7 +85,7 @@
         }
     }
 
-    /// Passes a calendar's date on to the main actor.
+    /// Reads the selected date from a `GtkCalendar` and delivers it to `chosen` on the main actor.
     private func passDate(
         of calendar: UnsafeMutableRawPointer,
         to chosen: @escaping @MainActor @Sendable (DateComponents) -> Void
@@ -104,20 +104,20 @@
         }
     }
 
-    /// A closure that handles a GObject's signal, on GTK's thread, given the object that emitted it.
+    /// Bridges a closure to a GObject signal callback invoked on GTK's thread with the emitting object pointer.
     private final class SignalHandler: Sendable {
-        /// Whether the signal has a parameter before the handler's data, as `notify` has the property.
+        /// Whether the signal passes an extra parameter before `user_data` (as `notify::*` signals do).
         let hasParameter: Bool
-        /// What to do, with the object that emitted the signal.
+        /// Callback invoked with the emitting `GObject` instance.
         let body: @Sendable (UnsafeMutableRawPointer) -> Void
 
-        /// Wraps a closure for a signal with no parameter, or with one, which it ignores.
+        /// Wraps a signal callback closure; signals with an extra parameter have that parameter ignored.
         init(hasParameter: Bool, _ body: @escaping @Sendable (UnsafeMutableRawPointer) -> Void) {
             self.hasParameter = hasParameter
             self.body = body
         }
 
-        /// Connects the closure to a signal of `instance`, which holds the handler until it's disconnected.
+        /// Connects the handler to `signal` on `instance`, keeping the handler alive until the connection is torn down.
         func connect(_ instance: UnsafeMutableRawPointer, _ signal: String) {
             let callback = hasParameter
                 ? unsafeBitCast(
@@ -136,7 +136,7 @@
         }
     }
 
-    /// Calls a ``SignalHandler`` with the object that emitted its signal, which has no parameter.
+    /// GObject C trampoline for signals without extra parameters.
     private func handleSignal(_ instance: gpointer?, _ data: gpointer?) {
         guard let instance, let data else {
             return
@@ -144,12 +144,12 @@
         Unmanaged<SignalHandler>.fromOpaque(data).takeUnretainedValue().body(instance)
     }
 
-    /// Calls a ``SignalHandler`` with the object that emitted its signal, which has a parameter, such as `notify`'s.
+    /// GObject C trampoline for signals with one extra parameter (such as `notify::*`).
     private func handleSignalWithParameter(_ instance: gpointer?, _ parameter: gpointer?, _ data: gpointer?) {
         handleSignal(instance, data)
     }
 
-    /// Releases the ``SignalHandler`` that a connection held.
+    /// GClosure notify callback that releases the retained ``SignalHandler``.
     private func releaseHandler(_ data: gpointer?, _ closure: UnsafeMutablePointer<GClosure>?) {
         if let data {
             Unmanaged<SignalHandler>.fromOpaque(data).release()

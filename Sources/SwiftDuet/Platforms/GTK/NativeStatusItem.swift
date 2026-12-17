@@ -2,42 +2,42 @@ import Foundation
 
 // MARK: - NativeStatusItem
 
-/// The icon of a ``StatusItem`` in the panel of a Linux desktop, with its menu.
+/// Linux panel icon and menu backing a ``StatusItem``.
 ///
-/// The item is a ``GTKStatusItem`` on GTK's thread, a StatusNotifierItem that the panel draws, with its menu. This
-/// object gives it what changed, and turns its events, which arrive a moment after they happen, into the owner's. The
-/// panel opens the menu itself: with any click when there's no window, and with the secondary click when there's one,
-/// while the primary click shows or hides the window, which ``NativeWindow`` shows without a frame, and hides when it
-/// loses the focus.
+/// Wraps a ``GTKStatusItem`` on the GTK thread to expose a StatusNotifierItem and its D-Bus menu, forwarding diffs and
+/// translating asynchronous item events back to the owner. When no window is attached, any click opens the panel menu;
+/// when a window is attached, secondary clicks open the menu and primary clicks toggle the borderless ``NativeWindow``
+/// (which hides on focus loss).
 @MainActor
 final class NativeStatusItem {
-    /// How long after a window hid because it lost the focus a click that would show it again is ignored: a click on
-    /// the icon takes the focus from the window before the panel reports it.
+    /// Grace period after focus-loss hiding during which a click is ignored, because clicking the panel icon steals
+    /// focus from the window before the panel notifies us.
     private static let clickAfterHiding: Duration = .milliseconds(500)
 
-    /// The status item this native item belongs to.
+    /// Owning status item.
     private weak var owner: StatusItem?
-    /// The item on GTK's thread, or `nil` if it couldn't be created.
+    /// Underlying D-Bus status item on the GTK thread, or `nil` if creation failed.
     let statusItem: GTKStatusItem?
-    /// Passes on the item's events.
+    /// Relays events from the GTK thread to the main actor.
     private let events = EventRelay<GTKStatusItem.Event>()
-    /// What the item shows, as it was given last.
+    /// Most recent content snapshot sent to the GTK thread.
     private var shownContent = GTKStatusItem.Content()
-    /// The status item's menu, as it was given last.
+    /// Most recent resolved menu bar.
     private var menu: ResolvedMenuBar?
-    /// When the window hid last because it lost the focus, or `nil`.
+    /// Timestamp when the associated window last hid due to focus loss.
     private var windowHidAt: ContinuousClock.Instant?
 
-    /// Whether the session has a panel that shows status items: a `StatusNotifierWatcher` on D-Bus with a host.
+    /// Whether a desktop panel supporting StatusNotifierItem (`StatusNotifierWatcher` with a registered host) is
+    /// available on D-Bus.
     static var isAvailable: Bool {
         GTKThread.sync {
             GTKStatusItem.isAvailable
         }
     }
 
-    /// Creates the item on GTK's thread, without an icon until it's updated.
+    /// Creates the status item on the GTK thread without an icon until updated.
     ///
-    /// - Parameter owner: The status item.
+    /// - Parameter owner: The owning status item.
     init(owner: StatusItem) {
         self.owner = owner
         let send = events.sink()
@@ -52,8 +52,7 @@ final class NativeStatusItem {
         }
     }
 
-    /// Changes the icon, the tool tip, the menu and what a click does to match the status item's, giving GTK's thread
-    /// only what changed.
+    /// Pushes changed icon, tooltip, menu, and click-mode updates to the GTK thread.
     func update(_ item: ResolvedStatusItem) {
         menu = item.menu
         let content = GTKStatusItem.Content(
@@ -72,7 +71,7 @@ final class NativeStatusItem {
         }
     }
 
-    /// Takes the item from the panel.
+    /// Removes the status item from the desktop panel.
     func remove() {
         events.handle = nil
         guard let statusItem else {
@@ -83,16 +82,17 @@ final class NativeStatusItem {
         }
     }
 
-    /// The window hid because it lost the focus, which a click on the icon may have taken.
+    /// Records that the associated window hid due to losing focus (which may have been caused by clicking this icon).
     func windowDidHideOnLosingFocus() {
         windowHidAt = .now
     }
 
-    /// Does what the user asked with the icon or its menu.
+    /// Dispatches a panel or menu interaction event to the owning status item.
     private func receive(_ event: GTKStatusItem.Event) {
         switch event {
         case .activated, .contextMenuRequested:
-            // The panel asks for the menu only when there's none, so both clicks show the window, if there's one.
+            // Panels only send ContextMenu when no D-Bus menu is present; when a window is attached, both click types
+            // toggle it.
             guard let owner, owner.shownWindow != nil else {
                 return
             }
@@ -108,7 +108,7 @@ final class NativeStatusItem {
         }
     }
 
-    /// Does what an item of the menu does. An item that is no longer there does nothing.
+    /// Executes the chosen menu item, ignoring stale IDs if the menu has since updated.
     private func menuItemChosen(_ id: MenuItemID) {
         guard let menu, let item = menu.item(id), item.isEnabled else {
             return
@@ -119,7 +119,7 @@ final class NativeStatusItem {
         case .standard(.quit):
             Desktop.shared.terminate()
         case .standard, .submenu, .separator:
-            // The others act on a window or its page, and a status item's menu has neither.
+            // Remaining standard commands target a window or page, neither of which applies to a status item menu.
             break
         }
     }
@@ -128,7 +128,7 @@ final class NativeStatusItem {
 // MARK: - StatusItemIcon + GTK
 
 extension StatusItemIcon {
-    /// Whether the icon has an image for Linux: a name in the icon theme, or a PNG image.
+    /// Whether this icon specifies a Linux image (an icon theme name or PNG data).
     var platformHasImage: Bool {
         gtk.themeName != nil || gtk.png != nil
     }

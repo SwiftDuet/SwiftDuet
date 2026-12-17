@@ -3,37 +3,35 @@ import PathWorks
 
 // MARK: - Subprocess
 
-/// Runs the tools that sd-cli bundle uses: the toolchain, git and the system's utilities.
+/// Subprocess runner for toolchain, git, and OS packaging utilities.
 enum Subprocess {
-    /// How a program ended, and what it wrote.
+    /// Captured result of running an external command.
     struct Outcome {
-        /// The command, as the messages show it: the program's name and its arguments.
+        /// Command line rendered for error messages (executable name plus arguments).
         let command: String
-        /// Whether it ended with status 0.
+        /// Whether the process exited normally with status `0`.
         let succeeded: Bool
-        /// What it wrote to the standard output.
+        /// Captured standard output.
         let output: String
-        /// What it wrote to the standard error, without the whitespace around it.
+        /// Trimmed standard error output.
         let errors: String
 
-        /// The error of a program that failed, with what it wrote to the standard error.
+        /// ``BundlerError`` describing a failed command using its captured stderr.
         var failure: BundlerError {
             .init(errors.isEmpty ? "\(command) failed" : "\(command) failed:\n\(errors)")
         }
     }
 
-    /// Runs a program and returns what it writes to the standard output.
+    /// Runs `executable` and returns its captured stdout.
     ///
     /// - Parameters:
-    ///   - executable: The absolute path of the program.
-    ///   - arguments: Its arguments.
-    ///   - directory: The absolute path of the working directory, or `nil` for the current one.
-    ///   - environment: Variables to set for the program, over sd-cli's own environment.
-    ///   - showsOutput: Whether the program writes to sd-cli's own standard output and error, as `swift build` does so
-    /// that its progress shows; the returned text is then empty.
-    /// - Returns: The standard output.
-    /// - Throws: ``BundlerError`` if the program can't start or doesn't end with status 0, with what it wrote to the
-    /// standard error.
+    ///   - executable: Absolute path to the executable.
+    ///   - arguments: Command-line arguments.
+    ///   - directory: Optional working directory (defaults to current working directory).
+    ///   - environment: Extra environment variables merged over the current process environment.
+    ///   - showsOutput: When `true`, streams output directly to `sd-cli`'s stdout/stderr (returning an empty string).
+    /// - Returns: Captured standard output.
+    /// - Throws: ``BundlerError`` if launching fails or the process exits non-zero.
     @discardableResult
     static func run(
         _ executable: String,
@@ -55,18 +53,18 @@ enum Subprocess {
         return outcome.output
     }
 
-    /// Runs a program and returns how it ended, whatever its status, for a program whose output tells more than its
-    /// status, such as `notarytool`'s when Apple rejects what it's sent.
+    /// Runs `executable` and returns its ``Outcome`` regardless of exit status (useful when non-zero output carries
+    /// structured diagnostics, such as `notarytool`).
     ///
     /// - Parameters:
-    ///   - executable: The absolute path of the program.
-    ///   - arguments: Its arguments.
-    ///   - directory: The absolute path of the working directory, or `nil` for the current one.
-    ///   - environment: Variables to set for the program, over sd-cli's own environment.
-    ///   - showsOutput: Whether the program writes to sd-cli's own standard output and error; the outcome's texts are
-    /// then empty.
-    /// - Returns: How it ended.
-    /// - Throws: ``BundlerError`` only if the program can't start.
+    ///   - executable: Absolute path to the executable.
+    ///   - arguments: Command-line arguments.
+    ///   - directory: Optional working directory (defaults to current working directory).
+    ///   - environment: Extra environment variables merged over the current process environment.
+    ///   - showsOutput: When `true`, streams directly to `sd-cli`'s stdout/stderr (leaving `output` and `errors`
+    /// empty).
+    /// - Returns: Process completion outcome.
+    /// - Throws: ``BundlerError`` only if the process could not be launched.
     static func complete(
         _ executable: String,
         _ arguments: [String],
@@ -115,19 +113,19 @@ enum Subprocess {
 
 // MARK: - LockedData
 
-/// Bytes that a pipe's handler appends to on another thread.
+/// Thread-safe data accumulator populated from pipe readability handlers.
 private final class LockedData: @unchecked Sendable {
-    /// The lock of ``storage``.
+    /// Synchronises access to `storage`.
     private let lock = NSLock()
-    /// The bytes.
+    /// Accumulated pipe bytes.
     private var storage = Data()
 
-    /// The bytes so far.
+    /// Snapshot of bytes received so far.
     var data: Data {
         lock.withLock { storage }
     }
 
-    /// Appends bytes.
+    /// Appends received bytes.
     func append(_ data: Data) {
         lock.withLock { storage.append(data) }
     }

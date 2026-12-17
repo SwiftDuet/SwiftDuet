@@ -4,18 +4,18 @@ import SwiftSyntax
 
 // MARK: - ResolutionError
 
-/// A Swift type that the generated code can't represent.
+/// Diagnostic representing a Swift type unsupported in generated bindings.
 struct ResolutionError: Error {
-    /// The file the error points at.
+    /// Source file containing the error.
     let file: SourceFile
-    /// The syntax the error points at.
+    /// Syntax node anchored to the error.
     let node: Syntax
-    /// What's wrong.
+    /// Human-readable error message.
     let message: String
-    /// Whether the error is that a type couldn't be found, as opposed to found but unsupported.
+    /// Whether the failure stems from an unknown/missing type rather than an unsupported construct.
     var isMissingType = false
 
-    /// The error as a diagnostic.
+    /// Converted ``GeneratorDiagnostic``.
     var diagnostic: GeneratorDiagnostic {
         file.diagnostic(at: node, message)
     }
@@ -23,23 +23,23 @@ struct ResolutionError: Error {
 
 // MARK: - Scope
 
-/// Where a type is written: inside which types, and with which generic parameters in sight.
+/// Lexical scope surrounding a type reference (enclosing types and visible generic parameters).
 struct Scope {
-    /// The qualified name of the innermost type, such as `["Outer", "Inner"]`, or empty at the top level.
+    /// Qualified path of the enclosing type (such as `["Outer", "Inner"]`), or empty at top level.
     var path: [String]
-    /// The generic parameters that names may refer to.
+    /// Generic type parameter names in scope.
     var genericParameters: Set<String> = []
 }
 
 // MARK: - TypeResolver
 
-/// Turns Swift types into the types of the generated code, and collects the declarations they need.
+/// Resolves Swift types into generated ``ScriptType`` values and collects referenced ``ScriptDeclaration`` definitions.
 final class TypeResolver {
-    /// Swift modules whose types can be written with the module's name, such as `Foundation.Date`.
+    /// Standard Swift/Apple modules whose module-qualified types (e.g. `Foundation.Date`) are recognised.
     private static let standardModules: Set<String> = ["Swift", "Foundation", "CoreFoundation", "CoreGraphics"]
-    /// Standard types that JSON encodes as strings.
+    /// Standard types serialised as JSON strings.
     private static let stringTypes: Set<String> = ["String", "Character", "Substring", "Date", "URL", "UUID", "Data"]
-    /// Standard integer types, which can also be raw values and dictionary keys.
+    /// Standard integer types usable as enum raw values and dictionary keys.
     static let integerTypes: Set<String> = [
         "Int",
         "Int8",
@@ -52,7 +52,7 @@ final class TypeResolver {
         "UInt32",
         "UInt64",
     ]
-    /// Standard types that JSON encodes as numbers.
+    /// Standard types serialised as JSON numbers.
     private static let numberTypes = integerTypes.union([
         "Float",
         "Float16",
@@ -62,33 +62,33 @@ final class TypeResolver {
         "CGFloat",
         "Decimal",
     ])
-    /// Standard types that JSON encodes as arrays.
+    /// Standard collection types serialised as JSON arrays.
     private static let arrayTypes: Set<String> = ["Array", "Set", "ContiguousArray", "ArraySlice"]
-    /// Names the generated code uses for its own types, which a generated declaration can't take.
+    /// Reserved names in generated bindings that user-defined types cannot collide with.
     private static let reservedNames: Set<String> = ["Promise"]
 
     private let index: SourceIndex
-    /// The declarations made so far, by name.
+    /// Resolved declarations keyed by generated identifier.
     private(set) var declarations: [String: ScriptDeclaration] = [:]
-    /// The Swift type behind each generated name, to find two types that would get the same name.
+    /// Qualified Swift type paths mapped from each generated identifier to detect flattening collisions.
     private var origins: [String: [String]] = [:]
-    /// The types whose declarations are being made, to stop at recursive types.
+    /// Types currently being resolved to guard against recursive references.
     private var building: Set<[String]> = []
-    /// The type aliases being followed, to stop at aliases that refer to themselves.
+    /// Type aliases currently being expanded to detect self-referential cycles.
     private var following: Set<[String]> = []
 
-    /// Creates a resolver for the types in `index`.
+    /// Creates a type resolver backed by `index`.
     init(index: SourceIndex) {
         self.index = index
     }
 
-    /// The type of the generated code for the Swift type `type`.
+    /// Resolves Swift syntax `type` into a ``ScriptType``.
     ///
     /// - Parameters:
-    ///   - type: The Swift type.
-    ///   - scope: Where the type is written.
-    ///   - file: The file the type is in.
-    ///   - anchor: The syntax that errors point at, instead of `type`, when `type` isn't part of `file`'s tree.
+    ///   - type: Swift type syntax to resolve.
+    ///   - scope: Enclosing lexical scope.
+    ///   - file: Source file containing `type`.
+    ///   - anchor: Override syntax node for diagnostics when `type` is synthetic or outside `file`.
     func resolve(
         _ type: TypeSyntax,
         in scope: Scope,
@@ -138,16 +138,16 @@ final class TypeResolver {
         throw ResolutionError(file: file, node: node, message: unsupported(type.trimmedDescription))
     }
 
-    /// The type of the value `expression`, for a property without a type annotation.
+    /// Infers the ``ScriptType`` of an initialiser `expression` when a property lacks an explicit type annotation.
     ///
-    /// Literals give their type, and calls to initializers, such as `Model()`, `Model.init()` and `[Item]()`, give the
-    /// type they create. Anything else needs a type annotation.
+    /// Supports literals and constructor calls such as `Model()`, `Model.init()`, and `[Item]()`; any other expression
+    /// requires an explicit type annotation.
     ///
     /// - Parameters:
-    ///   - expression: The property's initial value.
-    ///   - scope: Where the property is declared.
-    ///   - file: The file the property is in.
-    ///   - subject: The property, for the error's message, such as "the @Tell property 'count'".
+    ///   - expression: Initialiser expression.
+    ///   - scope: Enclosing lexical scope.
+    ///   - file: Source file containing the property.
+    ///   - subject: Property description used in diagnostics, such as `"the @Tell property 'count'"`.
     func inferType(
         of expression: ExprSyntax,
         in scope: Scope,
@@ -215,7 +215,7 @@ final class TypeResolver {
         throw cannotInfer
     }
 
-    /// Parses `text` as a type, or returns `nil` if it isn't one.
+    /// Parses `text` as Swift type syntax, returning `nil` if invalid.
     private static func parseType(_ text: String) -> TypeSyntax? {
         let tree = Parser.parse(source: "let _: \(text)")
         guard !tree.hasError, tree.statements.count == 1,
@@ -226,15 +226,14 @@ final class TypeResolver {
         return type
     }
 
-    /// The message for a type the generated code can't represent.
+    /// Builds an unsupported-type diagnostic message for `type`.
     private func unsupported(_ type: String) -> String {
         "the type '\(type)' can't be used from JavaScript; use a Codable structure, an enum with a raw value, or a "
             + "standard type such as String, Int, Bool, Date, an array or a dictionary"
     }
 
-    /// Checks that a dictionary's keys are `String` or `Int`, the only ones that `JSONEncoder` writes as an object's
-    /// keys. It writes a dictionary with any other keys, even another integer type such as `Int64`, as an array of keys
-    /// and values.
+    /// Validates that dictionary keys are `String` or `Int` (the only key types `JSONEncoder` serialises as JSON object
+    /// keys rather than arrays of alternating keys and values).
     private func checkKey(_ key: TypeSyntax, file: SourceFile, node: Syntax) throws(ResolutionError) {
         let name = index.typeNameComponents(key)
         let isStandard = name.count == 1 || (name.count == 2 && Self.standardModules.contains(name[0]))
@@ -248,7 +247,7 @@ final class TypeResolver {
         }
     }
 
-    /// The type named `name`, a type declared in the files read or a standard one.
+    /// Resolves a named Swift type (user-declared or standard library/Foundation).
     private func resolveNamed(
         _ name: [String],
         arguments: GenericArgumentListSyntax?,
@@ -302,7 +301,7 @@ final class TypeResolver {
         )
     }
 
-    /// The type for a standard Swift type, or `nil` if `name` isn't one the generated code knows.
+    /// Resolves a built-in Swift or Foundation type, or returns `nil` if unrecognised.
     private func resolveStandard(
         _ name: String,
         arguments: [ScriptType],
@@ -331,7 +330,7 @@ final class TypeResolver {
         }
     }
 
-    /// The type for a type declared in the files read.
+    /// Resolves a type declared in the indexed Swift sources.
     private func resolveDeclared(
         _ info: TypeInfo,
         arguments: [ScriptType],
@@ -372,7 +371,7 @@ final class TypeResolver {
         }
     }
 
-    /// Makes the declaration for `info`, unless it was already made, and returns its name.
+    /// Generates and caches a declaration for `info` if needed and returns its generated identifier.
     private func declare(_ info: TypeInfo, file: SourceFile, node: Syntax) throws(ResolutionError) -> String {
         let name = info.qualifiedName.joined()
         if let origin = origins[name], origin != info.qualifiedName {
@@ -404,7 +403,7 @@ final class TypeResolver {
         return name
     }
 
-    /// The union of literals for an enum with a raw value.
+    /// Builds a literal union declaration for a `RawRepresentable` enum (`String`, `Character`, or integer raw value).
     private func enumDeclaration(_ info: TypeInfo, name: String) throws(ResolutionError) -> ScriptDeclaration {
         guard let enumDecl = info.declaration.as(EnumDeclSyntax.self) else {
             throw ResolutionError(file: info.file, node: Syntax(info.declaration), message: unsupported(info.swiftName))
@@ -469,7 +468,7 @@ final class TypeResolver {
         return .union(name: name, documentation: Documentation.of(info.declaration), literals: literals)
     }
 
-    /// The value of an integer literal, possibly negative, hexadecimal, octal or binary.
+    /// Evaluates an integer literal expression (including negative, hex, octal, and binary literals).
     private static func integer(_ expression: ExprSyntax) -> Int? {
         var sign = 1
         var expression = expression
@@ -491,7 +490,7 @@ final class TypeResolver {
         return value.map { $0 * sign }
     }
 
-    /// The interface for a structure or class, with its stored properties as JSON encodes them.
+    /// Builds an interface declaration from a struct or class's stored `Codable` properties.
     private func interfaceDeclaration(_ info: TypeInfo, name: String) throws(ResolutionError) -> ScriptDeclaration {
         var codingKeys: [String: String]?
         for (decl, file) in info.members {
@@ -579,7 +578,8 @@ final class TypeResolver {
         )
     }
 
-    /// The error for a type with its own coding, whose JSON the generator can't know.
+    /// Builds a diagnostic for types with custom `Codable` conformance whose JSON structure cannot be statically
+    /// inferred.
     private func customCoding(_ info: TypeInfo, method: String, file: SourceFile, node: Syntax) -> ResolutionError {
         .init(
             file: file,
@@ -588,7 +588,7 @@ final class TypeResolver {
         )
     }
 
-    /// The JSON key of each property listed in a `CodingKeys` enum.
+    /// Maps Swift property names to JSON keys from a nested `CodingKeys` enum.
     private static func codingKeys(_ keys: EnumDeclSyntax) -> [String: String] {
         var result: [String: String] = [:]
         for member in keys.memberBlock.members {
@@ -609,7 +609,8 @@ final class TypeResolver {
         return result
     }
 
-    /// Whether a property's accessors are only `willSet` and `didSet`, so it's still stored.
+    /// Returns whether an accessor block contains only property observers (`willSet`/`didSet`), keeping it a stored
+    /// property.
     private static func hasOnlyObservers(_ block: AccessorBlockSyntax) -> Bool {
         switch block.accessors {
         case let .accessors(accessors):

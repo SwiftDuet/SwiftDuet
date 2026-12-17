@@ -6,10 +6,10 @@ import PathWorks
 
 // MARK: - WindowsSDK
 
-/// Where the Windows SDK's tools are.
+/// Locates Windows SDK build tools.
 enum WindowsSDK {
-    /// The Windows SDK's `rc.exe` for this computer's architecture, in the newest version of the SDK that has it, under
-    /// the directory that the registry's `KitsRoot10` names; `nil` if there's none, or elsewhere than on Windows.
+    /// Path to the newest installed Windows SDK `rc.exe` matching the host architecture under `KitsRoot10`, or `nil` on
+    /// non-Windows hosts or if not found.
     static func resourceCompiler() -> String? {
         #if os(Windows)
             guard let root = kitsRoot() else {
@@ -37,8 +37,8 @@ enum WindowsSDK {
     }
 
     #if os(Windows)
-        /// The registry's `KitsRoot10`, in `HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows Kits\Installed Roots`, in the
-        /// 64-bit view or the 32-bit one, where the SDK's installer writes it.
+        /// Reads `KitsRoot10` from `HKLM\SOFTWARE\Microsoft\Windows Kits\Installed Roots` across 64-bit and 32-bit
+        /// registry views.
         private static func kitsRoot() -> String? {
             let key = #"SOFTWARE\Microsoft\Windows Kits\Installed Roots"#
             for view in [DWORD(0), DWORD(KEY_WOW64_32KEY)] {
@@ -69,15 +69,16 @@ enum WindowsSDK {
 
 // MARK: - ExecutableResources
 
-/// Puts resources into a Windows executable, with Windows's `BeginUpdateResourceW`, `UpdateResourceW` and
+/// Embeds compiled resources into Windows executables via `BeginUpdateResourceW`, `UpdateResourceW`, and
 /// `EndUpdateResourceW`.
 enum ExecutableResources {
-    /// Adds resources to an executable, replacing those of the same type, name and language.
+    /// Writes `entries` into `executable`, replacing matching existing type/name/language entries (throws outside
+    /// Windows or if Win32 resource updates fail).
     ///
     /// - Parameters:
-    ///   - executable: The executable's absolute path.
-    ///   - entries: The resources, as a compiled resource file has them.
-    /// - Throws: ``BundlerError`` if Windows can't change the executable, or elsewhere than on Windows.
+    ///   - executable: Absolute path to the executable binary.
+    ///   - entries: Parsed `.res` resource entries.
+    /// - Throws: ``BundlerError`` if modifying resources fails or when invoked off Windows.
     static func update(_ executable: String, with entries: [ResourceFile.Entry]) throws(BundlerError) {
         #if os(Windows)
             let path = executable.replacing("/", with: "\\")
@@ -108,8 +109,8 @@ enum ExecutableResources {
     }
 
     #if os(Windows)
-        /// Calls a closure with a resource's type or name as Windows takes it: a number as `MAKEINTRESOURCEW` makes it,
-        /// or a text in UTF-16.
+        /// Passes a resource identifier to `body` either as an integer atom (`MAKEINTRESOURCEW`) or a null-terminated
+        /// UTF-16 string.
         private static func withIdentifier<Result>(
             _ identifier: ResourceFile.Identifier,
             _ body: (UnsafePointer<WCHAR>) -> Result
@@ -122,7 +123,7 @@ enum ExecutableResources {
             }
         }
 
-        /// The last error of Windows, as its number.
+        /// Formats the last Win32 error code.
         private static func lastError() -> String {
             "error \(GetLastError())"
         }

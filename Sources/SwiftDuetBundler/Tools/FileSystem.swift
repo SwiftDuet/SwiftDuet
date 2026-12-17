@@ -3,14 +3,14 @@ import PathWorks
 
 // MARK: - FileSystem
 
-/// The file operations of sd-cli bundle, which throw ``BundlerError`` with the path in the message.
+/// Filesystem helpers for `sd-cli bundle` that wrap failures in ``BundlerError`` with path context.
 enum FileSystem {
-    /// Whether something is at a location.
+    /// Returns whether an entry exists at `path`.
     static func exists(_ path: String) -> Bool {
         FileManager.default.fileExists(atPath: path)
     }
 
-    /// Creates a directory and its parents, if it isn't there.
+    /// Creates `path` and any missing parent directories.
     static func createDirectory(_ path: String) throws(BundlerError) {
         do {
             try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
@@ -20,11 +20,10 @@ enum FileSystem {
         }
     }
 
-    /// Copies a file or a directory, with what's in it, replacing what's at the destination.
+    /// Copies a file or directory recursively from `source` to `destination`, replacing any existing item.
     ///
-    /// The copy keeps the source's permissions, and its owner can write it unless `keepingPermissions` is `true`: what
-    /// sd-cli bundle copies from a read-only place, such as a checkout of SwiftPM, isn't read-only in the
-    /// distributable.
+    /// Preserves source permissions and ensures owner write permission unless `keepingPermissions` is `true` (so files
+    /// copied from read-only SwiftPM checkouts remain writable in the distributable).
     static func copy(_ source: String, to destination: String, keepingPermissions: Bool = false) throws(BundlerError) {
         guard exists(source) else {
             throw BundlerError("\(source) doesn't exist")
@@ -47,8 +46,8 @@ enum FileSystem {
         }
     }
 
-    /// Lets the owner write a file, or a directory and what's in it, keeping the other permissions; symbolic links, and
-    /// what they lead to, are left as they are.
+    /// Ensures owner write permission (`0o200`) on `path` and its non-symlink descendants, leaving other permissions
+    /// and symlinks untouched.
     static func makeWritable(_ path: String) throws(BundlerError) {
         let manager = FileManager.default
         var paths = [path]
@@ -74,9 +73,8 @@ enum FileSystem {
     }
 
     #if os(Windows)
-        /// Copies a file, or a directory with what's in it, with the directories that links and junctions lead to
-        /// copied as directories: Foundation's `copyItem` stops at a junction, which a checkout has where git can't
-        /// make symbolic links.
+        /// Recursively copies files and directories while expanding NTFS junctions and symlinks (since Foundation's
+        /// `copyItem` stops at junctions created by git on Windows).
         private static func copyFollowingLinks(_ source: String, to destination: String) throws {
             var isDirectory: ObjCBool = false
             guard FileManager.default.fileExists(atPath: source, isDirectory: &isDirectory),
@@ -94,7 +92,7 @@ enum FileSystem {
         }
     #endif
 
-    /// Removes a file or a directory, with what's in it.
+    /// Recursively deletes `path`.
     static func remove(_ path: String) throws(BundlerError) {
         do {
             try FileManager.default.removeItem(atPath: path)
@@ -104,12 +102,12 @@ enum FileSystem {
         }
     }
 
-    /// Removes the files of a name from a directory and from every directory in it.
+    /// Recursively deletes all files named `name` inside `directory`.
     ///
     /// - Parameters:
-    ///   - name: The files' name, such as `.gitignore`.
-    ///   - directory: The directory.
-    /// - Returns: How many files were removed.
+    ///   - name: Target file name (such as `.gitignore`).
+    ///   - directory: Directory to clean.
+    /// - Returns: Number of removed files.
     @discardableResult
     static func removeFiles(named name: String, in directory: String) throws(BundlerError) -> Int {
         var found: [String] = []
@@ -126,7 +124,7 @@ enum FileSystem {
         return found.count
     }
 
-    /// Writes bytes to a file.
+    /// Writes `data` to `path`.
     static func write(_ data: Data, to path: String) throws(BundlerError) {
         do {
             try data.write(to: Paths.url(path))
@@ -136,7 +134,7 @@ enum FileSystem {
         }
     }
 
-    /// The bytes of a file.
+    /// Reads the raw bytes of `path`.
     static func read(_ path: String) throws(BundlerError) -> [UInt8] {
         do {
             return try [UInt8](Data(contentsOf: Paths.url(path)))
@@ -146,7 +144,7 @@ enum FileSystem {
         }
     }
 
-    /// Lets everyone run a file, and only its owner write it: the permissions `rwxr-xr-x`.
+    /// Sets POSIX mode `0o755` (`rwxr-xr-x`) on `path`.
     static func makeExecutable(_ path: String) throws(BundlerError) {
         do {
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
@@ -156,13 +154,12 @@ enum FileSystem {
         }
     }
 
-    /// A path with every symbolic link in it resolved, so that two paths of the same file compare equal; a path that
-    /// doesn't exist stays as it is.
+    /// Resolves symlinks along `path` so equivalent paths compare equal (missing paths are returned unchanged).
     static func resolvingSymlinks(_ path: String) -> String {
         Paths.url(path).resolvingSymlinksInPath().path
     }
 
-    /// The names of what's in a directory, sorted.
+    /// Returns sorted entry names directly inside `directory`.
     static func contents(of directory: String) throws(BundlerError) -> [String] {
         do {
             return try FileManager.default.contentsOfDirectory(atPath: directory).sorted()
@@ -172,7 +169,7 @@ enum FileSystem {
         }
     }
 
-    /// A new, empty temporary directory, which the caller removes.
+    /// Creates and returns a unique temporary directory that the caller is responsible for removing.
     static func temporaryDirectory() throws(BundlerError) -> String {
         let path = Paths.absolute(FileManager.default.temporaryDirectory.path)
             .appendingPathComponent("sd-cli-bundle-\(UUID().uuidString)")

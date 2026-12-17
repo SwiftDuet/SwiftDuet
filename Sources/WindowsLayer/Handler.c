@@ -1,7 +1,7 @@
 #include "Handler.h"
 #include <stdlib.h>
 
-/// The functions of a handler of an event. The handlers of every event have the same, whose arguments are pointers.
+/// COM vtable layout for WebView2 event handlers (two pointer parameters).
 typedef struct {
     HRESULT(STDMETHODCALLTYPE *query)(WLHandler *handler, REFIID identifier, void **answer);
     ULONG(STDMETHODCALLTYPE *addReference)(WLHandler *handler);
@@ -9,7 +9,7 @@ typedef struct {
     HRESULT(STDMETHODCALLTYPE *invoke)(WLHandler *handler, void *sender, void *arguments);
 } EventFunctions;
 
-/// The functions of a handler of the end of a call. Every one has the same: they get a status and a pointer.
+/// COM vtable layout for WebView2 async completion handlers (status + pointer result).
 typedef struct {
     HRESULT(STDMETHODCALLTYPE *query)(WLHandler *handler, REFIID identifier, void **answer);
     ULONG(STDMETHODCALLTYPE *addReference)(WLHandler *handler);
@@ -17,8 +17,7 @@ typedef struct {
     HRESULT(STDMETHODCALLTYPE *invoke)(WLHandler *handler, HRESULT status, void *result);
 } CompletionFunctions;
 
-/// The functions of a handler of the end of a call whose result is a number of 32 bits, such as an enumeration or a
-/// `BOOL`.
+/// COM vtable layout for WebView2 async completion handlers returning a 32-bit scalar (enum or `BOOL`).
 typedef struct {
     HRESULT(STDMETHODCALLTYPE *query)(WLHandler *handler, REFIID identifier, void **answer);
     ULONG(STDMETHODCALLTYPE *addReference)(WLHandler *handler);
@@ -26,7 +25,7 @@ typedef struct {
     HRESULT(STDMETHODCALLTYPE *invoke)(WLHandler *handler, HRESULT status, int32_t result);
 } NumberCompletionFunctions;
 
-/// `QueryInterface`: the object has only its own interface, and the one that every object has.
+/// `IUnknown::QueryInterface` supporting `IUnknown` and the handler's own interface.
 static HRESULT STDMETHODCALLTYPE query(WLHandler *handler, REFIID identifier, void **answer) {
     if (!answer) {
         return E_POINTER;
@@ -60,7 +59,7 @@ static ULONG STDMETHODCALLTYPE release(WLHandler *handler) {
     return (ULONG)references;
 }
 
-/// `Invoke`, of the handler of an event.
+/// `Invoke` implementation for event handlers.
 static HRESULT STDMETHODCALLTYPE invokeEvent(WLHandler *handler, void *sender, void *arguments) {
     (void)sender;
     if (!arguments) {
@@ -71,14 +70,14 @@ static HRESULT STDMETHODCALLTYPE invokeEvent(WLHandler *handler, void *sender, v
     return S_OK;
 }
 
-/// `Invoke`, of the handler of the end of a call.
+/// `Invoke` implementation for pointer-result completion handlers.
 static HRESULT STDMETHODCALLTYPE invokeCompletion(WLHandler *handler, HRESULT status, void *result) {
     handler->isDone = true;
     handler->body(handler, status, result);
     return S_OK;
 }
 
-/// `Invoke`, of the handler of the end of a call whose result is a number.
+/// `Invoke` implementation for 32-bit scalar completion handlers.
 static HRESULT STDMETHODCALLTYPE invokeNumberCompletion(WLHandler *handler, HRESULT status, int32_t result) {
     handler->isDone = true;
     handler->body(handler, status, &result);

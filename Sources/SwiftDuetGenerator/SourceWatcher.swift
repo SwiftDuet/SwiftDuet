@@ -8,31 +8,31 @@ import PathWorks
 
 // MARK: - FileEvent
 
-/// A change to a file or directory, as the file system reports it.
+/// Filesystem change notification reported by FSEvents, inotify, or polling.
 struct FileEvent: Equatable {
-    /// The real path of what changed.
+    /// Canonical path of the affected item.
     let path: String
-    /// Whether what changed is a directory.
+    /// Whether the affected item is a directory.
     var isDirectory = false
-    /// Whether what changed is a symbolic link.
+    /// Whether the affected item is a symbolic link.
     var isSymbolicLink = false
-    /// Whether the item was created, removed or renamed, rather than only modified.
+    /// Whether the item was created, deleted, or renamed (rather than only modified).
     var changesStructure = false
-    /// Whether the file system lost track of the details, so everything must be looked at again.
+    /// Whether filesystem events may have been dropped, requiring a full rescan.
     var needsRescan = false
 }
 
 // MARK: - SourceWatcher
 
-/// Watches the generator's inputs, and calls a closure once a burst of changes to them has settled.
+/// Watches generator inputs and invokes a callback once a burst of filesystem edits settles.
 ///
-/// It watches the same files that ``Generator/generate(_:)`` reads: the Swift files given, and the Swift files under
-/// the directories given, following symbolic links and skipping entries whose names start with `.`. A change is a Swift
-/// file created, modified, removed or renamed, or a directory or symbolic link created, removed or renamed; changes to
-/// other files, such as the ones the generator writes, are ignored.
+/// Monitors the same Swift files scanned by ``Generator/generate(_:)`` (explicit `.swift` inputs and `.swift` files
+/// recursively beneath input directories, following symlinks and skipping dot-prefixed entries). Triggers on `.swift`
+/// creations, modifications, deletions, or renames, and on directory or symlink structural changes, ignoring unrelated
+/// files such as generated outputs.
 ///
-/// On macOS it uses FSEvents, and on Linux inotify. Where they're unavailable, and on Windows until it has its own, it
-/// compares the files' modification dates a few times a second.
+/// Uses FSEvents on macOS and inotify on Linux, falling back to modification-time polling elsewhere or when OS watchers
+/// are unavailable.
 ///
 /// ```swift
 /// let watcher = SourceWatcher(inputs: ["Sources"]) {
@@ -42,11 +42,11 @@ struct FileEvent: Equatable {
 /// ```
 @MainActor
 package final class SourceWatcher {
-    /// How the watcher learns about changes.
+    /// Mechanism used to monitor filesystem changes.
     package enum Method: Sendable {
-        /// The platform's notifications: FSEvents on macOS, inotify on Linux, or polling where there are none.
+        /// Platform-native notifications (FSEvents on macOS, inotify on Linux) with automatic polling fallback.
         case automatic
-        /// Comparing the files' modification dates every `interval`, in seconds.
+        /// Periodic modification-date comparison every `interval` seconds.
         case polling(interval: TimeInterval)
     }
 
@@ -56,32 +56,31 @@ package final class SourceWatcher {
     private let method: Method
     private let onChange: @MainActor () -> Void
 
-    /// The directories and files being watched, from the last time the inputs were collected.
+    /// Watched directories and files from the most recent input collection.
     private var collection = SourceCollector.Collection()
-    /// The call to `onChange` waiting for the changes to settle.
+    /// Pending debounced `onChange` task.
     private var pending: Task<Void, Never>?
-    /// The task that polls for changes, when polling.
+    /// Periodic polling task when polling is active.
     private var polling: Task<Void, Never>?
-    /// The modification dates of the Swift files and the directories seen by the last poll.
+    /// File timestamps/sizes and directories captured on the last poll.
     private var snapshot: Snapshot?
     #if canImport(CoreServices)
-        /// The FSEvents stream, when using FSEvents.
+        /// Active FSEvents stream.
         private var stream: FileSystemEventStream?
     #elseif os(Linux) && canImport(Glibc)
-        /// The inotify instance, when using inotify.
+        /// Active inotify stream.
         private var stream: InotifyStream?
     #endif
 
-    /// Creates a watcher. It does nothing until ``start()`` is called.
+    /// Creates a source watcher. Call ``start()`` to begin monitoring.
     ///
     /// - Parameters:
-    ///   - inputs: The files and directories the generator reads.
-    ///   - currentDirectory: The directory that relative inputs are relative to. The default is the process's current
-    /// directory.
-    ///   - settleDelay: How long to wait after the last change before calling `onChange`, in seconds, so that a burst
-    /// of changes, such as an editor saving several files, calls it once. The default is 200 milliseconds.
-    ///   - method: How to learn about changes. The default is ``Method/automatic``.
-    ///   - onChange: The closure to call once the changes have settled.
+    ///   - inputs: Source files and directories monitored by the generator.
+    ///   - currentDirectory: Working directory used to resolve relative inputs (defaults to current working directory).
+    ///   - settleDelay: Debounce window in seconds after the last change before invoking `onChange` (defaults to 200
+    /// ms).
+    ///   - method: Monitoring backend (defaults to ``Method/automatic``).
+    ///   - onChange: Callback invoked once changes settle.
     package init(
         inputs: [String],
         currentDirectory: URL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath),
@@ -111,9 +110,9 @@ package final class SourceWatcher {
         }
     }
 
-    /// Looks at the inputs again, to watch the directories and files that appeared since the last time.
+    /// Rescans inputs and updates watches for newly added directories or symlinks.
     ///
-    /// Call it after regenerating, because a change may have added a directory or a symbolic link to follow.
+    /// Call after regeneration in case an edit introduced new directories or followed symlinks.
     package func refresh() {
         var diagnostics: [GeneratorDiagnostic] = []
         let collection = SourceCollector.collection(
@@ -153,7 +152,7 @@ package final class SourceWatcher {
         #endif
     }
 
-    /// Stops watching. A change that is waiting to settle is dropped.
+    /// Stops monitoring and discards any pending settled callback.
     package func stop() {
         pending?.cancel()
         pending = nil
@@ -164,7 +163,7 @@ package final class SourceWatcher {
         #endif
     }
 
-    /// Whether the watcher is already listening to the file system.
+    /// Whether filesystem monitoring is currently active.
     private var isWatching: Bool {
         #if canImport(CoreServices) || (os(Linux) && canImport(Glibc))
             stream != nil
@@ -173,8 +172,8 @@ package final class SourceWatcher {
         #endif
     }
 
-    /// Schedules `onChange` if any of `events` matters, unless the watcher has stopped: the events that the stream had
-    /// already queued on the main queue can arrive after ``stop()``.
+    /// Schedules `onChange` if any event in `events` is relevant and the watcher has not already stopped (stream
+    /// callbacks queued on the main queue may still fire after ``stop()``).
     private func handle(_ events: [FileEvent]) {
         guard isWatching else {
             return
@@ -186,7 +185,7 @@ package final class SourceWatcher {
         settle()
     }
 
-    /// Calls `onChange` once no other change has arrived for `settleDelay`.
+    /// Invokes `onChange` after `settleDelay` elapses without further changes.
     private func settle() {
         pending?.cancel()
         let delay = settleDelay
@@ -200,7 +199,7 @@ package final class SourceWatcher {
         }
     }
 
-    /// Starts comparing the inputs with what they were, every `interval`, in seconds.
+    /// Starts polling inputs every `interval` seconds.
     private func startPolling(every interval: TimeInterval) {
         snapshot = Snapshot(collection)
         polling = Task { [weak self] in
@@ -214,13 +213,12 @@ package final class SourceWatcher {
         }
     }
 
-    /// The nanoseconds of a time in seconds, for `Task.sleep(nanoseconds:)`: none for a negative time, and at most a
-    /// day.
+    /// Converts `seconds` to nanoseconds for `Task.sleep(nanoseconds:)`, clamped to `[0, 86400]`.
     private nonisolated static func nanoseconds(_ seconds: TimeInterval) -> UInt64 {
         .init(min(max(seconds, 0), 86400) * 1e9)
     }
 
-    /// Compares the inputs with the last poll, and schedules `onChange` if they differ.
+    /// Compares current inputs against the last poll snapshot and schedules `onChange` on difference.
     private func poll() {
         var diagnostics: [GeneratorDiagnostic] = []
         let current = Snapshot(SourceCollector.collection(
@@ -236,8 +234,8 @@ package final class SourceWatcher {
 
     // MARK: Rules
 
-    /// The directories to give FSEvents: those watched, without the ones inside another, and the directories of the
-    /// files given explicitly. FSEvents watches each one recursively.
+    /// Returns deduplicated top-level root directories for FSEvents recursive watching (collapsing subdirectories
+    /// covered by an ancestor root, and including parent directories of explicit input files).
     static func roots(of collection: SourceCollector.Collection) -> [String] {
         let candidates = Set(collection.directories + collection.explicitFiles.map(\.removingLastPathComponent))
         return candidates.filter { candidate in
@@ -245,18 +243,18 @@ package final class SourceWatcher {
         }.sorted()
     }
 
-    /// The directories to give inotify, which watches each one alone: every directory read, and the directories of the
-    /// files given explicitly.
+    /// Returns all directories that inotify must watch non-recursively (traversed directories plus parents of explicit
+    /// files).
     static func watchedDirectories(of collection: SourceCollector.Collection) -> [String] {
         Set(collection.directories + collection.explicitFiles.map(\.removingLastPathComponent)).sorted()
     }
 
-    /// Whether `event` may change what the generator reads.
+    /// Returns whether `event` affects files watched by the generator.
     ///
     /// - Parameters:
-    ///   - event: The change.
-    ///   - directories: The real paths of the directories the generator reads.
-    ///   - files: The real paths of the files given explicitly.
+    ///   - event: Filesystem event.
+    ///   - directories: Canonical paths of watched directories.
+    ///   - files: Canonical paths of explicit input files.
     static func isRelevant(_ event: FileEvent, directories: [String], files: Set<String>) -> Bool {
         if files.contains(event.path) {
             return true
@@ -279,14 +277,14 @@ package final class SourceWatcher {
 
 // MARK: - Snapshot
 
-/// The modification dates and sizes of the Swift files and the list of directories, to compare between polls.
+/// Modification timestamps, file sizes, and directory list used to detect changes between polls.
 private struct Snapshot: Equatable {
-    /// The modification date and size of each Swift file, by real path.
+    /// Modification timestamp and file size keyed by canonical file path.
     let files: [String: [Double]]
-    /// The real paths of the directories.
+    /// Canonical directory paths.
     let directories: [String]
 
-    /// The state of the files and directories in `collection`.
+    /// Captures a snapshot of the files and directories in `collection`.
     init(_ collection: SourceCollector.Collection) {
         var files: [String: [Double]] = [:]
         for url in collection.files {
@@ -303,15 +301,15 @@ private struct Snapshot: Equatable {
 // MARK: - FileSystemEventStream
 
 #if canImport(CoreServices)
-    /// An FSEvents stream that reports the changes under some directories, on the main queue, until it's released.
+    /// Active FSEvents stream reporting changes beneath `roots` on the main queue until deallocated.
     @MainActor
     final class FileSystemEventStream {
         private var stream: FSEventStreamRef?
         private let handler: @MainActor ([FileEvent]) -> Void
 
-        /// Starts watching `roots`, each recursively, and calls `handler` with the changes.
+        /// Starts recursive FSEvents monitoring on `roots`, forwarding events to `handler`.
         ///
-        /// - Returns: `nil` if FSEvents can't watch them, or there are none.
+        /// - Returns: `nil` if `roots` is empty or FSEvents cannot start.
         init?(roots: [String], handler: @escaping @MainActor ([FileEvent]) -> Void) {
             self.handler = handler
             guard !roots.isEmpty else {
@@ -375,7 +373,7 @@ private struct Snapshot: Equatable {
             }
         }
 
-        /// The change that FSEvents reports with `flags` for `path`.
+        /// Converts FSEvents `flags` for `path` into a `FileEvent`.
         nonisolated static func event(path: String, flags: FSEventStreamEventFlags) -> FileEvent {
             /// Whether `flags` has `flag`.
             func has(_ flag: Int) -> Bool {
@@ -397,16 +395,14 @@ private struct Snapshot: Equatable {
 // MARK: - InotifyStream
 
 #if os(Linux) && canImport(Glibc)
-    /// An inotify instance that reports the changes in some directories, each watched alone, on the main queue, until
-    /// it's released.
+    /// Active inotify instance reporting non-recursive directory changes on the main queue until deallocated.
     ///
-    /// inotify names what changed only by the watch and the entry's name, so the stream keeps the path of each watch.
-    /// It doesn't say whether an entry is a symbolic link either: the stream asks the file system for those created,
-    /// and remembers those the collector followed, for when they're removed.
+    /// Because inotify identifies events only by watch descriptor and entry name, each watch descriptor maps to its
+    /// directory path, newly created symlinks are queried via `lstat`, and followed symlinks collected earlier are
+    /// tracked so deletions remain identifiable.
     @MainActor
     final class InotifyStream {
-        /// The events that matter to the generator: entries created, modified, removed or renamed, and the watched
-        /// directory itself removed or renamed.
+        /// Event mask covering creations, modifications, deletions, renames, and watched directory removal/moves.
         private static let mask = UInt32(
             IN_CREATE | IN_DELETE | IN_MODIFY | IN_ATTRIB | IN_CLOSE_WRITE | IN_MOVED_FROM | IN_MOVED_TO
                 | IN_DELETE_SELF | IN_MOVE_SELF | IN_ONLYDIR | IN_EXCL_UNLINK
@@ -415,14 +411,14 @@ private struct Snapshot: Equatable {
         private let descriptor: Int32
         private let source: any DispatchSourceRead
         private let handler: @MainActor ([FileEvent]) -> Void
-        /// The path of each watch's directory, by its descriptor.
+        /// Directory path mapped by watch descriptor.
         private var paths: [Int32: String] = [:]
-        /// The paths of the symbolic links the collector followed.
+        /// Paths of symlinks followed during collection.
         private var symbolicLinks: Set<String> = []
 
-        /// Creates an inotify instance that watches nothing yet, and calls `handler` with the changes.
+        /// Creates an idle inotify instance forwarding events to `handler`.
         ///
-        /// - Returns: `nil` if inotify is unavailable.
+        /// - Returns: `nil` if inotify cannot be initialised.
         init?(handler: @escaping @MainActor ([FileEvent]) -> Void) {
             let descriptor = inotify_init1(Int32(IN_NONBLOCK | IN_CLOEXEC))
             guard descriptor >= 0 else {
@@ -447,12 +443,12 @@ private struct Snapshot: Equatable {
             source.cancel()
         }
 
-        /// Watches exactly `directories`, adding the new ones and removing those no longer given.
+        /// Syncs watches to `directories`, adding new entries and removing stale watches.
         ///
         /// - Parameters:
-        ///   - directories: The real paths of the directories to watch.
-        ///   - symbolicLinks: The paths of the symbolic links the collector followed.
-        /// - Returns: `false` if a directory that exists can't be watched, as when the user's watches run out.
+        ///   - directories: Canonical directory paths to monitor.
+        ///   - symbolicLinks: Followed symlink paths recorded during collection.
+        /// - Returns: `false` if watching an existing directory fails (e.g. due to watch limits).
         func watch(_ directories: [String], symbolicLinks: [String]) -> Bool {
             self.symbolicLinks = Set(symbolicLinks)
             var watched: [Int32: String] = [:]
@@ -475,7 +471,7 @@ private struct Snapshot: Equatable {
             return true
         }
 
-        /// Reads the events waiting, and gives the handler those of the watched directories.
+        /// Reads pending inotify events and dispatches converted `FileEvent` values to `handler`.
         private func read() {
             var events: [FileEvent] = []
             // A buffer aligned for `inotify_event`, which holds at least one event with the longest name.
@@ -507,7 +503,7 @@ private struct Snapshot: Equatable {
             }
         }
 
-        /// The changes that inotify reports with `mask` for the entry `name` of the watch `watch`.
+        /// Translates an inotify event for `name` under `watch` with `mask` into `FileEvent` values.
         private func events(watch: Int32, mask: UInt32, name: String) -> [FileEvent] {
             /// Whether `mask` has `flag`.
             func has(_ flag: Int32) -> Bool {

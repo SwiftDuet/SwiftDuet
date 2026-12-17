@@ -1,48 +1,49 @@
 // MARK: - AppKitWindowConfiguration
 
-/// The settings of a window on macOS, named after AppKit's.
+/// Window settings for macOS, named after AppKit's API.
 ///
-/// The settings mirror the properties of AppKit's `NSWindow` and `NSPanel` with SwiftDuet's own types, so that a
-/// configuration compiles on every platform. The defaults are those of an ordinary window. ``WindowConfiguration``'s
-/// presets and modifiers change these settings for you; change them directly for what only macOS can do.
+/// These settings mirror AppKit's `NSWindow` and `NSPanel` properties using SwiftDuet types so a configuration compiles
+/// on every platform. They default to an ordinary window. ``WindowConfiguration`` presets and modifiers update them
+/// automatically; adjust them directly for macOS-specific behaviour.
 public struct AppKitWindowConfiguration: Sendable {
-    /// The class of the native window.
+    /// The underlying AppKit window class.
     public enum Kind: Sendable, Hashable {
-        /// An ordinary window, an `NSWindow`.
+        /// An ordinary `NSWindow`.
         case window
 
-        /// A panel, an `NSPanel`: an auxiliary window, such as a palette or an inspector. Only a panel can have
-        /// ``StyleMask/utilityWindow`` and ``StyleMask/hudWindow``.
+        /// An `NSPanel` auxiliary window, such as a palette or inspector. Required for ``StyleMask/utilityWindow`` and
+        /// ``StyleMask/hudWindow``.
         case panel
     }
 
-    /// The elements of the window's frame, like AppKit's `NSWindow.StyleMask`.
+    /// Window frame elements corresponding to AppKit's `NSWindow.StyleMask`.
     ///
-    /// A mask without ``titled`` gives a window without a frame.
+    /// Omitting ``titled`` produces a frameless window.
     public struct StyleMask: OptionSet, Sendable, Hashable {
-        /// The window has a title bar.
+        /// Includes a title bar.
         ///
-        /// Without it, the window has no frame: the page fills the whole window, and the user moves the window by
-        /// dragging the page's elements marked with `data-be-drag`. The window can still become the key window, and the
-        /// Close and Minimize menu items still work if the mask has ``closable`` and ``miniaturizable``.
+        /// Without it, the window is frameless: the page fills the entire window, and the user moves the window by
+        /// dragging elements marked with `data-be-drag`. The window can still become key, and Close and Minimize menu
+        /// items continue to work when ``closable`` and ``miniaturizable`` are included.
         public static let titled = StyleMask(rawValue: 1 << 0)
 
-        /// The window has a button to close it.
+        /// Includes a close button.
         public static let closable = StyleMask(rawValue: 1 << 1)
 
-        /// The window has a button to minimise it into the Dock.
+        /// Includes a button to minimise the window into the Dock.
         public static let miniaturizable = StyleMask(rawValue: 1 << 2)
 
-        /// The user can resize the window.
+        /// Allows the user to resize the window.
         public static let resizable = StyleMask(rawValue: 1 << 3)
 
-        /// The window has the small title bar of a utility panel. Only a ``Kind/panel`` can have it.
+        /// Gives the window the compact title bar of a utility panel. Requires ``Kind/panel``.
         public static let utilityWindow = StyleMask(rawValue: 1 << 4)
 
-        /// The window is a HUD panel, with a dark, translucent title bar and background. Only a ``Kind/panel`` can have
-        /// it; use it with ``utilityWindow``, as AppKit's HUD panels do.
+        /// Styles the window as a dark, translucent HUD panel. Requires ``Kind/panel``, and should be paired with
+        /// ``utilityWindow`` as in standard AppKit HUD panels.
         ///
-        /// The page covers the HUD's background unless the webview doesn't draw its own:
+        /// Set ``AppKitWindowConfiguration/webViewDrawsBackground`` to `false` so the page does not cover the HUD
+        /// background:
         ///
         /// ```swift
         /// .tool(owner: self).appKit {
@@ -52,41 +53,40 @@ public struct AppKitWindowConfiguration: Sendable {
         /// ```
         public static let hudWindow = StyleMask(rawValue: 1 << 5)
 
-        /// The bits of the mask. They are SwiftDuet's own, not AppKit's.
+        /// SwiftDuet's internal bitmask value (not AppKit's raw bitmask).
         public let rawValue: UInt
 
-        /// Creates a mask from its bits.
+        /// Creates a style mask from its bitmask.
         ///
-        /// - Parameter rawValue: The bits of the mask.
+        /// - Parameter rawValue: The style bitmask.
         public init(rawValue: UInt) {
             self.rawValue = rawValue
         }
     }
 
-    /// The window's level, which decides which windows it stays above, like AppKit's `NSWindow.Level`.
+    /// The window level determining z-order relative to other windows, matching AppKit's `NSWindow.Level`.
     public enum Level: Sendable, Hashable {
-        /// The level of ordinary windows.
+        /// Standard level for ordinary windows.
         case normal
 
-        /// The level of floating windows, above ordinary windows.
+        /// Floating level, kept above ordinary windows.
         case floating
     }
 
-    /// The colour of the window's background, behind the page, like AppKit's `NSWindow.backgroundColor`.
+    /// The window background colour behind the page, matching AppKit's `NSWindow.backgroundColor`.
     public enum BackgroundColor: Sendable, Hashable {
-        /// AppKit's own background for the kind of window: the window background colour, or the HUD's.
+        /// AppKit's default background for the window kind (standard window background or HUD background).
         case standard
 
-        /// No background: where neither the page nor a visual effect draws, what is behind the window shows. Use it
-        /// with ``AppKitWindowConfiguration/isOpaque`` set to `false`.
+        /// Transparent background: reveals whatever is behind the window wherever neither the page nor a visual effect
+        /// paints. Pair with ``AppKitWindowConfiguration/isOpaque`` set to `false`.
         case clear
     }
 
-    /// A blurred, translucent material behind the page, like AppKit's `NSVisualEffectView`.
+    /// A blurred, translucent material behind the page, matching AppKit's `NSVisualEffectView`.
     ///
-    /// The page covers the material unless the webview doesn't draw its own background, so a visual effect needs
-    /// ``AppKitWindowConfiguration/webViewDrawsBackground`` set to `false`, which in turn needs the
-    /// `ApplePrivateAPIs` trait:
+    /// Set ``AppKitWindowConfiguration/webViewDrawsBackground`` to `false` (which requires the `ApplePrivateAPIs`
+    /// trait) so the page does not obscure the material:
     ///
     /// ```swift
     /// .normal.appKit {
@@ -95,8 +95,7 @@ public struct AppKitWindowConfiguration: Sendable {
     /// }
     /// ```
     public struct VisualEffect: Sendable, Hashable {
-        /// The look of the material, which follows the system's appearance, like AppKit's
-        /// `NSVisualEffectView.Material`.
+        /// The appearance of the material, adapting to the system appearance, matching `NSVisualEffectView.Material`.
         public enum Material: Sendable, Hashable {
             /// The material of a window's title bar.
             case titlebar
@@ -128,17 +127,17 @@ public struct AppKitWindowConfiguration: Sendable {
             case underPageBackground
         }
 
-        /// What the material blurs, like AppKit's `NSVisualEffectView.BlendingMode`.
+        /// Surface that the vibrancy effect blends with, matching `NSVisualEffectView.BlendingMode`.
         public enum BlendingMode: Sendable, Hashable {
-            /// What is behind the window, such as the desktop and other windows.
+            /// Blends with content behind the window (such as the desktop and other windows).
             case behindWindow
-            /// What is behind the material inside the window.
+            /// Blends with content behind the material inside the same window.
             case withinWindow
         }
 
-        /// When the material looks active, like AppKit's `NSVisualEffectView.State`.
+        /// Condition under which the material renders as active, matching `NSVisualEffectView.State`.
         public enum State: Sendable, Hashable {
-            /// Active while the window is the key window, as AppKit does by default.
+            /// Active whenever the window is the key window, matching AppKit's default.
             case followsWindowActiveState
             /// Always active.
             case active
@@ -146,21 +145,21 @@ public struct AppKitWindowConfiguration: Sendable {
             case inactive
         }
 
-        /// The look of the material.
+        /// Material appearance.
         public var material: Material
 
-        /// What the material blurs. The default is ``BlendingMode/behindWindow``.
+        /// Surface that the material blends with. Defaults to ``BlendingMode/behindWindow``.
         public var blendingMode: BlendingMode
 
-        /// When the material looks active. The default is ``State/followsWindowActiveState``.
+        /// Condition under which the material renders as active. Defaults to ``State/followsWindowActiveState``.
         public var state: State
 
-        /// Creates a visual effect.
+        /// Creates a visual effect configuration.
         ///
         /// - Parameters:
-        ///   - material: The look of the material.
-        ///   - blendingMode: What the material blurs.
-        ///   - state: When the material looks active.
+        ///   - material: The material appearance.
+        ///   - blendingMode: What the material blends with.
+        ///   - state: When the material renders as active.
         public init(
             material: Material,
             blendingMode: BlendingMode = .behindWindow,
@@ -172,55 +171,52 @@ public struct AppKitWindowConfiguration: Sendable {
         }
     }
 
-    /// The class of the native window. The default is ``Kind/window``.
+    /// The underlying AppKit window class. Defaults to ``Kind/window``.
     public var kind = Kind.window
 
-    /// The elements of the window's frame. The default is a title bar with all three buttons, and a window the user can
-    /// resize.
+    /// The window frame elements. Defaults to a resizable titled window with close and minimise buttons.
     public var styleMask: StyleMask = [.titled, .closable, .miniaturizable, .resizable]
 
-    /// The window's level. The default is ``Level/normal``.
+    /// The window level. Defaults to ``Level/normal``.
     public var level = Level.normal
 
-    /// A Boolean value that indicates whether the window hides while its application isn't active. The default is
-    /// `false`.
+    /// A Boolean value indicating whether the window hides when its application is deactivated. Defaults to `false`.
     public var hidesOnDeactivate = false
 
-    /// A Boolean value that indicates whether a click in the window, while it's inactive, also reaches the page, like
-    /// AppKit's `acceptsFirstMouse(for:)`. The default is `false`.
+    /// A Boolean value indicating whether clicking an inactive window delivers the click to the page, matching AppKit's
+    /// `acceptsFirstMouse(for:)`. Defaults to `false`.
     ///
-    /// By macOS's convention, the first click in an inactive window only activates it. With `true`, the click also
-    /// presses what is under it, as it always does on Windows and Linux. ``WindowConfiguration/tool`` windows have it,
-    /// like palettes.
+    /// By default on macOS, the first click in an inactive window only activates it. When `true`, the click also
+    /// interacts with the page (matching Windows and Linux behaviour), which is enabled for
+    /// ``WindowConfiguration/tool`` windows.
     public var acceptsFirstMouse = false
 
-    /// A Boolean value that indicates whether the window is opaque, like AppKit's `isOpaque`. The default is `true`.
+    /// A Boolean value indicating whether the window is opaque, matching AppKit's `isOpaque`. Defaults to `true`.
     ///
-    /// A window that isn't opaque, with a ``BackgroundColor/clear`` background, shows what is behind it wherever
-    /// nothing is drawn.
+    /// A non-opaque window with a ``BackgroundColor/clear`` background reveals whatever is behind it wherever nothing
+    /// is drawn.
     public var isOpaque = true
 
-    /// The colour of the window's background, behind the page. The default is ``BackgroundColor/standard``.
+    /// The background colour behind the page. Defaults to ``BackgroundColor/standard``.
     public var backgroundColor = BackgroundColor.standard
 
-    /// A Boolean value that indicates whether the window has a shadow. The default is `true`.
+    /// A Boolean value indicating whether the window has a shadow. Defaults to `true`.
     ///
-    /// AppKit draws the shadow of a window that isn't opaque around what it draws. Turn it off for windows whose page
-    /// changes shape.
+    /// AppKit computes shadows for non-opaque windows from their drawn content; disable this for windows whose page
+    /// changes shape dynamically.
     public var hasShadow = true
 
-    /// A Boolean value that indicates whether the webview draws a background under the page, like WebKit's
-    /// `drawsBackground`. The default is `true`.
+    /// A Boolean value indicating whether the webview draws a background behind the page, matching WebKit's
+    /// `drawsBackground`. Defaults to `true`.
     ///
-    /// When it's `false`, the page shows what is behind it wherever its own CSS doesn't paint: the window's background,
-    /// the HUD's, or a ``visualEffect``. The page's `html` and `body` elements mustn't have a background colour of
-    /// their own.
+    /// When `false`, whatever sits behind the webview (the window background, HUD material, or ``visualEffect``) shows
+    /// through wherever the page's CSS does not paint. The page's `html` and `body` elements must have transparent
+    /// backgrounds.
     ///
-    /// - Important: WebKit has no public interface for this on macOS, so `false` only has an effect when the
-    ///   `ApplePrivateAPIs` trait of the SwiftDuet package is enabled. SwiftDuet then uses `drawsBackground` through
-    ///   key-value coding, as other frameworks do, and logs a warning if a future WebKit stops accepting it. Apple may
-    /// reject applications that use private APIs from the App Store. Without the trait, which is the default, the page
-    /// stays opaque: `false` logs a warning in debug builds, and is ignored in release builds.
+    /// - Important: Because WebKit exposes no public API for this on macOS, `false` only takes effect when the
+    ///   `ApplePrivateAPIs` trait of SwiftDuet is enabled. SwiftDuet sets `drawsBackground` via key-value coding and
+    ///   logs a warning if a future WebKit rejects it. Note that Apple may reject App Store builds using private APIs.
+    /// Without the trait, `false` logs a warning in debug builds and is ignored in release builds.
     public var webViewDrawsBackground = true
 
     /// A blurred, translucent material behind the page, or `nil` for none. The default is `nil`.
@@ -229,25 +225,25 @@ public struct AppKitWindowConfiguration: Sendable {
     /// error.
     public var visualEffect: VisualEffect?
 
-    /// The smallest size the user can give the content area, or `nil` for no minimum. The default is `nil`.
+    /// The minimum content area size the user can resize to, or `nil` for no minimum. Defaults to `nil`.
     ///
-    /// Like AppKit's `contentMinSize`, the size excludes the title bar. A ``Window/size`` that is smaller is clamped to
-    /// it.
+    /// Matching AppKit's `contentMinSize`, this excludes the title bar. Smaller ``Window/size`` values are clamped to
+    /// this minimum.
     public var contentMinSize: Size?
 
-    /// The largest size the user can give the content area, or `nil` for no maximum. The default is `nil`.
+    /// The maximum content area size the user can resize to, or `nil` for no maximum. Defaults to `nil`.
     ///
-    /// Like AppKit's `contentMaxSize`, the size excludes the title bar. A ``Window/size`` that is larger is clamped to
-    /// it. Where it conflicts with ``contentMinSize``, the minimum wins.
+    /// Matching AppKit's `contentMaxSize`, this excludes the title bar. Larger ``Window/size`` values are clamped to
+    /// this maximum. If this conflicts with ``contentMinSize``, the minimum takes precedence.
     public var contentMaxSize: Size?
 
-    /// The window that owns this one, or `nil` for none. The default is `nil`.
+    /// The window that owns this window, or `nil` for none. Defaults to `nil`.
     ///
-    /// A window closes when its owner closes, before the owner and without being asked ``Window/shouldClose()``. The
-    /// owner must be attached first. The reference is weak.
+    /// An owned window closes before its owner closes without consulting ``Window/shouldClose()``. Attach the owner
+    /// before attaching this window. Held weakly.
     public weak var owner: Window?
 
-    /// Creates the settings of an ordinary window.
+    /// Creates the default settings for an ordinary window.
     public init() {
     }
 }

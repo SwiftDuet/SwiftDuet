@@ -1,5 +1,5 @@
-// A video player of Windows's, for the lab's window with native overlays: a control, as Win32's are, that plays a file
-// with Media Foundation's engine. Media Foundation is made of COM objects, which Swift can't make, so it's in C.
+// Windows video player control for the SwiftDuet Lab overlay demo, wrapping Media Foundation's media engine. Because
+// Media Foundation uses COM objects that cannot be constructed directly from Swift, this control is implemented in C.
 
 #ifndef LABVIDEO_H
 #define LABVIDEO_H
@@ -9,21 +9,22 @@
 
 #pragma clang assume_nonnull begin
 
-/// The code with which a player tells its parent that the system can't play the file.
+/// Notification code sent to the parent window when the player cannot play a file.
 static const uint32_t LabVideoFailed = 1;
 
-/// Creates the player as a child of a window, Win32's handle `parent`, on the thread of that window.
+/// Creates a video player child window inside `parent` on the parent window's thread.
 ///
-/// A click pauses the video or plays it again, and it starts again when it ends. The player is destroyed with its
-/// parent, which receives a `WM_NOTIFY` whose code is ``LabVideoFailed`` if the system can't play a file.
+/// Clicking the control toggles between playing and pausing, and playback loops automatically at the end of the file.
+/// The control is destroyed when its parent is destroyed. If a file cannot be played, the parent receives a `WM_NOTIFY`
+/// message with code ``LabVideoFailed``.
 ///
-/// - Returns: The player's handle, or `NULL` if it can't be created.
+/// - Returns: The child window handle (`HWND`), or `NULL` if creation failed.
 void *_Nullable LabVideoCreate(void *parent);
 
-/// Plays a file, given its path. It can be called on any thread.
+/// Starts playing the media file at `path`. Safe to call from any thread.
 void LabVideoPlay(void *player, const uint16_t *path);
 
-/// Pauses the video. It can be called on any thread.
+/// Pauses playback. Safe to call from any thread.
 void LabVideoPause(void *player);
 
 #pragma clang assume_nonnull end

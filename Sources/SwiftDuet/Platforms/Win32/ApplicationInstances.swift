@@ -4,24 +4,24 @@ import WindowsLayer
 
 // MARK: - ApplicationInstances
 
-/// The instances of an application in the user's session, which find each other by the application's name, so that a
-/// later instance can give the first one what it was launched to open, and end.
+/// Coordinates single-instance discovery within a Windows user session so later instances can forward launch URLs to
+/// the running first instance and exit.
 enum ApplicationInstances {
-    /// What receives the messages of later instances.
+    /// Callback invoked on the main actor when a later instance sends a launch message.
     private static let receiver = Mutex<(@MainActor @Sendable (String) -> Void)?>(nil)
 
-    /// Makes this process the first instance of the application, unless another process of the user's session already
-    /// is, and then passes the messages that later instances send it to `receive`.
+    /// Attempts to claim the first-instance role for `name` within the current user session, routing subsequent
+    /// instances' messages to `receive`.
     ///
-    /// The first instance holds a mutex of the session's, named after `name`, until it exits, and receives the messages
-    /// through a window of the windows' thread, which starts if it hasn't. A process claims once at most.
+    /// The first instance holds a session-scoped mutex named after `name` until exit and receives messages through a
+    /// hidden message-only window on the windows thread (started automatically if needed). Can be called at most once
+    /// per process.
     ///
     /// - Parameters:
-    ///   - name: The application's name, such as its identifier in reverse DNS.
-    ///   - receive: What receives each message of a later instance, on the main actor, in order.
-    /// - Returns: Whether this process is the first instance.
-    /// - Throws: ``WindowsError`` if the claim failed; then this process isn't the first instance, and no other knows
-    /// about it.
+    ///   - name: Application identifier (such as a reverse-DNS string).
+    ///   - receive: Callback invoked on the main actor in arrival order for each forwarded message.
+    /// - Returns: `true` if this process claimed the first-instance role.
+    /// - Throws: ``WindowsError`` if claiming failed (this process is not registered as the first instance).
     static func claim(
         name: String,
         receive: @escaping @MainActor @Sendable (String) -> Void
@@ -35,14 +35,14 @@ enum ApplicationInstances {
         return isFirst
     }
 
-    /// Sends a message to the first instance of the application, lets it take the foreground, and waits until it has
-    /// received the message.
+    /// Sends `message` to the running first instance of `name`, grants it foreground permission, and waits until the
+    /// message is processed.
     ///
     /// - Parameters:
-    ///   - message: The message.
-    ///   - name: The application's name, as the first instance claimed it.
-    ///   - timeout: How long to wait for the first instance, which may still be starting, and then for its answer.
-    /// - Throws: ``WindowsError`` if the message didn't arrive.
+    ///   - message: Message payload to forward.
+    ///   - name: Application identifier claimed by the first instance.
+    ///   - timeout: Maximum wait duration for the first instance's window to appear and process the message.
+    /// - Throws: ``WindowsError`` if sending failed or timed out.
     static func send(
         _ message: String,
         toFirstInstanceNamed name: String,
@@ -82,7 +82,7 @@ enum ApplicationInstances {
     }
 }
 
-/// Receives a message of a later instance, on the windows' thread.
+/// C callback invoked on the windows thread when a subsequent instance sends a message.
 private func receiveInstanceMessage(_ message: UnsafePointer<UInt16>) {
     ApplicationInstances.deliver(String(utf16: message))
 }

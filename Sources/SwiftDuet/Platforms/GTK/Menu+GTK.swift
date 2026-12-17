@@ -2,9 +2,9 @@ import CGTK
 
 // MARK: - StandardMenuItem + GTK
 
-/// What the platform-neutral core reads about the standard menu items, taken from the conventions of GNOME and GTK.
+/// Platform defaults and GNOME/GTK conventions for standard menu items.
 extension StandardMenuItem {
-    /// Whether Linux has the item: those of editing, Close and Quit. The others are macOS's.
+    /// Whether this standard item is available on Linux (editing commands, Close, and Quit; others are macOS-only).
     var platformIsAvailable: Bool {
         switch self {
         case .quit, .undo, .redo, .cut, .copy, .paste, .delete, .selectAll, .close: true
@@ -13,7 +13,7 @@ extension StandardMenuItem {
         }
     }
 
-    /// The item's shortcut on Linux, or `nil` for none, as GNOME's applications have them.
+    /// GNOME-standard keyboard shortcut for this item on Linux, or `nil` if none.
     var platformShortcut: KeyboardShortcut? {
         switch self {
         case .quit: "q"
@@ -30,7 +30,7 @@ extension StandardMenuItem {
         }
     }
 
-    /// The editing command with which WebKit does an editing item, or `nil` for the others.
+    /// WebKit editing command name corresponding to this item, or `nil` for non-editing items.
     var editCommand: String? {
         switch self {
         case .undo: "Undo"
@@ -64,7 +64,7 @@ extension KeyboardShortcut {
 // MARK: - MenuItem + GTK
 
 extension MenuItem {
-    /// The shortcut of the Settings item on Linux, Ctrl+, as in GNOME's applications.
+    /// Default Linux shortcut for the Settings menu item (`Ctrl+,`), following GNOME conventions.
     static var platformSettingsShortcut: KeyboardShortcut? {
         ","
     }
@@ -73,7 +73,7 @@ extension MenuItem {
 // MARK: - Menu.Role + GTK
 
 extension Menu.Role {
-    /// Whether Linux shows a menu with this role: the application menu and the Window menu are macOS's.
+    /// Whether menus with this role are shown on Linux (application and Window menus are macOS-specific).
     var platformIsShown: Bool {
         switch self {
         case .ordinary, .help: true
@@ -86,8 +86,8 @@ extension Menu.Role {
 
 @MainActor
 extension MenuBar {
-    /// The application's menu bar when its delegate gives none: none, because GNOME's windows have no menu bar, and the
-    /// webview gives the page its editing keys by itself.
+    /// Default menu bar on Linux when the delegate omits one (`nil`, matching GNOME's lack of a window menu bar, since
+    /// WebKit handles standard editing shortcuts directly).
     static var platformDefault: MenuBar? {
         nil
     }
@@ -96,11 +96,11 @@ extension MenuBar {
 // MARK: - GTKMenuItem + ResolvedMenuItem
 
 extension GTKMenuItem {
-    /// Creates GTK's form of an item.
+    /// Converts a platform-neutral resolved menu item into its GTK representation.
     ///
     /// - Parameters:
-    ///   - item: The item.
-    ///   - canClose: Whether the window can be closed, without which Close is disabled.
+    ///   - item: The resolved menu item.
+    ///   - canClose: Whether the owning window can close (disables the Close item when `false`).
     init(_ item: ResolvedMenuItem, canClose: Bool) {
         switch item.kind {
         case .separator:
@@ -129,7 +129,7 @@ extension GTKMenuItem {
         }
     }
 
-    /// A title in which `&` marks the mnemonic, and `&&` is an `&`, as GTK writes it, with `_` and `__`.
+    /// Converts `&` mnemonic markers and `&&` escapes into GTK's underscore (`_`) mnemonic syntax.
     static func title(_ title: String) -> String {
         var result = ""
         var characters = title.makeIterator()
@@ -152,7 +152,8 @@ extension GTKMenuItem {
 // MARK: - GTKMenuItem.Shortcut + KeyboardShortcut
 
 extension GTKMenuItem.Shortcut {
-    /// Creates GTK's form of a shortcut: ⌘ and ⌃ are both Control, and ⌥ is Alt.
+    /// Converts a SwiftDuet shortcut into GTK's representation, mapping both Command and Control to `Control` and
+    /// Option to `Alt`.
     init(_ shortcut: KeyboardShortcut) {
         let keyval: Int32 = switch shortcut.key {
         case let .character(character):

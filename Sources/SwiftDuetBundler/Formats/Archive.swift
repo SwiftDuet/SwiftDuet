@@ -3,12 +3,12 @@ import PathWorks
 
 // MARK: - Archive
 
-/// An archive into which sd-cli bundle packs a distributable, which the output directory then holds instead of it: a
-/// zip of the bundle on macOS, a zip of the folder on Windows, and a tar of the folder on Linux.
+/// Archive container produced from a distributable: a `.zip` bundle on macOS, a `.zip` folder on Windows, or a `.tar`
+/// archive on Linux.
 ///
-/// The format assembles the distributable in a temporary directory, and the archive takes only what's there, so it has
-/// what sd-cli bundle made and none of the output directory's other files, such as the `.gitignore` that keeps it empty
-/// in git, or those that an earlier distributable left; the output directory gets the archive alone:
+/// The distributable is assembled inside a temporary directory and archived from there so unrelated files in the output
+/// directory (such as `.gitignore` or leftovers from previous builds) are excluded; only the final archive is placed in
+/// the output directory:
 ///
 /// ```swift
 /// let archive = Archive.tar(tapeArchive)
@@ -19,14 +19,14 @@ import PathWorks
 /// // /Projects/UUIDBar/Distributables/UUIDBar.tar.xz
 /// ```
 enum Archive: Equatable, Sendable {
-    /// A zip of the application bundle, made with `ditto`, with the bundle at its root.
+    /// macOS app bundle zip archive created with `ditto`.
     case ditto(MacOSAppBundleOptions.ZipArchive)
-    /// A zip of the Windows folder, made with PowerShell 7's `Compress-Archive`.
+    /// Windows folder zip archive created with PowerShell `Compress-Archive`.
     case compressArchive(WindowsExeFolderOptions.ZipArchive)
-    /// A tar of the Linux folder, made with GNU tar, and compressed with `xz` or `gzip` if the profile asks.
+    /// Linux folder tarball created with GNU tar (optionally compressed with `xz` or `gzip`).
     case tar(LinuxElfFolderOptions.TapeArchive)
 
-    /// The archive's name in the output directory.
+    /// Output archive file name placed in the output directory.
     var fileName: String {
         switch self {
         case let .ditto(options): options.fileName
@@ -35,8 +35,8 @@ enum Archive: Equatable, Sendable {
         }
     }
 
-    /// The directory inside the archive that holds the distributable's files, or `nil` for the archive's root. A
-    /// bundle is a directory itself, so it's always at the root.
+    /// Optional subdirectory wrapping the distributable inside the archive (`nil` when placed at the archive root, as
+    /// is always the case for app bundles).
     var rootDirectory: String? {
         switch self {
         case .ditto: nil
@@ -45,7 +45,7 @@ enum Archive: Equatable, Sendable {
         }
     }
 
-    /// The tools that make the archive.
+    /// External tools required to build this archive.
     var requiredTools: [Tool] {
         switch self {
         case .ditto: [.ditto]
@@ -54,7 +54,7 @@ enum Archive: Equatable, Sendable {
         }
     }
 
-    /// The archive's key in the profile, such as `MacOSAppBundle.ZipArchive`, for the messages.
+    /// Profile key path used in diagnostics, such as `MacOSAppBundle.ZipArchive`.
     var key: String {
         switch self {
         case .ditto: "\(FormatKey.macOSAppBundle.rawValue).ZipArchive"
@@ -63,7 +63,7 @@ enum Archive: Equatable, Sendable {
         }
     }
 
-    /// The extensions that the archive's name usually ends in, the usual one first.
+    /// Expected file extensions for this archive type, ordered with the standard extension first.
     var fileExtensions: [String] {
         switch self {
         case .ditto, .compressArchive:
@@ -77,11 +77,11 @@ enum Archive: Equatable, Sendable {
         }
     }
 
-    /// A warning when the archive's name doesn't end in one of ``fileExtensions``, which the systems use to know how
-    /// to open it, such as a `.tar.gz` whose tar `xz` compresses.
+    /// Returns a warning if `fileName` does not match ``fileExtensions`` (which platforms rely on when opening
+    /// archives, e.g. naming an `xz`-compressed tar `.tar.gz`).
     ///
-    /// - Parameter profile: The profile's name, for the message.
-    /// - Returns: The warning, or `nil` if the name ends as it should, whatever its case.
+    /// - Parameter profile: Profile name used in diagnostics.
+    /// - Returns: Warning message, or `nil` if the extension matches (case-insensitively).
     func fileNameWarning(profile: String) -> String? {
         let name = fileName.lowercased()
         guard !fileExtensions.contains(where: { name.hasSuffix($0) }) else {
@@ -103,17 +103,17 @@ enum Archive: Equatable, Sendable {
         """
     }
 
-    /// Makes the archive: lets `assemble` make the distributable in a temporary directory, packs what's there, and
-    /// puts the archive in the output directory, replacing one of the same name.
+    /// Assembles the distributable via `assemble` in a temporary staging directory, archives it, and copies the archive
+    /// into `output` (replacing any existing archive with the same name).
     ///
     /// - Parameters:
-    ///   - output: The absolute path of the output directory, which is created if needed.
-    ///   - toolbox: The tools, among them ``requiredTools``.
-    ///   - report: Where the progress goes.
-    ///   - assemble: Makes the distributable in the directory it's given, which exists and is empty: in
-    /// ``rootDirectory`` when there's one, or else in the directory whose contents go at the archive's root.
-    /// - Returns: The absolute path of the archive.
-    /// - Throws: ``BundlerError`` if `assemble` throws, or the archive can't be made or copied.
+    ///   - output: Absolute path to the output directory (created if missing).
+    ///   - toolbox: Resolved tools including ``requiredTools``.
+    ///   - report: Progress callback.
+    ///   - assemble: Closure populating the provided empty staging directory (already scoped to ``rootDirectory`` if
+    /// configured).
+    /// - Returns: Absolute path to the resulting archive.
+    /// - Throws: ``BundlerError`` if assembly, archiving, or copying fails.
     func make(
         in output: String,
         toolbox: Toolbox,
@@ -135,7 +135,7 @@ enum Archive: Equatable, Sendable {
         return archive
     }
 
-    /// What ``make(in:toolbox:report:assemble:)`` reports once the archive is made.
+    /// Progress summary reported after ``make(in:toolbox:report:assemble:)`` finishes.
     private var packingDescription: String {
         let inside = rootDirectory.map { ", in \($0)" } ?? ""
         return switch self {
@@ -159,14 +159,14 @@ enum Archive: Equatable, Sendable {
         }
     }
 
-    /// Packs what's in a directory, at the archive's root, into an archive in a working directory.
+    /// Archives the contents of `directory` inside `work` and returns the resulting archive path.
     ///
     /// - Parameters:
-    ///   - directory: The absolute path of the directory.
-    ///   - work: The absolute path of the working directory, where the archive and its intermediate files go.
-    ///   - toolbox: The tools, among them ``requiredTools``.
-    /// - Returns: The absolute path of the archive.
-    /// - Throws: ``BundlerError`` if the directory can't be read or a tool fails.
+    ///   - directory: Absolute path to the root directory to pack.
+    ///   - work: Absolute path to the temporary working directory for intermediate files and output archive.
+    ///   - toolbox: Resolved tools including ``requiredTools``.
+    /// - Returns: Absolute path to the created archive.
+    /// - Throws: ``BundlerError`` if reading `directory` or running the archiver fails.
     func pack(_ directory: String, in work: String, toolbox: Toolbox) throws(BundlerError) -> String {
         switch self {
         case let .ditto(options):
@@ -210,13 +210,12 @@ enum Archive: Equatable, Sendable {
 
     // MARK: The tools' arguments
 
-    /// The arguments of `ditto` that zip what's in a directory, at the archive's root, at a level of zlib's
-    /// compression, without resource forks, extended attributes, ACLs or quarantine.
+    /// `ditto` arguments to zip `source` directly at archive root without resource forks, extended attributes, ACLs,
+    /// or quarantine flags.
     ///
-    /// macOS gives every file that sd-cli bundle writes the extended attribute `com.apple.provenance`, which the
-    /// Finder's way, `--sequesterRsrc`, would keep in a `._` file of `__MACOSX` for each of the bundle's files. A
-    /// bundle needs none of them: its signature and its stapled ticket are files, and `codesign` refuses resource
-    /// forks.
+    /// macOS attaches `com.apple.provenance` to created files, which `--sequesterRsrc` would preserve as `._*`
+    /// AppleDouble entries under `__MACOSX`; app bundles should omit them because signatures and stapled tickets live
+    /// inside the bundle and `codesign` rejects resource forks.
     static func dittoArguments(source: String, archive: String, level: Int) -> [String] {
         [
             "-c",
@@ -232,15 +231,14 @@ enum Archive: Equatable, Sendable {
         ]
     }
 
-    /// The environment variable that gives ``compressArchiveScript(level:)`` the directory whose contents it zips.
+    /// Environment variable passing the source directory path to ``compressArchiveScript(level:)``.
     static let sourceVariable = "SDBUNDLER_ARCHIVE_SOURCE"
 
-    /// The environment variable that gives ``compressArchiveScript(level:)`` the archive to make.
+    /// Environment variable passing the destination archive path to ``compressArchiveScript(level:)``.
     static let archiveVariable = "SDBUNDLER_ARCHIVE"
 
-    /// The PowerShell command that zips what's in a directory, hidden files included, at the archive's root, with
-    /// `Compress-Archive`. The paths come from environment variables, so that the command has no text of the profile's
-    /// or the system's, and nothing to quote; the progress bar, which slows `Compress-Archive` down, is hidden.
+    /// PowerShell snippet invoking `Compress-Archive` on all items (including hidden files) at archive root. Reads
+    /// paths from environment variables to avoid shell quoting issues and suppresses the progress bar for speed.
     static func compressArchiveScript(level: WindowsExeFolderOptions.ZipArchive.CompressionLevel) -> String {
         [
             "$ErrorActionPreference = 'Stop'",
@@ -251,15 +249,15 @@ enum Archive: Equatable, Sendable {
         ].joined(separator: "; ")
     }
 
-    /// The arguments of GNU tar that pack the entries of a directory, at the archive's root, owned by root, so that
-    /// the archive doesn't carry the name of the user who made it, and the files of who extracts it as root are root's.
+    /// GNU tar arguments packing `entries` from `source` at archive root owned by `0:0` so archives omit build-host
+    /// user/group metadata.
     static func tarArguments(source: String, archive: String, entries: [String]) -> [String] {
         ["--create", "--file", archive, "--directory", source, "--owner=0", "--group=0", "--numeric-owner", "--"]
             + entries
     }
 
-    /// The arguments of `xz` or `gzip` that compress a file into one with the compressor's suffix, which replaces it;
-    /// `gzip` keeps neither the file's name nor its time inside, so that two archives of the same files are the same.
+    /// Arguments for `xz` or `gzip` to compress `file` in place with the compressor suffix (`--no-name` omits original
+    /// name and timestamp in `gzip` for reproducible output).
     static func compressorArguments(
         _ compression: LinuxElfFolderOptions.TapeArchive.Compression,
         file: String
@@ -274,7 +272,7 @@ enum Archive: Equatable, Sendable {
 // MARK: - Compressor
 
 extension LinuxElfFolderOptions.TapeArchive.Compressor {
-    /// The tool that compresses.
+    /// Tool executable implementing this compressor.
     var tool: Tool {
         switch self {
         case .xz: .xz
@@ -282,7 +280,7 @@ extension LinuxElfFolderOptions.TapeArchive.Compressor {
         }
     }
 
-    /// The suffix that the tool adds to the file it compresses.
+    /// File extension added by this compressor.
     var suffix: String {
         switch self {
         case .xz: ".xz"

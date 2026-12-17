@@ -2,14 +2,12 @@ import Foundation
 
 // MARK: - LinuxUserSettingsConfiguration
 
-/// Where Linux keeps the user's settings: a JSON file in the user's configuration directory,
-/// `$XDG_CONFIG_HOME/<directory>/settings.json`.
+/// Linux user settings location backed by a JSON file at `$XDG_CONFIG_HOME/<directory>/settings.json` (falling back to
+/// `~/.config` when `XDG_CONFIG_HOME` is unset or relative per the XDG Base Directory Specification).
 ///
-/// The configuration directory is the one that the XDG Base Directory Specification names: `$XDG_CONFIG_HOME`, or
-/// `~/.config` if that isn't an absolute path. The file is an object whose members are the settings, each with JSON's
-/// own value: a Boolean, a number, a string or an array of strings. Bytes, which JSON has no value for, are an object
-/// with their Base64 text, `{"data": "…"}`. JSON writes a whole `Double` without a fraction, so it reads back as an
-/// ``UserSetting/int(_:)``; ``UserSetting``'s numbers allow for it.
+/// Settings serialise as native JSON booleans, numbers, strings, or string arrays, with binary data encoded as
+/// `{"data": "<base64>"}`. Whole-valued `Double` entries serialise without fractional parts and decode back as
+/// ``UserSetting/int(_:)``, which ``UserSetting/double`` handles transparently.
 ///
 /// ```json
 /// {
@@ -24,31 +22,27 @@ import Foundation
 /// }
 /// ```
 ///
-/// The file is SwiftDuet's: it's written whole, so a member that isn't a setting is left out when it's read, with a
-/// warning in the log, and lost when it's next written. A file that isn't a JSON object is taken for an empty one, with
-/// an error in the log. A file that can't be read, such as one the user can't read, isn't written, so that the settings
-/// it has aren't lost: the changes stay in memory, with an error in the log. A file that is a symbolic link stays one,
-/// and the file it leads to is written.
+/// SwiftDuet owns the entire JSON file: unrecognised fields are skipped with a warning on load and omitted on
+/// subsequent writes. Corrupt non-object JSON logs an error and resets to empty. Unreadable existing files (e.g.
+/// permission errors) log an error and keep edits in memory without overwriting the file on disk. Symbolic links are
+/// preserved by writing through to their link target.
 ///
 /// ```swift
 /// let linux = LinuxUserSettingsConfiguration(directory: "clicker")
 /// ```
 public struct LinuxUserSettingsConfiguration: Sendable, Hashable {
-    /// The name of the application's directory in the user's configuration directory, such as `clicker` or
-    /// `com.example.Clicker`.
-    ///
-    /// An empty name is a programming error, and so are `.`, `..` and a name with a slash, which would name another
-    /// directory.
+    /// Subdirectory name inside `$XDG_CONFIG_HOME` (such as `"clicker"` or `"com.example.Clicker"`). Empty strings,
+    /// `.`, `..`, and names containing `/` log a programming error.
     public var directory: String
 
-    /// Creates a configuration that keeps the settings in the file `$XDG_CONFIG_HOME/<directory>/settings.json`.
+    /// Creates a Linux settings configuration storing values at `$XDG_CONFIG_HOME/<directory>/settings.json`.
     ///
-    /// - Parameter directory: The name of the application's directory in the user's configuration directory.
+    /// - Parameter directory: Application subdirectory name inside the XDG config directory.
     public init(directory: String) {
         self.directory = directory
     }
 
-    /// Why the configuration names no directory, or `nil` if it names one.
+    /// Validation error message if ``directory`` is invalid, or `nil` if valid.
     var problem: String? {
         if directory.isEmpty || directory == "." || directory == ".." {
             return "The directory of the user settings on Linux is \"\(directory)\""
@@ -59,8 +53,7 @@ public struct LinuxUserSettingsConfiguration: Sendable, Hashable {
         return nil
     }
 
-    /// The settings' file, in the configuration directory that the environment's `XDG_CONFIG_HOME` names, or in
-    /// `home`'s `.config` if it doesn't name an absolute path.
+    /// Resolved settings file URL under `XDG_CONFIG_HOME` (when absolute) or `<home>/.config`.
     func fileURL(environment: [String: String], home: URL) -> URL {
         let configuration = environment["XDG_CONFIG_HOME"].flatMap { path in
             path.hasPrefix("/") ? URL(fileURLWithPath: path, isDirectory: true) : nil

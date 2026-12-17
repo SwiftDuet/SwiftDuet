@@ -37,22 +37,20 @@ final class NativeWindow: NSObject {
     /// The view that holds the webview and, above it, the overlays: the content view, or inside it, under the view that
     /// the window's shape cuts and the visual effect, if it has them.
     private let pageContainer: PageContainerView
-    /// The popover that shows the page, for a status item's window, or `nil` for a window of its own.
+    /// Popover presenting a status item's window, or `nil` for a regular window.
     private let popover: NSPopover?
-    /// The observers of the keyboard focus of the popover's window, while the popover is shown.
+    /// Notification observers tracking keyboard focus while the popover is open.
     private var popoverFocusObservers: [NSObjectProtocol] = []
-    /// What cuts the window to its owner's shape, for a window without a frame that isn't a status item's, or `nil`.
+    /// Custom window shape controller for frameless regular windows, or `nil`.
     let shaper: WindowShaper?
-    /// Whether the owner was told that a window with a frame, or a status item's, can't have a shape, so that it's told
-    /// once.
+    /// Ensures the warning about custom shapes on framed or status-item windows is logged only once.
     private var hasReportedShapeOfFramedWindow = false
     /// Whether the window is going into full screen, which `styleMask` says only once it's there, so that it's made a
     /// rectangle before the transition.
     private var isEnteringFullScreen = false
 
-    /// Creates the hidden native window and webview for `owner`, with the given content size, the configuration's macOS
-    /// settings and its own menu bar, with a page that shares the web process of `peer`'s if it's given and WebKit can,
-    /// and moves it where `place` says, given the new native window.
+    /// Creates the hidden native window and webview for `owner` with the given content size, macOS settings, and menu
+    /// bar, optionally sharing the web process with `peer`, and positions it via `place`.
     init(
         owner: Window,
         size: Size,
@@ -137,7 +135,7 @@ final class NativeWindow: NSObject {
             self?.updateMouse(isInside: false)
         }
         window.delegate = self
-        // The area lives and is resized with the content view. It's active in every window, unlike WebKit's own.
+        // Tracking area stays synchronised with the content view bounds and fires in inactive windows too.
         contentView.addTrackingArea(NSTrackingArea(
             rect: .zero,
             options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
@@ -155,23 +153,23 @@ final class NativeWindow: NSObject {
         return Size(width: size.width, height: size.height)
     }
 
-    /// The top-left corner of the frame, measured from the top-left corner of the main screen.
+    /// Top-left corner of the window frame in screen coordinates (measured from the top-left of the main screen).
     var position: Point {
         .init(x: shownWindow.frame.minX, y: mainScreenTop - shownWindow.frame.maxY)
     }
 
-    /// The window's frame, including its title bar, measured from the top-left corner of the main screen.
+    /// Window frame including title bar, measured from the top-left corner of the main screen.
     var frame: Rect {
         Rect(origin: position, size: Size(width: shownWindow.frame.width, height: shownWindow.frame.height))
     }
 
-    /// The window that shows the page: the popover's while it's shown, or else the window.
+    /// The AppKit window displaying the page (the popover window when shown inside a popover, or ``window``).
     private var shownWindow: NSWindow {
         popover?.isShown == true ? contentView.window ?? window : window
     }
 
-    /// The visible area of the window's screen, or of the main screen, without the menu bar and the Dock, measured from
-    /// the top-left corner of the main screen.
+    /// Visible work area of the window's screen (or main screen), excluding the menu bar and Dock, measured from the
+    /// top-left of the main screen.
     var screenArea: Rect {
         let visible = (shownWindow.screen ?? NSScreen.main)?.visibleFrame ?? .zero
         return Rect(
@@ -180,17 +178,18 @@ final class NativeWindow: NSObject {
         )
     }
 
-    /// AppKit measures from the bottom-left corner of the main screen, with y going up.
+    /// Maximum Y of the primary screen in AppKit bottom-left coordinates, used for top-left Y conversion.
     private var mainScreenTop: Double {
         .init(NSScreen.screens.first?.frame.maxY ?? 0)
     }
 
-    /// Sets the title bar's text.
+    /// Sets the window title bar text.
     func setTitle(_ title: String) {
         window.title = title
     }
 
-    /// Changes the window's own menu bar, or removes it for `nil`, and shows it if the window is the main one.
+    /// Updates (or clears when `nil`) the window's custom menu bar, refreshing the main menu bar if this window is
+    /// main.
     func setMenuBar(_ bar: ResolvedMenuBar?) {
         let platform = Desktop.shared.platform
         let wasShown = menuBar.map { platform.shownMenuBar === $0 } ?? false
@@ -207,7 +206,7 @@ final class NativeWindow: NSObject {
         }
     }
 
-    /// Resizes the window's content area, keeping its top-left corner in place.
+    /// Resizes the window's content area while keeping its top-left corner anchored.
     func setContentSize(_ size: Size) {
         if let popover {
             popover.contentSize = NSSize(width: size.width, height: size.height)
@@ -216,19 +215,19 @@ final class NativeWindow: NSObject {
         window.setContentSize(NSSize(width: size.width, height: size.height))
     }
 
-    /// Sets the smallest size of the content area; `nil` removes the minimum.
+    /// Sets the minimum content area size (`nil` removes the minimum constraint).
     private func setMinimumSize(_ size: Size?) {
         window.contentMinSize = NSSize(width: size?.width ?? 0, height: size?.height ?? 0)
     }
 
-    /// Sets the largest size of the content area; `nil` removes the maximum.
+    /// Sets the maximum content area size (`nil` removes the maximum constraint).
     private func setMaximumSize(_ size: Size?) {
         let unlimited = CGFloat.greatestFiniteMagnitude
         window.contentMaxSize = NSSize(width: size?.width ?? unlimited, height: size?.height ?? unlimited)
     }
 
-    /// AppKit's style mask for `settings`. A utility or HUD title bar on a window that isn't a panel is a programming
-    /// error, and is left out.
+    /// Maps `settings` to an AppKit `NSWindow.StyleMask`. Applying utility or HUD styles to non-panel windows logs a
+    /// programming error and omits those flags.
     private static func styleMask(of settings: AppKitWindowConfiguration, in owner: Window) -> NSWindow.StyleMask {
         let pairs: [(AppKitWindowConfiguration.StyleMask, NSWindow.StyleMask)] = [
             (.titled, .titled),
@@ -257,8 +256,9 @@ final class NativeWindow: NSObject {
         return mask
     }
 
-    /// The window's content view: the page's container alone, or the container on top of a visual effect. A visual
-    /// effect under a webview that draws its background would never be seen; that's a programming error.
+    /// Builds the root content view: either `page` directly, or wrapped inside an `NSVisualEffectView`. Configuring a
+    /// visual effect while `webViewDrawsBackground` is enabled logs a programming error because the opaque page hides
+    /// the effect.
     private static func contentView(
         showing page: PageContainerView,
         with settings: AppKitWindowConfiguration,
@@ -283,7 +283,7 @@ final class NativeWindow: NSObject {
         return view
     }
 
-    /// Moves the window's top-left corner, including its frame, to `position`.
+    /// Moves the window's top-left frame corner to `position` (ignored for status item popovers).
     func setPosition(_ position: Point) {
         guard popover == nil else {
             return
@@ -291,7 +291,7 @@ final class NativeWindow: NSObject {
         window.setFrameTopLeftPoint(NSPoint(x: position.x, y: mainScreenTop - position.y))
     }
 
-    /// Shows the window and makes it the key window; a status item's, in its popover, under the icon.
+    /// Displays the window and makes it key (or presents the popover below its status item button).
     func show() {
         if let popover {
             showPopover(popover)
@@ -301,15 +301,15 @@ final class NativeWindow: NSObject {
         window.makeKeyAndOrderFront(nil)
     }
 
-    /// Shows the popover under the status item's icon, activates the application, so that the page receives the
-    /// keyboard, and reports the focus of the popover's window.
+    /// Displays the status item popover, activates the application so the web page can receive keyboard focus, and
+    /// observes popover key window notifications.
     private func showPopover(_ popover: NSPopover) {
         guard let button = owner?.statusItem?.native?.button else {
             return
         }
         isShown = true
         if !popover.isShown {
-            // The user has just clicked the status item, which doesn't activate the application.
+            // Clicking the status item does not automatically activate the application.
             NSApp.requestActivation(overOtherApplications: true)
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             button.highlight(true)
@@ -320,7 +320,7 @@ final class NativeWindow: NSObject {
         contentView.window?.makeKey()
     }
 
-    /// Reports the focus of the popover's window to the owner, until the popover closes.
+    /// Subscribes to key window notifications on the popover's window until the popover closes.
     private func observeFocus(of popoverWindow: NSWindow) {
         removePopoverFocusObservers()
         let center = NotificationCenter.default
@@ -340,7 +340,7 @@ final class NativeWindow: NSObject {
         ]
     }
 
-    /// Stops reporting the focus of the popover's window.
+    /// Unregisters popover focus notification observers.
     private func removePopoverFocusObservers() {
         for observer in popoverFocusObservers {
             NotificationCenter.default.removeObserver(observer)
@@ -348,8 +348,7 @@ final class NativeWindow: NSObject {
         popoverFocusObservers = []
     }
 
-    /// Shows the window, even if it's minimised, makes it the key window, and activates the application, if the system
-    /// allows it.
+    /// Shows and deminiaturises the window, makes it key, and requests application activation.
     func activate() {
         guard popover == nil else {
             show()
@@ -362,18 +361,18 @@ final class NativeWindow: NSObject {
         NSApp.requestActivation(overOtherApplications: false)
     }
 
-    /// Hides the window without closing it.
+    /// Hides the window (or closes the popover) without destroying it.
     func hide() {
         isShown = false
         if let popover {
-            // The delegate hears of it, as when the popover closes itself.
+            // Closing via performClose(_:) notifies the delegate just like user dismissal.
             popover.performClose(nil)
             return
         }
         window.orderOut(nil)
     }
 
-    /// Minimises the window into the Dock, if it can be minimised. A status item's window can't.
+    /// Minimises the window into the Dock if miniaturisable (no-op for popovers).
     func minimize() {
         guard popover == nil, window.styleMask.contains(.miniaturizable), !window.isMiniaturized else {
             return
@@ -381,8 +380,8 @@ final class NativeWindow: NSObject {
         window.miniaturize(nil)
     }
 
-    /// Zooms the window to fill its screen, as far as its largest size allows, bringing it back from the Dock first if
-    /// it's minimised, unless the user can't resize it. A window that already counts as maximised stays as it is.
+    /// Zooms the window to fill the available screen (up to its maximum content size), deminiaturising first if needed.
+    /// Does nothing if already maximised or non-resizable.
     func maximize() {
         guard popover == nil, window.styleMask.contains(.resizable) else {
             return
@@ -395,8 +394,7 @@ final class NativeWindow: NSObject {
         }
     }
 
-    /// Brings the window back from the Dock as it was, or takes it out of full screen, or zooms a maximised window back
-    /// to its earlier frame.
+    /// Deminiaturises, exits full screen, or unzooms a maximised window back to its normal frame.
     func restore() {
         guard popover == nil else {
             return
@@ -412,14 +410,14 @@ final class NativeWindow: NSObject {
         }
     }
 
-    /// Makes the application's icon in the Dock bounce, once or until the application is activated, replacing the
-    /// window's last request. AppKit does nothing while the application is active.
+    /// Bounces the application's Dock icon (`requestUserAttention`), replacing any prior request (ignored by AppKit
+    /// when already active).
     func requestAttention(_ request: AttentionRequest) {
         cancelAttentionRequest()
         attentionRequest = NSApp.requestUserAttention(request == .critical ? .criticalRequest : .informationalRequest)
     }
 
-    /// Ends the window's last request for the user's attention, if AppKit hasn't ended it.
+    /// Cancels the active Dock user-attention request, if still pending.
     func cancelAttentionRequest() {
         if let attentionRequest {
             NSApp.cancelUserAttentionRequest(attentionRequest)
@@ -427,15 +425,15 @@ final class NativeWindow: NSObject {
         }
     }
 
-    /// Destroys the native objects, after taking the overlays away, so that the application's views are left without a
-    /// superview. The window cannot be used afterwards.
+    /// Tears down the native window, webview, shaper, and popover after detaching overlays (leaving them without a
+    /// superview). The window cannot be used afterwards.
     func tearDown() {
         isShown = false
         cancelAttentionRequest()
         shaper?.tearDown()
         removeOverlays { _ in true }
         webView.tearDown()
-        // Tracking areas don't hold their owner.
+        // Tracking areas hold only a weak/unretained reference to their owner.
         for area in contentView.trackingAreas where area.owner === self {
             contentView.removeTrackingArea(area)
         }
@@ -450,7 +448,7 @@ final class NativeWindow: NSObject {
         window.close()
         window.contentView = nil
         if let menuBar, Desktop.shared.platform.shownMenuBar === menuBar {
-            // Without a delegate, the window no longer counts; another may become the main one afterwards.
+            // Once cleared as delegate, another main window may take over the menu bar.
             Desktop.shared.platform.showMenuBar(of: NSApp.mainWindow)
         }
         menuBar = nil
@@ -458,13 +456,12 @@ final class NativeWindow: NSObject {
 
     // MARK: Overlays
 
-    /// Shows `view` above the page and the overlays added before it, or moves it to the top if it's one of them.
+    /// Displays `view` above the web page and existing overlays, or brings it to the front if already attached.
     func addOverlay(_ view: NSView) {
         pageContainer.addSubview(view)
     }
 
-    /// Removes the overlays for which `shouldBeRemoved` returns `true`, asked from the bottom up. The webview is never
-    /// asked.
+    /// Removes overlay views matching `shouldBeRemoved`, evaluated bottom-to-top (never passing the webview).
     func removeOverlays(where shouldBeRemoved: (NSView) -> Bool) {
         for view in pageContainer.overlays where shouldBeRemoved(view) {
             view.removeFromSuperview()
@@ -473,11 +470,10 @@ final class NativeWindow: NSObject {
 
     // MARK: Shape
 
-    /// Asks the owner for its shape at the current size, and cuts the window to it.
+    /// Queries the owning window's shape at the current content size and updates the window mask.
     ///
-    /// In full screen, the window is a rectangle, and the owner isn't asked. A window with a frame, or a status item's,
-    /// has no shaper: its shape is asked for only when it's attached and when it's invalidated, and one other than a
-    /// rectangle is a programming error, reported once.
+    /// Full-screen windows revert to `.rectangle` without querying the owner. Windows with a title bar or status-item
+    /// popovers cannot be shaped; returning anything other than `.rectangle` logs a programming error once.
     func updateShape() {
         guard let owner else {
             return
@@ -504,18 +500,17 @@ final class NativeWindow: NSObject {
 
     // MARK: Page
 
-    /// Loads a page in the webview.
+    /// Loads `page` into the webview.
     func load(_ page: any Page) {
         webView.load(page)
     }
 
-    /// Sets the opacity with which the webview is drawn, from 0 to 1.
+    /// Sets the webview opacity (`0` to `1`).
     func setWebViewOpacity(_ opacity: Double) {
         webView.webView.alphaValue = CGFloat(opacity)
     }
 
-    /// Measures the size of the content area that fits the page, as a best effort, within the screen and
-    /// `largest`.
+    /// Measures a content size fitting the loaded page, clamped to the visible screen area and `largest`.
     func measurePage(minimum: Size, maximum largest: Size?, completion: @escaping @MainActor (Size?) -> Void) {
         let screen = (window.screen ?? NSScreen.main)?.visibleFrame ?? .zero
         let available = window.contentRect(forFrameRect: screen).size
@@ -529,8 +524,8 @@ final class NativeWindow: NSObject {
 
     // MARK: Drag regions
 
-    /// The page pressed one of its drag regions: one click moves the window, and two do what double-clicking a title
-    /// bar does. Only a real click in this window counts, so a script can't move the window on its own.
+    /// Begins a window drag (single click) or title-bar double-click action triggered by a genuine mouse event in this
+    /// window.
     func dragRegionPressed(clicks: Int) {
         guard let event = NSApp.currentEvent, event.window === window else {
             return
@@ -551,8 +546,8 @@ final class NativeWindow: NSObject {
         }
     }
 
-    /// Zooms or minimises the window, or does nothing, as the user chose in the system's settings for double-clicking a
-    /// title bar.
+    /// Executes the user's configured System Settings action for double-clicking a window title bar (minimise, zoom, or
+    /// none).
     private func doubleClickTitleBar() {
         switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
         case "Minimize":
@@ -570,21 +565,20 @@ final class NativeWindow: NSObject {
 
     // MARK: Mouse
 
-    /// The mouse entered the content area, which counts only over the window's shape, if it has one.
+    /// Updates pointer containment on mouse entry (taking window shape into account).
     @objc(mouseEntered:)
     func mouseEntered(with event: NSEvent) {
         updateMouse(isInside: isOverShape(event))
     }
 
-    /// The mouse moved in the content area. If the window appeared under the mouse, AppKit doesn't report that it
-    /// entered. Over a part that the window's shape leaves out, the mouse counts as outside.
+    /// Updates pointer containment on mouse movement (handling windows that appear beneath the cursor without firing
+    /// `mouseEntered:`).
     @objc(mouseMoved:)
     func mouseMoved(with event: NSEvent) {
         updateMouse(isInside: isOverShape(event))
     }
 
-    /// Whether the mouse event of the content view's tracking area happened over the window's shape: anywhere in the
-    /// content area, if it has none.
+    /// Whether `event` lies inside the window's active shape (or anywhere in the content area when unshaped).
     private func isOverShape(_ event: NSEvent) -> Bool {
         guard let shaper, shaper.isShaped else {
             return true
@@ -592,13 +586,13 @@ final class NativeWindow: NSObject {
         return shaper.covers(windowLocation: event.locationInWindow)
     }
 
-    /// The mouse left the content area.
+    /// Marks the pointer as outside the content area on mouse exit.
     @objc(mouseExited:)
     func mouseExited(with event: NSEvent) {
         updateMouse(isInside: false)
     }
 
-    /// Calls `mouseDidEnter()` or `mouseDidLeave()` if it changed whether the mouse is in the content area.
+    /// Fires `mouseDidEnter()` or `mouseDidLeave()` on the owner when pointer containment changes.
     private func updateMouse(isInside: Bool) {
         guard isInside != isMouseInside else {
             return
@@ -614,7 +608,8 @@ final class NativeWindow: NSObject {
 
     // MARK: Display state
 
-    /// Whether the window counts as maximised: full screen, or more than 90% of its screen's available area.
+    /// Whether the window counts as maximised (either full screen or covering more than 90% of the visible screen
+    /// area).
     private var isMaximized: Bool {
         if window.styleMask.contains(.fullScreen) {
             return true
@@ -626,7 +621,7 @@ final class NativeWindow: NSObject {
         return window.frame.width * window.frame.height > 0.9 * available.width * available.height
     }
 
-    /// Calls `didMaximize()` or `didRestore()` if the maximised state changed.
+    /// Emits display-state transitions between `.normal` and `.maximized` when not minimised.
     private func updateMaximized() {
         guard displayState != .minimized else {
             return
@@ -646,8 +641,7 @@ final class NativeWindow: NSObject {
 // MARK: - NSPopoverDelegate
 
 extension NativeWindow: NSPopoverDelegate {
-    /// Notes that the popover closed, whether the user clicked elsewhere or the window was hidden, and tells the status
-    /// item, which no longer highlights its icon.
+    /// Records popover closure (via external click or `hide()`) and unhighlights the status item icon.
     func popoverDidClose(_ notification: Notification) {
         isShown = false
         removePopoverFocusObservers()
@@ -658,14 +652,14 @@ extension NativeWindow: NSPopoverDelegate {
 // MARK: - NSWindowDelegate
 
 extension NativeWindow: NSWindowDelegate {
-    /// Asks the window asynchronously, and closes it later if it agrees.
+    /// Defers close requests to the owning ``Window`` instead of closing synchronously.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
         owner?.requestClose()
         return false
     }
 
-    /// Cuts the window to its shape at its new size, reports size changes, and the maximised state once the resize has
-    /// ended.
+    /// Reapplies the window shape mask, notifies the owner of size changes, and updates maximised state outside live
+    /// resizes.
     func windowDidResize(_ notification: Notification) {
         if shaper != nil {
             updateShape()
@@ -680,12 +674,12 @@ extension NativeWindow: NSWindowDelegate {
         }
     }
 
-    /// Updates the maximised state when the user stops resizing.
+    /// Updates maximised state after an interactive resize ends.
     func windowDidEndLiveResize(_ notification: Notification) {
         updateMaximized()
     }
 
-    /// Reports position changes.
+    /// Notifies the owner when the window position changes.
     func windowDidMove(_ notification: Notification) {
         let position = position
         if position != reportedPosition {
@@ -694,12 +688,12 @@ extension NativeWindow: NSWindowDelegate {
         }
     }
 
-    /// Updates the maximised state, which depends on the screen.
+    /// Re-evaluates maximised state when the window moves to a different screen.
     func windowDidChangeScreen(_ notification: Notification) {
         updateMaximized()
     }
 
-    /// Makes the window a rectangle before it goes into full screen.
+    /// Resets the window shape to rectangular before entering full screen.
     func windowWillEnterFullScreen(_ notification: Notification) {
         isEnteringFullScreen = true
         if shaper != nil {
@@ -715,7 +709,7 @@ extension NativeWindow: NSWindowDelegate {
         }
     }
 
-    /// Updates the maximised state: full screen counts as maximised.
+    /// Re-evaluates shape and maximised state upon entering full screen.
     func windowDidEnterFullScreen(_ notification: Notification) {
         isEnteringFullScreen = false
         if shaper != nil {
@@ -724,7 +718,7 @@ extension NativeWindow: NSWindowDelegate {
         updateMaximized()
     }
 
-    /// Gives the window its shape back, and updates the maximised state, after leaving full screen.
+    /// Restores the window shape and updates maximised state after exiting full screen.
     func windowDidExitFullScreen(_ notification: Notification) {
         if shaper != nil {
             updateShape()
@@ -732,41 +726,41 @@ extension NativeWindow: NSWindowDelegate {
         updateMaximized()
     }
 
-    /// Reports that the window was minimised.
+    /// Notifies the owner that the window was minimised.
     func windowDidMiniaturize(_ notification: Notification) {
         displayState = .minimized
         owner?.displayStateDidChange(to: .minimized)
     }
 
-    /// Reports that the window is back, maximised or restored.
+    /// Notifies the owner when the window returns from the Dock as maximised or normal.
     func windowDidDeminiaturize(_ notification: Notification) {
         displayState = isMaximized ? .maximized : .normal
         owner?.displayStateDidChange(to: displayState)
     }
 
-    /// Reports that the mouse left a window that can no longer be seen: AppKit may not report it.
+    /// Clears mouse-inside state when the window becomes completely occluded (AppKit may omit exit events).
     func windowDidChangeOcclusionState(_ notification: Notification) {
         if !window.occlusionState.contains(.visible) {
             updateMouse(isInside: false)
         }
     }
 
-    /// Shows the window's menu bar, or the application's if it has none.
+    /// Switches the global menu bar to this window's menu bar (or the application menu bar if it lacks one).
     func windowDidBecomeMain(_ notification: Notification) {
         Desktop.shared.platform.showMenuBar(of: window)
     }
 
-    /// Shows the application's menu bar, until another window becomes the main one.
+    /// Restores the application menu bar when this window resigns main status.
     func windowDidResignMain(_ notification: Notification) {
         Desktop.shared.platform.showMenuBar(of: nil)
     }
 
-    /// Reports that the window gained keyboard focus.
+    /// Notifies the owner when the window becomes key.
     func windowDidBecomeKey(_ notification: Notification) {
         owner?.didGainFocus()
     }
 
-    /// Reports that the window lost keyboard focus.
+    /// Notifies the owner when the window resigns key status.
     func windowDidResignKey(_ notification: Notification) {
         owner?.didLoseFocus()
     }

@@ -2,9 +2,9 @@ import Foundation
 
 // MARK: - CassetteExtractor
 
-/// Writes the files of a cassette to a directory.
+/// Extracts all files from a cassette archive onto disk.
 package enum CassetteExtractor {
-    /// How many bytes are written at a time.
+    /// I/O chunk size when streaming uncompressed entries.
     private static let chunkLength = 1 << 20
 
     /// Writes every file of the cassette in `data` into `directory`, creating it and the subdirectories that the paths
@@ -16,12 +16,11 @@ package enum CassetteExtractor {
     /// that was there, if any, and nothing in its place otherwise.
     ///
     /// - Parameters:
-    ///   - data: The cassette.
-    ///   - directory: The directory to write into.
-    ///   - replacing: Whether to replace files that are already there; otherwise, a file that's there stops the
-    /// extraction before anything is written.
-    /// - Throws: ``CassetteFormatError`` when the cassette can't be read, a file is there and `replacing` is `false`, a
-    /// file's content is damaged, or a file can't be written.
+    ///   - data: Raw cassette bytes.
+    ///   - directory: Destination directory.
+    ///   - replacing: Whether to overwrite existing files; when `false`, any collision aborts extraction before writes.
+    /// - Throws: ``CassetteFormatError`` if the cassette is malformed, a collision occurs when `replacing` is `false`,
+    /// a CRC check fails, or writing fails.
     package static func extract(_ data: Data, to directory: URL, replacing: Bool) throws {
         let reader = try CassetteReader(data)
         let root = directory.standardizedFileURL

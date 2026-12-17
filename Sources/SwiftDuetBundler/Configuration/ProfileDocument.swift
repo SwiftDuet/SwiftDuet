@@ -1,19 +1,19 @@
 // MARK: - ProfileKey
 
-/// A profile's key in the configuration file: its name, and the profiles it inherits from.
+/// Key in `Distribute.yaml` consisting of a profile name and optional parent profiles.
 ///
-/// `Mac` names a profile without parents; `"Mac: Base, Release"` names `Mac`, which inherits from `Base` and then from
-/// `Release`. The key needs quotes when it names parents, because YAML doesn't allow `: ` in a plain key.
+/// `Mac` names a standalone profile; `"Mac: Base, Release"` names `Mac` inheriting from `Base` and `Release` (in
+/// order). Quotes are required when inheriting because YAML forbids `: ` in unquoted scalars.
 public struct ProfileKey: Equatable, Sendable {
-    /// The profile's name.
+    /// Profile name.
     public let name: String
-    /// The profiles it inherits from, in the order they apply: each one's values replace the previous ones'.
+    /// Inherited parent profile names applied left to right (later parents override earlier ones).
     public let parents: [String]
 
-    /// Reads a key of the configuration file.
+    /// Parses a profile key header (such as `Mac: Base, Release`).
     ///
-    /// - Parameter key: The key, such as `Mac: Base, Release`.
-    /// - Throws: ``BundlerError`` if the name or a parent is empty, or a parent is named twice.
+    /// - Parameter key: Raw mapping key from the YAML file.
+    /// - Throws: ``BundlerError`` if the name or a parent is empty, or a parent is listed more than once.
     public init(_ key: String) throws(BundlerError) {
         let parts = key.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
         name = parts[0].trimmingWhitespace()
@@ -36,29 +36,29 @@ public struct ProfileKey: Equatable, Sendable {
 
 // MARK: - ProfileDocument
 
-/// The profiles of a configuration file, before any is resolved.
+/// Parsed `Distribute.yaml` document containing unresolved profile declarations.
 public struct ProfileDocument: Sendable {
-    /// A profile as the file declares it.
+    /// Raw profile declaration before inheritance resolution.
     public struct Declaration: Sendable {
-        /// The key: the name and the parents.
+        /// Parsed profile header (name and parents).
         public let key: ProfileKey
-        /// The values the profile itself gives, before inheritance.
+        /// Mapping entries defined directly in this profile.
         public let body: ConfigMapping
     }
 
-    /// The profiles, in the file's order.
+    /// Declarations in file order.
     public let declarations: [Declaration]
 
-    /// The names of the profiles, in the file's order.
+    /// Profile names in file order.
     public var names: [String] {
         declarations.map(\.key.name)
     }
 
-    /// Reads the profiles of a configuration file's top-level dictionary.
+    /// Parses top-level profile declarations from `root`.
     ///
-    /// - Parameter root: The top-level dictionary, whose keys are profile keys and whose values are dictionaries.
-    /// - Throws: ``BundlerError`` if a key is malformed, two keys name the same profile, or a profile isn't a
-    /// dictionary.
+    /// - Parameter root: Top-level YAML mapping whose entries define profiles.
+    /// - Throws: ``BundlerError`` if a key is malformed, duplicate profile names exist, or a profile value is not a
+    /// mapping.
     public init(_ root: ConfigMapping) throws(BundlerError) {
         var declarations: [Declaration] = []
         for entry in root.entries {
@@ -80,22 +80,22 @@ public struct ProfileDocument: Sendable {
         self.declarations = declarations
     }
 
-    /// The declaration of a profile, or `nil`.
+    /// Returns the declaration named `name`, or `nil`.
     public func declaration(named name: String) -> Declaration? {
         declarations.first { $0.key.name == name }
     }
 
-    /// A profile's values after inheritance: its parents', resolved in the same way, merged from left to right, and its
-    /// own over them.
+    /// Resolves `name` by recursively resolving its parents from left to right and merging the profile's own keys on
+    /// top.
     ///
-    /// - Parameter name: The profile's name.
-    /// - Returns: The merged dictionary.
-    /// - Throws: ``BundlerError`` if the profile or a parent doesn't exist, or the inheritance makes a cycle.
+    /// - Parameter name: Profile name to resolve.
+    /// - Returns: Merged configuration mapping.
+    /// - Throws: ``BundlerError`` if `name` or an ancestor is missing, or inheritance contains a cycle.
     public func resolve(_ name: String) throws(BundlerError) -> ConfigMapping {
         try resolve(name, visiting: [])
     }
 
-    /// Resolves a profile, whose descendants being resolved are `visiting`, to find cycles.
+    /// Recursively resolves `name` while tracking active ancestors in `visiting` to detect inheritance cycles.
     private func resolve(_ name: String, visiting: [String]) throws(BundlerError) -> ConfigMapping {
         guard !visiting.contains(name) else {
             let cycle = (visiting.drop(while: { $0 != name }) + [name]).joined(separator: " → ")
@@ -116,7 +116,7 @@ public struct ProfileDocument: Sendable {
 }
 
 extension StringProtocol {
-    /// The text without spaces, tabs and line breaks at either end.
+    /// Returns the substring trimmed of leading and trailing whitespace and newlines.
     func trimmingWhitespace() -> String {
         let isWhitespace: (Character) -> Bool = { $0.isWhitespace }
         guard let start = firstIndex(where: { !isWhitespace($0) }),

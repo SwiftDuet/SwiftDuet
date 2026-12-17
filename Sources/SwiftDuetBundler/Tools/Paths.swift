@@ -3,24 +3,23 @@ import PathWorks
 
 // MARK: - Paths
 
-/// The paths of sd-cli bundle: absolute texts, with `/` between their components.
+/// Normalised path helpers using `/` separators across all platforms.
 ///
-/// Their text is handled by PathWorks, which resolves `.` and `..` without looking at the disk. Foundation is used only
-/// to ask the system for the current directory and, through ``FileSystem`` and ``Subprocess``, to touch the disk and
-/// start programs. On macOS and Linux a path is a POSIX one; on Windows, an absolute path starts with its drive
-/// instead, as in `C:/Users`, which Foundation and Windows's tools take as it is.
+/// String path operations (`.` and `..` resolution) are handled in memory via `PathWorks`; filesystem queries go
+/// through Foundation, ``FileSystem``, or ``Subprocess``. POSIX paths apply on macOS and Linux; Windows paths begin
+/// with a drive letter (such as `C:/Users`), which Foundation and Windows CLI tools accept directly.
 enum Paths {
-    /// The current directory.
+    /// Current working directory in normalised form.
     static var currentDirectory: String {
         text(FileManager.default.currentDirectoryPath)
     }
 
-    /// `path` made absolute, with its `.` and `..` resolved by their text.
+    /// Resolves `path` against `directory` (or ``currentDirectory`` if `nil`) and lexically normalises `.` and `..`.
     ///
     /// - Parameters:
-    ///   - path: A path that may be relative or absolute.
-    ///   - directory: The absolute directory that a relative path is relative to; `nil` for the current directory.
-    /// - Returns: The absolute path, without a trailing `/`.
+    ///   - path: Relative or absolute path string.
+    ///   - directory: Base directory for relative paths (`nil` defaults to current working directory).
+    /// - Returns: Normalised absolute path without a trailing `/`.
     static func absolute(_ path: String, from directory: String? = nil) -> String {
         let path = text(path)
         #if os(Windows)
@@ -40,8 +39,8 @@ enum Paths {
         return (path.hasPrefix("/") ? "/" : base).appendingPathComponent(path)
     }
 
-    /// The text of a path that the system, or the user, wrote: on Windows, with `/` in place of `\`, and without the
-    /// `/` that Foundation writes before a drive, as in `/C:/Users`. Elsewhere, the path itself.
+    /// Normalises path separators (`\` → `/` on Windows) and strips Foundation's leading `/` before Windows drive
+    /// letters (e.g. `/C:/Users` → `C:/Users`).
     private static func text(_ path: String) -> String {
         #if os(Windows)
             let path = path.replacing("\\", with: "/")
@@ -55,7 +54,7 @@ enum Paths {
     }
 
     #if os(Windows)
-        /// The drive that a path starts with, such as `C:`, or `nil` if it starts with none.
+        /// Leading Windows drive prefix (e.g. `C:`), or `nil`.
         private static func drive(of path: String) -> String? {
             let characters = Array(path.prefix(3))
             guard characters.count >= 2, characters[0].isASCII, characters[0].isLetter, characters[1] == ":",
@@ -65,13 +64,13 @@ enum Paths {
             return String(characters[0].uppercased()) + ":"
         }
 
-        /// A path from the root of a drive, with `.` and `..` resolved by their text, which never go beyond it.
+        /// Resolves `path` relative to the root of `drive`, clamping `..` traversal to the drive root.
         private static func onDrive(_ drive: String, _ path: String) -> String {
             drive + "/".appendingPathComponent(path)
         }
     #endif
 
-    /// The file URL of an absolute path, for the Foundation APIs that take one.
+    /// Converts a normalised absolute path string into a Foundation file URL.
     static func url(_ path: String) -> URL {
         URL(fileURLWithPath: path)
     }

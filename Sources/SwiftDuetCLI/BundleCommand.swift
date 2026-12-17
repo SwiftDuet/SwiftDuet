@@ -4,49 +4,48 @@ import SwiftDuetBundler
 
 // MARK: - BundleCommand
 
-/// `sd-cli bundle`: builds a product of a package and makes a distributable of it, as a profile of `Distribute.yaml`
-/// says.
+/// `sd-cli bundle`: builds a Swift package product and packages it according to a `Distribute.yaml` profile.
 struct BundleCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "bundle",
-        abstract: "Builds a SwiftDuet application and makes a distributable of it, as a profile says.",
+        abstract: "Builds a SwiftDuet application and packages a distributable according to a profile.",
         discussion: """
-        The configuration file is a dictionary of profiles. A profile's key is its name, or its name and the \
-        profiles it inherits from, in quotes: "Mac: Base, Release". The parents' values are merged from left to \
-        right, dictionaries key by key, and the profile's own go over them. A profile with a format, such as \
-        MacOSAppBundle, makes a distributable; one without is virtual, and is only inherited from. \
-        It builds the product with swift build, in .bundlerBuild, apart from the build of every day, then \
-        puts it, its resource bundles, its icon and SwiftDuet's licences into the distributable. It uses the tools of the system, and checks them all before building. \
-        It makes the distributables of the platform it runs on only, until Swift cross-compiles. \
-        Documentation/BundlerManual.md describes the profiles' keys.
+        The configuration file defines a dictionary of profiles. Keys specify a profile name optionally followed by \
+        inherited profiles in quotes, e.g. "Mac: Base, Release". Parent profiles are merged left to right (merging \
+        dictionaries recursively by key) before applying the profile's own keys. A profile with a format (such as \
+        MacOSAppBundle) produces a distributable; profiles without one are virtual and only inherited from. \
+        The bundler builds the product in .bundlerBuild (separate from normal builds), then copies the executable, \
+        resource bundles, icon, and SwiftDuet licences into the distributable. Required system tools are checked \
+        before building. Only the current host platform's distributables can be built until Swift supports \
+        cross-compilation. See Documentation/BundlerManual.md for profile configuration keys.
         """
     )
 
     @Argument(
         help: ArgumentHelp(
-            "The package's Package.swift, and the configuration file, in either order.",
-            discussion: "The defaults are Package.swift and Distribute.yaml, in the current directory.",
+            "Paths to Package.swift and the configuration file, in either order.",
+            discussion: "Defaults to Package.swift and Distribute.yaml in the current directory.",
             valueName: "files"
         )
     )
     var files: [String] = []
 
-    @Option(name: [.short, .long], help: "The profile to make.")
+    @Option(name: [.short, .long], help: "Profile name to build.")
     var profile: String?
 
-    @Option(name: [.short, .long], help: "The directory the distributable goes into.")
+    @Option(name: [.short, .long], help: "Output directory for the distributable.")
     var output: String
 
-    @Flag(name: [.short, .long], help: "Replaces the distributable if it's already there.")
+    @Flag(name: [.short, .long], help: "Overwrite any existing distributable at the output path.")
     var force = false
 
-    @Flag(name: [.short, .long], help: "Removes .bundlerBuild once the distributable is made.")
+    @Flag(name: [.short, .long], help: "Remove .bundlerBuild after building the distributable.")
     var clean = false
 
     @Flag(help: .hidden)
     var inPlugin = false
 
-    /// Makes the distributable, or prints the error and fails.
+    /// Builds the distributable, or prints the error and exits with failure.
     func run() throws {
         var manifest: String?
         var configuration: String?

@@ -3,38 +3,38 @@ import Foundation
 
 // MARK: - GTKInstanceChannel
 
-/// How the instances of an application with ``DesktopDelegate/isSingleInstance`` find each other on Linux: through the
-/// session's D-Bus, on which the first instance owns the application's identifier as a bus name, and exports an object
-/// whose method `Open` each later instance calls with the URIs that it was launched to open and its token of
-/// activation, before it ends.
+/// Coordinates single-instance discovery on Linux via the D-Bus session bus (supporting
+/// ``DesktopDelegate/isSingleInstance``).
 ///
-/// GLib's `GApplication` does the same, but SwiftDuet's GTK application has no identifier, since it exists before the
-/// application can give one, and a `GApplication` of SwiftDuet's own wouldn't pass the token on. Everything here runs
-/// on GTK's thread, where GLib calls the object's method.
+/// The first instance claims the application's identifier as a D-Bus bus name and exports an object with an `Open`
+/// method. Later instances call `Open` with their launch URIs and Wayland activation token, then exit.
+///
+/// `GApplication` is not used directly because SwiftDuet creates its `GtkApplication` before the app provides its
+/// identifier, and a separate `GApplication` would not forward activation tokens. All methods run on ``GTKThread``.
 enum GTKInstanceChannel {
-    /// What claiming the identifier did.
+    /// Outcome of attempting to claim the application's bus name.
     enum Claim {
-        /// This instance owns the identifier, and receives what later ones open.
+        /// This instance claimed the bus name and will receive URIs from later instances.
         case first
-        /// Another instance owns it, and received what this one was launched to open.
+        /// Another instance already owns the bus name and received this instance's launch URIs.
         case forwarded
-        /// Neither: there's no session bus, or the other instance didn't answer. This instance runs on its own.
+        /// No session bus is available or the owning instance failed to respond; continue independently.
         case alone
     }
 
-    /// The object's path.
+    /// Exported D-Bus object path.
     static let path = "/org/swiftduet/Instance"
-    /// The object's interface.
+    /// Exported D-Bus interface name.
     static let interfaceName = "org.swiftduet.Instance"
 
-    /// `DBUS_NAME_FLAG_DO_NOT_QUEUE`: the request fails at once if another program owns the name.
+    /// `DBUS_NAME_FLAG_DO_NOT_QUEUE`: fail immediately if another connection owns the name.
     private static let doNotQueue: UInt32 = 4
     /// `DBUS_REQUEST_NAME_REPLY_PRIMARY_OWNER` and `DBUS_REQUEST_NAME_REPLY_ALREADY_OWNER`.
     private static let ownerReplies: Set<UInt32> = [1, 4]
-    /// How long a later instance waits for the first one to answer, in milliseconds.
+    /// Timeout in milliseconds when forwarding launch URIs to the first instance.
     private static let forwardingTimeout: Int32 = 10000
 
-    /// The description of the interface.
+    /// Parsed D-Bus introspection metadata for `interfaceName`.
     private nonisolated(unsafe) static let interfaceInfo = DBus.interface(interfaceName, in: """
     <node>
       <interface name="org.swiftduet.Instance">
@@ -46,23 +46,21 @@ enum GTKInstanceChannel {
     </node>
     """)
 
-    /// What receives the URLs that later instances open, while this one is the first.
+    /// Callback receiving URLs forwarded from subsequent instances (invoked on ``GTKThread``).
     private nonisolated(unsafe) static var receive: (@Sendable ([URL]) -> Void)?
-    /// The token of activation that a later instance gave last, until a window takes it.
+    /// Most recent Wayland `XDG_ACTIVATION_TOKEN` forwarded by a later instance, consumed on next window activation.
     private nonisolated(unsafe) static var activationToken: String?
 
-    /// Makes this instance the first one, if no other is, or else gives the first one what this one was launched to
-    /// open.
+    /// Claims the bus name `identifier`, or forwards `uris` and `activationToken` to the running first instance.
     ///
     /// - Parameters:
-    ///   - identifier: The application's identifier, a valid bus name.
-    ///   - connection: The connection to the session bus, the one that GLib shares in the process by default, or `nil`
-    ///     if there's none. The object and the name stay on it until it closes.
-    ///   - uris: The URIs that this instance was launched to open.
-    ///   - activationToken: The token of activation that this instance was launched with, if it was given one.
-    ///   - receive: What receives the URLs that later instances open, if this one is the first. It's called on GTK's
-    ///     thread.
-    /// - Returns: What the claim did.
+    ///   - identifier: Valid D-Bus bus name for the application.
+    ///   - connection: D-Bus session connection (defaults to ``DBus/sessionBus``), or `nil` if unavailable. The object
+    /// and bus name remain registered for the connection's lifetime.
+    ///   - uris: Launch URIs from the command line.
+    ///   - activationToken: Wayland activation token from the launching environment, if present.
+    ///   - receive: Callback invoked on ``GTKThread`` with URLs sent by later instances if this process is first.
+    /// - Returns: Outcome of the claim attempt.
     static func claim(
         _ identifier: String,
         on connection: OpaquePointer? = DBus.sessionBus,
@@ -74,7 +72,7 @@ enum GTKInstanceChannel {
         guard let connection else {
             return .alone
         }
-        // The object exists before the name, so that a later instance that finds the name finds the object.
+        // Register the object before requesting the bus name so incoming calls never race ahead of registration.
         var vtable = GDBusInterfaceVTable()
         vtable.method_call = handleInstanceCall
         var error: UnsafeMutablePointer<GError>?
@@ -122,14 +120,14 @@ enum GTKInstanceChannel {
         return .forwarded
     }
 
-    /// Takes the token of activation that a later instance gave last, if it gave one, so that the next window that is
-    /// activated can have the focus on Wayland.
+    /// Returns and clears the most recent forwarded Wayland activation token so the next activated window can take
+    /// focus.
     static func takeActivationToken() -> String? {
         defer { activationToken = nil }
         return activationToken
     }
 
-    /// Answers a call of `Open`: keeps the token, and passes the URLs on.
+    /// Handles an incoming `Open` call by saving its activation token and forwarding its URLs.
     fileprivate static func open(_ parameters: OpaquePointer) {
         let token = DBusValue.string(in: parameters, at: 1)
         if !token.isEmpty {
@@ -142,7 +140,7 @@ enum GTKInstanceChannel {
 
 // MARK: - Handlers
 
-/// The `GDBusInterfaceMethodCallFunc` of the instance's object.
+/// `GDBusInterfaceMethodCallFunc` handler for the exported instance channel object.
 private func handleInstanceCall(
     _ connection: OpaquePointer?,
     _ sender: UnsafePointer<gchar>?,
@@ -160,7 +158,7 @@ private func handleInstanceCall(
         g_dbus_method_invocation_return_dbus_error(invocation, "org.freedesktop.DBus.Error.UnknownMethod", "No method")
         return
     }
-    // The later instance waits for the answer, so it's given first.
+    // Reply immediately so the launching instance does not wait on main-actor URL handling.
     g_dbus_method_invocation_return_value(invocation, nil)
     GTKInstanceChannel.open(parameters)
 }

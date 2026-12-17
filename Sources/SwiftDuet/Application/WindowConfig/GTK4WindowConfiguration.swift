@@ -2,85 +2,82 @@ import Foundation
 
 // MARK: - GTK4WindowConfiguration
 
-/// The settings of a window on Linux, named after GTK 4's.
+/// Window settings for Linux, named after GTK 4's API.
 ///
-/// The settings mirror the properties of GTK 4's windows. The defaults are those of an ordinary window.
-/// ``WindowConfiguration``'s presets and modifiers change these settings for you; change them directly for what only
-/// Linux can do.
+/// These settings mirror GTK 4 window properties and default to an ordinary window. ``WindowConfiguration`` presets and
+/// modifiers update them automatically; adjust them directly for Linux-specific behaviour.
 ///
-/// GTK 4 has no button to minimise that a window can leave out, and no level that floats above other windows, so
-/// ``WindowConfiguration/minimizable(_:)`` and ``WindowConfiguration/floating(_:)`` don't change these settings.
+/// GTK 4 has no option to omit the minimise button or float above all other windows, so
+/// ``WindowConfiguration/minimizable(_:)`` and ``WindowConfiguration/floating(_:)`` have no effect on Linux.
 public struct GTK4WindowConfiguration: Sendable {
-    /// A Boolean value that indicates whether the user can resize the window, like GTK's `resizable`. The default is
+    /// A Boolean value indicating whether the user can resize the window, matching GTK's `resizable`. Defaults to
     /// `true`.
     ///
-    /// The window's code can always change its ``Window/size``. ``WindowConfiguration/resizable(_:)`` sets it.
+    /// Programmatic updates to ``Window/size`` are always allowed. Set via ``WindowConfiguration/resizable(_:)``.
     public var isResizable = true
 
-    /// A Boolean value that indicates whether the window has a button to close it, like GTK's `deletable`. The default
-    /// is `true`.
+    /// A Boolean value indicating whether the window has a close button, matching GTK's `deletable`. Defaults to
+    /// `true`.
     ///
-    /// When it's `false`, the user can't close the window from its title bar or with the desktop's shortcut, but its
-    /// code still can, with ``Window/close()``. ``WindowConfiguration/closable(_:)`` sets it.
+    /// When `false`, the user cannot close the window from its title bar or system shortcut, though code can still call
+    /// ``Window/close()``. Set via ``WindowConfiguration/closable(_:)``.
     public var isDeletable = true
 
-    /// A Boolean value that indicates whether the window has a frame with a title bar, like GTK's `decorated`. The
-    /// default is `true`.
+    /// A Boolean value indicating whether the window has a frame and title bar, matching GTK's `decorated`. Defaults to
+    /// `true`.
     ///
-    /// Without it, the page fills the whole window, and the user moves the window by dragging the page's elements
-    /// marked with `data-be-drag`; the window has no edges to resize it by. ``WindowConfiguration/frameless(_:)`` sets
-    /// it.
+    /// When `false`, the page fills the entire window, the user moves the window by dragging elements marked with
+    /// `data-be-drag`, and there are no edges for resizing. Set via ``WindowConfiguration/frameless(_:)``.
     public var isDecorated = true
 
-    /// A Boolean value that indicates whether the window draws its background. The default is `true`.
+    /// A Boolean value indicating whether the window draws its own background. Defaults to `true`.
     ///
-    /// A window that doesn't shows what is behind it wherever neither the page nor the webview draws, so it also needs
-    /// ``webViewDrawsBackground`` set to `false`. ``WindowConfiguration/transparent(_:)`` sets both.
+    /// A transparent window reveals whatever is behind it wherever neither the page nor the webview paints, so
+    /// ``webViewDrawsBackground`` must also be `false`. ``WindowConfiguration/transparent(_:)`` sets both.
     public var isOpaque = true
 
-    /// A Boolean value that indicates whether the webview draws a background under the page, unlike a WebKitGTK webview
-    /// with a transparent background colour. The default is `true`.
+    /// A Boolean value indicating whether the webview draws a background behind the page, unlike a WebKitGTK webview
+    /// with a transparent background colour. Defaults to `true`.
     ///
-    /// When it's `false`, the page shows the window's background wherever its own CSS doesn't paint. The page's `html`
-    /// and `body` elements mustn't have a background colour of their own.
+    /// When `false`, the window background shows through wherever the page's CSS does not paint; the page's `html` and
+    /// `body` elements must have transparent backgrounds.
     public var webViewDrawsBackground = true
 
-    /// The smallest size of the content area, or `nil` for no minimum.
+    /// The minimum size of the content area, or `nil` for no minimum.
     ///
-    /// It's the size request of the webview, which GTK keeps the window from going below. A smaller ``Window/size`` is
-    /// clamped to it. ``WindowConfiguration/minimumSize(_:)`` sets it.
+    /// This maps to the webview's size request, preventing GTK from shrinking the window below it. Smaller
+    /// ``Window/size`` values are clamped to this minimum. Set via ``WindowConfiguration/minimumSize(_:)``.
     public var minimumContentSize: Size?
 
-    /// The largest size of the content area, or `nil` for no maximum.
+    /// The maximum size of the content area, or `nil` for no maximum.
     ///
-    /// GTK 4 has no maximum size, so the user can still make the window larger: only ``Window/size`` and a window
-    /// fitted to its page are kept within it. ``WindowConfiguration/maximumSize(_:)`` sets it.
+    /// Because GTK 4 does not enforce a maximum window size, the user can still drag it larger; only programmatic
+    /// ``Window/size`` changes and fit-to-content sizing respect it. Set via ``WindowConfiguration/maximumSize(_:)``.
     public var maximumContentSize: Size?
 
     /// The window's transient parent, or `nil` for none.
     ///
-    /// GTK keeps a transient window above its parent, and SwiftDuet closes it, first and without asking
-    /// ``Window/shouldClose()``, when the parent closes. The parent must be attached before the window.
-    /// ``WindowConfiguration/tool(owner:hud:)`` sets it.
+    /// GTK keeps a transient window above its parent, and SwiftDuet closes it first (without consulting
+    /// ``Window/shouldClose()``) when the parent closes. Attach the parent before attaching this window. Set via
+    /// ``WindowConfiguration/tool(owner:hud:)``.
     public weak var transientFor: Window?
 
-    /// Whether the window's transient parent is the window activated last among the others that aren't tool windows,
-    /// and changes as the user moves between windows. `false` by default; ``WindowConfiguration/tool`` sets it.
+    /// Whether the transient parent tracks whichever non-tool window was most recently active. Defaults to `false`; set
+    /// by ``WindowConfiguration/tool``.
     ///
-    /// GTK keeps a window above another only if it's transient for it, so the application's tool windows follow the
-    /// window the user works in. It's ignored when ``transientFor`` is set.
+    /// Because GTK keeps a window above another only via transient-for relationships, this keeps shared tool windows
+    /// above the window the user is working in. Ignored when ``transientFor`` is set.
     public var isTransientForActiveWindow = false
 
-    /// The bytes of a PNG image that is the window's icon, or `nil` for the system's. The default is `nil`.
+    /// Raw PNG data for the window's icon, or `nil` to use the system default. Defaults to `nil`.
     ///
-    /// The image is decoded into a texture of GDK's when the window is attached, and given to the desktop as the
-    /// window's icon, which it draws in the size it needs, so a square image of at least 256 × 256 pixels serves every
-    /// size. The desktop may show the application's icon instead, from its `.desktop` file, as GNOME does where its
-    /// compositor doesn't take a window's own. Bytes that aren't a PNG image leave the window with the system's icon,
-    /// with a warning in the log. ``WindowConfiguration/icon(png:)-(Data)`` sets it.
+    /// The PNG is decoded into a GDK texture when the window attaches and supplied to the desktop as the window icon,
+    /// so a square image of at least 256 × 256 pixels covers every size cleanly. Desktops such as GNOME may instead use
+    /// the application icon from its `.desktop` file when the compositor ignores per-window icons. Invalid PNG data
+    /// logs a warning and falls back to the system default. Set via ``WindowConfiguration/icon(png:)-(Data)``.
     public var pngIcon: Data?
 
-    /// Creates the settings of an ordinary window.
+    /// Creates the default settings for an ordinary window.
     public init() {
     }
 }

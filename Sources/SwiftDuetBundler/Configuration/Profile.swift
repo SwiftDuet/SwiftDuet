@@ -1,6 +1,6 @@
 // MARK: - Platform
 
-/// A platform that SwiftDuet runs on, and that a distributable is for.
+/// Target platform supported by SwiftDuet and generated distributables.
 public enum Platform: String, Sendable {
     /// macOS.
     case macOS
@@ -9,7 +9,8 @@ public enum Platform: String, Sendable {
     /// Linux.
     case linux = "Linux"
 
-    /// The platform sd-cli bundle runs on, the only one it can make distributables for until Swift cross-compiles.
+    /// Host platform on which `sd-cli bundle` is executing (currently the only target platform supported until Swift
+    /// cross-compilation lands).
     public static var host: Platform {
         #if os(Windows)
             .windows
@@ -23,17 +24,17 @@ public enum Platform: String, Sendable {
 
 // MARK: - BuildConfiguration
 
-/// The configuration `swift build` builds the product with.
+/// Build configuration passed to `swift build`.
 public enum BuildConfiguration: String, CaseIterable, Sendable {
-    /// With optimisations, the default.
+    /// Optimised release build (default).
     case release
-    /// Without optimisations, with assertions.
+    /// Unoptimised debug build with assertions enabled.
     case debug
 }
 
 // MARK: - Architecture
 
-/// A processor architecture that a macOS executable can be built for.
+/// CPU architecture supported for macOS executables.
 public enum Architecture: String, CaseIterable, Sendable {
     /// Apple silicon.
     case arm64
@@ -43,16 +44,16 @@ public enum Architecture: String, CaseIterable, Sendable {
 
 // MARK: - FormatKey
 
-/// The key of each format in a profile.
+/// Configuration key identifying each distributable format.
 public enum FormatKey: String, CaseIterable, Sendable {
-    /// An application bundle for macOS.
+    /// macOS `.app` bundle.
     case macOSAppBundle = "MacOSAppBundle"
-    /// A folder with the executable for Windows.
+    /// Windows distribution folder.
     case windowsExeFolder = "WindowsExeFolder"
-    /// A folder with the executable for Linux.
+    /// Linux distribution folder.
     case linuxElfFolder = "LinuxElfFolder"
 
-    /// The platform the format is for.
+    /// Target platform for this format.
     public var platform: Platform {
         switch self {
         case .macOSAppBundle: .macOS
@@ -64,48 +65,47 @@ public enum FormatKey: String, CaseIterable, Sendable {
 
 // MARK: - Profile
 
-/// A profile after inheritance, the replacement of its macros and validation: what to build, and the distributable to
-/// make of it.
+/// Resolved, macro-expanded, and validated bundler profile describing what to build and how to package it.
 public struct Profile: Equatable, Sendable {
-    /// The profile's name.
+    /// Profile name.
     public var name: String
-    /// The application's identifier, in reverse DNS, such as `org.example.app`.
+    /// Reverse-DNS application identifier (such as `org.example.app`).
     public var appID: String
-    /// The application's name, as people see it.
+    /// User-visible application name.
     public var displayName: String
-    /// The version, with its macros replaced, which ``AppVersion`` checks.
+    /// Macro-expanded version string validated by ``AppVersion``.
     public var version: String
-    /// The build number, or `nil`.
+    /// Optional build number.
     public var buildNumber: Int?
-    /// The executable product, or `nil` to take the package's only one.
+    /// Executable product name, or `nil` to select the package's single executable product.
     public var product: String?
-    /// The configuration to build with.
+    /// Swift build configuration.
     public var configuration: BuildConfiguration
-    /// The package's traits to enable.
+    /// Enabled SwiftPM package traits.
     public var traits: TraitSelection
-    /// Other arguments for `swift build`.
+    /// Additional flags passed to `swift build`.
     public var swiftBuildFlags: [String]
-    /// The PNG to make the formats' icons from, relative to the configuration file, or `nil`.
+    /// Source PNG icon path (relative to the configuration file), or `nil`.
     public var icon: String?
-    /// The copyright notice, or `nil`.
+    /// Optional copyright notice.
     public var copyright: String?
-    /// The schemes of the URLs that the application opens, such as `myapp`.
+    /// Custom URL schemes handled by the application (such as `myapp`).
     public var urlSchemes: [String] = []
-    /// Whether SwiftDuet's licences go with the application.
+    /// Whether to include SwiftDuet's licence files in the distributable.
     public var includesLicences: Bool
-    /// The distributable to make.
+    /// Format-specific packaging configuration.
     public var format: Format
 
-    /// The distributable a profile makes, with its own options.
+    /// Distributable format and its options.
     public enum Format: Equatable, Sendable {
-        /// An application bundle for macOS.
+        /// macOS `.app` bundle.
         case macOSAppBundle(MacOSAppBundleOptions)
-        /// A folder with the executable for Windows.
+        /// Windows distribution folder.
         case windowsExeFolder(WindowsExeFolderOptions)
-        /// A folder with the executable for Linux.
+        /// Linux distribution folder.
         case linuxElfFolder(LinuxElfFolderOptions)
 
-        /// The format's key in the profile.
+        /// Corresponding ``FormatKey``.
         public var key: FormatKey {
             switch self {
             case .macOSAppBundle: .macOSAppBundle
@@ -118,26 +118,26 @@ public struct Profile: Equatable, Sendable {
 
 // MARK: - TraitSelection
 
-/// The traits of the package that a profile enables, from `Traits` and `DefaultTraits`.
+/// SwiftPM traits enabled by a profile (`Traits` and `DefaultTraits`).
 ///
 /// ```yaml
-/// Traits: [HotReloadable]     # the default traits and HotReloadable
-/// DefaultTraits: false        # without the default traits
-/// Traits: all                 # every trait
+/// Traits: [HotReloadable]     # default traits plus HotReloadable
+/// DefaultTraits: false        # disable default traits
+/// Traits: all                 # enable all traits
 /// ```
 public enum TraitSelection: Equatable, Sendable {
-    /// Every trait of the package, `Traits: all`.
+    /// Enables every package trait (`Traits: all`).
     case all
-    /// The given traits, with the package's default ones or without them.
+    /// Enables the specified traits, optionally alongside default traits.
     case some([String], includesDefaults: Bool)
 
-    /// The default traits alone, as when the profile says nothing about traits.
+    /// Default traits only (used when no trait configuration is given).
     public static let defaults = TraitSelection.some([], includesDefaults: true)
 
-    /// The options of `swift build` and `swift package show-dependencies` that enable the traits.
+    /// Flags passed to `swift build` and `swift package show-dependencies`.
     ///
-    /// SwiftPM's `--traits` replaces the default traits unless its list has `defaults`, so the default traits are named
-    /// there when the profile keeps them.
+    /// Because SwiftPM's `--traits` overrides default traits unless `"defaults"` is explicitly listed, `"defaults"` is
+    /// prepended whenever default traits remain enabled.
     public var arguments: [String] {
         switch self {
         case .all:
@@ -149,7 +149,7 @@ public enum TraitSelection: Equatable, Sendable {
         }
     }
 
-    /// Reads a profile's checked `Traits` and `DefaultTraits`.
+    /// Parses validated `Traits` and `DefaultTraits` values.
     init(traits: ConfigValue?, defaultTraits: Bool?, path: String) throws(BundlerError) {
         if traits?.text == "all" {
             guard defaultTraits != false else {
@@ -167,82 +167,79 @@ public enum TraitSelection: Equatable, Sendable {
 
 // MARK: - MacOSAppBundleOptions
 
-/// The options of the `MacOSAppBundle` format.
+/// Options for the `MacOSAppBundle` format.
 public struct MacOSAppBundleOptions: Equatable, Sendable {
-    /// The Icon Composer file, relative to the configuration file, or `nil`.
+    /// Path to an Icon Composer file (relative to the configuration file), or `nil`.
     public var appIcon: String?
-    /// The `.icns` file, relative to the configuration file, or `nil`.
+    /// Path to an `.icns` file (relative to the configuration file), or `nil`.
     public var icns: String?
-    /// The name of the executable in the bundle, or `nil` for the product's.
+    /// Executable name inside `Contents/MacOS`, or `nil` to use the product name.
     public var executableName: String?
-    /// The architectures of the executable.
+    /// Target CPU architectures for universal or single-architecture builds.
     public var architectures: [Architecture]
-    /// The oldest macOS the application runs on, or `nil` for the package's.
+    /// Minimum macOS deployment target override, or `nil` to use the package manifest's value.
     public var minimumSystemVersion: String?
-    /// The App Store's category, such as `public.app-category.utilities`, or `nil`.
+    /// App Store category UTI (such as `public.app-category.utilities`), or `nil`.
     public var category: String?
-    /// Keys to add to the `Info.plist`, over the ones sd-cli bundle writes.
+    /// Custom `Info.plist` entries merged over bundler-generated defaults.
     public var infoPlist: ConfigMapping
-    /// How to sign the bundle, or `nil` to leave it unsigned.
+    /// Code-signing configuration, or `nil` to skip signing.
     public var signature: Signature?
-    /// How to notarise the signed bundle, or `nil` to leave it unnotarised.
+    /// Notarisation configuration, or `nil` to skip notarisation.
     public var notarization: Notarization?
-    /// The zip archive the bundle is packed into, which the output directory holds instead of it, or `nil` to leave
-    /// the bundle there.
+    /// Zip archive settings, or `nil` to leave the `.app` bundle unarchived in the output directory.
     public var zipArchive: ZipArchive?
 
-    /// A zip archive into which `ditto` packs the finished bundle, signed, notarised and stapled if the profile asks,
-    /// with the bundle at its root.
+    /// Zip archive created with `ditto` from the finished `.app` bundle (with the bundle at archive root).
     public struct ZipArchive: Equatable, Sendable {
-        /// The archive's name in the output directory, such as `MyApp.zip`.
+        /// Archive file name inside the output directory (such as `MyApp.zip`).
         public var fileName: String
-        /// The level of zlib's compression, in ``levels``: the highest by default.
+        /// zlib compression level within ``levels`` (defaults to highest).
         public var level: Int
 
-        /// The levels of zlib's compression that `ditto` takes, from none to the smallest.
+        /// Valid zlib compression levels accepted by `ditto` (`0` = none, `9` = maximum).
         public static let levels = 0 ... 9
     }
 
-    /// How to sign an application bundle with `codesign`.
+    /// Code-signing settings for `codesign`.
     public struct Signature: Equatable, Sendable {
-        /// The identity: `-` for an ad-hoc signature, or a certificate's name or hash.
+        /// Signing identity (`-` for ad-hoc signing, or a certificate name or SHA-1 hash).
         public var identity: String
-        /// The entitlements file, relative to the configuration file, or `nil`.
+        /// Entitlements plist path (relative to the configuration file), or `nil`.
         public var entitlements: String?
-        /// Whether to sign with the hardened runtime, which notarisation requires.
+        /// Whether to enable the hardened runtime (required for notarisation).
         public var hardenedRuntime: Bool
-        /// Whether to ask Apple's server for a secure timestamp.
+        /// Whether to embed a secure timestamp from Apple's timestamp server.
         public var timestamp: Bool
 
-        /// Whether the signature is ad-hoc, with no certificate.
+        /// Whether this configures an unsigned ad-hoc signature (`-`).
         public var isAdHoc: Bool {
             identity == "-"
         }
     }
 
-    /// How to notarise an application bundle with `notarytool`, and staple the ticket to it with `stapler`.
+    /// Notarisation and stapling settings for `notarytool` and `stapler`.
     ///
-    /// The credentials never go in the configuration file: they're a profile that `notarytool store-credentials` keeps
-    /// in the keychain, or the file of an App Store Connect API key.
+    /// Credentials are stored out-of-band (via a `notarytool store-credentials` keychain profile or an App Store
+    /// Connect `.p8` key file) rather than inside `Distribute.yaml`.
     public struct Notarization: Equatable, Sendable {
-        /// The credentials with which `notarytool` signs in to Apple's notary service.
+        /// Authentication credentials passed to `notarytool`.
         public var credentials: Credentials
-        /// How long to wait for the service, such as `30m`, in `notarytool`'s form, or `nil` to wait as long as it
-        /// takes.
+        /// Maximum time to wait for notarisation (such as `30m`), or `nil` for `notarytool`'s default.
         public var timeout: String?
-        /// Whether to staple the ticket to the bundle, so that Gatekeeper accepts it without asking Apple's server.
+        /// Whether to staple the notarisation ticket to the bundle so Gatekeeper validates offline.
         public var staples: Bool
 
-        /// The credentials of Apple's notary service.
+        /// Credentials for Apple's notary service.
         public enum Credentials: Equatable, Sendable {
-            /// A profile of the keychain, made with `xcrun notarytool store-credentials`, and the keychain file that
-            /// holds it, relative to the configuration file, or `nil` for the default keychain.
+            /// Keychain profile created via `xcrun notarytool store-credentials`, plus an optional keychain file path
+            /// (relative to the configuration file).
             case keychainProfile(String, keychain: String?)
-            /// An App Store Connect API key: its `.p8` file, relative to the configuration file, its ID, and the
-            /// issuer's ID, which a team's key has and an individual key doesn't.
+            /// App Store Connect API `.p8` key path (relative to the configuration file), key ID, and optional issuer
+            /// ID (present for team keys, omitted for individual keys).
             case apiKey(path: String, id: String, issuer: String?)
 
-            /// The options of `notarytool` that give the credentials, with the paths resolved by `resolve`.
+            /// Builds `notarytool` credential flags, resolving relative paths via `resolve`.
             func arguments(resolve: (String) -> String) -> [String] {
                 switch self {
                 case let .keychainProfile(profile, keychain):
@@ -257,139 +254,131 @@ public struct MacOSAppBundleOptions: Equatable, Sendable {
 
 // MARK: - Packaging
 
-/// How a distributable for Windows or Linux carries Swift's own libraries, which those systems don't have, and whether
-/// it's packed into one executable.
+/// Controls how Windows and Linux distributables ship the Swift runtime libraries and whether files are packed into a
+/// single self-extracting executable.
 ///
-/// macOS has Swift's libraries, so an application bundle never carries them, and has no packaging to choose.
+/// Unused on macOS, where the Swift runtime ships with the OS.
 public enum Packaging: String, CaseIterable, Sendable {
-    /// Swift's libraries aren't copied: the system that runs the application must have them, in a version that it can
-    /// use.
+    /// Omit Swift runtime libraries and rely on the host system providing compatible versions.
     case system
-    /// Swift's libraries are copied beside the executable: those it loads, and those they load in turn.
+    /// Copy Swift runtime libraries beside the executable (including transitive dependencies).
     case copy
-    /// Swift's runtime is linked into the executable and into each dynamic library of the build, with
+    /// Statically link the Swift runtime into the executable and build dynamic libraries via
     /// `swift build --static-swift-stdlib`.
     case `static`
-    /// The folder of ``copy`` is packed into one executable with wrappe, which unpacks it the first time it runs.
+    /// Pack the ``copy`` folder into a self-extracting executable with `wrappe`.
     case wrappe
 
-    /// Whether the libraries of Swift that the binaries load are copied: those of the toolchain that the executable and
-    /// the build's libraries load. On Windows, the Visual C++ runtime's are copied only when the profile asks for them.
+    /// Whether Swift toolchain libraries are copied into the bundle (on Windows, Visual C++ runtime DLLs are controlled
+    /// separately).
     public var copiesSwiftLibraries: Bool {
         self != .system
     }
 
-    /// The levels of Zstandard's compression that wrappe takes, from the fastest to the smallest.
+    /// Valid Zstandard compression levels supported by `wrappe` (`0` = fastest, `22` = smallest).
     public static let wrappeCompressionLevels = 0 ... 22
 }
 
 // MARK: - WindowsExeFolderOptions
 
-/// The options of the `WindowsExeFolder` format.
+/// Options for the `WindowsExeFolder` format.
 public struct WindowsExeFolderOptions: Equatable, Sendable {
-    /// The `.ico` file, relative to the configuration file, or `nil` to make one from the profile's `Icon`.
+    /// Path to an `.ico` file (relative to the configuration file), or `nil` to generate one from `Icon`.
     public var ico: String?
-    /// The name of the executable in the folder, without `.exe`, or `nil` for the product's.
+    /// Base executable file name inside the folder (without `.exe`), or `nil` to use the product name.
     public var executableName: String?
-    /// How the folder carries Swift's libraries, and whether it's packed into one executable.
+    /// Swift runtime packaging strategy.
     public var packaging: Packaging
-    /// The level of Zstandard's compression with which wrappe packs the folder, in
-    /// ``Packaging/wrappeCompressionLevels``: the highest by default.
+    /// Zstandard compression level for `wrappe` in ``Packaging/wrappeCompressionLevels`` (defaults to highest).
     public var wrappeCompressionLevel: Int
-    /// Whether the Visual C++ runtime's DLLs that the binaries import are copied beside them, which
-    /// ``Packaging/system`` never does.
+    /// Whether to copy imported Visual C++ runtime DLLs beside the executable (ignored for ``Packaging/system``).
     public var addsVisualCPlusPlusRuntime: Bool
-    /// Whether the executable opens a console window, as a console program does.
+    /// Whether to build as a console application rather than suppressing the console window.
     public var console: Bool
-    /// The executable's awareness of the screens' scales, which its manifest declares.
+    /// DPI awareness level embedded in the application manifest.
     public var dpiAwareness: DPIAwareness
-    /// The company's name in the executable's version information, or `nil`.
+    /// Company name embedded in Win32 version info, or `nil`.
     public var companyName: String?
-    /// The description in the executable's version information, or `nil` for the profile's `Name`.
+    /// File description embedded in Win32 version info, or `nil` to default to the profile's `Name`.
     public var fileDescription: String?
-    /// The zip archive the folder is packed into, which the output directory holds instead of it, or `nil` to leave
-    /// the folder there.
+    /// Zip archive settings, or `nil` to leave the distribution folder unarchived in the output directory.
     public var zipArchive: ZipArchive?
 
-    /// A zip archive into which PowerShell 7's `Compress-Archive` packs the folder.
+    /// Zip archive created via PowerShell 7's `Compress-Archive`.
     public struct ZipArchive: Equatable, Sendable {
-        /// The archive's name in the output directory, such as `MyApp.zip`.
+        /// Archive file name inside the output directory (such as `MyApp.zip`).
         public var fileName: String
-        /// The level of compression, one of `Compress-Archive`'s: ``CompressionLevel/optimal``, the smallest, by
-        /// default.
+        /// `Compress-Archive` compression level (defaults to ``CompressionLevel/optimal``).
         public var level: CompressionLevel
-        /// The directory that holds the folder's files in the archive, or `nil` to put them at its root.
+        /// Optional subdirectory name inside the archive wrapping the folder contents, or `nil` for archive root.
         public var rootDirectory: String?
 
-        /// The levels of compression that `Compress-Archive` takes, by their names.
+        /// Supported `Compress-Archive` compression levels.
         public enum CompressionLevel: String, CaseIterable, Sendable {
-            /// The smallest archive.
+            /// Maximum compression ratio.
             case optimal = "Optimal"
-            /// The quickest compression.
+            /// Fastest compression speed.
             case fastest = "Fastest"
-            /// The files stored as they are.
+            /// Stored uncompressed.
             case noCompression = "NoCompression"
         }
     }
 
-    /// How an executable for Windows handles the screens' scales, as its manifest declares it.
+    /// DPI awareness mode declared in the Windows application manifest.
     public enum DPIAwareness: String, CaseIterable, Sendable {
-        /// It draws at 96 dots per inch, and the system stretches it on other screens.
+        /// Renders at 96 DPI and lets Windows bitmap-scale across displays.
         case unaware = "Unaware"
-        /// It draws at the scale of the main screen when it starts, and the system stretches it on others.
+        /// Uses the primary display's DPI at launch and bitmap-scales across other displays.
         case system = "System"
-        /// It draws at the scale of each screen, and is told when a window moves to another.
+        /// Renders natively on each display and receives DPI-change notifications.
         case perMonitor = "PerMonitor"
-        /// As ``perMonitor``, with the system scaling the frames, menus and dialogs too.
+        /// Like ``perMonitor``, plus automatic OS scaling of non-client areas, menus, and dialogs.
         case perMonitorV2 = "PerMonitorV2"
     }
 }
 
 // MARK: - LinuxElfFolderOptions
 
-/// The options of the `LinuxElfFolder` format.
+/// Options for the `LinuxElfFolder` format.
 public struct LinuxElfFolderOptions: Equatable, Sendable {
-    /// The name of the executable in the folder, or `nil` for the product's.
+    /// Executable file name inside the folder, or `nil` to use the product name.
     public var executableName: String?
-    /// How the folder carries Swift's libraries, and whether it's packed into one executable.
+    /// Swift runtime packaging strategy.
     public var packaging: Packaging
-    /// The level of Zstandard's compression with which wrappe packs the folder, in
-    /// ``Packaging/wrappeCompressionLevels``: the highest by default.
+    /// Zstandard compression level for `wrappe` in ``Packaging/wrappeCompressionLevels`` (defaults to highest).
     public var wrappeCompressionLevel: Int
-    /// The categories of the desktop's menu, such as `Utility`, for the `.desktop` file's `Categories`.
+    /// freedesktop menu categories (such as `Utility`) written to the `.desktop` file's `Categories` key.
     public var categories: [String]
-    /// Keys to add to the `[Desktop Entry]` group of the `.desktop` file, over the ones sd-cli bundle writes: each a
-    /// scalar, or a list of them.
+    /// Custom keys merged into the `[Desktop Entry]` group of the `.desktop` file (scalars or scalar lists).
     public var desktopEntry: ConfigMapping
-    /// The tar archive the folder is packed into, which the output directory holds instead of it, or `nil` to leave
-    /// the folder there.
+    /// Tarball settings, or `nil` to leave the distribution folder unarchived in the output directory.
     public var tapeArchive: TapeArchive?
 
-    /// A tar archive into which `tar` packs the folder, which `xz` or `gzip` then compresses if the profile asks.
+    /// Tar archive created with GNU tar and optionally compressed with `xz` or `gzip`.
     public struct TapeArchive: Equatable, Sendable {
-        /// The archive's name in the output directory, such as `MyApp.tar.xz`.
+        /// Archive file name inside the output directory (such as `MyApp.tar.xz`).
         public var fileName: String
-        /// The directory that holds the folder's files in the archive, or `nil` to put them at its root.
+        /// Optional subdirectory name inside the archive wrapping the folder contents, or `nil` for archive root.
         public var rootDirectory: String?
-        /// How the tar is compressed, or `nil` to leave it uncompressed.
+        /// Compression settings, or `nil` for an uncompressed `.tar`.
         public var compression: Compression?
 
-        /// How a tar archive is compressed: the compressor, and its level.
+        /// Compression algorithm and level for a tar archive.
         public struct Compression: Equatable, Sendable {
-            /// The compressor.
+            /// Compression tool.
             public var compressor: Compressor
-            /// The level of compression, in the compressor's ``Compressor/levels``: the highest by default.
+            /// Compression level within ``Compressor/levels`` (defaults to highest).
             public var level: Int
         }
 
-        /// A compressor of tar archives.
+        /// Supported tar stream compressors.
         public enum Compressor: String, CaseIterable, Sendable {
-            /// `xz`, whose archives are the smallest.
+            /// `xz` (highest compression ratio).
             case xz
-            /// `gzip`, which every system can read.
+            /// `gzip` (widest compatibility).
             case gz
 
-            /// The levels the compressor takes, from the quickest to the smallest.
+            /// Supported compression levels from fastest to smallest.
             public var levels: ClosedRange<Int> {
                 switch self {
                 case .xz: 0 ... 9
@@ -403,11 +392,10 @@ public struct LinuxElfFolderOptions: Equatable, Sendable {
 // MARK: - Reading profiles
 
 public extension ProfileDocument {
-    /// The names of the profiles that make a distributable, in the file's order; those that can't be resolved are left
-    /// out.
+    /// Returns names of concrete (non-virtual, resolvable) profiles defining a distributable format, in file order.
     ///
-    /// - Parameter platform: The platform of the distributables, or `nil` for every platform.
-    /// - Returns: The names.
+    /// - Parameter platform: Optional platform filter (`nil` returns profiles for all platforms).
+    /// - Returns: Matching concrete profile names.
     func concreteProfileNames(for platform: Platform? = nil) -> [String] {
         names.filter { name in
             guard let values = try? resolve(name) else {
@@ -419,18 +407,17 @@ public extension ProfileDocument {
         }
     }
 
-    /// Resolves and checks the profile to make.
+    /// Resolves, expands macros, and validates the profile named `name`.
     ///
-    /// The macros of git, `#GitTag` and `#GitCommit`, are replaced in every string of the profile after inheritance,
-    /// so the values are checked as they'll be used, such as an archive's `FileName` with the tag in it.
+    /// `#GitTag` and `#GitCommit` placeholders are expanded across all string values after inheritance so downstream
+    /// checks validate final resolved values (such as archive names containing a tag).
     ///
     /// - Parameters:
-    ///   - name: The profile's name, or `nil` if none was chosen.
-    ///   - warnings: Where the warnings about unknown keys go.
-    ///   - git: The repository that the macros read, only if a string has one.
-    /// - Returns: The profile.
-    /// - Throws: ``BundlerError`` if no profile was chosen, it doesn't exist or makes nothing, a macro can't be
-    /// replaced, or its values are wrong.
+    ///   - name: Selected profile name, or `nil` if omitted.
+    ///   - warnings: Array populated with warnings for unknown keys.
+    ///   - git: Git repository metadata source (queried only when macros are present).
+    /// - Returns: Resolved and validated ``Profile``.
+    /// - Throws: ``BundlerError`` if `name` is missing/unknown/virtual, macro expansion fails, or validation fails.
     func profile(
         named name: String?,
         warnings: inout [String],
@@ -493,14 +480,14 @@ public extension ProfileDocument {
         )
     }
 
-    /// Checks the profile's `URLSchemes`: each is a scheme that RFC 3986 allows, an ASCII letter followed by ASCII
-    /// letters, digits, `+`, `-` and `.`, and none is one that the system's browser opens.
+    /// Validates `URLSchemes` entries against RFC 3986 scheme syntax and rejects browser-owned schemes (`http`,
+    /// `https`, `file`, `mailto`).
     ///
     /// - Parameters:
-    ///   - schemes: The schemes.
-    ///   - profile: The profile's name, for the messages.
-    /// - Returns: The schemes, without repetitions.
-    /// - Throws: ``BundlerError`` for the first scheme that isn't valid.
+    ///   - schemes: Configured scheme strings.
+    ///   - profile: Profile name used in error messages.
+    /// - Returns: Deduplicated valid scheme names.
+    /// - Throws: ``BundlerError`` on the first invalid or reserved scheme.
     private func urlSchemes(_ schemes: [String], profile: String) throws(BundlerError) -> [String] {
         var checked: [String] = []
         for scheme in schemes {
@@ -521,7 +508,7 @@ public extension ProfileDocument {
         return checked
     }
 
-    /// The sentence that lists the profiles that make a distributable for the host, after an error.
+    /// Error message suffix listing available concrete profiles for the current host platform.
     private var listOfProfiles: String {
         let names = concreteProfileNames(for: .host)
         guard !names.isEmpty else {
@@ -532,7 +519,7 @@ public extension ProfileDocument {
 }
 
 extension MacOSAppBundleOptions {
-    /// Reads the options from a profile's checked `MacOSAppBundle` dictionary.
+    /// Parses validated `MacOSAppBundle` mapping entries.
     init(_ values: ConfigMapping, path: String) throws(BundlerError) {
         appIcon = values["AppIcon"]?.text
         icns = values["Icns"]?.text
@@ -579,12 +566,12 @@ extension MacOSAppBundleOptions {
 }
 
 extension MacOSAppBundleOptions.ZipArchive {
-    /// Reads a checked `ZipArchive` dictionary of `MacOSAppBundle`.
+    /// Parses a validated `MacOSAppBundle.ZipArchive` mapping.
     ///
     /// - Parameters:
-    ///   - values: The dictionary.
-    ///   - path: The dictionary's path, such as `Mac.MacOSAppBundle.ZipArchive`, for the messages.
-    /// - Throws: ``BundlerError`` if `FileName` is missing or isn't a file's name, or `Level` is outside ``levels``.
+    ///   - values: ZipArchive mapping entries.
+    ///   - path: Dot-separated configuration path for diagnostics (such as `Mac.MacOSAppBundle.ZipArchive`).
+    /// - Throws: ``BundlerError`` if `FileName` is missing/invalid or `Level` is out of ``levels``.
     init(_ values: ConfigMapping, path: String) throws(BundlerError) {
         fileName = try ArchiveKeys.fileName(of: values, path: path, platform: .macOS, example: "MyApp.zip")
         level = try ArchiveKeys.level(of: values, in: Self.levels, path: path)
@@ -592,15 +579,15 @@ extension MacOSAppBundleOptions.ZipArchive {
 }
 
 extension MacOSAppBundleOptions.Notarization {
-    /// Reads a checked `Notarization` dictionary, and checks that the bundle's signature is one that Apple's notary
-    /// service accepts: with a certificate, the hardened runtime and a secure timestamp.
+    /// Parses a validated `Notarization` mapping and verifies the bundle signature meets Apple notary requirements
+    /// (Developer ID identity, hardened runtime, and secure timestamp).
     ///
     /// - Parameters:
-    ///   - values: The dictionary.
-    ///   - signature: The bundle's signature, or `nil`.
-    ///   - path: The dictionary's path, such as `Mac.MacOSAppBundle.Notarization`, for the messages.
-    /// - Throws: ``BundlerError`` if the credentials are missing, mixed or incomplete, the timeout isn't one that
-    /// `notarytool` takes, or the signature can't be notarised.
+    ///   - values: Notarization mapping entries.
+    ///   - signature: Configured bundle signature, or `nil`.
+    ///   - path: Dot-separated configuration path for diagnostics (such as `Mac.MacOSAppBundle.Notarization`).
+    /// - Throws: ``BundlerError`` if credentials are missing/ambiguous, timeout syntax is invalid, or signature cannot
+    /// be notarised.
     init(
         _ values: ConfigMapping,
         signature: MacOSAppBundleOptions.Signature?,
@@ -661,7 +648,7 @@ extension MacOSAppBundleOptions.Notarization {
 }
 
 extension WindowsExeFolderOptions {
-    /// Reads the options from a profile's checked `WindowsExeFolder` dictionary.
+    /// Parses validated `WindowsExeFolder` mapping entries.
     init(_ values: ConfigMapping, path: String) throws(BundlerError) {
         ico = values["Ico"]?.text
         executableName = values["ExecutableName"]?.text
@@ -691,12 +678,12 @@ extension WindowsExeFolderOptions {
 }
 
 extension WindowsExeFolderOptions.ZipArchive {
-    /// Reads a checked `ZipArchive` dictionary of `WindowsExeFolder`.
+    /// Parses a validated `WindowsExeFolder.ZipArchive` mapping.
     ///
     /// - Parameters:
-    ///   - values: The dictionary.
-    ///   - path: The dictionary's path, such as `Windows.WindowsExeFolder.ZipArchive`, for the messages.
-    /// - Throws: ``BundlerError`` if `FileName` is missing, or it or `RootDirectory` isn't a file's name.
+    ///   - values: ZipArchive mapping entries.
+    ///   - path: Dot-separated configuration path for diagnostics (such as `Windows.WindowsExeFolder.ZipArchive`).
+    /// - Throws: ``BundlerError`` if `FileName` is missing/invalid or `RootDirectory` is invalid.
     init(_ values: ConfigMapping, path: String) throws(BundlerError) {
         fileName = try ArchiveKeys.fileName(of: values, path: path, platform: .windows, example: "MyApp.zip")
         level = values["Level"]?.text.flatMap(CompressionLevel.init) ?? .optimal
@@ -705,10 +692,8 @@ extension WindowsExeFolderOptions.ZipArchive {
 }
 
 extension LinuxElfFolderOptions {
-    /// Reads the options from a profile's checked `LinuxElfFolder` dictionary.
-    ///
-    /// `DesktopEntry` is checked here, before anything is built: its keys must be names that a `.desktop` file allows,
-    /// with a locale in brackets if they have one, and its values scalars or lists of them.
+    /// Parses validated `LinuxElfFolder` mapping entries, including validating `[Desktop Entry]` keys and value types
+    /// up front.
     init(_ values: ConfigMapping, path: String) throws(BundlerError) {
         executableName = values["ExecutableName"]?.text
         if let executableName, executableName.isEmpty || executableName.contains("/") {
@@ -745,13 +730,14 @@ extension LinuxElfFolderOptions {
 }
 
 extension LinuxElfFolderOptions.TapeArchive {
-    /// Reads a checked `TapeArchive` dictionary of `LinuxElfFolder`.
+    /// Parses a validated `LinuxElfFolder.TapeArchive` mapping.
     ///
     /// - Parameters:
-    ///   - values: The dictionary.
-    ///   - path: The dictionary's path, such as `Linux.LinuxElfFolder.TapeArchive`, for the messages.
-    /// - Throws: ``BundlerError`` if `FileName` is missing, it or `RootDirectory` isn't a file's name, or `Compress`
-    /// has no `Compressor`, or a `Level` outside the compressor's.
+    ///   - values: TapeArchive mapping entries.
+    ///   - path: Dot-separated configuration path for diagnostics (such as `Linux.LinuxElfFolder.TapeArchive`).
+    /// - Throws: ``BundlerError`` if `FileName` is missing/invalid, `RootDirectory` is invalid, or `Compress` is
+    /// missing
+    ///   `Compressor` or specifies an out-of-range `Level`.
     init(_ values: ConfigMapping, path: String) throws(BundlerError) {
         fileName = try ArchiveKeys.fileName(of: values, path: path, platform: .linux, example: "MyApp.tar.xz")
         rootDirectory = try ArchiveKeys.name("RootDirectory", of: values, path: path, platform: .linux)
@@ -779,18 +765,18 @@ extension LinuxElfFolderOptions.TapeArchive {
 
 // MARK: - ArchiveKeys
 
-/// Reads the keys that the archives of every format share: `FileName`, `RootDirectory` and `Level`.
+/// Shared configuration key parsers used across archive formats (`FileName`, `RootDirectory`, `Level`).
 enum ArchiveKeys {
-    /// Reads a name of an archive's dictionary, such as its `RootDirectory`, which must be a file's name: not empty,
-    /// not `.` or `..`, and without `/`, nor, on Windows, the other characters that a file's name can't have there.
+    /// Parses a single-component file or directory name (such as `RootDirectory`), rejecting `.`, `..`, `/`, and
+    /// Windows-forbidden characters when `platform == .windows`.
     ///
     /// - Parameters:
-    ///   - key: The key, such as `RootDirectory`.
-    ///   - values: The archive's dictionary.
-    ///   - path: The dictionary's path, such as `Linux.LinuxElfFolder.TapeArchive`, for the messages.
-    ///   - platform: The platform whose file names it must be.
-    /// - Returns: The name, or `nil` if the key isn't there.
-    /// - Throws: ``BundlerError`` if the name isn't a file's.
+    ///   - key: Mapping key name (such as `"RootDirectory"`).
+    ///   - values: Archive configuration mapping.
+    ///   - path: Dot-separated path prefix for diagnostics.
+    ///   - platform: Platform whose file name restrictions apply.
+    /// - Returns: Validated name, or `nil` if omitted.
+    /// - Throws: ``BundlerError`` if the name is invalid.
     static func name(
         _ key: String,
         of values: ConfigMapping,
@@ -808,15 +794,15 @@ enum ArchiveKeys {
         return name
     }
 
-    /// Reads an archive's `FileName`, which it needs, as ``name(_:of:path:platform:)`` reads it.
+    /// Parses the required `FileName` field using ``name(_:of:path:platform:)``.
     ///
     /// - Parameters:
-    ///   - values: The archive's dictionary.
-    ///   - path: The dictionary's path, for the messages.
-    ///   - platform: The platform whose file names it must be.
-    ///   - example: A name to show in the message when it's missing, such as `MyApp.zip`.
-    /// - Returns: The name.
-    /// - Throws: ``BundlerError`` if the name is missing or isn't a file's.
+    ///   - values: Archive configuration mapping.
+    ///   - path: Dot-separated path prefix for diagnostics.
+    ///   - platform: Target platform whose file name rules apply.
+    ///   - example: Example archive name shown when missing (such as `MyApp.zip`).
+    /// - Returns: Validated file name.
+    /// - Throws: ``BundlerError`` if missing or invalid.
     static func fileName(
         of values: ConfigMapping,
         path: String,
@@ -829,15 +815,15 @@ enum ArchiveKeys {
         return name
     }
 
-    /// Reads the `Level` of a dictionary, or gives the highest of the levels when it isn't there.
+    /// Parses `Level`, defaulting to `levels.upperBound` when omitted.
     ///
     /// - Parameters:
-    ///   - values: The dictionary.
-    ///   - levels: The levels it can take.
-    ///   - path: The dictionary's path, for the message.
-    ///   - condition: What the levels depend on, for the message, such as ` with Compressor: gz`.
-    /// - Returns: The level.
-    /// - Throws: ``BundlerError`` if the level is outside `levels`.
+    ///   - values: Configuration mapping.
+    ///   - levels: Permitted compression level range.
+    ///   - path: Dot-separated path prefix for diagnostics.
+    ///   - condition: Optional qualifier appended to range error messages (such as `" with Compressor: gz"`).
+    /// - Returns: Validated compression level.
+    /// - Throws: ``BundlerError`` if `Level` lies outside `levels`.
     static func level(
         of values: ConfigMapping,
         in levels: ClosedRange<Int>,
@@ -855,14 +841,13 @@ enum ArchiveKeys {
 }
 
 extension Packaging {
-    /// Reads `WrappeCompressionLevel` from a profile's checked `WindowsExeFolder` or `LinuxElfFolder` dictionary, or
-    /// gives the highest level when it isn't there.
+    /// Parses `WrappeCompressionLevel`, defaulting to the maximum level when omitted.
     ///
     /// - Parameters:
-    ///   - values: The format's dictionary.
-    ///   - path: The dictionary's path, such as `Windows.WindowsExeFolder`, for the message.
-    /// - Returns: The level.
-    /// - Throws: ``BundlerError`` if the level is outside ``wrappeCompressionLevels``.
+    ///   - values: Format configuration mapping.
+    ///   - path: Dot-separated path prefix for diagnostics (such as `Windows.WindowsExeFolder`).
+    /// - Returns: Validated compression level.
+    /// - Throws: ``BundlerError`` if out of ``wrappeCompressionLevels``.
     static func wrappeCompressionLevel(_ values: ConfigMapping, path: String) throws(BundlerError) -> Int {
         guard let level = values["WrappeCompressionLevel"]?.text.flatMap({ Int($0) }) else {
             return wrappeCompressionLevels.upperBound
@@ -878,7 +863,7 @@ extension Packaging {
 }
 
 extension ConfigValue {
-    /// The dictionary, or `nil` if the value isn't one.
+    /// Underlying mapping if this value is `.mapping`, or `nil`.
     var mapping: ConfigMapping? {
         switch self {
         case let .mapping(mapping):
@@ -888,7 +873,7 @@ extension ConfigValue {
         }
     }
 
-    /// The texts of a list of scalars, or `nil` if the value isn't one.
+    /// Scalar text values if this value is a `.sequence`, or `nil`.
     var texts: [String]? {
         switch self {
         case let .sequence(elements):
@@ -898,7 +883,7 @@ extension ConfigValue {
         }
     }
 
-    /// The Boolean, or `nil` if the value isn't one.
+    /// Boolean value if this value is a `.bool` scalar, or `nil`.
     var bool: Bool? {
         guard case let .scalar(scalar) = self, scalar.kind == .bool else {
             return nil

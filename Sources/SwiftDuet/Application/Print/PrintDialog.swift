@@ -2,11 +2,10 @@ import Foundation
 
 // MARK: - PrintDialog
 
-/// The system's print dialog, with the document it prints, described separately for each platform.
+/// Cross-platform system print dialog configuration and document specification.
 ///
-/// The document is made by Swift: from the application's model, downloaded, or received from the page through an
-/// ``Invocable(_:arguments:)`` method. Start from ``print(_:)``, refine the dialog with modifiers, and show it with
-/// ``Window/present(_:)-(PrintDialog)``, which waits until the document is printed or the user cancels:
+/// Supply an HTML ``Page`` or PDF document constructed in Swift, refine options with modifiers, and present via
+/// ``Window/present(_:)-(PrintDialog)``:
 ///
 /// ```swift
 /// @Invocable func printReport() {
@@ -17,37 +16,33 @@ import Foundation
 /// }
 /// ```
 ///
-/// A document can be HTML, as any ``Page``, or PDF:
-///
-/// | Document | Printed by |
+/// | Document | Rendered/printed by |
 /// |---|---|
-/// | ``PrintDocument/page(_:)`` | a hidden webview, which loads the page as a window would |
-/// | ``PrintDocument/pdf(_:)`` and ``PrintDocument/pdfFile(_:)`` | PDFKit on macOS; WebView2 on Windows |
+/// | ``PrintDocument/page(_:)`` | Hidden webview loading the page identically to a window |
+/// | ``PrintDocument/pdf(_:)`` / ``PrintDocument/pdfFile(_:)`` | PDFKit on macOS; WebView2 on Windows; GTK on Linux |
 ///
-/// Like a ``FileDialog``, a print dialog holds one set of settings per platform, named after that platform's own API:
-/// ``appKit`` for macOS, ``win32`` for Windows and ``gtk`` for Linux. Only the settings of the platform the application
-/// runs on are used. Each modifier returns a changed copy, and changes the settings of every platform that can do what
-/// it asks. To change a setting that only one platform has, use the modifier named after that platform:
+/// Holds separate per-platform configurations (``appKit``, ``win32``, ``gtk``); cross-platform modifiers update all
+/// applicable platforms, and platform-specific closures adjust individual platforms:
 ///
 /// ```swift
 /// await present(.print(.pdf(invoice)).appKit { $0.pdfScaling = .toFit })
 /// ```
 ///
-/// - Note: On macOS, an application in the App Sandbox needs the entitlement `com.apple.security.print`.
+/// - Note: On macOS, sandboxed apps require the `com.apple.security.print` entitlement.
 public struct PrintDialog: Sendable {
-    /// The document to print.
+    /// Target document to print.
     public let document: PrintDocument
 
-    /// The settings used on macOS.
+    /// macOS-specific print configuration.
     public var appKit: AppKitPrintConfiguration
 
-    /// The settings used on Windows.
+    /// Windows-specific print configuration.
     public var win32: Win32PrintConfiguration
 
-    /// The settings used on Linux.
+    /// Linux/GTK-specific print configuration.
     public var gtk: GTK4PrintConfiguration
 
-    /// Creates a dialog that prints `document`, with each platform's default settings.
+    /// Creates a print dialog for `document` with default platform settings.
     private init(_ document: PrintDocument) {
         self.document = document
         appKit = AppKitPrintConfiguration()
@@ -57,39 +52,36 @@ public struct PrintDialog: Sendable {
 
     // MARK: Presets
 
-    /// A dialog that prints the given document.
+    /// Creates a print dialog for `document`.
     ///
     /// ```swift
     /// await present(.print(.pdfFile(invoiceURL)))
     /// ```
     ///
-    /// - Parameter document: The document to print.
-    /// - Returns: The dialog.
+    /// - Parameter document: HTML page or PDF document to print.
+    /// - Returns: Configured print dialog.
     public static func print(_ document: PrintDocument) -> PrintDialog {
         .init(document)
     }
 
     // MARK: Modifiers
 
-    /// Returns a copy with the given name for the print job, which the system shows in the printer's queue.
+    /// Returns a copy overriding the print job display name shown in the print queue.
     ///
-    /// On macOS, this sets ``AppKitPrintConfiguration/jobTitle``. On Windows and Linux, the job is named after the
-    /// page's `<title>`, or the PDF document's file, so this modifier changes nothing there.
+    /// Sets ``AppKitPrintConfiguration/jobTitle`` on macOS; ignored on Windows and Linux (which derive job titles from
+    /// the page `<title>` or PDF filename).
     ///
-    /// - Parameter name: The name, or `nil` for the system's own, usually the title of the page or of the window.
-    /// - Returns: The changed dialog.
+    /// - Parameter name: Job name, or `nil` for the system default.
+    /// - Returns: Updated print dialog copy.
     public func jobName(_ name: String?) -> PrintDialog {
         appKit { $0.jobTitle = name }
     }
 
-    /// Returns a copy that prints in the given orientation, which the user can still change in the dialog.
+    /// Returns a copy setting the initial paper orientation (users can still override this in the dialog; CSS `@page`
+    /// rules can also specify orientation).
     ///
-    /// On macOS, this sets ``AppKitPrintConfiguration/orientation``; on Windows,
-    /// ``Win32PrintConfiguration/orientation``; on Linux, ``GTK4PrintConfiguration/orientation``.
-    /// A page's CSS can choose its own with `@page { size: landscape }`.
-    ///
-    /// - Parameter orientation: The orientation, or `nil` for the system's own, usually the last one used.
-    /// - Returns: The changed dialog.
+    /// - Parameter orientation: Initial orientation, or `nil` for the system default.
+    /// - Returns: Updated print dialog copy.
     public func orientation(_ orientation: PrintOrientation?) -> PrintDialog {
         appKit { $0.orientation = orientation }
             .win32 { $0.orientation = orientation }
@@ -108,50 +100,45 @@ public struct PrintDialog: Sendable {
         appKit { $0.showsPrintPanel = shows }.win32 { $0.showsDialog = shows }.gtk { $0.showsDialog = shows }
     }
 
-    /// Returns a copy that prints the backgrounds of a page, its colours and images, or leaves them out.
+    /// Returns a copy controlling whether web page CSS backgrounds (colours and images) are printed (PDF documents are
+    /// always printed intact).
     ///
-    /// On macOS, this sets ``AppKitPrintConfiguration/printsBackgrounds``; on Windows,
-    /// ``Win32PrintConfiguration/printsBackgrounds``; on Linux, ``GTK4PrintConfiguration/printsBackgrounds``. A PDF
-    /// document is always printed whole.
-    ///
-    /// - Parameter prints: `true` to print them, which is the default; `false` to leave them out, as browsers do.
-    /// - Returns: The changed dialog.
+    /// - Parameter prints: `true` to print backgrounds (default), or `false` to omit them.
+    /// - Returns: Updated print dialog copy.
     public func printsBackgrounds(_ prints: Bool) -> PrintDialog {
         appKit { $0.printsBackgrounds = prints }
             .win32 { $0.printsBackgrounds = prints }
             .gtk { $0.printsBackgrounds = prints }
     }
 
-    /// Returns a copy with the settings used on macOS changed by the given closure.
-    ///
-    /// Use this modifier for settings that only macOS has:
+    /// Returns a copy with macOS-specific print settings modified by `change`.
     ///
     /// ```swift
     /// let dialog = PrintDialog.print(.pdf(data)).appKit { $0.showsProgressPanel = false }
     /// ```
     ///
-    /// - Parameter change: A closure that changes the settings it receives.
-    /// - Returns: The changed dialog.
+    /// - Parameter change: Closure mutating the macOS configuration.
+    /// - Returns: Updated print dialog copy.
     public func appKit(_ change: (inout AppKitPrintConfiguration) -> Void) -> PrintDialog {
         var dialog = self
         change(&dialog.appKit)
         return dialog
     }
 
-    /// Returns a copy with the settings used on Windows changed by the given closure.
+    /// Returns a copy with Windows-specific print settings modified by `change`.
     ///
-    /// - Parameter change: A closure that changes the settings it receives.
-    /// - Returns: The changed dialog.
+    /// - Parameter change: Closure mutating the Windows configuration.
+    /// - Returns: Updated print dialog copy.
     public func win32(_ change: (inout Win32PrintConfiguration) -> Void) -> PrintDialog {
         var dialog = self
         change(&dialog.win32)
         return dialog
     }
 
-    /// Returns a copy with the settings used on Linux changed by the given closure.
+    /// Returns a copy with Linux/GTK-specific print settings modified by `change`.
     ///
-    /// - Parameter change: A closure that changes the settings it receives.
-    /// - Returns: The changed dialog.
+    /// - Parameter change: Closure mutating the Linux/GTK configuration.
+    /// - Returns: Updated print dialog copy.
     public func gtk(_ change: (inout GTK4PrintConfiguration) -> Void) -> PrintDialog {
         var dialog = self
         change(&dialog.gtk)
@@ -161,11 +148,10 @@ public struct PrintDialog: Sendable {
 
 // MARK: - PrintDocument
 
-/// A document to print: a web page, or a PDF document.
+/// Printable content provided by Swift: an HTML ``Page`` or a PDF document.
 ///
-/// The application makes the document; the page never chooses what is printed. To print something that the page makes,
-/// such as a PDF document from a JavaScript library, the page sends it to an ``Invocable(_:arguments:)`` method, which
-/// receives `Data` as a string in Base64:
+/// The page itself never initiates printing directly; pass data from JavaScript via an ``Invocable(_:arguments:)``
+/// method (such as `Data` decoded from Base64):
 ///
 /// ```swift
 /// @Invocable func printPDF(_ pdf: Data) {
@@ -175,31 +161,21 @@ public struct PrintDialog: Sendable {
 /// }
 /// ```
 public enum PrintDocument: Sendable, Hashable {
-    /// A web page, printed by a hidden webview.
+    /// Web page rendered and printed via a hidden webview.
     ///
-    /// The page is served as a window's would be, with the window's ``Window/contentSecurityPolicy``, so a
-    /// ``LocalPage`` can use the images and style sheets beside it. It has neither `be` nor the bridge, and it can't go
-    /// to another page. It's printed when it finishes loading, after its `load` event, so what its scripts draw must be
-    /// drawn by then. Its CSS decides how it's printed: `@page` for the size and the margins of the paper, and `@media
-    /// print` for what only the paper shows.
+    /// Served using the window's ``Window/contentSecurityPolicy`` so sibling assets resolve normally, without `be.js`
+    /// or the bridge and with external navigation disabled. Printed after its `load` event fires; use `@page` CSS rules
+    /// for paper dimensions/margins and `@media print` for print-only styling.
     case page(any Page)
 
-    /// The bytes of a PDF document.
+    /// In-memory PDF document bytes.
     case pdf(Data)
 
-    /// The file URL of a PDF document.
-    ///
-    /// A URL that isn't a file URL is a programming error; in release builds, the document isn't printed.
+    /// Local file URL to a PDF document (non-file URLs log a programming error and fail printing in release builds).
     case pdfFile(URL)
 
-    /// Returns a Boolean value that indicates whether two documents are the same.
-    ///
-    /// Documents of different kinds are never equal. Pages are equal when they're of the same type and equal.
-    ///
-    /// - Parameters:
-    ///   - lhs: A document.
-    ///   - rhs: Another document.
-    /// - Returns: `true` if the documents are the same.
+    /// Returns whether two print documents are equal (pages match when both hold equal instances of the same ``Page``
+    /// type).
     public static func == (lhs: PrintDocument, rhs: PrintDocument) -> Bool {
         switch (lhs, rhs) {
         case let (.page(left), .page(right)):
@@ -213,9 +189,7 @@ public enum PrintDocument: Sendable, Hashable {
         }
     }
 
-    /// Hashes the document's kind and content into the given hasher.
-    ///
-    /// - Parameter hasher: The hasher to use.
+    /// Hashes the document case and payload.
     public func hash(into hasher: inout Hasher) {
         switch self {
         case let .page(page):
@@ -233,26 +207,25 @@ public enum PrintDocument: Sendable, Hashable {
 
 // MARK: - PrintOutcome
 
-/// How printing ended.
+/// Result of presenting a ``PrintDialog``.
 public enum PrintOutcome: Sendable, Hashable {
-    /// The document went to the printer, or to the destination that the user chose, such as a PDF file.
+    /// Sent to the printer or saved to the user's chosen destination (such as a PDF file).
     case printed
 
-    /// The user cancelled, the dialog was dismissed, or it wasn't shown, because another was.
+    /// User cancelled, dialog was dismissed, or dialog was suppressed because another dialog was open.
     case cancelled
 
-    /// The document couldn't be printed: it couldn't be read or loaded, or the printer failed. The reason is in the
-    /// log.
+    /// Document could not be loaded or printed (details are logged).
     case failed
 }
 
 // MARK: - PrintOrientation
 
-/// The orientation of the paper.
+/// Page print orientation.
 public enum PrintOrientation: Sendable, Hashable {
-    /// Taller than it's wide.
+    /// Vertical orientation (taller than wide).
     case portrait
 
-    /// Wider than it's tall.
+    /// Horizontal orientation (wider than tall).
     case landscape
 }

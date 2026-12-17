@@ -2,54 +2,54 @@ import CGTK
 
 // MARK: - GTKModalDialog
 
-/// A modal dialog of SwiftDuet's own, drawn inside a ``GTKWindow`` over its content, on ``GTKThread``, where it's
-/// created and used only.
+/// A SwiftDuet modal dialog rendered inside a ``GTKWindow`` over its content on ``GTKThread``, where it must be created
+/// and used exclusively.
 ///
-/// `GtkAlertDialog` has no text field, and `GtkMessageDialog` is deprecated, so the dialog is made of widgets of GTK's
-/// own, as libadwaita's `AdwAlertDialog` is: a layer that covers the window's menu bar and content, slightly darkened,
-/// and takes the clicks, with a panel in its centre, in the theme's colours: the title in bold and the message, centred,
-/// the fields, each under its title, if it has one, and the buttons in a row, in the actions' order, so that the primary one is at the
-/// trailing end, as GNOME puts it, with the style of a suggested action.
+/// Because `GtkAlertDialog` lacks text fields and `GtkMessageDialog` is deprecated, this dialog is built directly from
+/// standard GTK widgets in the style of libadwaita's `AdwAlertDialog`: a slightly darkened backdrop overlay that blocks
+/// pointer events across both the content and menu bar, containing a centred, theme-styled panel with a bold centred
+/// title, message, labelled text fields, and an action button row ending with the primary button styled as a suggested
+/// action.
 ///
-/// The dialog is drawn by the window, so showing it creates no surface of its own: with GTK's OpenGL renderer, creating
-/// and destroying a surface can block GTK's thread in the graphics driver, for more than a second on some machines. It's
-/// modal only for its window, as a sheet is on macOS: ``GTKWindow/showDialog(_:focus:defaultWidget:)`` keeps the user's
-/// clicks and keys, and the menu bar's shortcuts, from the window's content while it's shown, and the application's
-/// other windows go on. The primary button is the window's default, which the Return key chooses in the fields, and has
-/// the keyboard when there's no field; otherwise, the first field has it. The dialog takes the Escape key and chooses the cancel action's button, or
-/// nothing if there's none.
+/// Rendering directly inside the window avoids allocating a separate GTK surface; under GTK's OpenGL renderer, creating
+/// and destroying surfaces can stall the GTK thread inside the graphics driver for over a second on some systems. Like
+/// a macOS sheet, the dialog is window-modal only: ``GTKWindow/showDialog(_:focus:defaultWidget:)`` blocks pointer,
+/// keyboard, and menu-bar shortcut input to the underlying window while leaving other windows interactive. The primary
+/// button becomes the window default (activated by Return inside text fields) and receives initial keyboard focus when
+/// there are no fields; otherwise the first field receives focus. Pressing Escape activates the cancel action button,
+/// or does nothing if no cancel action exists.
 final class GTKModalDialog: @unchecked Sendable {
-    /// The layer that covers the window's content, with the panel in its centre, to which the object keeps a reference.
+    /// The retained backdrop overlay widget that covers the window content and hosts the centred panel.
     private let layer: UnsafeMutablePointer<GtkWidget>
-    /// The fields in which the user types, in the request's order.
+    /// The text input fields in request order.
     private let entries: [UnsafeMutablePointer<GtkWidget>]
-    /// The fields' titles, in their order; empty for a field without one, which shows none.
+    /// Field labels in request order; empty for fields without a label, which hide their label widget.
     let fieldTitles: [String]
-    /// The buttons, in the actions' order: the last is the primary one.
+    /// The action buttons in action order, with the primary action placed last.
     let buttons: [UnsafeMutablePointer<GtkWidget>]
-    /// The index of the button that the Escape key chooses, or `nil` if it chooses none.
+    /// The index of the button triggered by the Escape key, or `nil` if Escape does nothing.
     private let cancelIndex: Int?
-    /// Takes the Escape key, before the dialog's widgets.
+    /// Key controller capturing the Escape key before child widgets handle it.
     private let keys: OpaquePointer
-    /// Receives GTK's signals.
+    /// Subscription store for connected GTK signals.
     private lazy var signals = SignalReceiver(self)
-    /// The window the dialog is shown over, while it's shown.
+    /// The window currently displaying this dialog, while visible.
     private var parent: GTKWindow?
-    /// What to call when the user chooses a button; `nil` before the dialog is shown and after it ended.
+    /// Completion callback invoked when the user chooses a button; `nil` before presentation and after completion.
     private var completion: (@Sendable (ModalDialogAnswer) -> Void)?
-    /// The texts of the fields when the dialog ended.
+    /// Captured field text values at the moment the dialog closed.
     private var finalTexts: [String] = []
-    /// Whether the dialog ended, and was removed from its window. It can't be shown afterwards.
+    /// Whether the dialog has closed and been removed from its window; closed dialogs cannot be shown again.
     private(set) var hasEnded = false
 
-    /// The style class of the primary button, which GTK's themes give the colour of a suggested action.
+    /// CSS style class applied to the primary button so GTK themes highlight it as a suggested action.
     static let primaryClass = "suggested-action"
-    /// The style class of the layer, which ``prepareStyle()`` defines.
+    /// CSS style class applied to the backdrop overlay, registered by ``prepareStyle()``.
     private static let layerClass = "swiftduet-dialog-layer"
-    /// The style class of the panel, which ``prepareStyle()`` defines.
+    /// CSS style class applied to the dialog panel, registered by ``prepareStyle()``.
     private static let panelClass = "swiftduet-dialog"
 
-    /// Creates the dialog of `request`, on GTK's thread, without showing it.
+    /// Creates a dialog for `request` on the GTK thread without presenting it yet.
     init(_ request: ModalDialogRequest) {
         precondition(GTKThread.isCurrent, "SwiftDuet: a modal dialog must be created on GTK's thread")
         Self.prepareStyle()
@@ -143,7 +143,8 @@ final class GTKModalDialog: @unchecked Sendable {
         }
     }
 
-    /// Releases the layer, on GTK's thread. A dialog that is shown is kept by its answer until it ends.
+    /// Releases the retained overlay widget on the GTK thread. Shown dialogs stay alive via their completion handlers
+    /// until dismissed.
     deinit {
         let layer = Int(bitPattern: layer)
         GTKThread.post {
@@ -153,7 +154,7 @@ final class GTKModalDialog: @unchecked Sendable {
         }
     }
 
-    /// Makes the title's text bold and larger, whatever the theme.
+    /// Enlarges and bolds the title label regardless of the active GTK theme.
     private static func emphasise(_ label: OpaquePointer) {
         guard let attributes = pango_attr_list_new() else {
             return
@@ -165,13 +166,12 @@ final class GTKModalDialog: @unchecked Sendable {
         pango_attr_list_unref(attributes)
     }
 
-    /// Gives GTK the style of the dialogs' layer and panel, the first time it's called.
+    /// Registers the CSS styles for the dialog backdrop and panel with GTK on first call.
     private static func prepareStyle() {
         _ = isStylePrepared
     }
 
-    /// Whether GTK has the style of the dialogs: the layer slightly darkens the window, and the panel has the rounded
-    /// corners and the shadow of a floating panel.
+    /// Whether the dialog CSS provider (dimmed backdrop and rounded, shadowed floating panel) has been registered.
     private static let isStylePrepared: Bool = {
         guard let display = gdk_display_get_default(), let provider = gtk_css_provider_new() else {
             return false
@@ -206,8 +206,7 @@ final class GTKModalDialog: @unchecked Sendable {
         gtk_widget_has_css_class(buttons[index], Self.primaryClass) != 0
     }
 
-    /// The index of the button that the window's Return key activates, or `nil` if it's none or the dialog isn't
-    /// shown.
+    /// The index of the button that the window's Return key activates, or `nil` if it's none or the dialog isn't shown.
     var defaultButton: Int? {
         guard let window = parent?.window, let widget = gtk_window_get_default_widget(window) else {
             return nil
@@ -233,7 +232,7 @@ final class GTKModalDialog: @unchecked Sendable {
         entries.map { gtk_entry_get_visibility(gObject($0)) == 0 }
     }
 
-    /// The texts of the fields, in their order: what they held when the dialog ended, afterwards.
+    /// Current field text values in order, or the values captured when the dialog closed.
     var texts: [String] {
         get {
             guard !hasEnded else {
@@ -260,9 +259,9 @@ final class GTKModalDialog: @unchecked Sendable {
 
     // MARK: Showing
 
-    /// Shows the dialog over `parent`'s content, after restoring the window if it's minimised, and passes on the answer
-    /// when the user chooses a button. If the window can't show it, because it was destroyed or already shows a
-    /// dialog, the dialog ends at once, without choosing a button. It does nothing after the dialog ended.
+    /// Presents the dialog over `parent` (restoring the window first if minimised) and invokes `completion` when the
+    /// user selects a button. If the window has been destroyed or is already showing a dialog, the dialog closes
+    /// immediately with no button selected. Subsequent calls after dismissal are ignored.
     func show(over parent: GTKWindow, completion: @escaping @Sendable (ModalDialogAnswer) -> Void) {
         guard !hasEnded, self.completion == nil else {
             return
@@ -275,7 +274,7 @@ final class GTKModalDialog: @unchecked Sendable {
         self.parent = parent
     }
 
-    /// Ends the dialog as if the user had chosen the button at `index`; `nil` chooses none.
+    /// Ends the dialog as if the user clicked the button at `index`, or with no button chosen if `nil`.
     func choose(_ index: Int?) {
         guard let completion else {
             return
@@ -285,16 +284,16 @@ final class GTKModalDialog: @unchecked Sendable {
         completion(ModalDialogAnswer(button: index, texts: finalTexts))
     }
 
-    /// Dismisses the dialog, without choosing a button and without its answer.
+    /// Dismisses the dialog programmatically without selecting a button or invoking its completion handler.
     ///
-    /// - Returns: The texts of the fields, in their order.
+    /// - Returns: The field text values in order.
     func dismiss() -> [String] {
         completion = nil
         end()
         return finalTexts
     }
 
-    /// Takes the Escape key, without Control or Alt, and chooses the cancel action's button, if there's one.
+    /// Intercepts an unmodified Escape key press and activates the cancel button if one exists.
     ///
     /// - Returns: Whether the key was taken.
     func pressed(key: guint, modifiers: GdkModifierType) -> Bool {
@@ -308,7 +307,7 @@ final class GTKModalDialog: @unchecked Sendable {
         return true
     }
 
-    /// The user clicked a button.
+    /// Handles a dialog button click.
     fileprivate func clicked(_ button: gpointer?) {
         guard let index = buttons.firstIndex(where: { UnsafeMutableRawPointer($0) == button }) else {
             return
@@ -316,8 +315,8 @@ final class GTKModalDialog: @unchecked Sendable {
         choose(index)
     }
 
-    /// Keeps the fields' texts, and removes the dialog from its window, which gets the user's clicks and keys back. It
-    /// does nothing afterwards.
+    /// Captures the final field values, removes the dialog from its parent window, and restores input handling. Safe to
+    /// call multiple times.
     private func end() {
         guard !hasEnded else {
             return
@@ -335,7 +334,7 @@ final class GTKModalDialog: @unchecked Sendable {
 
 // MARK: - Signal handlers
 
-/// `GtkEventControllerKey::key-pressed`, before the dialog's widgets.
+/// `GtkEventControllerKey::key-pressed` handler attached in the capture phase before dialog child widgets.
 private func handleKeyPress(
     _ controller: gpointer?,
     _ key: guint,
@@ -347,7 +346,7 @@ private func handleKeyPress(
     return isTaken == true ? 1 : 0
 }
 
-/// `GtkButton::clicked` of a dialog's button.
+/// `GtkButton::clicked` handler for dialog action buttons.
 private func handleButtonClick(_ button: gpointer?, _ data: gpointer?) {
     SignalReceiver.object(from: data, as: GTKModalDialog.self)?.clicked(button)
 }

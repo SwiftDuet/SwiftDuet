@@ -2,45 +2,43 @@ import Foundation
 
 // MARK: - UserSettingsFile
 
-/// The user's settings in a JSON file, as Linux keeps them (``LinuxUserSettingsConfiguration``).
+/// JSON-backed ``UserSettingsStore`` implementation used on Linux (``LinuxUserSettingsConfiguration``).
 ///
-/// There is one store for each file, ``store(for:)``, so that settings that share a file don't write over each other's
-/// changes. The file is read once, and written whole, atomically, after the turn of the event loop in which the
-/// settings changed, so that the changes made together are written once. ``saveAll()`` writes those that are left
-/// before the application terminates, and those whose writing failed. A file that exists but can't be read is never
-/// written, so that the settings it has aren't lost.
+/// Shares one instance per file URL via ``store(for:)`` so concurrent settings never clobber one another. Reads lazily
+/// on first load and coalesces writes atomically at the end of the current run-loop turn (flushed synchronously before
+/// termination via ``saveAll()``). Unreadable existing files remain read-only in memory to avoid data loss.
 @MainActor
 final class UserSettingsFile: UserSettingsStore {
-    /// The store of each file, by its URL.
+    /// Singleton stores keyed by standardised file URL.
     private static var stores: [URL: UserSettingsFile] = [:]
 
-    /// The files whose changes haven't been written yet.
+    /// Stores holding pending unsaved modifications.
     private static var unsaved: [ObjectIdentifier: UserSettingsFile] = [:]
 
-    /// The file.
+    /// Settings JSON file URL.
     let url: URL
 
-    /// The settings, as the file will have them.
+    /// In-memory settings snapshot.
     private var values: [String: UserSetting] = [:]
 
-    /// Whether the file has been read.
+    /// Whether the backing file has been read.
     private var isLoaded = false
 
-    /// Whether the file exists but couldn't be read, so that writing it would lose the settings it has.
+    /// Set when an existing file failed to read, preventing writes from overwriting unrecoverable data.
     private var isUnreadable = false
 
-    /// Whether the settings changed since the file was last written.
+    /// Whether in-memory values have uncommitted modifications.
     private var hasChanges = false
 
-    /// Whether the file is going to be written after this turn of the event loop.
+    /// Whether a deferred write task is already scheduled for the current run-loop turn.
     private var isSaveScheduled = false
 
-    /// Creates a store of the settings in a file, without reading it. ``store(for:)`` gives the file's only one.
+    /// Creates a settings file store without loading immediately (use ``store(for:)`` to share instances).
     init(url: URL) {
         self.url = url
     }
 
-    /// The store of a file, the same for every setting that uses it.
+    /// Returns the shared ``UserSettingsFile`` instance for `url`.
     static func store(for url: URL) -> UserSettingsFile {
         let url = url.standardizedFileURL
         if let store = stores[url] {
@@ -51,7 +49,7 @@ final class UserSettingsFile: UserSettingsStore {
         return store
     }
 
-    /// Writes the changes of every file that has some.
+    /// Flushes all stores with pending unsaved changes immediately.
     static func saveAll() {
         for file in unsaved.values {
             file.save()
@@ -60,8 +58,7 @@ final class UserSettingsFile: UserSettingsStore {
 
     // MARK: Store
 
-    /// Reads the file, the first time. One that doesn't exist has no settings, and one that isn't a JSON object is
-    /// taken for an empty one; one that can't be read has none, and won't be written. Both are errors in the log.
+    /// Loads settings from disk on first call (missing files return `[:]`; malformed or unreadable files log errors).
     func load() -> [String: UserSetting] {
         if !isLoaded {
             isLoaded = true
@@ -78,25 +75,25 @@ final class UserSettingsFile: UserSettingsStore {
         return values
     }
 
-    /// Changes a setting, and writes the file after this turn of the event loop.
+    /// Updates `key` and schedules a coalesced disk write.
     func write(_ value: UserSetting, for key: String) {
         values[key] = value
         scheduleSave()
     }
 
-    /// Removes a setting, and writes the file after this turn of the event loop.
+    /// Deletes `key` and schedules a coalesced disk write.
     func remove(_ key: String) {
         values.removeValue(forKey: key)
         scheduleSave()
     }
 
-    /// Removes every setting, and writes the file after this turn of the event loop.
+    /// Clears all settings and schedules a coalesced disk write.
     func removeAll(_ keys: [String]) {
         values.removeAll()
         scheduleSave()
     }
 
-    /// Writes the file after this turn of the event loop, unless it's already going to be or can't be.
+    /// Schedules an asynchronous write for the end of the current run-loop turn if writable and not already pending.
     private func scheduleSave() {
         guard !isUnreadable else {
             return
@@ -154,8 +151,7 @@ final class UserSettingsFile: UserSettingsStore {
 
     // MARK: JSON
 
-    /// The settings of a file, as ``load()`` reads them: none if it doesn't exist or isn't a JSON object, and `nil` if
-    /// it can't be read.
+    /// Parses all valid settings from `url` (`[:]` if missing or non-object JSON; `nil` if unreadable).
     static func read(_ url: URL) -> [String: UserSetting]? {
         guard FileManager.default.fileExists(atPath: url.path) else {
             return [:]
@@ -179,7 +175,7 @@ final class UserSettingsFile: UserSettingsStore {
         }
     }
 
-    /// The settings of a file's contents, without its members that aren't settings, which are reported as warnings.
+    /// Decodes the settings from a file's contents, ignoring invalid entries and reporting them as warnings.
     static func decode(_ data: Data, from url: URL) throws -> [String: UserSetting] {
         let members = try JSONDecoder().decode([String: StoredSetting].self, from: data)
         var values: [String: UserSetting] = [:]
@@ -194,8 +190,7 @@ final class UserSettingsFile: UserSettingsStore {
         return values
     }
 
-    /// The contents of a file with the given settings, indented and in the order of their keys, so that people can read
-    /// it.
+    /// Encodes the given settings as human-readable JSON with indented formatting and sorted keys.
     static func encode(_ values: [String: UserSetting]) throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
@@ -205,19 +200,19 @@ final class UserSettingsFile: UserSettingsStore {
 
 // MARK: - StoredSetting
 
-/// A setting as the file has it: JSON's own value, except for bytes, which are an object with their Base64 text,
-/// `{"data": "…"}`.
+/// A setting as stored in the file: standard JSON values, except raw data, which is stored as a Base64 string inside a
+/// JSON object (`{"data": "…"}`).
 private struct StoredSetting: Codable {
-    /// The setting, or `nil` if the member isn't one.
+    /// The decoded setting, or `nil` if the JSON entry is not a valid setting.
     let value: UserSetting?
 
-    /// Wraps a setting to write it.
+    /// Wraps a setting for encoding.
     init(_ value: UserSetting) {
         self.value = value
     }
 
-    /// Reads a member of the file, which may not be a setting. A number is an integer if it's whole and fits in `Int`,
-    /// as `1.0` and `1e2` are.
+    /// Decodes a setting entry from JSON, returning `nil` for unrecognised or invalid values. Whole numbers that fit in
+    /// `Int` (such as `1.0` and `1e2`) are stored as integers.
     init(from decoder: any Decoder) throws {
         let container = try decoder.singleValueContainer()
         value =
@@ -244,7 +239,7 @@ private struct StoredSetting: Codable {
             }
     }
 
-    /// Writes the setting.
+    /// Encodes the setting to JSON.
     func encode(to encoder: any Encoder) throws {
         var container = encoder.singleValueContainer()
         switch value {
@@ -268,8 +263,8 @@ private struct StoredSetting: Codable {
 
 // MARK: - DataMember
 
-/// Bytes as the file has them: an object with their Base64 text.
+/// Raw data as stored in JSON: an object containing a Base64-encoded `"data"` field.
 private struct DataMember: Codable {
-    /// The bytes, which `JSONEncoder` writes in Base64.
+    /// The raw data, Base64-encoded by `JSONEncoder`.
     let data: Data
 }

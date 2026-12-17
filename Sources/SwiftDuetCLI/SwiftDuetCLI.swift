@@ -2,19 +2,19 @@ import ArgumentParser
 import Foundation
 import SwiftDuetVersion
 
-/// `sd-cli`: SwiftDuet's tool, which generates the typed frontend code of the windows, packs the files of a page into a
-/// cassette and makes the distributables of an application.
+/// `sd-cli`: SwiftDuet's command-line tool for generating typed frontend bindings, packing cassettes, and building
+/// distributable bundles.
 @main
 struct SwiftDuetCLI: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "sd-cli",
-        abstract: "SwiftDuet's tool: generates the windows' frontend code, packs cassettes and makes distributables.",
+        abstract: "SwiftDuet's CLI: generates frontend bindings, packs cassettes, and builds distributables.",
         version: swiftDuetVersion,
         subcommands: [GenerateCommand.self, CassetteCommand.self, BundleCommand.self]
     )
 }
 
-/// The process's standard error, as a place to print to.
+/// `TextOutputStream` writing to `stderr`.
 struct StandardError: TextOutputStream {
     /// Writes `text` to standard error.
     mutating func write(_ text: String) {

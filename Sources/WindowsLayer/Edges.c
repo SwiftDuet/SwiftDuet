@@ -1,22 +1,22 @@
-// The edges by which the user resizes a window without a frame.
+// Invisible resize-border child window for frameless windows.
 //
-// The webview fills such a window, and its windows, which belong to another process, take the mouse. So the edges are a
-// window of their own in front of them, and of the overlays, which draws nothing, has a hole where the page is, and
-// passes what the user does to the window, as if the edges were its own.
+// Because WebView2 renders in out-of-process child HWNDs that intercept pointer input across the entire client area, a
+// hollow child window sits in front of the webview and overlays, leaving the interior open and forwarding border drags
+// and double-clicks to the parent window as non-client hit-test actions.
 
 #include "Internal.h"
 #include <windowsx.h>
 
-/// The width of the edges, in points.
+/// Resize border thickness in points.
 #define EDGE_WIDTH 5
 
-/// The width of the edges of a window, in pixels.
+/// Returns the resize border thickness for `window` in physical pixels.
 static int widthIn(HWND window) {
     return (int)GetDpiForWindow(window) * EDGE_WIDTH / USER_DEFAULT_SCREEN_DPI;
 }
 
-/// The part of the frame that a point of a window is on, as `WM_NCHITTEST` answers it, given the width of the edges,
-/// all in pixels. The corners are twice as long as the edges are wide.
+/// Maps a screen-space `point` to a `WM_NCHITTEST` border/corner hit-test code for `frame` given `width` in pixels.
+/// Corner hit zones extend twice the edge width along each axis.
 static LRESULT partAt(POINT point, RECT frame, int width) {
     LONG left = point.x - frame.left;
     LONG right = frame.right - 1 - point.x;
@@ -51,7 +51,7 @@ static LRESULT partAt(POINT point, RECT frame, int width) {
     return top < width ? HTTOP : HTBOTTOM;
 }
 
-/// Handles the messages of the edges' windows.
+/// Window procedure for the resize-border overlay window.
 static LRESULT CALLBACK edgesProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
     case WM_NCHITTEST: {
@@ -62,7 +62,7 @@ static LRESULT CALLBACK edgesProcedure(HWND window, UINT message, WPARAM wParam,
     }
     case WM_NCLBUTTONDOWN:
     case WM_NCLBUTTONDBLCLK:
-        // The window resizes as if the user had pressed its own edge.
+        // Forward non-client clicks to the parent window so dragging/double-clicking resizes the parent.
         ReleaseCapture();
         PostMessageW(GetParent(window), message, wParam, lParam);
         return 0;
@@ -75,8 +75,7 @@ static LRESULT CALLBACK edgesProcedure(HWND window, UINT message, WPARAM wParam,
 
 HWND WLEdgesCreate(HWND parent) {
     WLRegisterClass(L"SwiftDuet.ResizeBorder", NULL, edgesProcedure);
-    // Without `WS_EX_TRANSPARENT`, the system cuts the edges out of the webview behind them, and what is behind the
-    // window shows.
+    // `WS_EX_TRANSPARENT` prevents Windows from clipping this child window out of the webview underneath.
     return WLMakeWindow(
         L"SwiftDuet.ResizeBorder",
         L"",
@@ -95,7 +94,7 @@ void WLEdgesUpdate(HWND edges) {
     RECT content = {0};
     GetClientRect(parent, &content);
     int width = widthIn(parent);
-    // The system takes over the region.
+    // `SetWindowRgn` takes ownership of `region`.
     HRGN region = CreateRectRgn(0, 0, content.right, content.bottom);
     HRGN hole = CreateRectRgn(width, width, content.right - width, content.bottom - width);
     CombineRgn(region, region, hole, RGN_DIFF);

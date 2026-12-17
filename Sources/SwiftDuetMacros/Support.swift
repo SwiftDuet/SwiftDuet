@@ -31,9 +31,9 @@ extension MacroExpansionContext {
         }
     }
 
-    /// Whether the declaration being expanded is a member written in the body of an `@Exposed` class.
+    /// Whether the expanding declaration is nested directly inside an `@Exposed` class.
     ///
-    /// The macro's own declaration is skipped when it is the innermost context, as it is for body macros.
+    /// Skips the innermost context when it is the declaration itself (as happens for body macros).
     var isInsideExposedClass: Bool {
         var contexts = lexicalContext[...]
         if contexts.first?.is(FunctionDeclSyntax.self) == true {
@@ -46,7 +46,7 @@ extension MacroExpansionContext {
     }
 }
 
-/// A Swift string literal with the given contents.
+/// Returns a Swift string literal syntax representation of `text`.
 func literal(_ text: String) -> String {
     StringLiteralExprSyntax(content: text).description
 }

@@ -1,22 +1,22 @@
 import SwiftSyntax
 
-/// The optional string given as the first, unlabelled argument of an attribute.
+/// Optional unlabelled leading string literal argument on an attribute.
 ///
-/// It is the JavaScript name in `@Tell`, `@Invocable` and `@Ask`, and the output path in `@Exposed`.
+/// Represents the custom JavaScript name in `@Tell`, `@Invocable`, and `@Ask`, or the output path in `@Exposed`.
 package struct StringArgument {
-    /// The text written in the attribute, if any.
+    /// Literal string value, if present.
     package let value: String?
-    /// The syntax of the argument, to point problems at.
+    /// Argument expression syntax, used as a diagnostic anchor.
     package let node: Syntax?
-    /// Whether the argument could be read.
+    /// Whether the argument parsed successfully (or was omitted).
     package let isValid: Bool
 
-    /// Reads the first unlabelled argument of `attribute`.
+    /// Parses the leading unlabelled string argument from `attribute`.
     ///
     /// - Parameters:
-    ///   - attribute: The attribute to read.
-    ///   - subject: What the argument is, for the problem's message, such as "the JavaScript name".
-    ///   - problems: Where to add a problem when the argument isn't a string literal without interpolation.
+    ///   - attribute: Target attribute syntax.
+    ///   - subject: Human-readable label used in diagnostics (such as `"the JavaScript name"`).
+    ///   - problems: Diagnostics array populated when the argument is not a non-interpolated string literal.
     package init(_ attribute: AttributeSyntax, subject: String, problems: inout [SyntaxProblem]) {
         guard case let .argumentList(arguments) = attribute.arguments,
               let argument = arguments.first,

@@ -3,11 +3,11 @@ import AppKit
 // MARK: - Window + AppKit
 
 public extension Window {
-    /// Shows a view of AppKit above the page, and above the views added before it.
+    /// Displays an AppKit view above the web page and any previously added overlays.
     ///
-    /// Use an overlay for what the page can't show itself, such as a map, a scene drawn with Metal, or a view of
-    /// SwiftUI in an `NSHostingView`. The page keeps the layout: it leaves an empty element where the view goes,
-    /// measures it, and tells the window, which gives the view that frame.
+    /// Use an overlay for native content that the web page cannot render itself, such as a map, a Metal scene, or a
+    /// SwiftUI view wrapped in an `NSHostingView`. Your page keeps layout responsibility: reserve an empty placeholder
+    /// element, measure its bounding rectangle, and assign that frame to the view.
     ///
     /// ```swift
     /// import MapKit
@@ -31,7 +31,7 @@ public extension Window {
     /// }
     /// ```
     ///
-    /// The page measures the element when its size changes, and when the window's does, which can move it:
+    /// Recompute and push the frame whenever the placeholder element or window resizes:
     ///
     /// ```js
     /// const slot = document.getElementById("map")
@@ -43,27 +43,27 @@ public extension Window {
     /// addEventListener("resize", place)
     /// ```
     ///
-    /// The view keeps the frame it has, measured in points from the top-left corner of the content area, with `y`
-    /// growing downwards, as the page measures its elements: the rectangle that `getBoundingClientRect()` returns is
-    /// the view's frame. A view with an empty frame isn't seen until it's given one.
+    /// The view uses standard top-left flipped content coordinates (`y` increases downwards), matching DOM
+    /// `getBoundingClientRect()` coordinates directly. Views with an empty frame remain invisible until given a
+    /// non-empty frame.
     ///
-    /// The view takes the clicks within its frame, whether it draws there or not, and the rest reach the page. A
-    /// control that takes the keyboard, such as a text field, takes it from the page, which receives a `blur` event.
+    /// Pointer events inside the view's frame go to the overlay even if it draws transparently; events outside reach
+    /// the web page. Focusing a control inside the view moves focus away from the page (firing `blur`).
     ///
-    /// The view is above everything that the page draws, its menus and dialogs too, and the page's elements neither
-    /// clip it, as one with `overflow: hidden` would, nor scroll it: hide it, or move it, when the page puts something
-    /// over its place. It follows the page's layout a moment later, the time that a message takes to reach the window,
-    /// so a view in a part of the page that scrolls, or moves with an animation, trails behind it.
+    /// Overlays sit above all web page content—including HTML menus and dialogs—and are neither clipped by
+    /// `overflow: hidden` nor scrolled by page containers, so hide or reposition the view when page UI covers it.
+    /// Because frame updates arrive asynchronously over IPC, overlays inside scrolling or animated containers lag
+    /// slightly behind the page.
     ///
-    /// The overlays belong to the native window. When the window closes, they're removed, and the views are left
-    /// without a superview; a window attached again has none, so add them in ``didAttach()``, which is called each time
-    /// the window is attached. A ``StatusItem``'s window shows them in its popover. Adding a view that is already an
-    /// overlay moves it above the others; adding one of another window's moves it to this one.
+    /// Overlays belong to the attached native window and are removed (detached from their superview) when the window
+    /// closes, so add them in ``didAttach()`` each time the window attaches. ``StatusItem`` popover windows also
+    /// support overlays. Re-adding an overlay already in the window brings it to the front; adding a view from another
+    /// window moves it to this window.
     ///
-    /// The window must be attached. Adding an overlay to a window that isn't is a programming error, and does nothing.
-    /// This method, which takes AppKit's views, exists only on macOS: call it within `#if os(macOS)`.
+    /// Calling this on an unattached window logs a programming error and has no effect. Guard calls with `#if
+    /// os(macOS)`.
     ///
-    /// - Parameter view: The view to show above the page.
+    /// - Parameter view: The AppKit view to display above the web page.
     func addOverlay(_ view: NSView) {
         guard let native else {
             programmingError("\(type(of: self)).addOverlay(_:) was called on a window that is not attached")
@@ -72,22 +72,21 @@ public extension Window {
         native.addOverlay(view)
     }
 
-    /// Removes the views of AppKit above the page that a closure chooses.
+    /// Removes AppKit overlay views above the page matching `shouldBeRemoved`.
     ///
     /// ```swift
-    /// removeOverlays { $0 === map }                    // one view
-    /// removeOverlays { $0 is NSHostingView<Legend> }   // the views of a type
-    /// removeOverlays()                                 // all of them
+    /// removeOverlays { $0 === map }                    // Remove a specific view
+    /// removeOverlays { $0 is NSHostingView<Legend> }   // Remove views of a given type
+    /// removeOverlays()                                 // Remove all overlays
     /// ```
     ///
-    /// The closure is called with each view added with ``addOverlay(_:)`` that is still there, from the bottom up, and
-    /// never with the page. A view that it chooses is left without a superview, as `removeFromSuperview()` leaves it,
-    /// which removes an overlay too. A window that isn't attached has no overlays, so then this method does nothing.
+    /// The predicate is evaluated bottom-to-top for each overlay currently attached to this window (never for the web
+    /// view itself). Matching views are removed from their superview (calling `removeFromSuperview()` directly also
+    /// removes an overlay). On an unattached window, this method does nothing.
     ///
-    /// This method, which takes AppKit's views, exists only on macOS: call it within `#if os(macOS)`.
+    /// Guard calls with `#if os(macOS)`.
     ///
-    /// - Parameter shouldBeRemoved: A closure that takes a view above the page and returns `true` to remove it. By
-    /// default, every overlay is removed.
+    /// - Parameter shouldBeRemoved: Predicate returning `true` for views to remove; defaults to removing all overlays.
     func removeOverlays(where shouldBeRemoved: (NSView) -> Bool = { _ in true }) {
         native?.removeOverlays(where: shouldBeRemoved)
     }

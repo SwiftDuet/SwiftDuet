@@ -2,13 +2,12 @@ import Foundation
 
 // MARK: - UserSettings
 
-/// The user's settings: values that the application keeps between launches, by key, where each platform keeps them.
+/// Persistent user preferences keyed by name and backed by each platform's native settings store.
 ///
-/// The application's settings are ``Desktop/userSettings``, which you configure once, when the application starts,
-/// before using them. The configuration says where each platform keeps them: on macOS, in a domain of the user
-/// defaults; on Windows, in a key of the registry under `HKEY_CURRENT_USER`; on Linux, in a JSON file in the user's
-/// configuration directory. Give `nil` for a platform the application doesn't run on: there, the settings live only in
-/// memory, and nothing is saved.
+/// Configure ``Desktop/userSettings`` once at startup before reading or writing values. Each platform parameter
+/// specifies its storage location: a user-defaults domain on macOS, a key under `HKEY_CURRENT_USER` in the Windows
+/// Registry, and a JSON file in the user configuration directory on Linux. Passing `nil` for a platform keeps settings
+/// in memory only on that platform without persisting them.
 ///
 /// ```swift
 /// Desktop.shared.userSettings = UserSettings(
@@ -20,7 +19,7 @@ import Foundation
 /// Desktop.shared.run()
 /// ```
 ///
-/// Then read and write them by key, like a dictionary. Assigning `nil` removes a setting.
+/// Settings behave like a keyed dictionary thereafter; assigning `nil` removes an entry:
 ///
 /// ```swift
 /// Desktop.shared.userSettings["showConfirmDialog"] = false
@@ -29,39 +28,39 @@ import Foundation
 /// }
 /// ```
 ///
-/// The settings are read from the platform's store when they're created, and kept in memory: reading them never goes to
-/// the disk, and changes made outside the application while it runs, such as by another of its processes, aren't seen.
-/// Each change is saved at once on macOS and on Windows. On Linux, the changes made in one turn of the event loop are
-/// written to the file together, after it, and those left are written before the application terminates.
+/// Values are loaded once at initialisation and served from memory: reads avoid disk I/O, and external writes (such as
+/// from another process) are not observed while running. Writes flush immediately on macOS and Windows; on Linux,
+/// changes made during an event-loop turn are batched and written together afterwards, with any remaining changes
+/// flushed before exit.
 ///
-/// Using ``Desktop/userSettings`` before configuring it is a programming error, because the settings saved by earlier
-/// launches wouldn't be there yet; so is a key that is empty, a key that differs only in case from another, which
-/// Windows's registry takes for the same, and a `Double` that isn't finite. A setting that can't be saved, such as when
-/// the disk is full, stays in memory, with an error in the log.
+/// Accessing ``Desktop/userSettings`` before configuration logs a programming error (as previously saved settings are
+/// unavailable). Empty keys, case-only key collisions (which collide in the Windows Registry), and non-finite `Double`
+/// values are likewise programming errors. If saving fails (for example, because the disk is full), the updated value
+/// remains in memory and the failure is logged.
 @MainActor
 public final class UserSettings {
-    /// The settings, by key.
+    /// Cached settings indexed by key.
     private var values: [String: UserSetting]
 
-    /// Where the settings are kept, or `nil` if they aren't saved on this platform.
+    /// Platform storage backend, or `nil` when persistence is disabled on this platform.
     private let store: any UserSettingsStore?
 
-    /// Whether the settings were configured. Using them otherwise is a programming error.
+    /// Whether settings have been configured (unconfigured access logs a programming error).
     private let isConfigured: Bool
 
-    /// Whether using the settings before they were configured has been reported, which is done once.
+    /// Ensures unconfigured usage is reported at most once.
     private var hasReportedUse = false
 
-    /// Creates the settings that each platform keeps where its configuration says, and reads them.
+    /// Creates a user settings store using the given per-platform storage locations and loads existing values.
     ///
-    /// Assign them to ``Desktop/userSettings`` when the application starts, before reading or writing any. Each
-    /// configuration is checked on every platform, so that a mistake in Windows's shows on macOS too: one that names no
-    /// place, such as an empty name, is a programming error, and then nothing is saved on that platform.
+    /// Assign the result to ``Desktop/userSettings`` at startup before reading or writing any entries. All three
+    /// platform configurations are validated regardless of host OS so misconfigurations surface early; invalid
+    /// locations (such as empty names) trigger a programming error and disable persistence on that platform.
     ///
     /// - Parameters:
-    ///   - appKit: Where macOS keeps the settings, or `nil` not to save them on macOS.
-    ///   - win32: Where Windows keeps the settings, or `nil` not to save them on Windows.
-    ///   - linux: Where Linux keeps the settings, or `nil` not to save them on Linux.
+    ///   - appKit: macOS persistence location, or `nil` to disable persistence on macOS.
+    ///   - win32: Windows Registry persistence location, or `nil` to disable persistence on Windows.
+    ///   - linux: Linux JSON file persistence location, or `nil` to disable persistence on Linux.
     public convenience init(
         appKit: AppKitUserSettingsConfiguration?,
         win32: Win32UserSettingsConfiguration?,
@@ -78,21 +77,21 @@ public final class UserSettings {
         self.init(store: store)
     }
 
-    /// Creates settings kept in `store`, or only in memory for `nil`, and reads them.
+    /// Creates settings backed by `store` (or in-memory only when `nil`) and loads initial values.
     init(store: any UserSettingsStore?, isConfigured: Bool = true) {
         self.store = store
         self.isConfigured = isConfigured
         values = store?.load() ?? [:]
     }
 
-    /// Creates the settings that ``Desktop/userSettings`` has before it's configured, which only live in memory.
+    /// Creates the default in-memory instance used before ``Desktop/userSettings`` is configured.
     static func unconfigured() -> UserSettings {
         .init(store: nil, isConfigured: false)
     }
 
     // MARK: Settings
 
-    /// The setting with the given key, or `nil` if there's none.
+    /// Accesses the setting for `key`, or `nil` if unset.
     ///
     /// Assigning a value saves it; assigning `nil` removes the setting.
     ///
@@ -103,11 +102,10 @@ public final class UserSettings {
     /// settings["zoom"] = nil
     /// ```
     ///
-    /// An empty key is a programming error, and so are a key that differs only in case from another setting's, such as
-    /// `zoom` beside `Zoom`, which Windows's registry takes for the same, and a `Double` that isn't finite; the
-    /// settings don't change.
+    /// Empty keys, case-only key collisions (e.g. `zoom` alongside `Zoom`, which collide in the Windows Registry), and
+    /// non-finite `Double` values log a programming error and leave settings unchanged.
     ///
-    /// - Parameter key: The setting's key.
+    /// - Parameter key: Setting key.
     public subscript(key: String) -> UserSetting? {
         get {
             checkConfigured()
@@ -140,17 +138,16 @@ public final class UserSettings {
         }
     }
 
-    /// The keys of every setting, in alphabetical order.
+    /// Sorted list of all setting keys whose values are valid ``UserSetting`` types.
     ///
-    /// Only the settings whose values are of ``UserSetting``'s types are listed. On macOS, the application's standard
-    /// domain of the user defaults also has those that AppKit and WebKit keep there; see
+    /// On macOS, using the standard `UserDefaults` domain also exposes internal AppKit and WebKit keys; see
     /// ``AppKitUserSettingsConfiguration/suiteName``.
     public var allKeys: [String] {
         checkConfigured()
         return values.keys.sorted()
     }
 
-    /// Removes every setting, those that ``allKeys`` lists.
+    /// Deletes all settings returned by ``allKeys``.
     public func removeAll() {
         checkConfigured()
         let keys = values.keys.sorted()
@@ -158,7 +155,7 @@ public final class UserSettings {
         store?.removeAll(keys)
     }
 
-    /// Reports a programming error, once, if the settings are used before they were configured.
+    /// Logs a programming error once if settings are accessed before ``Desktop/userSettings`` has been configured.
     private func checkConfigured() {
         if !isConfigured, !hasReportedUse {
             hasReportedUse = true
@@ -172,18 +169,18 @@ public final class UserSettings {
 
 // MARK: - UserSettingsStore
 
-/// Where a platform keeps the user's settings. Each port provides its own, through `UserSettings.platformStore`.
+/// Platform-neutral persistence backend implemented per OS by `UserSettings.platformStore`.
 @MainActor
 protocol UserSettingsStore: AnyObject {
-    /// Reads every setting whose value is of one of ``UserSetting``'s types.
+    /// Reads all stored entries convertible to ``UserSetting``.
     func load() -> [String: UserSetting]
 
-    /// Saves a setting.
+    /// Persists `value` for `key`.
     func write(_ value: UserSetting, for key: String)
 
-    /// Removes a setting, if there is one.
+    /// Deletes `key`, if present.
     func remove(_ key: String)
 
-    /// Removes the given settings, which are all those that ``load()`` read or were written since.
+    /// Deletes all entries matching `keys` (the full set loaded or written via this store).
     func removeAll(_ keys: [String])
 }

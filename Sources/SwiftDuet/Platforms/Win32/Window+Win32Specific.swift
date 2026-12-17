@@ -1,18 +1,17 @@
 // MARK: - Window + Win32
 
 public extension Window {
-    /// Shows a native view above the page, and above those added before it.
+    /// Displays a native ``Win32Overlay`` above the page and any previously added overlays.
     ///
-    /// Use an overlay for what the page can't show itself, such as a video in a format that WebView2 doesn't play, a
-    /// scene drawn with Direct3D, or one of Windows's controls. A ``Win32Overlay`` is a window of Win32's that the
-    /// application fills. The page keeps the layout: it leaves an empty element where the overlay goes, measures it,
-    /// and tells the window, which gives the overlay that rectangle.
+    /// Use overlays for native Win32 controls, Direct3D surfaces, or media formats unsupported by WebView2. The web
+    /// page reserves an empty placeholder element, measures it, and passes its bounds to the overlay so the native host
+    /// tracks its layout.
     ///
     /// ```swift
     /// @Exposed final class PlayerWindow: Window {
     ///     #if os(Windows)
     ///     private let video = Win32Overlay { host in
-    ///         // Give the player the window in which it draws.
+    ///         // Attach the native player to `host`.
     ///     }
     ///     #endif
     ///
@@ -30,7 +29,7 @@ public extension Window {
     /// }
     /// ```
     ///
-    /// The page measures the element when its size changes, and when the window's does, which can move it:
+    /// Observe both the placeholder element and window resize events in JavaScript to keep the overlay aligned:
     ///
     /// ```js
     /// const slot = document.getElementById("video")
@@ -42,26 +41,22 @@ public extension Window {
     /// addEventListener("resize", place)
     /// ```
     ///
-    /// The overlay takes the clicks within its rectangle, whether it draws there or not, and the rest reach the page. A
-    /// control that takes the keyboard, such as a text field, takes it from the page, which receives a `blur` event,
-    /// and has it again when the user comes back to the window.
+    /// Pointer events inside the overlay's bounds go to the overlay rather than the page. Focusing a native control
+    /// inside an overlay blurs the page until focus returns to the webview.
     ///
-    /// The overlay is above everything that the page draws, its menus and dialogs too, so the page can't draw a video's
-    /// buttons over it: put them beside it, or in the overlay. The page's elements neither clip it, as one with
-    /// `overflow: hidden` would, nor scroll it: hide it, or move it, when the page puts something over its place. It
-    /// follows the page's layout a moment later, the time that a message takes to reach the window, so an overlay in a
-    /// part of the page that scrolls, or moves with an animation, trails behind it. The edges by which the user resizes
-    /// a window without a frame stay above it.
+    /// Overlays sit above all web content (including HTML menus and dialogs) and are not clipped or scrolled by CSS;
+    /// hide or reposition them when overlapping HTML UI appears. Position updates arrive asynchronously after layout
+    /// changes, so fast scrolling or animations can lag slightly. Frameless window resize borders remain above
+    /// overlays.
     ///
-    /// The overlays belong to the native window. When the window closes, they're removed, with what is in them kept; a
-    /// window attached again has none, so add them in ``didAttach()``, which is called each time the window is
-    /// attached. A ``StatusItem``'s window shows them too. Adding an overlay that the window already has moves it above
-    /// the others; adding one of another window's moves it to this one.
+    /// Overlays are detached automatically when the window closes (preserving their host contents for reuse); re-add
+    /// them in ``didAttach()`` when reattaching a window. ``StatusItem`` windows also support overlays. Re-adding an
+    /// overlay moves it to the top of the stack; adding an overlay attached to another window transfers it here.
     ///
-    /// The window must be attached. Adding an overlay to a window that isn't is a programming error, and does nothing.
-    /// This method, which takes a ``Win32Overlay``, exists only on Windows: call it within `#if os(Windows)`.
+    /// Calling this on an unattached window is a programming error and does nothing. Available only on Windows; wrap
+    /// calls in `#if os(Windows)`.
     ///
-    /// - Parameter overlay: The overlay to show above the page.
+    /// - Parameter overlay: The overlay to display above the page.
     func addOverlay(_ overlay: Win32Overlay) {
         guard let native else {
             programmingError("\(type(of: self)).addOverlay(_:) was called on a window that is not attached")
@@ -70,21 +65,19 @@ public extension Window {
         native.addOverlay(overlay)
     }
 
-    /// Removes the native views above the page that a closure chooses.
+    /// Removes overlays above the page matching `shouldBeRemoved`.
     ///
     /// ```swift
-    /// removeOverlays { $0 === video }   // one overlay
-    /// removeOverlays()                  // all of them
+    /// removeOverlays { $0 === video }   // remove a single overlay
+    /// removeOverlays()                  // remove all overlays
     /// ```
     ///
-    /// The closure is called with each overlay added with ``addOverlay(_:)`` that is still there, from the bottom up,
-    /// and never with the page. An overlay that it chooses keeps what is in it, and can be added again. A window that
-    /// isn't attached has no overlays, so then this method does nothing.
+    /// Evaluates `shouldBeRemoved` for each attached overlay in bottom-to-top order (never for the page itself).
+    /// Removed overlays retain their host contents and can be re-added later. Does nothing if the window is not
+    /// attached. Available only on Windows; wrap calls in `#if os(Windows)`.
     ///
-    /// This method, which takes a ``Win32Overlay``, exists only on Windows: call it within `#if os(Windows)`.
-    ///
-    /// - Parameter shouldBeRemoved: A closure that takes an overlay above the page and returns `true` to remove it. By
-    /// default, every overlay is removed.
+    /// - Parameter shouldBeRemoved: Predicate returning `true` for overlays to remove. Defaults to removing all
+    /// overlays.
     func removeOverlays(where shouldBeRemoved: (Win32Overlay) -> Bool = { _ in true }) {
         native?.removeOverlays(where: shouldBeRemoved)
     }

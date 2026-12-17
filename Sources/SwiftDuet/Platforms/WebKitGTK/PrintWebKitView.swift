@@ -2,28 +2,29 @@ import Foundation
 
 // MARK: - PrintWebKitView
 
-/// A WebKitGTK webview that is never shown, which loads a document to print it, on Linux.
+/// A headless WebKitGTK webview used to load and print a document on Linux.
 ///
-/// The webview, a ``WebKitView``, is on GTK's thread, without a window. The document is served as its window's page
-/// would be, through ``PageRequests``, but has neither `be.js` nor the bridge, and can't go to another page.
+/// The underlying ``WebKitView`` lives on GTK's thread without a parent window. The document is served via
+/// ``PageRequests`` under the same origin rules as the owning window, without `be.js` or the bridge, and navigation
+/// away from the document is blocked.
 @MainActor
 final class PrintWebKitView {
-    /// WebKit's webview, on GTK's thread.
+    /// Underlying WebKitGTK webview on GTK's thread.
     let view: WebKitView
-    /// What the document is loaded from.
+    /// Resolved page source for the document being printed.
     private let source: PageSource
-    /// The window that prints.
+    /// Owning window requesting the print job.
     private weak var owner: Window?
-    /// The name of the window that prints, for log messages.
+    /// Owning window class name for log messages.
     private let ownerName: String
-    /// Passes on the webview's events.
+    /// Relays events from GTK's thread to the main actor.
     private let events = EventRelay<WebKitView.Event>()
-    /// Answers the document's requests to SwiftDuet's origin.
+    /// Handles requests to SwiftDuet's origin while loading the document.
     private let requests = PageRequests()
-    /// What to call when the document has loaded, or failed to; `nil` before it starts and after it ended.
+    /// Completion callback for `load(completion:)`, cleared once invoked.
     private var completion: (@MainActor (Bool) -> Void)?
 
-    /// Creates the webview that prints `source` for `owner`, printing the page's backgrounds or not.
+    /// Creates a headless ``WebKitView`` to print `source` for `owner`.
     init(source: PageSource, owner: Window, printsBackgrounds: Bool) {
         self.source = source
         self.owner = owner
@@ -39,7 +40,7 @@ final class PrintWebKitView {
         }
     }
 
-    /// Loads the document, and calls `completion`, once, with whether it loaded.
+    /// Loads the document and calls `completion` once with whether loading succeeded.
     func load(completion: @escaping @MainActor (Bool) -> Void) {
         self.completion = completion
         let view = view
@@ -49,7 +50,7 @@ final class PrintWebKitView {
         }
     }
 
-    /// Stops what the webview does, and destroys it.
+    /// Cancels pending requests and tears down the webview.
     func tearDown() {
         completion = nil
         events.handle = nil
@@ -60,7 +61,7 @@ final class PrintWebKitView {
         }
     }
 
-    /// Handles an event of the webview.
+    /// Handles a webview event delivered on the main actor.
     private func receive(_ event: WebKitView.Event) {
         switch event {
         case .started, .message, .location, .callback:
@@ -88,7 +89,7 @@ final class PrintWebKitView {
         }
     }
 
-    /// Passes on whether the document loaded, the first time it's called.
+    /// Invokes `completion` once with `loaded` and clears it.
     private func end(loaded: Bool) {
         let completion = completion
         self.completion = nil

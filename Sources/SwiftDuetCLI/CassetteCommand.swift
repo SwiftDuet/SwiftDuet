@@ -5,11 +5,11 @@ import Foundation
 
 // MARK: - CassetteCommand
 
-/// `sd-cli cassette`: packs directories into cassettes, lists them and unpacks them.
+/// `sd-cli cassette`: packs directories into cassettes, lists entries, and unpacks archives.
 struct CassetteCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "cassette",
-        abstract: "Packs the files of a page into a cassette, which an application can embed in its executable.",
+        abstract: "Packs page assets into a cassette archive that can be embedded in an application executable.",
         subcommands: [Pack.self, List.self, Unpack.self]
     )
 }
@@ -17,62 +17,60 @@ struct CassetteCommand: ParsableCommand {
 // MARK: - Pack
 
 extension CassetteCommand {
-    /// `sd-cli cassette pack`: packs a directory into a cassette, and writes the C file that embeds it.
+    /// `sd-cli cassette pack`: packs a directory into a cassette and optionally emits the C source file that embeds it.
     struct Pack: ParsableCommand {
         static let configuration = CommandConfiguration(
             abstract: "Packs a directory into a cassette.",
             discussion: """
-            Every file in the directory and its subdirectories is packed, following symbolic links, except those \
-            whose names start with a dot. Each file gets the MIME type of its extension, as SwiftDuet's LocalPage \
-            serves it, unless --mime gives another. Each file is compressed with LZ4 at its highest level, sharing \
-            a dictionary with the others, unless it's of a type that's already compressed, such as PNG or video, \
-            longer than 16 MiB, or wouldn't be shorter. A cassette that already holds the files is left as it is, \
-            so that the build doesn't embed it again; it's packed again at the first difference, checked in this \
-            order: a new file, a removed one, a file of another length, of another MIME type, of another CRC-32.
+            Packs every file in the directory and its subdirectories (following symlinks), skipping dotfiles. Each file \
+            uses the MIME type inferred from its extension (matching SwiftDuet's LocalPage) unless overridden via \
+            --mime. Files are compressed with LZ4 at maximum level using a shared dictionary unless their format is \
+            already compressed (such as PNG or video), they exceed 16 MiB, or compression does not reduce size. An \
+            up-to-date cassette is left untouched to avoid redundant rebuilds; repacking triggers on the first detected \
+            difference (added or removed files, length, MIME type, or CRC-32 mismatch).
             """
         )
 
-        @Argument(help: "The directory to pack.")
+        @Argument(help: "Directory to pack.")
         var directory: String
 
         @Option(
             name: [.short, .long],
-            help: "The cassette to write. The default is the directory's name with .cassette, beside it."
+            help: "Output cassette path (defaults to <directory>.cassette alongside it)."
         )
         var output: String?
 
         @Flag(
             name: .customLong("c-source"),
             help: """
-            Also writes the C file that embeds the cassette in the executable, beside it, with .c added to its \
-            name: Main.cassette.c for Main.cassette.
+            Also write the C source file that embeds the cassette alongside it (e.g. Main.cassette.c for Main.cassette).
             """
         )
         var writesCSource = false
 
         @Option(
             help: """
-            The name under which the C file registers the cassette. The default is the cassette's file name \
-            without .cassette.
+            Registration symbol name used in the generated C source (defaults to the cassette file name without \
+            .cassette).
             """
         )
         var name: String?
 
         @Flag(
             name: [.short, .long],
-            help: "Writes the cassette even if the one there already holds the same files."
+            help: "Rewrite the cassette even if its existing contents match."
         )
         var force = false
 
         @Option(
             help: ArgumentHelp(
-                "A MIME type for an extension, such as --mime md=text/markdown; repeat it for each one.",
+                "Override the MIME type for an extension, e.g. --mime md=text/markdown (repeatable).",
                 valueName: "extension=type"
             )
         )
         var mime: [String] = []
 
-        /// Packs the directory, or prints the error and fails.
+        /// Packs the directory, or prints an error and exits with failure.
         func run() throws {
             let source = URL(fileURLWithPath: directory, isDirectory: true)
             let cassette = output.map { URL(fileURLWithPath: $0, isDirectory: false) }
@@ -136,23 +134,22 @@ extension CassetteCommand {
 // MARK: - List
 
 extension CassetteCommand {
-    /// `sd-cli cassette list`: lists the files of a cassette.
+    /// `sd-cli cassette list`: lists the files inside a cassette archive.
     struct List: ParsableCommand {
-        static let configuration = CommandConfiguration(abstract: "Lists the files of a cassette.")
+        static let configuration = CommandConfiguration(abstract: "Lists the files in a cassette.")
 
-        @Argument(help: "The cassette.")
+        @Argument(help: "Path to the cassette file.")
         var cassette: String
 
         @Flag(
             name: [.short, .long],
             help: """
-            Also shows each file's length, stored length, CRC-32, method and MIME type, and the length of the \
-            dictionary.
+            Show uncompressed length, stored size, CRC-32, compression method, MIME type, and dictionary size.
             """
         )
         var long = false
 
-        /// Prints the paths, or the error and fails.
+        /// Prints matching entries, or reports an error and exits with failure.
         func run() throws {
             try reportingFailure {
                 let reader = try CassetteReader(read(cassette), file: cassette)
@@ -182,26 +179,26 @@ extension CassetteCommand {
 // MARK: - Unpack
 
 extension CassetteCommand {
-    /// `sd-cli cassette unpack`: writes the files of a cassette to a directory.
+    /// `sd-cli cassette unpack`: extracts the files from a cassette archive into a directory.
     struct Unpack: ParsableCommand {
         static let configuration = CommandConfiguration(
-            abstract: "Writes the files of a cassette to a directory.",
-            discussion: "Nothing is written if a file is already there, unless --force is given."
+            abstract: "Extracts the files from a cassette into a directory.",
+            discussion: "Existing files are preserved unless --force is passed."
         )
 
-        @Argument(help: "The cassette.")
+        @Argument(help: "Path to the cassette file.")
         var cassette: String
 
         @Option(
             name: [.short, .long],
-            help: "The directory to write into. The default is the cassette's name without .cassette, beside it."
+            help: "Output directory (defaults to the cassette name without .cassette alongside it)."
         )
         var output: String?
 
-        @Flag(name: [.short, .long], help: "Replaces the files that are already there.")
+        @Flag(name: [.short, .long], help: "Overwrite existing files.")
         var force = false
 
-        /// Writes the files, or prints the error and fails.
+        /// Extracts the files, or reports an error and exits with failure.
         func run() throws {
             let file = URL(fileURLWithPath: cassette, isDirectory: false)
             let directory = output.map { URL(fileURLWithPath: $0, isDirectory: true) }
@@ -218,7 +215,7 @@ extension CassetteCommand {
 
 // MARK: - Helpers
 
-/// Runs `body`, and prints its ``CassetteFormatError`` to the standard error and fails, if it throws one.
+/// Runs `body`, printing any thrown ``CassetteFormatError`` to standard error and exiting with failure.
 private func reportingFailure(_ body: () throws -> Void) throws {
     do {
         try body()
@@ -229,7 +226,7 @@ private func reportingFailure(_ body: () throws -> Void) throws {
     }
 }
 
-/// The cassette at `path`, mapped into memory.
+/// Maps the cassette file at `path` into memory.
 private func read(_ path: String) throws -> Data {
     do {
         return try Data(contentsOf: URL(fileURLWithPath: path, isDirectory: false), options: .alwaysMapped)
@@ -240,7 +237,7 @@ private func read(_ path: String) throws -> Data {
 }
 
 private extension CassetteReader {
-    /// Reads the table of the cassette in `data`, whose errors name `file`.
+    /// Reads the cassette table from `data`, prefixing error messages with `file`.
     init(_ data: Data, file: String) throws {
         do {
             try self.init(data)
@@ -252,7 +249,7 @@ private extension CassetteReader {
 }
 
 extension CassetteMethod {
-    /// The method's name, as `list --long` shows it.
+    /// Display name for the compression method used by `list --long`.
     var name: String {
         switch self {
         case .stored: "stored"
@@ -262,7 +259,7 @@ extension CassetteMethod {
 }
 
 private extension String {
-    /// The string with `padding`, zeros by default, before it, up to `length` characters.
+    /// Left-pads the string with `padding` (defaults to `"0"`) up to `length` characters.
     func leftPadding(to length: Int, with padding: Character = "0") -> String {
         String(repeating: padding, count: max(0, length - count)) + self
     }

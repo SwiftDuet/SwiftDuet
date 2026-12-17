@@ -3,13 +3,13 @@ import PathWorks
 
 // MARK: - LinuxElfFolder
 
-/// Makes the `LinuxElfFolder` format: a folder with the executable and what it needs beside it, which is the output
-/// directory itself, where other files can stay.
+/// Implements the `LinuxElfFolder` format: a flat folder containing the executable, bundled shared libraries,
+/// resources, desktop entry, and icons (written directly into the output directory alongside unrelated existing files).
 ///
 /// ```text
 /// <output directory>/
 ///     <executable>
-///     <the shared libraries of the build that it loads, and Swift's own with Packaging: copy>
+///     <shared libraries from the build, plus Swift runtime libraries when Packaging is copy>
 ///     <package>_<target>.resources…
 ///     <AppID>.desktop
 ///     icons/hicolor/<N>x<N>/apps/<AppID>.png
@@ -17,27 +17,26 @@ import PathWorks
 ///     Licenses/
 /// ```
 ///
-/// `Bundle.module` finds the resource bundles beside the executable, which is where `Bundle.main` is on Linux. The
-/// executable finds the libraries there through the run-path `$ORIGIN`, which sd-cli bundle links it with, because
-/// SwiftPM doesn't always. `install.sh` installs the folder for the user who runs it, with the `.desktop` file and the
-/// icons where the desktop's menu finds them.
+/// `Bundle.module` finds resource bundles beside the executable (`Bundle.main` on Linux), while `$ORIGIN` rpath lets
+/// the executable load adjacent shared libraries. `install.sh` installs the folder, `.desktop` file, and icons for the
+/// current user.
 ///
-/// With `Packaging: wrappe`, the executable, the libraries and the resource bundles are packed into one executable,
-/// which unpacks them into `~/.local/share/<AppID>` the first time it runs; the `.desktop` file, the icons,
-/// `install.sh` and `Licenses` stay beside it, where the desktop and the user find them.
+/// When `Packaging: wrappe` is active, the executable, libraries, and resource bundles are packed into a single
+/// self-extracting binary targeting `~/.local/share/<AppID>`, while the `.desktop` entry, icons, `install.sh`, and
+/// `Licenses` remain alongside it.
 struct LinuxElfFolder: DistributableFormat {
-    /// The profile.
+    /// Bundler profile.
     let profile: Profile
-    /// The format's options.
+    /// Format options.
     let options: LinuxElfFolderOptions
-    /// The directory of the configuration file, which the profile's paths are relative to.
+    /// Directory containing the configuration file, used to resolve relative profile paths.
     let configurationDirectory: String
 
-    /// The sizes of the icons, in pixels, which are hicolor's usual ones.
+    /// Standard freedesktop hicolor icon sizes in pixels.
     static let iconSizes = [16, 24, 32, 48, 64, 128, 256, 512]
 
-    /// The tools the profile needs: `ldd`, `magick` when the profile has an icon, and wrappe and `sha256sum` with
-    /// `Packaging: wrappe`.
+    /// External CLI tools required (`ldd`, `magick` when an icon is configured, plus `wrappe` and `sha256sum` for
+    /// `Packaging: wrappe`).
     var requiredTools: [Tool] {
         var tools: [Tool] = [.ldd]
         if profile.icon != nil {
@@ -49,47 +48,45 @@ struct LinuxElfFolder: DistributableFormat {
         return tools
     }
 
-    /// The arguments for `swift build` that the format adds: the run-path `$ORIGIN`, where the libraries go, and
-    /// `--static-swift-stdlib` with `Packaging: static`.
+    /// `swift build` flags adding `-rpath=$ORIGIN` (plus `--static-swift-stdlib` when `Packaging: static`).
     ///
-    /// The executable keeps the run-path of the toolchain's libraries, before `$ORIGIN`, which the compiler adds: it
-    /// doesn't exist on other machines, which find the copies beside the executable. `-no-toolchain-stdlib-rpath` would
-    /// remove it, but SwiftPM passes it to the macros' executables too, which then don't find Swift's libraries.
+    /// Retains the toolchain's default stdlib rpath rather than passing `-no-toolchain-stdlib-rpath` because SwiftPM
+    /// propagates that flag to macro plugins, preventing them from loading Swift runtime libraries.
     var buildArguments: [String] {
         ["-Xlinker", "-rpath=$ORIGIN"] + (options.packaging == .static ? ["--static-swift-stdlib"] : [])
     }
 
-    /// The files the profile names: its icon.
+    /// Profile-referenced input files that must exist before building.
     var namedFiles: [(key: String, path: String)] {
         profile.icon.map { [("Icon", $0)] } ?? []
     }
 
-    /// The `.desktop` file, which shows that the output directory holds a folder of the same application.
+    /// Marker file name (`.desktop`) indicating an existing installation in `output`.
     func outputMarker(for _: PackageGraph.Product) -> String? {
         profile.appID + ".desktop"
     }
 
-    /// The tar archive of `TapeArchive`, made with `tar`, or `nil`.
+    /// Optional `.tar` archive wrapper, or `nil` if unarchived.
     var archive: Archive? {
         options.tapeArchive.map(Archive.tar)
     }
 
-    /// The folder's location: the output directory itself.
+    /// Folder output path (directly in `output`).
     func destination(in output: String) -> String {
         output
     }
 
-    /// The executable's name in the folder.
+    /// Target executable file name inside the folder.
     private func executableName(_ context: AssemblyContext) -> String {
         options.executableName ?? context.product.name
     }
 
-    /// Makes the folder.
+    /// Assembles the Linux distribution folder at `destination`.
     ///
     /// - Parameters:
-    ///   - context: The build and the package.
-    ///   - destination: The folder's location, whose files of the same names are replaced.
-    /// - Throws: ``BundlerError`` if a file can't be copied or written, or a tool fails.
+    ///   - context: Build outputs and package metadata.
+    ///   - destination: Target directory (conflicting files are overwritten).
+    /// - Throws: ``BundlerError`` if copying, generation, or tool invocation fails.
     func assemble(_ context: AssemblyContext, at destination: String) throws(BundlerError) {
         try FileSystem.createDirectory(destination)
         let isPacked = options.packaging == .wrappe
@@ -141,19 +138,18 @@ struct LinuxElfFolder: DistributableFormat {
 
     // MARK: The .desktop file
 
-    /// The `.desktop` file of the folder: the keys sd-cli bundle writes, and the profile's `DesktopEntry` over them.
+    /// Builds the `.desktop` entry file by merging generated fields with the profile's `DesktopEntry` overrides.
     ///
-    /// `Exec` names the executable alone, which `install.sh` makes absolute; `StartupWMClass` is the executable's
-    /// name, which is the windows' `app_id` on Wayland and their class on X11 while GTK's application has no ID, so
-    /// that the desktop matches them with the file. With `URLSchemes`, `Exec` passes the URLs, `%U`, and `MimeType`
-    /// has `x-scheme-handler/<scheme>` for each, after the types of a `MimeType` of `DesktopEntry`.
+    /// Sets `Exec` to the bare executable name (rewritten to an absolute path by `install.sh`) and `StartupWMClass` to
+    /// match Wayland `app_id` / X11 class until GTK registers an application ID. When `URLSchemes` are set, appends
+    /// `%U` to `Exec` and merges `x-scheme-handler/<scheme>` into `MimeType`.
     ///
     /// - Parameters:
-    ///   - profile: The profile.
-    ///   - options: The format's options.
-    ///   - version: The version, with its macros replaced.
-    ///   - executableName: The executable's name in the folder.
-    /// - Returns: The file's text.
+    ///   - profile: Active profile.
+    ///   - options: Format options.
+    ///   - version: Expanded application version.
+    ///   - executableName: Executable file name in the folder.
+    /// - Returns: `.desktop` file contents.
     static func desktopEntry(
         profile: Profile,
         options: LinuxElfFolderOptions,
@@ -203,17 +199,16 @@ struct LinuxElfFolder: DistributableFormat {
 
     // MARK: install.sh
 
-    /// The text of `install.sh`, which installs the folder for the user who runs it.
+    /// Generates `install.sh` for per-user installation.
     ///
-    /// It copies the folder to `~/.local/opt/<AppID>`, replacing what's there, the `.desktop` file to the applications
-    /// of `$XDG_DATA_HOME`, `~/.local/share` by default, with the executable in `Exec` made absolute, and the icons to
-    /// its icons; then it refreshes the desktop's caches of them, when their tools are there, and, with `URLSchemes`,
-    /// makes the application the handler of its schemes with `xdg-mime`.
+    /// Installs files into `~/.local/opt/<AppID>`, copies `.desktop` (with `Exec` rewritten to an absolute path) and
+    /// icons into `$XDG_DATA_HOME` (`~/.local/share`), refreshes desktop/icon caches when tools exist, and registers
+    /// `URLSchemes` via `xdg-mime`.
     ///
     /// - Parameters:
-    ///   - profile: The profile.
-    ///   - executableName: The executable's name in the folder.
-    /// - Returns: The script.
+    ///   - profile: Active profile.
+    ///   - executableName: Executable file name in the folder.
+    /// - Returns: POSIX shell script text.
     static func installScript(profile: Profile, executableName: String) -> String {
         let execToken = DesktopEntry.escape(DesktopEntry.execArgument(executableName))
         return #"""
@@ -270,8 +265,7 @@ struct LinuxElfFolder: DistributableFormat {
         """#
     }
 
-    /// The lines of `install.sh` that make the application the handler of its URL schemes, with `xdg-mime`, when it's
-    /// there, between empty lines; nothing if the profile has no `URLSchemes`.
+    /// Emits `xdg-mime` registration commands for `URLSchemes` (blank if no URL schemes are configured).
     static func schemeHandlers(_ profile: Profile) -> String {
         guard !profile.urlSchemes.isEmpty else {
             return ""
@@ -287,14 +281,14 @@ struct LinuxElfFolder: DistributableFormat {
         """
     }
 
-    /// A text in single quotes, for the shell.
+    /// Wraps `text` in single quotes safe for POSIX shell scripts.
     static func shellQuoted(_ text: String) -> String {
         "'" + text.replacingOccurrences(of: "'", with: #"'\''"#) + "'"
     }
 
     // MARK: Icons
 
-    /// Makes the icons of hicolor's sizes from the profile's PNG, with `magick`, in `icons/hicolor` of the folder.
+    /// Renders hicolor PNG icons from the profile's source PNG into `icons/hicolor` using `magick`.
     private func makeIcons(from png: String, in folder: String, context: AssemblyContext) throws(BundlerError) {
         let magick = context.toolbox.path(of: .magick)
         for size in Self.iconSizes {
@@ -320,19 +314,18 @@ struct LinuxElfFolder: DistributableFormat {
 
     // MARK: Libraries
 
-    /// A shared library that a binary loads, as `ldd` lists it.
+    /// Shared library entry parsed from `ldd` output.
     struct LinkedLibrary: Equatable {
-        /// The name the binary asks for, such as `libswiftCore.so`.
+        /// Requested soname, such as `libswiftCore.so`.
         let name: String
-        /// Where the dynamic linker finds it, or `nil` if it doesn't.
+        /// Resolved library path, or `nil` if `not found`.
         let path: String?
     }
 
-    /// Copies the shared libraries of the build that the executable loads, and Swift's own with `Packaging: copy`,
-    /// beside it.
+    /// Copies build-produced shared libraries (and Swift runtime libraries when `Packaging: copy`) beside `binary`.
     ///
-    /// `ldd` lists them all, those that the libraries load in turn too; it runs with the toolchain's libraries in
-    /// `LD_LIBRARY_PATH`, so that it finds them even for a library of the build linked without their run-path.
+    /// Runs `ldd` with the toolchain runtime directory on `LD_LIBRARY_PATH` so transitive dependencies resolve even
+    /// when intermediate shared libraries lack runtime search paths.
     private func copyLibraries(of binary: String, to folder: String, context: AssemblyContext) throws(BundlerError) {
         let runtimeDirectory = try Self.runtimeDirectory(swift: context.toolbox.path(of: .swift))
         let output = try Subprocess.run(
@@ -365,12 +358,11 @@ struct LinuxElfFolder: DistributableFormat {
         }
     }
 
-    /// The libraries in the output of `ldd`, in order: those it finds with their paths, and those it doesn't.
+    /// Parses shared library entries from `ldd` output, skipping lines without `=>` (such as `linux-vdso.so.1` and the
+    /// dynamic linker).
     ///
-    /// The lines without `=>`, the kernel's `linux-vdso.so.1` and the dynamic linker, are left out.
-    ///
-    /// - Parameter output: What `ldd` writes for a binary.
-    /// - Returns: The libraries.
+    /// - Parameter output: Raw output from `ldd`.
+    /// - Returns: Parsed library entries in output order.
     static func linkedLibraries(inLDDOutput output: String) -> [LinkedLibrary] {
         output.split(separator: "\n").compactMap { line in
             guard let arrow = line.range(of: " => ") else {
@@ -391,18 +383,17 @@ struct LinuxElfFolder: DistributableFormat {
         }
     }
 
-    /// The libraries to copy beside the executable, and those that the dynamic linker doesn't find.
+    /// Filters linked libraries into those to bundle beside the executable and unresolved (`not found`) names.
     ///
-    /// The libraries in the build's directory, or a directory inside it, are always copied, and those in the
-    /// toolchain's runtime directory unless the profile takes Swift's libraries from the system. The others, such as
-    /// GTK's and the C library, come with the system.
+    /// Build-directory libraries are always copied, and Swift runtime libraries are copied when `copiesSwiftLibraries`
+    /// is `true`; system libraries such as GTK and libc are left to the host system.
     ///
     /// - Parameters:
-    ///   - libraries: The libraries that `ldd` lists, with the symbolic links of their paths resolved.
-    ///   - binDirectory: The build's directory, resolved likewise.
-    ///   - runtimeDirectory: The toolchain's `lib/swift/linux`, resolved likewise.
-    ///   - copiesSwiftLibraries: Whether the toolchain's libraries are copied.
-    /// - Returns: The libraries to copy, each once, and the names of those that aren't found.
+    ///   - libraries: Parsed `ldd` libraries with symlinks resolved.
+    ///   - binDirectory: Resolved build binaries directory.
+    ///   - runtimeDirectory: Resolved toolchain `lib/swift/linux` directory.
+    ///   - copiesSwiftLibraries: Whether to bundle Swift runtime libraries.
+    /// - Returns: Deduplicated libraries to copy and names of unresolved libraries.
     static func selectLibraries(
         _ libraries: [LinkedLibrary],
         binDirectory: String,
@@ -428,7 +419,7 @@ struct LinuxElfFolder: DistributableFormat {
         return (copied, missing)
     }
 
-    /// The directory of the toolchain's Swift libraries, `lib/swift/linux`, from `swift -print-target-info`.
+    /// Returns the toolchain's `lib/swift/linux` runtime library directory via `swift -print-target-info`.
     private static func runtimeDirectory(swift: String) throws(BundlerError) -> String {
         guard let directory = try SwiftToolchain.runtimeLibraryPaths(swift: swift).first else {
             throw BundlerError("swift -print-target-info doesn't give the directory of Swift's libraries")
@@ -439,13 +430,13 @@ struct LinuxElfFolder: DistributableFormat {
 
 // MARK: - DesktopEntry
 
-/// The syntax of `.desktop` files, from freedesktop.org's Desktop Entry Specification.
+/// Helpers implementing freedesktop.org `.desktop` entry syntax.
 enum DesktopEntry {
-    /// The characters that make an argument of `Exec` need quotes.
+    /// Characters requiring double quotes in `Exec` arguments.
     private static let reservedInExec = Set(" \t\n\"'\\><~|&;$*?#()`")
 
-    /// Whether a key is one that a `.desktop` file can have: letters, digits and `-`, with a locale in brackets if it
-    /// has one, as in `Comment[pt_BR]`.
+    /// Returns whether `key` conforms to `.desktop` key syntax (ASCII alphanumerics/`-` plus optional `[locale]`, as in
+    /// `Comment[pt_BR]`).
     static func isValidKey(_ key: String) -> Bool {
         var name = Substring(key)
         if let bracket = key.firstIndex(of: "[") {
@@ -460,8 +451,7 @@ enum DesktopEntry {
         return !name.isEmpty && name.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
     }
 
-    /// A text as the value of a key of type `string` or `localestring`, with the specification's escapes:
-    /// `\\`, `\n`, `\t`, `\r`, and `\s` for a leading space.
+    /// Escapes a string or localestring value (`\\`, `\n`, `\t`, `\r`, and `\s` for a leading space).
     static func escape(_ text: String) -> String {
         var result = ""
         for character in text {
@@ -479,13 +469,12 @@ enum DesktopEntry {
         return result
     }
 
-    /// A list of texts as a value of type `strings`: each escaped, with `;` in it as `\;`, and each followed by `;`.
+    /// Formats a list of strings as a semicolon-delimited `.desktop` `strings` value.
     static func list(_ texts: [String]) -> String {
         texts.map { escape($0).replacingOccurrences(of: ";", with: #"\;"#) + ";" }.joined()
     }
 
-    /// A value of `DesktopEntry`: a list as ``list(_:)`` writes it, a Boolean as `true` or `false`, and anything else
-    /// as its text.
+    /// Formats a `ConfigValue` for a `.desktop` entry (`strings` list, `true`/`false`, or escaped string).
     static func value(_ value: ConfigValue) -> String {
         if let texts = value.texts {
             return list(texts)
@@ -496,9 +485,8 @@ enum DesktopEntry {
         return escape(value.text ?? "")
     }
 
-    /// A program's path or name as an argument of `Exec`, before the escapes of the file's strings: in double quotes,
-    /// with `"`, `` ` ``, `$` and `\` escaped, if it has a reserved character; and with `%` as `%%`, which isn't a
-    /// field code.
+    /// Quotes and escapes an `Exec` argument per the Desktop Entry specification (before string-value escaping),
+    /// escaping `%` as `%%` so literal percent signs are not parsed as field codes.
     static func execArgument(_ text: String) -> String {
         let percent = text.replacingOccurrences(of: "%", with: "%%")
         guard percent.contains(where: reservedInExec.contains) else {

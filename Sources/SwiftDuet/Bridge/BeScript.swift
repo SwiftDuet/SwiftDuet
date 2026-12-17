@@ -1,22 +1,21 @@
-/// `be.js`: the JavaScript runtime injected at the start of every page, in the main frame only.
+/// `be.js`: JavaScript runtime injected at document start in the main frame of every page.
 ///
-/// It creates the global `be` object (section 5.8 of the design):
+/// Exposes the global `be` object (section 5.8 of the design):
 ///
 /// ```js
-/// be.ready                                       // resolved when the initial state arrives
-/// be.state.count                                 // read-only
-/// const stop = be.listen("count", v => …)        // called right away (if there is a value) and on every change
-/// await be.invoke("click", { direction: "up" })  // resolves with the returned value; rejects with BeError
+/// be.ready                                       // resolves once initial state arrives
+/// be.state.count                                 // read-only synced state
+/// const stop = be.listen("count", v => …)        // called immediately (if set) and on every change
+/// await be.invoke("click", { direction: "up" })  // resolves with return value; rejects with BeError
 /// const unanswer = be.answer("canClose", async args => …)  // answers a question from Swift
 /// ```
 ///
-/// It also makes the elements marked with `data-be-drag` move the window when pressed, as a title bar does.
+/// Also enables window dragging on elements marked with `data-be-drag`.
 ///
-/// This file is made from `Sources/BeScript/be.js` by `Sources/BeScript/Sync.py`: change `be.js`, and run `Sync.py`.
+/// Generated from `Sources/BeScript/be.js` by `Sources/BeScript/Sync.py`; edit `be.js` and re-run `Sync.py`.
 enum BeScript {
-    /// The script, for a webview whose message channel is made by `channel`: JavaScript that declares `postMessage`,
-    /// which sends JSON text to Swift, and `connect`, which is given the function that receives Swift's messages, as
-    /// objects.
+    /// Complete script for a webview whose platform channel snippet declares `postMessage` (sends JSON strings to
+    /// Swift) and `connect` (registers the receiver called with parsed incoming messages from Swift).
     static func source(channel: String) -> String {
         "(() => {\n\"use strict\";\n\n" + channel + "\n\n" + runtime + "\n})();\n"
     }

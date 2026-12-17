@@ -2,11 +2,10 @@ import Foundation
 
 // MARK: - WindowShape
 
-/// The shape of a window without a frame: what lies outside it isn't drawn, and clicks there reach what is behind the
-/// window.
+/// Mask shape applied to a borderless window, clipping rendering and passing exterior clicks to windows underneath.
 ///
-/// A window gives its shape by overriding ``Window/shape(for:)``, which SwiftDuet calls with the size of the content
-/// area whenever it changes, so the shape follows the window as the user resizes it:
+/// Provide a shape by overriding ``Window/shape(for:)``; SwiftDuet calls it whenever the content size changes so the
+/// shape tracks resizing dynamically:
 ///
 /// ```swift
 /// override func shape(for size: Size) -> WindowShape {
@@ -14,40 +13,37 @@ import Foundation
 /// }
 /// ```
 ///
-/// The window is cut to the shape, and its page with it, so the page keeps its own, opaque, background: no transparency
-/// is needed, and with it none of Apple's private APIs. Only a window without a frame,
-/// ``WindowConfiguration/frameless(_:)``, can have a shape other than ``rectangle``.
+/// Because the shape masks the entire window including the web page, no page transparency or private macOS APIs are
+/// required. Only borderless windows configured with ``WindowConfiguration/frameless(_:)`` can use shapes other than
+/// ``rectangle``.
 ///
-/// Shapes are drawn on macOS. On Windows and Linux, windows stay rectangular for now.
+/// Supported on macOS; Windows and Linux keep rectangular windows.
 public enum WindowShape: Sendable, Hashable {
-    /// The curve of a rounded rectangle's corners.
+    /// Corner curve geometry for rounded-rectangle window shapes.
     public enum CornerStyle: Sendable, Hashable {
-        /// Quarter circles, which meet the straight edges abruptly, as CSS's `border-radius` draws them.
+        /// Circular quarter-circle arcs matching CSS `border-radius`.
         case circular
 
-        /// Continuous curves, whose curvature grows gradually from the straight edges, like the corners of macOS's own
-        /// windows and of Apple's icons: a squircle's.
+        /// Smooth continuous squircle curves whose curvature increases gradually from straight edges, matching native
+        /// macOS windows and app icons.
         case continuous
     }
 
-    /// The whole window, as without a shape. It's the default.
+    /// Standard unclipped rectangle (default).
     case rectangle
 
-    /// The window with rounded corners.
-    ///
-    /// The radius is at most half the shorter side of the window: a larger one gives the ends of a capsule.
+    /// Rectangle with rounded corners (radius is clamped to half the shorter dimension).
     ///
     /// - Parameters:
-    ///   - cornerRadius: The radius of the corners, in points. It can't be negative.
-    ///   - style: The curve of the corners. The default, ``CornerStyle/continuous``, is the curve of macOS's own
-    /// windows.
+    ///   - cornerRadius: Non-negative corner radius in points.
+    ///   - style: Corner curve style; defaults to ``CornerStyle/continuous`` (matching macOS windows).
     case roundedRectangle(cornerRadius: Double, style: CornerStyle = .continuous)
 
-    /// The inside of a path, drawn in the content area, with the origin at its top-left corner and `y` growing
-    /// downwards.
+    /// Clipped to the interior of a vector path in top-left content coordinates (`y` increasing downwards).
     ///
-    /// The path is filled with the nonzero winding rule, so a subpath drawn in the opposite direction makes a hole.
-    /// Make the path for the size that ``Window/shape(for:)`` receives, as it's asked again at each new size:
+    /// Filled using the non-zero winding rule (counter-wound subpaths cut holes). Construct the path dynamically from
+    /// the
+    /// `size` passed to ``Window/shape(for:)``:
     ///
     /// ```swift
     /// override func shape(for size: Size) -> WindowShape {
@@ -57,17 +53,16 @@ public enum WindowShape: Sendable, Hashable {
     /// }
     /// ```
     ///
-    /// An empty path hides the whole window.
+    /// An empty path hides the entire window.
     ///
-    /// - Parameter path: The outline of the window.
+    /// - Parameter path: Outline defining the visible window region.
     case path(ShapePath)
 
-    /// The opaque parts of a PNG image, stretched over the content area.
+    /// Clipped to the opaque pixels of a 9-sliced PNG image stretched across the content area.
     ///
-    /// The image is cut in nine parts by `insets`: the corners keep their size, the top and bottom edges stretch
-    /// horizontally, the left and right edges vertically, and the centre both ways. With ``EdgeInsets/zero``, the whole
-    /// image stretches. A pixel is inside the window wherever the image isn't completely transparent; partly
-    /// transparent pixels make soft edges.
+    /// `insets` divide the image into 9 regions: unstretched corners, horizontally stretched top/bottom edges,
+    /// vertically stretched left/right edges, and a bi-directionally stretched centre (pass ``EdgeInsets/zero`` to
+    /// stretch uniformly). Zero-alpha pixels become transparent click-through regions; partial alpha yields soft edges.
     ///
     /// ```swift
     /// let mask = try Data(contentsOf: Bundle.module.url(forResource: "Mask", withExtension: "png")!)
@@ -77,17 +72,15 @@ public enum WindowShape: Sendable, Hashable {
     /// }
     /// ```
     ///
-    /// Bytes that aren't a PNG image are reported in the log, and the window stays rectangular.
+    /// Non-PNG image data logs an error and keeps the window rectangular.
     ///
     /// - Parameters:
-    ///   - png: The bytes of a PNG image with an alpha channel.
-    ///   - scale: The number of the image's pixels in a point: 2 for an image drawn for screens of twice the density,
-    /// as macOS's are. It must be greater than zero. The default is 1.
-    ///   - insets: How much of each edge of the image keeps its size, in points. They can't be negative. The default is
-    ///     ``EdgeInsets/zero``.
+    ///   - png: PNG image data with an alpha channel.
+    ///   - scale: Pixel density factor (e.g. `2` for Retina `@2x` assets). Must be positive; defaults to `1`.
+    ///   - insets: Non-negative unstretched edge insets in points; defaults to ``EdgeInsets/zero``.
     case image(png: Data, scale: Double = 1, insets: EdgeInsets = .zero)
 
-    /// What makes the shape impossible to draw, in words, or `nil` if it can be drawn.
+    /// Human-readable validation error if the shape cannot be rendered, or `nil` if valid.
     var problem: String? {
         switch self {
         case .rectangle:
@@ -117,10 +110,10 @@ public enum WindowShape: Sendable, Hashable {
 
 // MARK: - ShapePath
 
-/// An outline made of lines and curves, which gives a window a ``WindowShape/path(_:)`` shape.
+/// Vector outline composed of lines and Bézier curves for ``WindowShape/path(_:)``.
 ///
-/// The coordinates are points in the window's content area, measured from its top-left corner, with `y` growing
-/// downwards, as in the page's CSS. A path is made of subpaths, each started by ``move(to:)``:
+/// Uses top-left content coordinates (`y` increasing downwards, matching CSS). Paths contain one or more subpaths begun
+/// via ``move(to:)``:
 ///
 /// ```swift
 /// let tab = ShapePath { path in
@@ -135,26 +128,26 @@ public enum WindowShape: Sendable, Hashable {
 /// }
 /// ```
 ///
-/// A line or a curve added before any ``move(to:)`` starts at the top-left corner, `(0, 0)`.
+/// Segments added before an initial ``move(to:)`` implicitly start from `(0, 0)`.
 public struct ShapePath: Sendable, Hashable {
-    /// One step of a path.
+    /// Segment instruction within a path.
     enum Element: Sendable, Hashable {
-        /// Starts a subpath at the point.
+        /// Begins a new subpath at the given point.
         case move(Point)
-        /// A straight line to the point.
+        /// Draws a straight line to the given point.
         case line(Point)
-        /// A quadratic Bézier curve to the point.
+        /// Draws a quadratic Bézier curve to the given point.
         case quadCurve(Point, control: Point)
-        /// A cubic Bézier curve to the point.
+        /// Draws a cubic Bézier curve to the given point.
         case curve(Point, control1: Point, control2: Point)
-        /// A straight line back to the start of the subpath, which ends it.
+        /// Closes the current subpath back to its origin.
         case close
     }
 
-    /// The steps of the path, in order.
+    /// Ordered path segments.
     private(set) var elements: [Element] = []
 
-    /// A Boolean value that indicates whether the path has nothing in it.
+    /// Whether the path contains no elements.
     public var isEmpty: Bool {
         elements.isEmpty
     }
@@ -163,7 +156,7 @@ public struct ShapePath: Sendable, Hashable {
     public init() {
     }
 
-    /// Creates a path drawn by a closure.
+    /// Creates a path constructed inside `draw`.
     ///
     /// ```swift
     /// let diamond = ShapePath { path in
@@ -175,50 +168,48 @@ public struct ShapePath: Sendable, Hashable {
     /// }
     /// ```
     ///
-    /// - Parameter draw: A closure that adds the path's lines and curves.
+    /// - Parameter draw: Closure that populates the path's segments.
     public init(_ draw: (inout ShapePath) -> Void) {
         draw(&self)
     }
 
-    /// Starts a new subpath at a point.
+    /// Begins a new subpath at `point`.
     ///
-    /// - Parameter point: Where the subpath starts.
+    /// - Parameter point: Subpath starting point.
     public mutating func move(to point: Point) {
         elements.append(.move(point))
     }
 
-    /// Adds a straight line from the current point to another.
+    /// Appends a straight line from the current point to `point`.
     ///
-    /// - Parameter point: Where the line ends.
+    /// - Parameter point: Line end point.
     public mutating func addLine(to point: Point) {
         startIfNeeded()
         elements.append(.line(point))
     }
 
-    /// Adds a quadratic Bézier curve from the current point to another.
+    /// Appends a quadratic Bézier curve from the current point to `point`.
     ///
     /// - Parameters:
-    ///   - point: Where the curve ends.
-    ///   - control: The curve's control point.
+    ///   - point: Curve end point.
+    ///   - control: Quadratic control point.
     public mutating func addQuadCurve(to point: Point, control: Point) {
         startIfNeeded()
         elements.append(.quadCurve(point, control: control))
     }
 
-    /// Adds a cubic Bézier curve from the current point to another.
+    /// Appends a cubic Bézier curve from the current point to `point`.
     ///
     /// - Parameters:
-    ///   - point: Where the curve ends.
-    ///   - control1: The control point next to the start.
-    ///   - control2: The control point next to the end.
+    ///   - point: Curve end point.
+    ///   - control1: Control point near the start point.
+    ///   - control2: Control point near the end point.
     public mutating func addCurve(to point: Point, control1: Point, control2: Point) {
         startIfNeeded()
         elements.append(.curve(point, control1: control1, control2: control2))
     }
 
-    /// Closes the current subpath with a straight line back to its start.
-    ///
-    /// Nothing happens if no subpath was started.
+    /// Closes the current subpath with a straight segment back to its starting point (no-op if empty).
     public mutating func closeSubpath() {
         guard !elements.isEmpty else {
             return
@@ -226,9 +217,9 @@ public struct ShapePath: Sendable, Hashable {
         elements.append(.close)
     }
 
-    /// Adds a rectangle as a closed subpath, drawn clockwise from its top-left corner.
+    /// Appends a clockwise rectangular subpath starting at `rect`'s top-left corner.
     ///
-    /// - Parameter rect: The rectangle.
+    /// - Parameter rect: Rectangle bounds.
     public mutating func addRect(_ rect: Rect) {
         move(to: Point(x: rect.minX, y: rect.minY))
         addLine(to: Point(x: rect.maxX, y: rect.minY))
@@ -237,14 +228,12 @@ public struct ShapePath: Sendable, Hashable {
         closeSubpath()
     }
 
-    /// Adds the ellipse that fits in a rectangle as a closed subpath, drawn clockwise from its rightmost point.
+    /// Appends a clockwise closed ellipse inscribed in `rect` starting from its rightmost point, approximated with four
+    /// cubic Bézier curves (within 0.03% of exact radii).
     ///
-    /// The ellipse is made of four cubic Bézier curves, which differ from a true ellipse by less than 0.03% of its
-    /// radii.
-    ///
-    /// - Parameter rect: The rectangle that the ellipse fits in.
+    /// - Parameter rect: Bounding rectangle for the ellipse.
     public mutating func addEllipse(in rect: Rect) {
-        // The distance of the control points from the ends of each quarter, as a fraction of the radius.
+        // Control-point handle ratio (4/3 * (sqrt(2) - 1)) for circular/elliptical quarter arcs.
         let kappa = 0.5522847498
         let rx = rect.size.width / 2
         let ry = rect.size.height / 2
@@ -276,15 +265,14 @@ public struct ShapePath: Sendable, Hashable {
         closeSubpath()
     }
 
-    /// Starts a subpath at the top-left corner if none was started, so that a line or a curve has a point to start
-    /// from.
+    /// Starts a subpath at `(0, 0)` if empty so segments added without an explicit move have a starting origin.
     private mutating func startIfNeeded() {
         if elements.isEmpty {
             elements.append(.move(Point(x: 0, y: 0)))
         }
     }
 
-    /// Whether every coordinate of the path is a finite number.
+    /// Whether every coordinate in the path is finite.
     var isFinite: Bool {
         elements.allSatisfy { element in
             let points: [Point] = switch element {

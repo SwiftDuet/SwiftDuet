@@ -1,8 +1,8 @@
 import Foundation
 
-/// A web origin: scheme, host and port.
+/// A web origin consisting of scheme, host, and optional port.
 ///
-/// Each port provides `app`, the origin from which SwiftDuet serves `.local`, `.literal` and `.other` pages.
+/// Each platform port defines `app`, the custom origin from which SwiftDuet serves local, literal, and custom pages.
 struct Origin: Hashable, CustomStringConvertible {
     let scheme: String
     let host: String
@@ -20,7 +20,7 @@ struct Origin: Hashable, CustomStringConvertible {
         self.port = port == Self.defaultPort(of: self.scheme) ? nil : port
     }
 
-    /// The origin of a URL, or `nil` if it has none (for example, `mailto:` and `about:` URLs).
+    /// Extracts an origin from `url`, or returns `nil` if it lacks a scheme or host (e.g., `mailto:` or `about:`).
     init?(_ url: URL) {
         guard let scheme = url.scheme, let host = url.decodedHost, !host.isEmpty else {
             return nil
@@ -33,12 +33,10 @@ struct Origin: Hashable, CustomStringConvertible {
         return "\(scheme)://\(host)" + (port.map { ":\($0)" } ?? "")
     }
 
-    /// The characters that a name or a value of a query item keeps as they are: those that a query allows, without
-    /// those that separate its items, `+`, which forms read as a space, and `#`.
+    /// Allowed characters in query item names and values: `urlQueryAllowed` minus `&`, `=`, `+` (form space), and `#`.
     private static let queryItemAllowed = CharacterSet.urlQueryAllowed.subtracting(CharacterSet(charactersIn: "&=+#"))
 
-    /// A URL in this origin, at `path`, written without percent-encoding, with a query of `queryItems`, if there are
-    /// any.
+    /// Builds a URL under this origin with `path` and optional unencoded `queryItems`.
     func url(path: String, queryItems: [URLQueryItem] = []) -> URL {
         var components = URLComponents()
         components.scheme = scheme
@@ -56,12 +54,12 @@ struct Origin: Hashable, CustomStringConvertible {
         return url
     }
 
-    /// A name or a value of a query item, percent-encoded so that it comes back as it was written.
+    /// Percent-encodes a query item name or value so it round-trips intact.
     private static func encodeQueryText(_ text: String) -> String {
         text.addingPercentEncoding(withAllowedCharacters: queryItemAllowed) ?? ""
     }
 
-    /// The port that a URL with `scheme` uses when it names none.
+    /// Returns the default port for `scheme`, or `nil` if unknown.
     private static func defaultPort(of scheme: String) -> Int? {
         switch scheme {
         case "http", "ws": 80

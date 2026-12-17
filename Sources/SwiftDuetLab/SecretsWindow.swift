@@ -1,30 +1,29 @@
 import Foundation
 import SwiftDuet
 
-/// The window in which to try ``Desktop/secrets``, under the lab's identifier, `org.swiftduet.SwiftDuetLab`: keeping,
-/// reading and removing a secret, listing the keys and removing them all.
+/// Demonstration window for ``Desktop/secrets``, storing, reading, listing, and removing entries under the lab's
+/// identifier (`org.swiftduet.SwiftDuetLab`).
 ///
-/// The secrets are kept where the system keeps them, and can be seen there too: in Keychain Access on macOS, in the
-/// Credential Manager on Windows, and in Seahorse on Linux. Everything that happens is added to ``events``, which the
-/// page shows, with what each call returned or threw.
+/// Stored secrets reside in the platform credential store (Keychain Access on macOS, Credential Manager on Windows,
+/// Seahorse on Linux). Every operation and its return value or thrown error is appended to ``events``.
 @Exposed("Web/SecretsWindow.js")
 final class SecretsWindow: Window {
-    /// What happened, the latest last.
+    /// Logged events in chronological order.
     @Tell var events: [String] = []
-    /// The keys of the lab's secrets, as last listed.
+    /// Currently stored secret keys as of the most recent listing.
     @Tell var keys: [String] = []
 
-    /// The lab's secrets.
+    /// Secret store for this application.
     private var secrets: Secrets {
         Desktop.shared.secrets
     }
 
-    /// The page with the controls and the events.
+    /// HTML page hosting the secret controls and event log.
     override var page: any Page {
         LocalPage(index: Bundle.module.url(forResource: "secrets", withExtension: "html")!)
     }
 
-    /// Creates the window, beside another.
+    /// Creates the window positioned beside `window`.
     init(beside window: Window) {
         super.init(
             title: "SwiftDuet Lab: Secrets",
@@ -33,13 +32,13 @@ final class SecretsWindow: Window {
         )
     }
 
-    /// Lists the keys once the page has loaded, and shows the window.
+    /// Lists stored keys once the page finishes loading, then shows the window.
     override func didLoad() {
         super.didLoad()
         listKeys()
     }
 
-    /// Adds an event, with the time, keeping the last 200.
+    /// Appends a timestamped event, retaining only the most recent 200 entries.
     private func log(_ event: String) {
         let time = Date.now.formatted(date: .omitted, time: .standard)
         events.append("\(time)  \(event)")
@@ -48,12 +47,12 @@ final class SecretsWindow: Window {
         }
     }
 
-    /// Empties the events.
+    /// Clears the event log.
     @Invocable func clearEvents() {
         events = []
     }
 
-    /// Keeps a secret as text.
+    /// Stores a string secret under `key`.
     @Invocable func save(key: String, value: String) {
         run("set(\"…\", for: \"\(key)\")") { secrets in
             try await secrets.set(value, for: key)
@@ -61,7 +60,7 @@ final class SecretsWindow: Window {
         }
     }
 
-    /// Reads a secret as text.
+    /// Reads the string secret stored for `key`.
     @Invocable func read(key: String) {
         run("string(for: \"\(key)\")") { secrets in
             guard let value = try await secrets.string(for: key) else {
@@ -71,7 +70,7 @@ final class SecretsWindow: Window {
         }
     }
 
-    /// Removes a secret.
+    /// Removes the secret stored for `key`.
     @Invocable func remove(key: String) {
         run("remove(\"\(key)\")") { secrets in
             try await secrets.remove(key)
@@ -79,7 +78,7 @@ final class SecretsWindow: Window {
         }
     }
 
-    /// Lists the keys.
+    /// Lists all stored secret keys.
     @Invocable func listKeys() {
         run("keys()") { secrets in
             let keys = try await secrets.keys()
@@ -87,7 +86,7 @@ final class SecretsWindow: Window {
         }
     }
 
-    /// Removes every secret of the lab.
+    /// Removes every secret stored for this application.
     @Invocable func removeAll() {
         run("removeAll()") { secrets in
             try await secrets.removeAll()
@@ -95,11 +94,11 @@ final class SecretsWindow: Window {
         }
     }
 
-    /// Makes a call in a task, logs what it returned or threw, and lists the keys again.
+    /// Executes `body` asynchronously, logs its result or thrown error under `call`, and refreshes ``keys``.
     ///
     /// - Parameters:
-    ///   - call: The call, as the events show it.
-    ///   - body: The call, which returns what the events show.
+    ///   - call: Formatted call signature shown in the event log.
+    ///   - body: Async operation returning a summary string for the log.
     private func run(_ call: String, _ body: @escaping (Secrets) async throws -> String) {
         Task {
             do {

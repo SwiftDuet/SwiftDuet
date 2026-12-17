@@ -2,32 +2,34 @@ import Foundation
 
 // MARK: - CassetteReader
 
-/// The table of a cassette, read and checked.
+/// The parsed and validated table of contents of a cassette.
 ///
-/// Reading checks everything that the records say, so that a damaged cassette is refused at once rather than answered
-/// wrongly later: that the records fit in their parents, the magic, the version, the table's length, that every entry's
-/// path and MIME type are valid and in order, and that every entry's content is within the data, after the entry before
-/// it. The files' content isn't read: the data record is skipped by its length. A damaged LZ4 block is found only when
-/// it's decompressed, and only if LZ4 can't decompress it to the entry's length: the CRC-32s aren't checked.
+/// Parsing validates every record upfront so that a damaged cassette is rejected immediately rather than producing
+/// incorrect responses later: it checks that all records fit within their parents, that the magic bytes, version, and
+/// table length are valid, that every entry's path and MIME type are valid and properly ordered, and that every entry's
+/// payload lies within the data after the preceding entry. File payloads themselves are not read; data records are
+/// skipped by length. A damaged LZ4 block is detected only during decompression, and only if LZ4 fails to decompress it
+/// to the entry's expected length; CRC-32 checksums are not verified on read.
 package struct CassetteReader: Sendable {
-    /// The entries, in the order of the table: sorted by their paths' bytes. Their ranges count from the start of the
-    /// data given to ``init(_:)``.
+    /// The entries in table order, sorted lexicographically by their UTF-8 path bytes.
+    ///
+    /// Byte ranges are relative to the start of the data passed to ``init(_:)``.
     package let entries: [CassetteEntry]
-    /// The bytes of the dictionary of the LZ4 entries, counted from the start of the data given to ``init(_:)``: an
-    /// empty range if the cassette has none.
+    /// The byte range of the LZ4 dictionary relative to the start of the data passed to ``init(_:)``, or an empty range
+    /// if the cassette has no dictionary.
     package let dictionary: Range<Int>
 
-    /// Reads the table of the cassette in `data`.
+    /// Reads and validates the cassette table from `data`.
     ///
-    /// - Parameter data: The cassette, such as the bytes embedded in the executable or a mapped file.
-    /// - Throws: ``CassetteFormatError`` when the data isn't a cassette of a version and records that this code knows.
+    /// - Parameter data: The cassette bytes, such as data embedded in an executable or a memory-mapped file.
+    /// - Throws: ``CassetteFormatError`` if the data is not a valid cassette supported by this version.
     package init(_ data: Data) throws {
         (entries, dictionary) = try data.withUnsafeBytes { buffer in
             try Self.read(buffer)
         }
     }
 
-    /// Reads and checks the records in `buffer`: the entries and the dictionary's range.
+    /// Reads and validates the records in `buffer`, returning the parsed entries and the dictionary byte range.
     private static func read(
         _ buffer: UnsafeRawBufferPointer
     ) throws -> (entries: [CassetteEntry], dictionary: Range<Int>) {
@@ -138,10 +140,10 @@ package struct CassetteReader: Sendable {
         return (entries, dictionary)
     }
 
-    /// An entry read from the table, before its content is checked against the data.
+    /// An entry parsed from the table before its payload is validated against the cassette data.
     private struct Pending {
         let path: String
-        /// The bytes of the path, in the whole buffer.
+        /// The byte range of the path within the entire buffer.
         let pathBytes: Range<Int>
         let mimeType: String
         let method: CassetteMethod
@@ -181,7 +183,7 @@ package struct CassetteReader: Sendable {
         )
     }
 
-    /// The string of the UTF-8 `bytes`, or `nil` if they aren't valid UTF-8.
+    /// Decodes a UTF-8 string from `bytes`, or returns `nil` if the bytes are not valid UTF-8.
     private static func string(_ bytes: Slice<UnsafeRawBufferPointer>) -> String? {
         let string = String(decoding: bytes, as: UTF8.self)
         // Decoding replaces what isn't valid UTF-8, so the string has other bytes.
@@ -211,8 +213,8 @@ package struct CassetteReader: Sendable {
         return fields
     }
 
-    /// The integer in the record `tag` of `fields`, which must be there and have exactly its size. `name` is made only
-    /// for a message.
+    /// Reads the fixed-width integer for `tag` from `fields`, requiring it to be present and match the type's exact
+    /// size. `name` is evaluated only for error messages.
     private static func integer<T: FixedWidthInteger>(
         _ type: T.Type,
         _ fields: Fields,
@@ -232,7 +234,7 @@ package struct CassetteReader: Sendable {
         return T(bigEndian: buffer.loadUnaligned(fromByteOffset: range.lowerBound, as: T.self))
     }
 
-    /// `value` as an `Int`, if it fits.
+    /// Converts `value` to an `Int` if it fits.
     private static func int(_ value: UInt64) throws -> Int {
         guard let int = Int(exactly: value) else {
             throw CassetteFormatError(.malformed, "the cassette has a length or an offset that's too large")
@@ -255,7 +257,7 @@ package struct CassetteReader: Sendable {
         }
     }
 
-    /// The name of `tag` for messages, such as `path`, or its value in hexadecimal for a tag this version doesn't know.
+    /// Returns a human-readable name for `tag` (such as `"path"`), or its hexadecimal value if unrecognised.
     private static func name(of tag: UInt16) -> String {
         if let known = CassetteTag(rawValue: tag) {
             return "\(known)"
@@ -267,23 +269,23 @@ package struct CassetteReader: Sendable {
 
 // MARK: - Fields
 
-/// The records inside a record, such as an entry's, by tag, each once. A record has only a few, so they're kept in
-/// order and found by looking at each, without hashing.
+/// A collection of sub-records keyed by tag, each appearing at most once. A record contains only a handful of fields,
+/// so they are stored in order and scanned linearly without hashing.
 private struct Fields {
-    /// The tags and the bytes of their values, in the whole buffer.
+    /// The tags and their value byte ranges within the entire buffer.
     private var values: [(tag: CassetteTag, value: Range<Int>)] = []
 
-    /// Creates an empty set of fields, with room for an entry's.
+    /// Creates an empty field collection with capacity for a typical entry.
     init() {
         values.reserveCapacity(8)
     }
 
-    /// The bytes of the value of the record `tag`, or `nil` if there's none.
+    /// Returns the value byte range for `tag`, or `nil` if absent.
     subscript(tag: CassetteTag) -> Range<Int>? {
         values.first { $0.tag == tag }?.value
     }
 
-    /// Adds the record `tag` with the bytes `value`, unless there's one already: whether it was added.
+    /// Inserts `value` for `tag` if not already present, returning `true` if inserted.
     mutating func insert(_ value: Range<Int>, for tag: CassetteTag) -> Bool {
         guard self[tag] == nil else {
             return false
@@ -295,26 +297,26 @@ private struct Fields {
 
 // MARK: - Record
 
-/// A TLV record: its tag and where its value is.
+/// A TLV record holding its tag and value byte range.
 private struct Record {
-    /// The tag.
+    /// The record tag.
     let tag: UInt16
-    /// The bytes of the value, in the whole buffer.
+    /// The byte range of the value within the entire buffer.
     let value: Range<Int>
 }
 
 // MARK: - Cursor
 
-/// Reads TLV records from a part of a buffer, one after the other, without going past its end.
+/// Reads sequential TLV records from a sub-range of a buffer without reading past its end.
 private struct Cursor {
-    /// The buffer.
+    /// The underlying buffer.
     let buffer: UnsafeRawBufferPointer
-    /// Where the next read starts.
+    /// The byte offset of the next read.
     private(set) var offset: Int
-    /// Where the part being read ends.
+    /// The exclusive end offset of the region being read.
     let end: Int
 
-    /// Creates a cursor at the start of `range`, or of the whole buffer.
+    /// Creates a cursor positioned at the start of `range`, or at the start of the whole buffer.
     init(buffer: UnsafeRawBufferPointer, range: Range<Int>? = nil) {
         self.buffer = buffer
         offset = range?.lowerBound ?? 0
@@ -353,16 +355,17 @@ private struct Cursor {
 // MARK: - CassetteReader + Content
 
 package extension CassetteReader {
-    /// The content of the LZ4 entry `entry` of the cassette `data`, or `nil` if LZ4 finds its block damaged.
+    /// Decompresses and returns the payload of the LZ4-compressed `entry` in `data`, or returns `nil` if the block is
+    /// damaged.
     ///
-    /// The content isn't checked against the entry's CRC-32, which is there to compare a cassette with the files it was
-    /// packed from, not to check it on every read. LZ4 reads the block safely, never outside it or its output, and
-    /// refuses one that doesn't decompress to exactly the entry's length.
+    /// The decompressed content is not verified against the entry's CRC-32 checksum, which exists to compare a cassette
+    /// against its source files rather than to validate every read. LZ4 decodes the block safely without reading or
+    /// writing out of bounds, and rejects blocks that do not decompress to the entry's exact expected length.
     ///
     /// - Parameters:
-    ///   - entry: One of ``entries``, compressed with ``CassetteMethod/lz4``.
-    ///   - data: The cassette that this reader read.
-    /// - Returns: The file's content, or `nil`.
+    ///   - entry: An entry from ``entries`` compressed with ``CassetteMethod/lz4``.
+    ///   - data: The cassette data backing this reader.
+    /// - Returns: The decompressed file content, or `nil` if decompression fails.
     func decompress(_ entry: CassetteEntry, in data: Data) -> Data? {
         precondition(entry.method == .lz4)
         return data.withUnsafeBytes { buffer in

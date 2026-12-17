@@ -1,21 +1,21 @@
 import SwiftSyntax
 
 package extension TokenSyntax {
-    /// The identifier without backticks.
+    /// Identifier text without backticks.
     var bareName: String {
         trimmed.text.trimmingBackticks
     }
 }
 
 package extension String {
-    /// The text without the backticks that surround an escaped identifier, such as `default` for `` `default` ``.
+    /// Strips surrounding backticks from an escaped identifier (such as `default` from `` `default` ``).
     var trimmingBackticks: String {
         hasPrefix("`") && hasSuffix("`") && count >= 2 ? String(dropFirst().dropLast()) : self
     }
 }
 
 package extension AttributeSyntax {
-    /// The attribute's name without a module prefix, such as `Tell` for `@SwiftDuet.Tell`.
+    /// Attribute name stripped of any module qualifier (such as `Tell` for `@SwiftDuet.Tell`).
     var simpleName: String {
         let name = attributeName.trimmedDescription
         return name.split(separator: ".").last.map(String.init) ?? name
@@ -33,7 +33,7 @@ package extension AttributeSyntax {
 }
 
 package extension AttributeListSyntax {
-    /// The first attribute with the given name, with or without a module prefix.
+    /// First attribute matching `name`, ignoring any module qualifier.
     func first(named name: String) -> AttributeSyntax? {
         for element in self {
             if case let .attribute(attribute) = element, attribute.simpleName == name {
@@ -45,7 +45,7 @@ package extension AttributeListSyntax {
 }
 
 package extension DeclModifierListSyntax {
-    /// Whether the list has a modifier with the given keyword.
+    /// Whether the modifier list contains `keyword`.
     func contains(_ keyword: Keyword) -> Bool {
         contains { $0.name.tokenKind == .keyword(keyword) }
     }

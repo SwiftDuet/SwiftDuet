@@ -2,70 +2,69 @@ import Foundation
 
 // MARK: - PackageGraph
 
-/// What sd-cli bundle needs to know of the package and its dependencies, from `swift package describe`, `dump-package`
-/// and `show-dependencies`.
+/// Package graph metadata collected from `swift package describe`, `dump-package`, and `show-dependencies`.
 public struct PackageGraph: Sendable {
-    /// The root package's name, which prefixes its resource bundles.
+    /// Root package name (used as the prefix for its resource bundles).
     public let name: String
-    /// The oldest macOS that the package's manifest declares, such as `13.0`, or `nil` if it declares none.
+    /// Minimum macOS deployment target declared in `Package.swift` (e.g. `13.0`), or `nil` if omitted.
     public let minimumMacOSVersion: String?
-    /// The package's products: their names, whether they're executables, and their targets.
+    /// Root package products.
     public let products: [Product]
-    /// The package's targets, by name.
+    /// Root package targets keyed by name.
     public let targets: [String: Target]
-    /// The packages the root depends on, directly or not, each once.
+    /// Deduplicated direct and transitive package dependencies.
     public let dependencies: [Dependency]
 
     /// A product of the root package.
     public struct Product: Equatable, Sendable {
-        /// Its name.
+        /// Product name.
         public let name: String
-        /// Whether it's an executable.
+        /// Whether this product builds an executable.
         public let isExecutable: Bool
-        /// Its targets.
+        /// Target names belonging to this product.
         public let targets: [String]
     }
 
-    /// A target of the root package, and what it depends on.
+    /// A target of the root package and its dependencies.
     public struct Target: Equatable, Sendable {
-        /// Its name.
+        /// Target name.
         public let name: String
-        /// The targets of the same package it depends on.
+        /// Same-package target dependencies.
         public let targetDependencies: [String]
-        /// The products of other packages it depends on.
+        /// External package product dependencies.
         public let productDependencies: [ProductReference]
-        /// Its directory, relative to the package's, such as `Sources/App`, or `nil` if it isn't known.
+        /// Directory relative to the package root (such as `Sources/App`), or `nil` if unknown.
         public var path: String?
     }
 
-    /// A product of another package, as a target names it.
+    /// A dependency on another package's product as referenced by a target.
     public struct ProductReference: Hashable, Sendable {
-        /// The product's name.
+        /// Product name.
         public let name: String
-        /// The package's identity or name, or `nil` if the target names the product alone.
+        /// Referenced package identity or name, or `nil` if omitted in the manifest.
         public let package: String?
     }
 
-    /// A package the root depends on.
+    /// An external package dependency of the root package.
     public struct Dependency: Equatable, Sendable {
-        /// Its identity, the lowercased last component of its URL or path, such as `swiftduet`.
+        /// Lowercased package identity derived from its URL or path (such as `swiftduet`).
         public let identity: String
-        /// Its name, from its manifest, which prefixes its resource bundles.
+        /// Manifest package name (used as the prefix for its resource bundles).
         public let name: String
-        /// Its checkout.
+        /// Local checkout path.
         public let path: String
-        /// Its enabled traits.
+        /// Enabled package traits.
         public let traits: [String]
-        /// The identities of the packages it depends on.
+        /// Identities of this package's direct dependencies.
         public let dependencies: [String]
 
-        /// Whether a target's reference to a package, by identity or name, means this one.
+        /// Returns whether a manifest package reference matches this dependency by identity or name.
         func matches(_ reference: String) -> Bool {
             reference.lowercased() == identity || reference.lowercased() == name.lowercased()
         }
     }
 
-    /// Creates a graph from its parts, as the tests do.
+    /// Creates a package graph explicitly (primarily for testing).
     public init(
         name: String,
         minimumMacOSVersion: String?,
@@ -80,23 +79,22 @@ public struct PackageGraph: Sendable {
         self.dependencies = dependencies
     }
 
-    /// Describes a package with the toolchain.
+    /// Queries SwiftPM to construct the package dependency graph.
     ///
     /// - Parameters:
-    ///   - directory: The package's directory.
-    ///   - swift: The `swift` program.
-    ///   - extraArguments: Options for every `swift package` command, such as `--scratch-path`.
-    ///   - traitArguments: The options that enable the profile's traits, which `swift package` takes before its
-    /// command, so that the dependencies' traits that `show-dependencies` gives follow the root's.
-    /// - Returns: The graph.
-    /// - Throws: ``BundlerError`` if a command fails or its output can't be read.
+    ///   - directory: Package root directory.
+    ///   - swift: Path to the `swift` executable.
+    ///   - extraArguments: Additional `swift package` options such as `--scratch-path`.
+    ///   - traitArguments: Trait flags passed to `swift package` so `show-dependencies` reflects active traits.
+    /// - Returns: Loaded package graph.
+    /// - Throws: ``BundlerError`` if any `swift package` command fails or returns invalid JSON.
     static func load(
         directory: String,
         swift: String,
         extraArguments: [String],
         traitArguments: [String]
     ) throws(BundlerError) -> PackageGraph {
-        /// The output of a `swift package` command, with the options of every one.
+        /// Executes a `swift package` subcommand and decodes its JSON output.
         func json<T: Decodable>(_ type: T.Type, _ arguments: [String]) throws(BundlerError) -> T {
             try packageJSON(
                 type,
@@ -151,17 +149,16 @@ public struct PackageGraph: Sendable {
         )
     }
 
-    /// The oldest macOS that a package's manifest declares, such as `13.0`, from `swift package dump-package`.
-    ///
-    /// Only the manifest is read: the package's dependencies aren't resolved.
+    /// Returns the declared minimum macOS version (such as `13.0`) from `swift package dump-package` without resolving
+    /// dependencies.
     ///
     /// - Parameters:
-    ///   - directory: The package's directory, such as a dependency's checkout.
-    ///   - swift: The `swift` program.
-    ///   - extraArguments: Options for `swift package`, such as a `--scratch-path` of its own, so that nothing is
-    /// written in the package's directory.
-    /// - Returns: The version, or `nil` if the manifest declares none for macOS.
-    /// - Throws: ``BundlerError`` if the command fails or its output can't be read.
+    ///   - directory: Package root directory (e.g. a dependency checkout).
+    ///   - swift: Path to the `swift` executable.
+    ///   - extraArguments: Additional `swift package` options (such as a custom `--scratch-path` to keep the package
+    /// directory clean).
+    /// - Returns: Declared minimum macOS version, or `nil` if omitted.
+    /// - Throws: ``BundlerError`` if the command fails or returns invalid JSON.
     static func declaredMinimumMacOSVersion(
         ofPackageAt directory: String,
         swift: String,
@@ -177,16 +174,16 @@ public struct PackageGraph: Sendable {
         return manifest.platforms?.first { $0.platformName == "macos" }?.version
     }
 
-    /// Runs a `swift package` command in a package's directory, and decodes its JSON output.
+    /// Runs a `swift package` command in `directory` and decodes its JSON output as `type`.
     ///
     /// - Parameters:
-    ///   - type: What the output is decoded as.
-    ///   - arguments: The command and its arguments, such as `dump-package`.
-    ///   - options: The options of `swift package` before the command, such as `--scratch-path`.
-    ///   - directory: The package's directory.
-    ///   - swift: The `swift` program.
-    /// - Returns: The decoded output.
-    /// - Throws: ``BundlerError`` if the command fails or its output can't be read.
+    ///   - type: Target `Decodable` type.
+    ///   - arguments: Subcommand and arguments (such as `["dump-package"]`).
+    ///   - options: Global `swift package` options preceding the subcommand (such as `--scratch-path`).
+    ///   - directory: Package root directory.
+    ///   - swift: Path to the `swift` executable.
+    /// - Returns: Decoded JSON payload.
+    /// - Throws: ``BundlerError`` if the command fails or decoding fails.
     private static func packageJSON<T: Decodable>(
         _ type: T.Type,
         _ arguments: [String],
@@ -209,12 +206,11 @@ public struct PackageGraph: Sendable {
 
     // MARK: Products
 
-    /// The executable product to build.
+    /// Resolves the executable product to build.
     ///
-    /// - Parameter name: The product the profile names, or `nil` to take the package's only executable.
-    /// - Returns: The product.
-    /// - Throws: ``BundlerError`` if the product isn't an executable of the package, or the profile names none and the
-    /// package doesn't have exactly one.
+    /// - Parameter name: Configured product name, or `nil` to pick the single executable product.
+    /// - Returns: Matched executable product.
+    /// - Throws: ``BundlerError`` if the product does not exist or selection is ambiguous when `name` is `nil`.
     public func executableProduct(named name: String?) throws(BundlerError) -> Product {
         let executables = products.filter(\.isExecutable)
         let list = executables.map(\.name).joined(separator: ", ")
@@ -238,7 +234,7 @@ public struct PackageGraph: Sendable {
         return product
     }
 
-    /// The root package's targets that a product is built from: its own and those they depend on, directly or not.
+    /// All root-package target names transitively required to build `product`.
     public func targetClosure(of product: Product) -> Set<String> {
         var closure: Set<String> = []
         var pending = product.targets
@@ -251,12 +247,12 @@ public struct PackageGraph: Sendable {
         return closure
     }
 
-    /// The products of other packages that a product's targets depend on.
+    /// External package products referenced directly by targets in `product`.
     public func productDependencies(of product: Product) -> Set<ProductReference> {
         Set(targetClosure(of: product).flatMap { targets[$0]?.productDependencies ?? [] })
     }
 
-    /// The packages a product depends on, directly or through other packages.
+    /// Direct and transitive package dependencies reachable from `product`.
     public func dependencyPackages(of product: Product) -> [Dependency] {
         var result: [Dependency] = []
         var pending: [Dependency] = productDependencies(of: product).flatMap { reference in
@@ -274,13 +270,12 @@ public struct PackageGraph: Sendable {
         return result
     }
 
-    /// The SwiftDuet package, if the root depends on it.
+    /// SwiftDuet dependency package if present in the graph.
     public var swiftDuet: Dependency? {
         dependencies.first { $0.identity == "swiftduet" }
     }
 
-    /// Whether a product uses SwiftDuet's `Cassette` product, or `CassettePacking`, which depends on it, whose LZ4
-    /// brings a licence.
+    /// Whether `product` depends on SwiftDuet's `Cassette` or `CassettePacking` product (requiring LZ4 licensing).
     public func usesCassette(_ product: Product) -> Bool {
         productDependencies(of: product).contains { reference in
             ["Cassette", "CassettePacking"].contains(reference.name)
@@ -290,16 +285,15 @@ public struct PackageGraph: Sendable {
 
     // MARK: Resource bundles
 
-    /// The resource bundles of a product among those in the build's directory.
+    /// Filters resource bundle directory names in `binDirectory` to those belonging to `product`.
     ///
-    /// A bundle is named `<package>_<target>`, with `.bundle` on macOS and `.resources` elsewhere. It belongs to the
-    /// product if its target is one of the product's in the root package, or its package is one the product depends on.
-    /// The build's directory can have the bundles of other products, which this leaves out.
+    /// Resource bundles are named `<package>_<target>.bundle` (macOS) or `.resources` (other platforms). Filters out
+    /// bundles belonging to unrelated targets or products in `binDirectory`.
     ///
     /// - Parameters:
-    ///   - names: The names of the bundles in the build's directory.
-    ///   - product: The product.
-    /// - Returns: The product's bundles, in the order of `names`.
+    ///   - names: Directory entries found in the build output directory.
+    ///   - product: Target executable product.
+    /// - Returns: Matching resource bundle names in original order.
     public func resourceBundles(among names: [String], of product: Product) -> [String] {
         let closure = targetClosure(of: product)
         let packages = dependencyPackages(of: product).map(\.name)
@@ -319,34 +313,34 @@ public struct PackageGraph: Sendable {
 
 // MARK: - The commands' output
 
-/// The output of `swift package describe --type json`.
+/// JSON output of `swift package describe --type json`.
 private struct DescribeOutput: Decodable {
-    /// A platform the package supports.
+    /// Supported deployment platform.
     struct Platform: Decodable {
         let name: String
         let version: String
     }
 
-    /// A product.
+    /// Package product.
     struct Product: Decodable {
         let name: String
         let targets: [String]
         let type: ProductType
     }
 
-    /// A product's type, a dictionary with one key: `executable`, `library`, `plugin`…
+    /// Single-key dictionary indicating product type (`executable`, `library`, `plugin`, etc.).
     struct ProductType: Decodable {
         /// Whether the key is `executable`.
         let isExecutable: Bool
 
-        /// Reads the dictionary's key.
+        /// Inspects the single dictionary key.
         init(from decoder: Decoder) throws {
             isExecutable = try decoder.container(keyedBy: AnyKey.self).allKeys
                 .contains { $0.stringValue == "executable" }
         }
     }
 
-    /// A target.
+    /// Package target.
     struct Target: Decodable {
         let name: String
         let path: String?
@@ -367,20 +361,19 @@ private struct DescribeOutput: Decodable {
     let targets: [Target]
 }
 
-/// The output of `swift package dump-package`, for the packages of the products the targets depend on.
+/// JSON output of `swift package dump-package`, used to resolve product package origins.
 private struct DumpPackageOutput: Decodable {
-    /// A target.
+    /// Manifest target.
     struct Target: Decodable {
         let name: String
         let dependencies: [Dependency]
     }
 
-    /// A target's dependency: `{"product": [name, package, aliases, condition]}`, `{"byName": [name, condition]}` or
-    /// `{"target": [name, condition]}`.
+    /// Manifest target dependency entry (`product`, `byName`, or `target`).
     struct Dependency: Decodable {
         let product: [LooseString]?
 
-        /// The product, if the dependency is one.
+        /// Extracted product reference if this entry represents a product dependency.
         var productReference: PackageGraph.ProductReference? {
             guard let product, let name = product.first?.value else {
                 return nil
@@ -392,9 +385,9 @@ private struct DumpPackageOutput: Decodable {
     let targets: [Target]
 }
 
-/// The platforms of the output of `swift package dump-package`.
+/// Platforms decoded from `swift package dump-package`.
 private struct ManifestPlatforms: Decodable {
-    /// A platform the manifest declares.
+    /// Declared platform minimum version.
     struct Platform: Decodable {
         let platformName: String
         let version: String
@@ -412,28 +405,28 @@ private struct DependencyNode: Decodable {
     let dependencies: [DependencyNode]
 }
 
-/// A value that's a string, or anything else, read as `nil`.
+/// Decodes a string value, producing `nil` for any non-string JSON value.
 private struct LooseString: Decodable {
-    /// The string, or `nil`.
+    /// Decoded string, or `nil` if not a string.
     let value: String?
 
-    /// Reads the value, if it's a string.
+    /// Decodes a single string if possible, ignoring type mismatches.
     init(from decoder: Decoder) throws {
         value = try? decoder.singleValueContainer().decode(String.self)
     }
 }
 
-/// A coding key of any name.
+/// Arbitrary string coding key.
 private struct AnyKey: CodingKey {
     let stringValue: String
     let intValue: Int? = nil
 
-    /// Creates a key.
+    /// Creates a string key.
     init(stringValue: String) {
         self.stringValue = stringValue
     }
 
-    /// Integer keys aren't used.
+    /// Unused integer key initialiser (always returns `nil`).
     init?(intValue _: Int) {
         nil
     }

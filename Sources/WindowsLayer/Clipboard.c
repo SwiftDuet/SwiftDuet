@@ -1,7 +1,8 @@
-// The clipboard, which the hub opens on the windows' thread.
+// Clipboard access via the hub window on the windows thread.
 //
-// Images are converted by the Windows Imaging Component: a bitmap of the clipboard's to PNG, and a PNG image to a
-// bitmap, which the applications that don't read PNG, such as Paint, paste.
+// Images are converted using the Windows Imaging Component: clipboard DIBs (`CF_DIBV5`/`CF_DIB`) are decoded to PNG,
+// and PNG images are converted to `BITMAPV5HEADER` DIBs so applications that do not support PNG (such as Paint) can
+// still paste them.
 
 #include "Internal.h"
 #include <shellapi.h>
@@ -11,23 +12,22 @@
 #include <wchar.h>
 #include <wincodec.h>
 
-/// How many times the clipboard is tried, while another application holds it, and how long to wait between tries.
+/// Retry count and delay when another application holds the clipboard lock.
 #define OPEN_ATTEMPTS 10
 #define OPEN_PAUSE_MILLISECONDS 5
 
-/// Bytes in memory, which must be freed.
+/// Heap-allocated byte buffer (caller must `free(bytes)`).
 typedef struct {
     void *bytes;
     size_t length;
 } Bytes;
 
-/// The format of PNG images, which applications register.
+/// Returns the registered `"PNG"` clipboard format identifier.
 static UINT pngFormat(void) {
     return RegisterClipboardFormatW(L"PNG");
 }
 
-/// Opens the clipboard for the hub, which owns what it writes, trying again for a moment while another application
-/// holds it.
+/// Opens the clipboard owned by the hub window, retrying briefly if another process holds it.
 static HRESULT openClipboard(void) {
     HRESULT result = E_FAIL;
     for (int attempt = 0; attempt < OPEN_ATTEMPTS; attempt++) {
@@ -40,7 +40,7 @@ static HRESULT openClipboard(void) {
     return result;
 }
 
-/// Creates the Windows Imaging Component's factory.
+/// Creates a Windows Imaging Component factory.
 static HRESULT makeFactory(IWICImagingFactory **factory) {
     return CoCreateInstance(
         &CLSID_WICImagingFactory,
@@ -53,7 +53,7 @@ static HRESULT makeFactory(IWICImagingFactory **factory) {
 
 // PNG
 
-/// Encodes an image in PNG, with an alpha channel.
+/// Encodes `source` as a 32-bit BGRA PNG into `png`.
 static HRESULT encodePNG(IWICImagingFactory *factory, IWICBitmapSource *source, Bytes *png) {
     IWICFormatConverter *converter = NULL;
     IStream *stream = NULL;
@@ -82,7 +82,7 @@ static HRESULT encodePNG(IWICImagingFactory *factory, IWICBitmapSource *source, 
     if (FAILED(result)) {
         goto finish;
     }
-    // The stream's memory grows as the encoder writes, and is freed with it.
+    // `CreateStreamOnHGlobal(..., TRUE, ...)` owns and frees the underlying HGLOBAL when the stream is released.
     result = CreateStreamOnHGlobal(NULL, TRUE, &stream);
     if (FAILED(result)) {
         goto finish;
@@ -164,22 +164,22 @@ finish:
 
 // Bitmaps
 
-/// What the header of a bitmap in memory says, which is needed to find its pixels.
+/// Parsed metadata from an in-memory DIB header.
 typedef struct {
     LONG width;
-    /// The number of rows, which is never negative.
+    /// Non-negative row count.
     LONG height;
-    /// Whether the first row is the bottom one.
+    /// Whether rows are stored bottom-to-top (`biHeight > 0`).
     bool isBottomUp;
-    /// Where the pixels start.
+    /// Byte offset from the start of the DIB to the pixel data.
     size_t pixelsOffset;
-    /// Whether its pixels are of 32 bits, blue, green, red and alpha, in that order.
+    /// Whether pixels are 32-bit BGRA (`BI_RGB` or standard `BI_BITFIELDS` masks).
     bool isBGRA;
-    /// Whether the header says that it has no alpha channel.
+    /// Whether the header specifies a zero alpha mask (`BI_BITFIELDS` with `masks[3] == 0`).
     bool hasNoAlpha;
 } BitmapLayout;
 
-/// Reads the header of a bitmap in memory: a `BITMAPINFOHEADER`, or a later one, followed by its colours and pixels.
+/// Parses a DIB header (`BITMAPINFOHEADER` or later) to locate its pixel buffer and colour format.
 static HRESULT readLayout(const BYTE *dib, size_t size, BitmapLayout *layout) {
     const BITMAPINFOHEADER *header = (const BITMAPINFOHEADER *)dib;
     if (size < sizeof(BITMAPINFOHEADER) || header->biSize < sizeof(BITMAPINFOHEADER) || header->biSize > size) {
@@ -191,13 +191,13 @@ static HRESULT readLayout(const BYTE *dib, size_t size, BitmapLayout *layout) {
     if (layout->width <= 0 || layout->height <= 0) {
         return WINCODEC_ERR_BADIMAGE;
     }
-    // The masks of the colours follow a `BITMAPINFOHEADER`, and are part of the later headers.
+    // `BITMAPINFOHEADER` places colour masks immediately after the header; later versions embed them inside `biSize`.
     bool hasMasksAfter = header->biCompression == BI_BITFIELDS && header->biSize == sizeof(BITMAPINFOHEADER);
     const DWORD *masks = (const DWORD *)(dib + sizeof(BITMAPINFOHEADER));
     if (header->biCompression == BI_BITFIELDS && size < sizeof(BITMAPINFOHEADER) + 3 * sizeof(DWORD)) {
         return WINCODEC_ERR_BADIMAGE;
     }
-    // A header with room for the alpha channel's mask, from `BITMAPV3INFOHEADER` on, has it after the three others.
+    // `BITMAPV3INFOHEADER` and later include a fourth `DWORD` mask for the alpha channel.
     bool hasAlphaMask = header->biSize >= sizeof(BITMAPINFOHEADER) + 4 * sizeof(DWORD);
     size_t colours = header->biClrUsed;
     if (colours == 0 && header->biBitCount <= 8) {
@@ -212,8 +212,7 @@ static HRESULT readLayout(const BYTE *dib, size_t size, BitmapLayout *layout) {
     return S_OK;
 }
 
-/// Converts a bitmap of 32 bits, blue, green, red and alpha, to PNG. An alpha channel that is all zero is taken as
-/// opaque.
+/// Converts a 32-bit BGRA DIB to PNG. An all-zero alpha channel is treated as opaque.
 static HRESULT pngFromBGRA(IWICImagingFactory *factory, const BYTE *dib, size_t size, BitmapLayout layout, Bytes *png) {
     size_t stride = (size_t)layout.width * 4;
     size_t rows = (size_t)layout.height;
@@ -260,7 +259,7 @@ static HRESULT pngFromBGRA(IWICImagingFactory *factory, const BYTE *dib, size_t 
     return result;
 }
 
-/// Converts a bitmap of another kind to PNG, with WIC's decoder of BMP files, from a file made of it.
+/// Converts a non-BGRA DIB to PNG by prepending a `BITMAPFILEHEADER` and decoding via WIC's BMP decoder.
 static HRESULT pngFromOtherBitmap(
     IWICImagingFactory *factory,
     const BYTE *dib,
@@ -320,7 +319,7 @@ finish:
     return result;
 }
 
-/// Converts a bitmap in memory to PNG.
+/// Converts an in-memory DIB (`CF_DIB` or `CF_DIBV5`) to PNG.
 static HRESULT pngFromBitmap(const BYTE *dib, size_t size, Bytes *png) {
     BitmapLayout layout;
     HRESULT result = readLayout(dib, size, &layout);
@@ -338,8 +337,7 @@ static HRESULT pngFromBitmap(const BYTE *dib, size_t size, Bytes *png) {
     return result;
 }
 
-/// Converts a PNG image to a bitmap with a `BITMAPV5HEADER`, of 32 bits with an alpha channel that isn't
-/// premultiplied, whose first row is the bottom one, as most applications expect.
+/// Decodes a PNG image into a bottom-up 32-bit non-premultiplied `BITMAPV5HEADER` DIB for maximum app compatibility.
 static HRESULT bitmapFromPNG(const BYTE *png, size_t length, Bytes *dib) {
     if (length > MAXDWORD) {
         return E_INVALIDARG;
@@ -358,7 +356,7 @@ static HRESULT bitmapFromPNG(const BYTE *png, size_t length, Bytes *dib) {
     if (FAILED(result)) {
         goto finish;
     }
-    // The stream doesn't copy the bytes, and lives only as long as this function.
+    // `InitializeFromMemory` borrows `png` without copying; `png` remains valid for the duration of this call.
     result = IWICStream_InitializeFromMemory(stream, (BYTE *)png, (DWORD)length);
     if (FAILED(result)) {
         goto finish;
@@ -463,19 +461,19 @@ finish:
 
 // Reading
 
-/// A read of the clipboard, which the windows' thread does.
+/// Synchronous clipboard read request executed on the windows thread.
 typedef struct {
-    /// The kind asked for.
+    /// Requested clipboard format kind (used unless files are present).
     WLClipboardKind wanted;
-    /// The kind read.
+    /// Actual kind read from the clipboard.
     WLClipboardKind kind;
-    /// What was read, which the caller frees.
+    /// Heap-allocated result buffer (freed by the caller).
     Bytes content;
-    /// `S_OK` if something was read, `S_FALSE` if there was nothing to read, or why the read failed.
+    /// `S_OK` on success, `S_FALSE` if no matching data is available, or an error `HRESULT`.
     HRESULT result;
 } Reading;
 
-/// Copies the bytes of a format of the open clipboard.
+/// Copies raw bytes from `format` on the currently open clipboard.
 static HRESULT copyFormat(UINT format, Bytes *content) {
     HANDLE handle = GetClipboardData(format);
     if (!handle) {
@@ -492,7 +490,7 @@ static HRESULT copyFormat(UINT format, Bytes *content) {
     return S_OK;
 }
 
-/// Reads the text of the open clipboard, which ends at its first zero.
+/// Reads null-terminated UTF-16 text from the open clipboard.
 static HRESULT readText(Bytes *content) {
     Bytes copy = {0};
     HRESULT result = copyFormat(CF_UNICODETEXT, &copy);
@@ -508,13 +506,13 @@ static HRESULT readText(Bytes *content) {
     return S_OK;
 }
 
-/// Reads the image of the open clipboard in PNG, as it is or converted from a bitmap, or returns `S_FALSE`.
+/// Reads an image from the open clipboard as PNG (directly or converted from a DIB), or returns `S_FALSE`.
 static HRESULT readImage(Bytes *content) {
     UINT png = pngFormat();
     if (png && IsClipboardFormatAvailable(png)) {
         return copyFormat(png, content);
     }
-    // The system makes either kind of bitmap from the other.
+    // Windows synthesises `CF_DIBV5` and `CF_DIB` from each other automatically.
     UINT bitmapFormat = IsClipboardFormatAvailable(CF_DIBV5) ? CF_DIBV5 : CF_DIB;
     if (!IsClipboardFormatAvailable(bitmapFormat)) {
         return S_FALSE;
@@ -528,7 +526,7 @@ static HRESULT readImage(Bytes *content) {
     return result;
 }
 
-/// Reads the paths of the files of the open clipboard, or returns `S_FALSE` if it has none.
+/// Reads `CF_HDROP` file paths from the open clipboard (double-null-terminated UTF-16), or returns `S_FALSE` if empty.
 static HRESULT readFiles(Bytes *content) {
     HDROP drop = GetClipboardData(CF_HDROP);
     if (!drop) {
@@ -538,7 +536,7 @@ static HRESULT readFiles(Bytes *content) {
     if (count == 0) {
         return S_FALSE;
     }
-    // Each path with its zero, and a zero after the last.
+    // Reserve space for each null-terminated path plus a final trailing null terminator.
     size_t total = 1;
     for (UINT index = 0; index < count; index++) {
         total += DragQueryFileW(drop, index, NULL, 0) + 1;
@@ -554,7 +552,7 @@ static HRESULT readFiles(Bytes *content) {
     return S_OK;
 }
 
-/// Reads the clipboard, on the windows' thread.
+/// Performs the clipboard read on the windows thread.
 static void readClipboard(void *payload) {
     Reading *reading = payload;
     HRESULT result = openClipboard();
@@ -589,7 +587,7 @@ WLResult WLClipboardRead(WLClipboardKind kind, WLClipboardHandler handler, void 
     if (FAILED(result)) {
         return result;
     }
-    // If the thread ended meanwhile, the read isn't done.
+    // Remains `E_ABORT` if the windows thread stops before running `readClipboard`.
     Reading reading = {.wanted = kind, .result = E_ABORT};
     WLRun(readClipboard, &reading);
     if (reading.result == S_OK) {
@@ -601,27 +599,25 @@ WLResult WLClipboardRead(WLClipboardKind kind, WLClipboardHandler handler, void 
 
 // Writing
 
-/// The most formats that one content is put in the clipboard as.
+/// Maximum number of clipboard formats written for a single operation.
 #define MAXIMUM_FORMATS 2
 
-/// A write of the clipboard, which the windows' thread does.
+/// Asynchronous clipboard write or clear request executed on the windows thread.
 typedef struct {
-    /// The kind of content, unless it empties the clipboard.
+    /// Content kind (ignored when `clears` is `true`).
     WLClipboardKind kind;
     bool clears;
-    /// The content's bytes, which the write frees.
+    /// Copied payload bytes (freed by `writeClipboard`).
     Bytes content;
 } Writing;
 
-/// A format of the clipboard and its bytes, made from the content to write.
+/// A prepared clipboard format and its serialised payload.
 typedef struct {
     UINT format;
     Bytes bytes;
 } Representation;
 
-/// Makes the formats that a content is put in the clipboard as.
-///
-/// - Returns: The result; the formats' bytes must be freed.
+/// Builds the clipboard format payloads for `writing` (`representations[i].bytes.bytes` must be freed by the caller).
 static HRESULT makeRepresentations(const Writing *writing, Representation *representations, size_t *count) {
     *count = 0;
     switch (writing->kind) {
@@ -639,13 +635,13 @@ static HRESULT makeRepresentations(const Writing *writing, Representation *repre
         }
         Bytes png = {.bytes = WLAllocate(writing->content.length), .length = writing->content.length};
         memcpy(png.bytes, writing->content.bytes, png.length);
-        // The format that applications read first is the first one.
+        // Register PNG first so apps that check formats in order prefer it over the fallback DIB.
         representations[(*count)++] = (Representation){.format = pngFormat(), .bytes = png};
         representations[(*count)++] = (Representation){.format = CF_DIBV5, .bytes = bitmap};
         return S_OK;
     }
     case WLClipboardFiles: {
-        // The paths follow a `DROPFILES`, which says where they start and that they're in UTF-16.
+        // `CF_HDROP` stores a `DROPFILES` header followed by double-null-terminated UTF-16 paths.
         Bytes drop = {.length = sizeof(DROPFILES) + writing->content.length};
         drop.bytes = WLAllocate(drop.length);
         DROPFILES header = {.pFiles = sizeof(DROPFILES), .fWide = TRUE};
@@ -664,7 +660,7 @@ static HRESULT makeRepresentations(const Writing *writing, Representation *repre
     return E_INVALIDARG;
 }
 
-/// Puts a format in the open clipboard, which then owns its memory.
+/// Allocates global memory and places `representation` onto the open clipboard (Windows takes ownership of the HGLOBAL).
 static HRESULT putFormat(const Representation *representation) {
     if (representation->format == 0) {
         return WLLastResult();
@@ -689,8 +685,8 @@ static HRESULT putFormat(const Representation *representation) {
     return S_OK;
 }
 
-/// Writes the clipboard, on the windows' thread. The content is made before the clipboard is opened, so that content
-/// that can't be made leaves it as it was.
+/// Performs a clipboard write or clear on the windows thread. Formats are built before opening the clipboard so
+/// conversion failures leave the previous clipboard contents intact.
 static void writeClipboard(void *payload) {
     Writing *writing = payload;
     Representation representations[MAXIMUM_FORMATS];
@@ -722,7 +718,7 @@ static void writeClipboard(void *payload) {
     free(writing);
 }
 
-/// Leaves a write to the windows' thread, which takes it.
+/// Posts `writing` to the windows thread (taking ownership of `writing` and its buffer).
 static void post(Writing *writing) {
     HRESULT result = WLStart();
     if (FAILED(result)) {

@@ -1,55 +1,55 @@
-// The COM objects to which WebView2 reports its events, and the ends of what it does asynchronously.
+// COM callback wrappers used to receive WebView2 events and asynchronous operation completions.
 
 #ifndef WINDOWSLAYER_HANDLER_H
 #define WINDOWSLAYER_HANDLER_H
 
 #include "Internal.h"
 
-/// A COM object with a single method, `Invoke`. It can be passed to WebView2 as a handler of its interface.
+/// Single-method (`Invoke`) COM callback wrapper compatible with WebView2 handler interfaces.
 typedef struct WLHandler WLHandler;
 
-/// What a handler runs: with an event's arguments, or with the status and the result of a call.
+/// Handler callback invoked with event arguments (`status == S_OK`) or an async completion status and result.
 typedef void (*WLHandlerBody)(WLHandler *handler, HRESULT status, void *argument);
 
 struct WLHandler {
-    /// The table of the object's functions, which COM expects first.
+    /// COM vtable pointer (must be the first member).
     const void *functions;
-    /// The number of references.
+    /// COM reference count.
     volatile LONG references;
-    /// The identifier of its interface.
+    /// IID of the WebView2 handler interface implemented by this instance.
     const IID *identifier;
-    /// What it runs.
+    /// Callback function invoked when WebView2 calls `Invoke`.
     WLHandlerBody body;
-    /// What it belongs to, which it holds.
+    /// Associated webview, retained for the handler's lifetime.
     WLWebView *view;
-    /// Whether it ran.
+    /// Whether `Invoke` has been called.
     bool isDone;
-    /// Runs when it's no longer needed, whether it ran or not. `NULL` for nothing.
+    /// Optional cleanup hook called on final release regardless of whether `Invoke` ran, or `NULL`.
     void (*end)(WLHandler *handler);
-    /// What its body needs.
+    /// Handler-specific payload fields.
     uint64_t page;
     WLScriptCompletion completion;
     WLPrintCompletion printCompletion;
     void *context;
 };
 
-/// Creates the handler of an event, with a reference that must be released.
+/// Creates an event handler for `identifier` with an initial reference count of 1 (caller must release).
 WLHandler *WLEventHandlerCreate(const IID *identifier, WLHandlerBody body, WLWebView *view);
 
-/// Creates the handler of the end of a call, with a reference that must be released.
+/// Creates an async completion handler taking a pointer/object result (caller must release).
 WLHandler *WLCompletionHandlerCreate(const IID *identifier, WLHandlerBody body, WLWebView *view);
 
-/// Creates the handler of the end of a call whose result is a number, such as an enumeration or a `BOOL`, which its body
-/// receives as a pointer to an `int32_t`. It has a reference that must be released.
+/// Creates an async completion handler taking a 32-bit scalar result (such as an enum or `BOOL`), passed to `body` as
+/// a pointer to `int32_t` (caller must release).
 WLHandler *WLNumberCompletionHandlerCreate(const IID *identifier, WLHandlerBody body, WLWebView *view);
 
-/// Releases a reference to a handler.
+/// Releases one reference to `handler`.
 void WLHandlerRelease(WLHandler *handler);
 
-/// Adds a reference to a webview.
+/// Increments the reference count of `view`.
 void WLWebViewRetain(WLWebView *view);
 
-/// Removes a reference from a webview.
+/// Decrements the reference count of `view`.
 void WLWebViewRelease(WLWebView *view);
 
 #endif

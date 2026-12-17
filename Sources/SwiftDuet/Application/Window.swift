@@ -119,7 +119,7 @@ open class Window {
             placesAfterFitting = false
             let placement = newValue.map(WindowPosition.point) ?? .center
             if let native {
-                // A platform that doesn't say where a window is doesn't let applications choose either.
+                // Platforms that do not expose window position also forbid programmatic positioning.
                 let current: Point? = native.position
                 guard let current else {
                     SDLogger.swiftDuet.warning(
@@ -136,28 +136,27 @@ open class Window {
         }
     }
 
-    /// The kind of window, described for each platform: its frame and buttons, the limits of its size, and the window
-    /// that owns it.
+    /// Platform-specific window configuration defining frame chrome, size bounds, and window ownership.
     ///
-    /// The configuration is given to the initializer and doesn't change afterwards. See ``WindowConfiguration``.
+    /// Passed to ``init(title:size:position:configuration:)`` and fixed for the lifetime of the window. See
+    /// ``WindowConfiguration``.
     public let configuration: WindowConfiguration
 
-    /// The `Content-Security-Policy` header of the HTML that SwiftDuet serves for this window.
+    /// `Content-Security-Policy` header sent for HTML pages served directly by SwiftDuet for this window.
     ///
-    /// By default, only scripts served by the application run: inline scripts, `eval`, and scripts from other servers
-    /// are blocked. Set another policy to change that, or `nil` to send no header. A
-    /// `<meta http-equiv="Content-Security-Policy">` element in the page can only add restrictions to this policy.
+    /// By default, only scripts served by the application may run (blocking inline scripts, `eval`, and external script
+    /// origins). Set a custom policy string or `nil` to omit the header; `<meta http-equiv="Content-Security-Policy">`
+    /// elements inside the page can only tighten this policy further.
     ///
-    /// The header applies to the HTML of every page that SwiftDuet serves. An ``ExternalPage`` gets whatever policy its
-    /// server sends. A change takes effect the next time the page loads.
+    /// Applies to SwiftDuet-served HTML; ``ExternalPage`` responses use whatever policy their server sends. Changes
+    /// take effect on the next page load.
     public var contentSecurityPolicy: String? = Window.defaultContentSecurityPolicy
 
-    /// The opacity of the webview that shows the page, from 0, invisible, to 1, opaque.
+    /// Opacity of the webview displaying the page (`0` = invisible, `1` = opaque).
     ///
-    /// The whole webview is drawn with this opacity, the page and the background that the webview draws under it, over
-    /// what is behind it: the window's background, or, in a window whose configuration makes it
-    /// ``WindowConfiguration/transparent(_:)``, what is behind the window. The title bar isn't affected. To fade only
-    /// part of the page, use CSS's `opacity` in the page instead.
+    /// Applies to the entire webview (including its own background) layered over the window background (or
+    /// behind-window transparency for ``WindowConfiguration/transparent(_:)`` windows), without affecting the title
+    /// bar. To fade individual elements, use CSS `opacity` instead.
     ///
     /// ```swift
     /// @Invocable func dim(_ isDimmed: Bool) {
@@ -165,12 +164,10 @@ open class Window {
     /// }
     /// ```
     ///
-    /// A value outside 0...1 is clamped to it. Setting a value that isn't a number is a programming error, and leaves
-    /// the opacity as it was. The opacity is kept while the window is detached, and applied when it's attached again.
-    /// The default is 1.
+    /// Values outside `0...1` are clamped; assigning `NaN` logs a programming error and preserves the previous value.
+    /// The opacity persists while detached and reapplies on re-attachment. Defaults to `1`.
     ///
-    /// On Windows, the webview stays opaque, whatever this property says: WebView2, which shows the page in a window of
-    /// its own inside the content area, can't be drawn translucent there.
+    /// On Windows, WebView2 cannot render translucently over a parent Win32 HWND, so the webview always stays opaque.
     public var webViewOpacity: Double = 1 {
         didSet {
             guard !webViewOpacity.isNaN else {
@@ -185,81 +182,74 @@ open class Window {
         }
     }
 
-    /// The address of the page that the window shows, or `nil` if it shows none.
+    /// URL of the page currently displayed in the window, or `nil` if no page has loaded.
     ///
-    /// The location follows the page: it changes when the page goes to another one, when a server redirects it, and
-    /// when the page changes its own address, with `history.pushState` or a link to one of its sections. Each change
-    /// calls ``didChangeLocation(to:)``. The pages that SwiftDuet serves are at its own origin, such as
-    /// `be://be.localhost/index.html` on macOS and `https://be.localhost/index.html` on Windows; an ``ExternalPage``
-    /// and a ``WebSitePage`` are at their own.
+    /// Tracks navigations, server redirects, and client-side updates via `history.pushState` or hash links, calling
+    /// ``didChangeLocation(to:)`` on each change. SwiftDuet-served pages use an application origin (such as
+    /// `be://be.localhost/index.html` on macOS or `https://be.localhost/index.html` on Windows); ``ExternalPage`` and
+    /// ``WebSitePage`` use their own origins.
     ///
-    /// During a navigation, the location may already be the address of the page that is loading, and goes back if the
-    /// navigation fails. It's never a URL that reaches the callback of a ``WebSitePage``. The location is `nil` before
-    /// the window is attached, after it closes, and until the webview shows its first page.
+    /// During navigation, this may optimistically reflect the target URL and revert if loading fails; intercepted
+    /// ``WebSitePage`` callback URLs are never reported here. Returns `nil` before attachment, after closing, and until
+    /// the initial page appears.
     public var currentLocation: URL? {
         location
     }
 
-    /// A Boolean value that indicates whether the window is attached to ``Desktop``.
+    /// A Boolean value indicating whether the window is currently attached to ``Desktop``.
     ///
-    /// An attached window has a native window and a webview, even if it isn't visible.
+    /// An attached window holds a native window and webview even while hidden.
     public var isAttached: Bool {
         native != nil
     }
 
-    /// A Boolean value that indicates whether the window is attached and shown.
-    ///
-    /// A minimised window is still considered visible.
+    /// A Boolean value indicating whether the window is attached and visible (including when minimised).
     public var isVisible: Bool {
         native?.isShown ?? false
     }
 
-    /// A Boolean value that indicates whether the window is minimised.
+    /// A Boolean value indicating whether the window is currently minimised.
     ///
-    /// The property changes when the window is told, just before ``didMinimize()``, ``didMaximize()`` or
-    /// ``didRestore()`` is called. So it doesn't change as soon as ``minimize()`` returns: the system minimises the
-    /// window a moment later, after its animation. A window that isn't attached isn't minimised.
+    /// Updates asynchronously when the OS notifies SwiftDuet (just before ``didMinimize()``, ``didMaximize()``, or
+    /// ``didRestore()``), rather than synchronously inside ``minimize()``. Always `false` while detached.
     public var isMinimized: Bool {
         displayState == .minimized
     }
 
-    /// A Boolean value that indicates whether the window is maximised.
+    /// A Boolean value indicating whether the window is currently maximised.
     ///
-    /// A minimised window isn't maximised, even if it comes back maximised. On macOS, a window counts as maximised when
-    /// it's in full screen, or when its area is greater than 90% of the available area of its screen; see
-    /// ``didMaximize()``. As ``isMinimized``, the property changes when the window is told, just before
-    /// ``didMaximize()`` or ``didRestore()`` is called, a moment after ``maximize()`` returns. A window that isn't
-    /// attached isn't maximised.
+    /// Always `false` while minimised (even if it will unminimise maximised) or detached. On macOS, a window counts as
+    /// maximised when full screen or covering more than 90% of its screen's visible frame; see ``didMaximize()``. Like
+    /// ``isMinimized``, updates asynchronously when notified by the OS.
     public var isMaximized: Bool {
         displayState == .maximized
     }
 
-    /// The size to use while the window is detached.
+    /// Stored content size used while detached.
     private var storedSize: Size
-    /// Where the window goes when it's attached. After it's attached, the point where it was, or the centre.
+    /// Initial attachment placement, or the most recent known position while attached.
     private var placement: WindowPosition
-    /// Whether the window is sized to fit its page when the page first loads, because no size was given.
+    /// Whether initial attachment should size the window to fit its content because no explicit size was given.
     private var fitsPageOnFirstLoad: Bool
-    /// Whether the window is placed again after it's sized to fit its page, because no point was given.
+    /// Whether placement should be recomputed after initial auto-sizing because no explicit point was given.
     private var placesAfterFitting: Bool
     /// Whether ``shouldClose()`` is being asked, for a close request or the application's termination, so that it isn't
     /// asked twice at once.
     private var isAskingToClose = false
-    /// Whether ``menuBar`` is being read, so that updating it meanwhile is caught.
+    /// Re-entrancy guard set while evaluating ``menuBar``.
     private var isReadingMenuBar = false
-    /// Whether ``page`` is being read, so that updating it meanwhile is caught.
+    /// Re-entrancy guard set while evaluating ``page``.
     private var isReadingPage = false
-    /// Whether ``shape(for:)`` is being called, so that invalidating the shape meanwhile is caught.
+    /// Re-entrancy guard set while evaluating ``shape(for:)``.
     private var isReadingShape = false
     /// Why the last shape that ``shape(for:)`` returned couldn't be drawn, so that it's reported once, not at every
     /// resize. The problem is kept rather than the shape, since a shape with a NaN is never equal to itself.
     private var reportedShapeProblem: String?
     /// The address of the page shown, while the window is attached.
     private var location: URL?
-    /// The page loaded in the webview, while the window is attached, so that ``updatePage()`` loads only a new one.
+    /// Last page loaded into the webview so ``updatePage()`` skips redundant reloads when unchanged.
     private var loadedPage: AnyHashable?
-    /// Whether the page is loaded again when the window is shown, because the web engine's process that showed it ended
-    /// while the window was hidden.
+    /// Whether the page should reload when shown after the web content process terminated while hidden.
     private var reloadsWhenShown = false
     /// Whether the page was asked to load and hasn't finished, so that a process that ends meanwhile makes it load
     /// again at once, even in a hidden window: its ``didLoad()`` was coming anyway.
@@ -269,21 +259,19 @@ open class Window {
     private var pageLoads = 0
     /// When the page was loaded again after its process ended, while the window is attached.
     private var contentProcessRestarts = ContentProcessRestarts()
-    /// Whether the window is minimised, maximised or neither, as the native window last reported, while it's attached.
+    /// Most recent display state reported by the native window while attached.
     private var displayState = WindowDisplayState.normal
-    /// Shows the window's file, print and modal dialogs, one at a time.
+    /// Presenter managing modal, file, and print dialogs for this window (one at a time).
     let dialogs = DialogPresenter()
-    /// The identifiers of the items of the window's menu bar, while it's attached.
+    /// Item ID generator for this window's menu bar.
     let menuIdentities = MenuItemIdentities()
-    /// The native window and webview, while the window is attached.
+    /// Underlying native window and webview while attached.
     private(set) var native: NativeWindow?
-    /// The group whose web process the page shares, while the window is attached in one.
+    /// Web process group shared by this window while attached in one.
     var webProcessGroup: WebProcessGroup?
-    /// The status item whose window this is, which shows it when its icon is clicked, or `nil` for an ordinary window.
+    /// Status item owning this popover/tool window, if any.
     weak var statusItem: StatusItem?
-    /// The bridge to the current page, when the page may talk to the backend.
-    ///
-    /// A bridge that is replaced or removed is closed, which cancels its questions.
+    /// Bridge to the active page; replacing or clearing it closes the old bridge and cancels pending calls.
     var bridge: Bridge? {
         didSet {
             if oldValue !== bridge {
@@ -294,8 +282,8 @@ open class Window {
 
     /// Creates a window.
     ///
-    /// The window does nothing until you attach it with ``Desktop/attach(_:)``. The page it shows isn't given here: a
-    /// subclass overrides ``page``.
+    /// The window remains inactive until attached via ``Desktop/attach(_:)``; subclasses supply content by overriding
+    /// ``page``.
     ///
     /// ```swift
     /// super.init(
@@ -306,12 +294,12 @@ open class Window {
     /// ```
     ///
     /// - Parameters:
-    ///   - title: The text shown in the title bar.
-    ///   - size: The size of the content area, without the title bar, or `nil` to size the window to fit its page when
-    /// the page first loads, as a best effort. A size outside the limits of `configuration` is clamped to them.
-    ///   - position: Where the window appears when it's attached. The default, ``WindowPosition/cascade``, places it
-    /// down and to the right of the last attached window, so windows don't appear on top of each other.
-    ///   - configuration: The kind of window, described for each platform. The default is an ordinary window,
+    ///   - title: Text shown in the window title bar.
+    ///   - size: Content area size (excluding title bar), or `nil` to size the window to fit its page on initial load
+    /// (best effort). Clamped to `configuration` size limits.
+    ///   - position: Initial attachment position. Defaults to ``WindowPosition/cascade``, offsetting down and right
+    /// from the last attached window.
+    ///   - configuration: Platform window style, bounds, and ownership configuration. Defaults to
     ///     ``WindowConfiguration/normal``.
     public init(
         title: String = "",
@@ -333,11 +321,11 @@ open class Window {
 
     // MARK: Showing and closing
 
-    /// Shows the window and makes it the key window.
+    /// Displays the window and makes it key.
     ///
-    /// The window must be attached. By default, ``didLoad()`` calls this method when the page finishes loading, so you
-    /// only need to call it if you change that, or to show a hidden window again. If the web engine's process that
-    /// showed the page ended while the window was hidden, the page loads again.
+    /// The window must be attached. By default, ``didLoad()`` calls this automatically after initial load, so you only
+    /// need to call it explicitly if overriding ``didLoad()`` or revealing a hidden window. If the web content process
+    /// terminated while hidden, calling this reloads the page.
     public func show() {
         guard let native else {
             programmingError("\(type(of: self)).show() was called on a window that is not attached")
@@ -349,7 +337,7 @@ open class Window {
         }
     }
 
-    /// Makes the window active: brings it in front of the application's other windows and gives it the keyboard.
+    /// Brings the window forward and gives it keyboard focus.
     ///
     /// ```swift
     /// override func mouseDidEnter() {
@@ -357,21 +345,17 @@ open class Window {
     /// }
     /// ```
     ///
-    /// If the window is hidden or minimised, it's shown first. If another application is active, this method also asks
-    /// the system to activate this one; unlike it, ``show()`` leaves the other application active. The system may
-    /// refuse, usually when the user hasn't just interacted with this application, and the window then becomes active
-    /// when the application does.
+    /// Hidden or minimised windows are shown first. Unlike ``show()``, this also asks the OS to activate the
+    /// application if another application is currently frontmost (the OS may ignore this if the app lacks recent user
+    /// interaction, deferring focus until the user activates the app).
     ///
-    /// On Linux, a desktop on Wayland gives the focus only with a token from a click or a key that the user pressed in
-    /// the window that has it, and GNOME answers any other request, even between the application's own windows, by
-    /// telling the user that the window is ready. So on Wayland, a window that is on the screen isn't activated: the
-    /// request is refused quietly, as macOS refuses it, and the window becomes active when the user chooses it. A
-    /// hidden or minimised window is still shown. On X11, a window on the screen is activated only while one of the
-    /// application's windows has the focus.
+    /// On Linux Wayland, focus requires a compositor activation token from recent user input; GNOME converts
+    /// unsolicited activation requests into "Window is ready" notifications. To avoid unwanted notifications,
+    /// already-visible windows on Wayland are not re-presented (X11 skips re-presenting only when active or when no
+    /// window of the app is focused). Hidden and minimised windows are still presented.
     ///
-    /// When the window starts receiving keyboard input, ``didGainFocus()`` is called. The window must be attached. As
-    /// with ``show()``, if the web engine's process that showed the page ended while the window was hidden, the page
-    /// loads again.
+    /// Calls ``didGainFocus()`` once keyboard focus arrives. The window must be attached. Like ``show()``, reloads the
+    /// page if its web process died while hidden.
     public func activate() {
         guard let native else {
             programmingError("\(type(of: self)).activate() was called on a window that is not attached")
@@ -383,10 +367,7 @@ open class Window {
         }
     }
 
-    /// Asks for the user's attention, without activating the window.
-    ///
-    /// Use it when something happens in a window that the user isn't looking at, such as a long task that finished or a
-    /// message that arrived:
+    /// Requests the user's attention without stealing focus (for example, when a background export completes).
     ///
     /// ```swift
     /// func exportDidFinish() {
@@ -395,19 +376,17 @@ open class Window {
     /// }
     /// ```
     ///
-    /// On macOS, the application's icon in the Dock bounces; on Windows, the window's button in the taskbar flashes, or
-    /// the button of the window that owns it, since an owned window has none of its own. ``AttentionRequest`` says how
-    /// insistently. GTK 4 has no way to ask, so on Linux nothing happens.
+    /// Bounces the Dock icon on macOS and flashes the taskbar button on Windows (or the owner's taskbar button for
+    /// owned windows); see ``AttentionRequest`` for urgency levels. No-op on Linux because GTK 4 lacks a cross-desktop
+    /// API.
     ///
-    /// The request ends when the user activates the application, on macOS, or the window, on Windows, or when you call
-    /// ``cancelAttentionRequest()``, hide the window or close it. A new request replaces the window's last one.
-    /// Nothing happens while the user is already in the application, on macOS, or in the window, on Windows, or while
-    /// the window is hidden. A minimised window can ask.
+    /// Automatically cancels when the user activates the app (macOS) or window (Windows), or when calling
+    /// ``cancelAttentionRequest()``, hiding, or closing the window. Replaces any prior request, and is ignored while
+    /// the window is hidden or already active/frontmost. Minimised windows can still request attention.
     ///
     /// The window must be attached.
     ///
-    /// - Parameter request: How insistently to ask. The default, ``AttentionRequest/informational``, asks once, for
-    /// something that the user may want to know about.
+    /// - Parameter request: Urgency level; defaults to ``AttentionRequest/informational``.
     public func requestAttention(_ request: AttentionRequest = .informational) {
         guard let native else {
             programmingError("\(type(of: self)).requestAttention(_:) was called on a window that is not attached")
@@ -419,10 +398,9 @@ open class Window {
         native.requestAttention(request)
     }
 
-    /// Ends the window's request for the user's attention, if it hasn't ended yet.
+    /// Cancels an active user-attention request, if still pending (no-op when unattached or inactive).
     ///
-    /// Use it when what the window asked for no longer needs the user, such as a call that was answered elsewhere. If
-    /// the window has no request, or isn't attached, this method does nothing.
+    /// Useful when the underlying event has already been handled elsewhere.
     public func cancelAttentionRequest() {
         native?.cancelAttentionRequest()
     }
@@ -456,13 +434,12 @@ open class Window {
     /// }
     /// ```
     ///
-    /// The window goes to the Dock on macOS, to the taskbar on Windows, and to wherever the desktop keeps minimised
-    /// windows on Linux, where the desktop may refuse. When it's minimised, ``isMinimized`` becomes `true` and
-    /// ``didMinimize()`` is called, a moment after this method returns.
+    /// Minimises the window into the Dock (macOS), taskbar (Windows), or desktop panel (Linux, where the compositor may
+    /// ignore requests). When minimised, ``isMinimized`` becomes `true` and ``didMinimize()`` runs asynchronously.
     ///
-    /// Nothing happens if the window is already minimised, if it's hidden, if it's a ``StatusItem``'s, or if its
-    /// configuration takes away the button to minimise it, with ``WindowConfiguration/minimizable(_:)``; a window
-    /// without a frame keeps it. The window must be attached.
+    /// Has no effect if already minimised, hidden, attached to a ``StatusItem``, or configured with
+    /// ``WindowConfiguration/minimizable(_:)`` set to `false` (borderless windows keep minimisation enabled). The
+    /// window must be attached.
     public func minimize() {
         guard let native else {
             programmingError("\(type(of: self)).minimize() was called on a window that is not attached")
@@ -474,19 +451,18 @@ open class Window {
         native.minimize()
     }
 
-    /// Maximises the window, so that it fills the screen's area that the menu bar, the Dock, the taskbar or the panels
-    /// leave, as far as its largest size allows.
+    /// Maximises the window to fill the available screen work area (excluding the menu bar, Dock, taskbar, or panels),
+    /// subject to its maximum size constraints.
     ///
-    /// A minimised window comes back maximised. When the window is maximised, ``isMaximized`` becomes `true` and
-    /// ``didMaximize()`` is called, a moment after this method returns. ``restore()`` gives it back its earlier size
-    /// and place.
+    /// Unminimises a minimised window first. Updates ``isMaximized`` to `true` and calls ``didMaximize()``
+    /// asynchronously. Calling ``restore()`` returns the window to its prior bounds.
     ///
-    /// On macOS, the window is zoomed, as double-clicking its title bar does, and not put in full screen. It counts as
-    /// maximised only if it then covers more than 90% of its screen's available area, which a window with a smaller
-    /// largest size doesn't. On Linux, the desktop may refuse.
+    /// On macOS, this zooms the window (matching a title bar double-click) rather than entering full screen, and counts
+    /// as maximised only if it then covers over 90% of the screen's visible frame (so small maximum-size windows stay
+    /// unmaximised). Linux compositors may ignore the request.
     ///
-    /// Nothing happens if the window is already maximised, if it's hidden, if it's a ``StatusItem``'s, or if the user
-    /// can't resize it, because of ``WindowConfiguration/resizable(_:)``. The window must be attached.
+    /// Has no effect if already maximised, hidden, attached to a ``StatusItem``, or configured with
+    /// ``WindowConfiguration/resizable(_:)`` set to `false`. The window must be attached.
     public func maximize() {
         guard let native else {
             programmingError("\(type(of: self)).maximize() was called on a window that is not attached")
@@ -498,18 +474,18 @@ open class Window {
         native.maximize()
     }
 
-    /// Brings back a minimised window, or gives a maximised window back its earlier size and place.
+    /// Unminimises a minimised window, or restores a maximised window to its previous size and position.
     ///
-    /// A minimised window comes back as it was before, maximised or not; the system may also make it the active window.
-    /// A maximised window, or one in full screen, gets back the size and place it had before. Either way, when it's
-    /// done, ``isMinimized`` or ``isMaximized`` becomes `false` and ``didRestore()`` is called, or
-    /// ``didMaximize()`` for a window that comes back maximised, a moment after this method returns.
+    /// Minimised windows return to their pre-minimised state (either normal or maximised) and may be activated by the
+    /// OS. Maximised and full-screen windows return to their prior normal bounds. Updates ``isMinimized`` /
+    /// ``isMaximized`` and calls ``didRestore()`` (or ``didMaximize()`` if unminimised directly into maximised state)
+    /// asynchronously.
     ///
-    /// On macOS, a window that counts as maximised because the user made it as large as the screen, without zooming it,
-    /// has no earlier frame to go back to, and stays as it is. On Linux, the desktop may refuse.
+    /// On macOS, windows manually dragged to fill the screen without zooming have no prior zoomed frame and stay
+    /// unchanged. Linux compositors may ignore the request.
     ///
-    /// Nothing happens if the window is neither minimised nor maximised, if it's hidden, or if it's a ``StatusItem``'s.
-    /// The window must be attached.
+    /// Has no effect if neither minimised nor maximised, hidden, or attached to a ``StatusItem``. The window must be
+    /// attached.
     public func restore() {
         guard let native else {
             programmingError("\(type(of: self)).restore() was called on a window that is not attached")
@@ -521,19 +497,18 @@ open class Window {
         native.restore()
     }
 
-    /// Closes the window without asking ``shouldClose()``.
+    /// Immediately closes the window without calling ``shouldClose()``.
     ///
-    /// The native window and the webview are destroyed, ``didClose()`` is called, and ``Desktop`` releases the window.
-    /// If this was the application's last window other than its tool windows, and
-    /// ``Desktop/terminatesAfterLastWindowClosed`` is `true`, the application then asks to terminate. If the window
-    /// isn't attached, this method does nothing.
+    /// Destroys the native window and webview, calls ``didClose()``, and detaches the window from ``Desktop``. If this
+    /// was the last non-tool window and ``Desktop/terminatesAfterLastWindowClosed`` is `true`, application termination
+    /// is requested. Does nothing if not attached.
     public func close() {
         Desktop.shared.detach(self)
     }
 
     // MARK: File dialogs
 
-    /// Shows a system dialog in which the user chooses files or directories, and waits for the answer.
+    /// Presents a system file or directory chooser dialog and awaits the user's selection.
     ///
     /// ```swift
     /// @Invocable func chooseFolder() {
@@ -545,19 +520,18 @@ open class Window {
     /// }
     /// ```
     ///
-    /// The dialog belongs to the window, which doesn't receive the user's clicks and keys meanwhile: on macOS, it's a
-    /// sheet. If the window is hidden or minimised, the dialog is shown on its own.
+    /// The dialog is modal to this window while shown (presented as a sheet on macOS); if the window is hidden or
+    /// minimised, the dialog opens standalone.
     ///
-    /// A window shows one dialog at a time. If another is already shown, the new one is ignored, with a warning in the
-    /// log. The dialog is dismissed if the window closes or if the task that waits for it is cancelled. In all these
-    /// cases, the answer is the same as when the user cancels.
+    /// Only one dialog (file, print, or modal) may be shown per window at a time; concurrent presentations log a
+    /// warning and resolve as cancelled. Closing the window or cancelling the awaiting task dismisses the dialog as
+    /// cancelled.
     ///
-    /// The window must be attached. Presenting a dialog from a window that isn't attached is a programming error; in
-    /// release builds, the answer is the same as when the user cancels. To show a dialog without a window, use
-    /// ``Desktop/present(_:)``.
+    /// The window must be attached (unattached calls log a programming error and resolve as cancelled). For dialogs
+    /// without a parent window, use ``Desktop/present(_:)``.
     ///
-    /// - Parameter dialog: The dialog to show, such as ``FileDialog/openFile``.
-    /// - Returns: The URL or URLs the user chose; `nil` or an empty array if the user cancelled.
+    /// - Parameter dialog: The dialog to present, such as ``FileDialog/openFile``.
+    /// - Returns: Selected URLs, or `nil` / an empty array if cancelled.
     public func present<Answer>(_ dialog: FileDialog<Answer>) async -> Answer {
         guard let native else {
             programmingError("\(type(of: self)) can't present a file dialog: the window is not attached")
@@ -569,7 +543,7 @@ open class Window {
 
     // MARK: Printing
 
-    /// Shows the system's print dialog over the window, prints the dialog's document, and waits for the outcome.
+    /// Presents the system print dialog for this window, prints the document, and awaits the outcome.
     ///
     /// ```swift
     /// @Invocable func printInvoice() {
@@ -582,20 +556,20 @@ open class Window {
     /// }
     /// ```
     ///
-    /// The document is prepared first: a ``PrintDocument/page(_:)`` is loaded by a hidden webview, and a PDF document
-    /// is read. Then the dialog is shown, and it belongs to the window, which doesn't receive the user's clicks and
-    /// keys meanwhile: on macOS, it's a sheet. With ``PrintDialog/showsDialog(_:)`` set to `false`, the document goes
-    /// to the default printer without asking.
+    /// Prepares the document first (loading ``PrintDocument/page(_:)`` in a hidden webview or reading the PDF), then
+    /// presents a window-modal print dialog (a sheet on macOS). Setting ``PrintDialog/showsDialog(_:)`` to `false`
+    /// prints directly to the default printer without prompting.
     ///
-    /// The window shows one dialog at a time, whether it chooses files or prints. If another is already shown, the new
-    /// one is ignored, with a warning in the log, and the outcome is ``PrintOutcome/cancelled``. So it is if the window
-    /// closes, or if the task that waits is cancelled, which dismisses the dialog.
+    /// Only one dialog (file, print, or modal) may be shown per window at a time; concurrent calls log a warning and
+    /// return ``PrintOutcome/cancelled``. Closing the window or cancelling the awaiting task aborts printing and
+    /// returns
+    /// ``PrintOutcome/cancelled``.
     ///
-    /// The window must be attached and visible; a minimised window is restored first. Printing from a window that isn't
-    /// is a programming error; in release builds, the outcome is ``PrintOutcome/cancelled``.
+    /// The window must be attached and visible (minimised windows are restored first); otherwise a programming error is
+    /// logged and ``PrintOutcome/cancelled`` is returned.
     ///
-    /// - Parameter dialog: The dialog to show, such as `.print(.pdf(data))`.
-    /// - Returns: Whether the document was printed, the user cancelled, or printing failed.
+    /// - Parameter dialog: The print dialog to present, such as `.print(.pdf(data))`.
+    /// - Returns: Whether printing succeeded, was cancelled, or failed.
     @discardableResult
     public func present(_ dialog: PrintDialog) async -> PrintOutcome {
         guard let native, native.isShown else {
@@ -608,8 +582,7 @@ open class Window {
 
     // MARK: Modal dialogs
 
-    /// Shows a dialog that asks the user something over the window, waits for the user to choose a button, and runs its
-    /// action.
+    /// Presents a window-modal alert/input dialog and awaits completion of the user's chosen action.
     ///
     /// ```swift
     /// @Invocable func renameAlbum() {
@@ -626,20 +599,19 @@ open class Window {
     /// }
     /// ```
     ///
-    /// The dialog belongs to the window, which doesn't receive the user's clicks and keys meanwhile: on macOS, it's a
-    /// sheet. When the user chooses a button, the dialog closes, and the dialog's ``ModalDialog/beforeAnyAction`` runs,
-    /// then the button's action, with the texts of the dialog's fields; this method returns after both.
+    /// The dialog blocks input to this window while visible (as a sheet on macOS). Once the user selects a button, the
+    /// dialog closes, ``ModalDialog/beforeAnyAction`` executes, and then the selected action executes with the field
+    /// values before this method returns.
     ///
-    /// A window shows one dialog at a time, whether it chooses files, prints or asks. If another is already shown, the
-    /// new one is ignored, with a warning in the log. The dialog is dismissed if the window closes or if the task that
-    /// waits for it is cancelled. In all these cases, the dialog's cancel action runs, if it has one (see
-    /// ``ModalDialogAction/cancel(_:)``), and no action runs otherwise. The cancel action receives the texts the fields
-    /// had when the dialog was dismissed, or their initial values if it wasn't shown.
+    /// Only one dialog (file, print, or modal) may be shown per window at a time; concurrent presentations log a
+    /// warning, and window closure or task cancellation dismisses the dialog. When dismissed, ignored, or invoked on an
+    /// unattached/hidden window (which logs a programming error), any designated ``ModalDialogAction/cancel(_:)``
+    /// handler still runs with the latest field values (or initial values if never presented).
     ///
-    /// The window must be attached and visible; a minimised window is restored first. Presenting a dialog from a window
-    /// that isn't is a programming error; in release builds, the cancel action runs, as if the dialog were dismissed.
+    /// The window must be attached and visible (minimised windows are restored first).
     ///
-    /// - Parameter dialog: The dialog to show, such as ``ModalDialog/acknowledgement(title:message:okButtonTitle:)``.
+    /// - Parameter dialog: The modal dialog to present, such as
+    /// ``ModalDialog/acknowledgement(title:message:okButtonTitle:)``.
     public func present(_ dialog: ModalDialog) async {
         guard let native, native.isShown else {
             let reason = isAttached ? "the window is hidden" : "the window is not attached"
@@ -652,12 +624,11 @@ open class Window {
 
     // MARK: Page
 
-    /// The page the window shows.
+    /// The web page displayed by this window.
     ///
-    /// Every subclass overrides this property to say which page it shows: a frontend bundled with the application, a
-    /// cassette, a development server, a page generated in code, or a ``Page`` of its own. SwiftDuet reads it when the
-    /// window is attached, and again each time ``updatePage()`` is called, so a page that depends on the window's state
-    /// can change:
+    /// Subclasses override this property to return their frontend (a bundled cassette, local folder, dev server, HTML
+    /// literal, or custom ``Page``). SwiftDuet reads it on attachment and whenever ``updatePage()`` is called, allowing
+    /// dynamic page switching:
     ///
     /// ```swift
     /// override var page: any Page {
@@ -669,20 +640,17 @@ open class Window {
     /// }
     /// ```
     ///
-    /// SwiftDuet's own kinds of page are ``LocalPage``, for the directory of an index file, ``LiteralPage``, for a
-    /// small page generated in code, ``ExternalPage``, for a development server, and ``WebSitePage``, for a page of
-    /// another site, such as a service's login. The property is read on the main actor, so it should be quick and
-    /// change nothing.
+    /// Built-in page types are ``LocalPage``, ``LiteralPage``, ``ExternalPage``, and ``WebSitePage``. Accessed on the
+    /// main actor; keep getters fast and side-effect free.
     ///
-    /// The default implementation is a programming error, because a window without a page shows nothing; in release
-    /// builds, it returns a small page that says which class doesn't override this property.
+    /// The default implementation logs a programming error and returns a diagnostic fallback page in release builds.
     open var page: any Page {
         programmingError("\(type(of: self)) doesn't override page, so it has no page to show")
         return Self.missingPage(of: "\(type(of: self))")
     }
 
-    /// The page of a window whose class, named `className`, doesn't override ``page``: a diagnostic, in the system's
-    /// light or dark appearance.
+    /// Generates an adaptive light/dark diagnostic page shown in release builds when `className` forgets to override
+    /// ``page``.
     static func missingPage(of className: String) -> LiteralPage {
         let name = className
             .replacingOccurrences(of: "&", with: "&amp;")
@@ -703,12 +671,11 @@ open class Window {
         """)
     }
 
-    /// Reads ``page`` again, and loads it if it's a different page.
+    /// Re-evaluates ``page`` and loads the new page if it changed.
     ///
-    /// Call it after the state that ``page`` depends on changes. The new page is loaded only if it isn't equal to the
-    /// one shown, so calling it when nothing changed costs nothing. The window's state is sent to the new page when the
-    /// page's runtime starts. If the window isn't attached, this method does nothing: the page is read when it's
-    /// attached. Calling it while ``page`` is being read is a programming error, and does nothing.
+    /// Call after state affecting ``page`` changes. Skips reloading when equal to the currently loaded page, and
+    /// automatically pushes window state once the new page runtime starts. Does nothing if detached; calling
+    /// re-entrantly from inside ``page`` logs a programming error and is ignored.
     ///
     /// ```swift
     /// @Invocable func showHelp() {
@@ -760,25 +727,23 @@ open class Window {
     /// }
     /// ```
     ///
-    /// The actions can capture `self`: SwiftDuet keeps them only while the window is attached.
+    /// Actions may capture `self` freely because SwiftDuet retains them only while the window remains attached.
     ///
-    /// On macOS, a window's menu bar is the one at the top of the screen while the window is the main one; otherwise,
-    /// it's the application's, ``DesktopDelegate/menuBar``. A panel, such as a ``WindowConfiguration/tool`` window,
-    /// never becomes the main window, so its menu bar is never shown. On Windows, the menu bar is shown in the window,
-    /// below its title bar, which grows to keep the content area's size. A window without a frame doesn't show it, but
-    /// its shortcuts still work. A window without a menu bar of its own may show the application's, if it was attached
-    /// when no other window was.
+    /// On macOS, a window's menu bar appears in the top screen menu bar while it is the main window (other windows use
+    /// ``DesktopDelegate/menuBar``; panels such as ``WindowConfiguration/tool`` never become main, so their menu bar is
+    /// not shown). On Windows and Linux, the menu bar is rendered inside the window below its title bar (enlarging the
+    /// frame to preserve content height), and borderless windows hide it while keeping shortcuts active; the first
+    /// attached window without a custom bar displays the application menu bar instead.
     ///
-    /// The default implementation returns `nil`.
+    /// Returns `nil` by default.
     open var menuBar: MenuBar? {
         nil
     }
 
-    /// Reads ``menuBar`` again, and changes the menus to match it.
+    /// Re-reads ``menuBar`` and updates the menus incrementally.
     ///
-    /// Call it after the state that the menus show changes. Only what changed is redrawn, so calling it when nothing
-    /// did costs little. If the window isn't attached, this method does nothing: the menu bar is read when it's
-    /// attached. Calling it while ``menuBar`` is being read is a programming error, and does nothing.
+    /// Does nothing if detached. Calling this re-entrantly from inside ``menuBar`` logs a programming error and is
+    /// ignored.
     public func updateMenuBar() {
         guard !isReadingMenuBar else {
             programmingError("\(type(of: self)).updateMenuBar() was called while its menuBar was being read")
@@ -792,12 +757,11 @@ open class Window {
 
     // MARK: Shape
 
-    /// Returns the shape of the window for a size of its content area.
+    /// Returns the window mask shape for the given content size.
     ///
-    /// Override this method to give a window without a frame a shape other than a rectangle, such as rounded corners:
-    /// what lies outside the shape isn't drawn, and clicks there reach what is behind the window. The window is cut to
-    /// the shape, page and all, so the page keeps its opaque background, and no transparency, nor any of Apple's
-    /// private APIs, is needed.
+    /// Override on a borderless window to clip it to a non-rectangular shape such as rounded corners: everything
+    /// outside is hidden and clicks pass through to underlying windows, without needing page transparency or private
+    /// macOS APIs.
     ///
     /// ```swift
     /// final class Widget: Window {
@@ -811,34 +775,26 @@ open class Window {
     /// }
     /// ```
     ///
-    /// SwiftDuet calls this method when the window is attached, each time the size of its content area changes, while
-    /// the user resizes it too, and after ``invalidateShape()``. So the shape can depend on the size, such as a path
-    /// drawn to fit it, and follows the window as it's resized. The method is called often, on the main actor, so it
-    /// should be quick and change nothing. A shape equal to the last one costs nothing.
+    /// Called upon attachment, on every resize (including live resize), and after ``invalidateShape()``. Runs
+    /// frequently on the main actor, so keep implementations fast and pure. Returning an unchanged shape is a no-op.
     ///
-    /// A window that the user can resize keeps the clicks in a narrow margin along its rectangle, 4 points wide and 8
-    /// at the corners, even outside the shape: AppKit resizes a window by the edges and corners of its rectangle, which
-    /// large rounded corners leave out. The page doesn't receive them.
+    /// On resizable windows, a narrow resize margin (4 points along edges, 8 points at corners) stays interactive
+    /// outside the shape for AppKit resize handles without forwarding clicks to the web page.
     ///
-    /// In full screen, the window is a rectangle, as macOS's own windows are, and this method isn't called. Only a
-    /// window without a frame, ``WindowConfiguration/frameless(_:)``, that isn't a ``StatusItem``'s can have another
-    /// shape: for any other window, a shape other than ``WindowShape/rectangle`` is a programming error, and the window
-    /// stays as it is. So is a shape that can't be drawn, such as a negative corner radius.
+    /// Full-screen windows revert to `.rectangle` without calling this method. Returning a non-rectangular shape from
+    /// framed windows or ``StatusItem`` windows, or returning an invalid shape (such as negative corner radius), logs a
+    /// programming error and keeps the previous/rectangular shape. Currently supported on macOS only; Windows and Linux
+    /// keep rectangular windows.
     ///
-    /// Shapes are drawn on macOS. On Windows and Linux, windows stay rectangular for now, and this method isn't called.
+    /// Returns ``WindowShape/rectangle`` by default.
     ///
-    /// The default implementation returns ``WindowShape/rectangle``.
-    ///
-    /// - Parameter size: The size of the content area, in points.
-    /// - Returns: The window's shape at that size.
+    /// - Parameter size: Current content area size in points.
+    /// - Returns: Window shape to apply at `size`.
     open func shape(for size: Size) -> WindowShape {
         .rectangle
     }
 
-    /// Asks for the window's shape again, with ``shape(for:)``.
-    ///
-    /// Call it after the state that the shape depends on changes, other than the window's size, which SwiftDuet follows
-    /// by itself:
+    /// Re-queries ``shape(for:)`` when non-size state affecting the window shape changes.
     ///
     /// ```swift
     /// @Invocable func setRounded(_ isRounded: Bool) {
@@ -847,8 +803,8 @@ open class Window {
     /// }
     /// ```
     ///
-    /// If the window isn't attached, this method does nothing: the shape is asked for when it's attached. Calling it
-    /// while ``shape(for:)`` is being called is a programming error, and does nothing.
+    /// Does nothing when detached. Calling re-entrantly from inside ``shape(for:)`` logs a programming error and is
+    /// ignored.
     public func invalidateShape() {
         guard !isReadingShape else {
             programmingError("\(type(of: self)).invalidateShape() was called while its shape was being read")
@@ -859,93 +815,68 @@ open class Window {
 
     // MARK: Extension points
 
-    /// Tells the window that its native window and webview have been created.
+    /// Called after the native window and webview are created and the initial page begins loading (while still hidden).
     ///
-    /// When this method is called, the page has started loading, but the window isn't visible yet. The default
-    /// implementation does nothing.
+    /// Default implementation does nothing.
     open func didAttach() {
     }
 
-    /// Tells the window that its page has finished loading.
+    /// Called when the page finishes loading.
     ///
-    /// The default implementation shows the window with ``show()``, so the user never sees a blank page. Override this
-    /// method to show the window at another time, or to keep it hidden; call `super.didLoad()` to keep showing it.
-    ///
-    /// This method is called again each time the page reloads, so, by default, a hidden window is shown again when its
-    /// page reloads. A ``StatusItem``'s window isn't: it's shown when the item's icon is clicked.
+    /// Default implementation calls ``show()`` (except for ``StatusItem`` windows, which open on icon click), revealing
+    /// the window only once content is ready. Override to delay showing or keep the window hidden. Also invoked on
+    /// subsequent page reloads.
     open func didLoad() {
         if statusItem == nil {
             show()
         }
     }
 
-    /// Tells the window that the size of its content area has changed.
+    /// Called when the window's content area size changes. Default implementation does nothing.
     ///
-    /// The default implementation does nothing.
-    ///
-    /// - Parameter size: The new size of the content area, without the title bar.
+    /// - Parameter size: New content area dimensions excluding the title bar.
     open func didResize(to size: Size) {
     }
 
-    /// Tells the window that its position has changed.
+    /// Called when the window moves. Default implementation does nothing.
     ///
-    /// The default implementation does nothing.
-    ///
-    /// - Parameter position: The new position of the window's top-left corner, measured from the top-left corner of the
-    /// main screen.
+    /// - Parameter position: New top-left corner position relative to the main screen's top-left corner.
     open func didMove(to position: Point) {
     }
 
-    /// Tells the window that it was minimised.
-    ///
-    /// ``isMinimized`` is already `true`. The default implementation does nothing.
+    /// Called after the window is minimised (``isMinimized`` is already `true`). Default implementation does nothing.
     open func didMinimize() {
     }
 
-    /// Tells the window that it became maximised.
+    /// Called after the window enters maximised state (``isMaximized`` is already `true`).
     ///
-    /// On macOS, a window counts as maximised when it's in full screen, or when its area is greater than 90% of the
-    /// available area of its screen, excluding the menu bar and the Dock. The rule is evaluated when a resize ends and
-    /// when the window moves to another screen, and this method is called only when the state changes. ``isMaximized``
-    /// is already `true`. The default implementation does nothing.
+    /// On macOS, a window counts as maximised when full screen or covering over 90% of its screen's visible frame
+    /// (evaluated at resize end and screen changes, and fired only on transitions). Default implementation does
+    /// nothing.
     open func didMaximize() {
     }
 
-    /// Tells the window that it's no longer minimised or maximised.
-    ///
-    /// ``isMinimized`` and ``isMaximized`` are already `false`. The default implementation does nothing.
+    /// Called when the window returns from minimised or maximised state to normal (``isMinimized`` and ``isMaximized``
+    /// are both `false`). Default implementation does nothing.
     open func didRestore() {
     }
 
-    /// Tells the window that it started receiving keyboard input.
-    ///
-    /// The default implementation does nothing.
+    /// Called when the window gains keyboard focus. Default implementation does nothing.
     open func didGainFocus() {
     }
 
-    /// Tells the window that it stopped receiving keyboard input.
-    ///
-    /// The default implementation does nothing.
+    /// Called when the window loses keyboard focus. Default implementation does nothing.
     open func didLoseFocus() {
     }
 
-    /// Tells the window that the mouse entered its content area, where the page is.
-    ///
-    /// This method is called even if the window, or the application, isn't active, when the page may not receive mouse
-    /// events. The title bar isn't part of the content area.
-    ///
-    /// If the mouse enters with a button pressed, this method is called when the button is released. If the window
-    /// appears under the mouse, it's called when the mouse moves. The default implementation does nothing.
-    ///
-    /// To make the window active when the mouse enters it, call ``activate()``.
+    /// Called when the pointer enters the window's content area (even if the window or application is inactive, though
+    /// not while a mouse button is held or until the cursor moves if a window appeared under it). Default
+    /// implementation does nothing.
     open func mouseDidEnter() {
     }
 
-    /// Tells the window that the mouse left its content area, where the page is.
-    ///
-    /// This method is called only after ``mouseDidEnter()``, and also when the window disappears from under the mouse
-    /// because it's hidden, minimised or completely covered. It isn't called when the window closes; see
-    /// ``didClose()``. The default implementation does nothing.
+    /// Called when the pointer leaves the content area (paired with ``mouseDidEnter()``, including when hidden,
+    /// minimised, or covered, though not when closed—see ``didClose()``). Default implementation does nothing.
     open func mouseDidLeave() {
     }
 
@@ -1004,40 +935,40 @@ open class Window {
 
     // MARK: Generated code
 
-    /// Registers the state and methods exposed to JavaScript.
+    /// Registers Swift state and methods exposed to JavaScript.
     ///
-    /// Overridden by the code that ``Exposed(_:)`` generates. Don't call or override this method yourself.
+    /// Implemented automatically by ``Exposed(_:)``; do not call or override manually.
     ///
-    /// - Parameter registry: The table to add to. Each override calls the superclass's first.
+    /// - Parameter registry: Registry table populated bottom-up (each override invokes `super` first).
     open class func __swiftDuetRegister(_ registry: inout __SwiftDuetRegistry) {
     }
 
-    /// Sends the new value of a ``Tell(_:emit:)`` property to the page.
+    /// Sends an updated ``Tell(_:emit:)`` property value to the web page.
     ///
-    /// Called by the code that ``Tell(_:emit:)`` generates. Don't call this method yourself.
+    /// Invoked by code generated by ``Tell(_:emit:)``; do not call directly.
     ///
     /// - Parameters:
-    ///   - name: The property's name in JavaScript.
-    ///   - property: The property's name in Swift, for error messages.
-    ///   - value: The property's new value.
+    ///   - name: JavaScript property name.
+    ///   - property: Swift property name used in error messages.
+    ///   - value: New property value.
     public final func __swiftDuetTell(_ name: String, property: String, _ value: some Encodable) {
         bridge?.tell(name: name, property: property, value: value)
     }
 
-    /// Asks the page a question and waits for its answer.
+    /// Invokes a JavaScript question handler registered on the page and awaits its response.
     ///
-    /// Called by the code that ``Ask(_:arguments:timeout:)`` generates. Don't call this method yourself.
+    /// Called by code generated by ``Ask(_:arguments:timeout:)``; do not call directly.
     ///
-    /// If the page hasn't started yet, the question waits for it, within the time limit. Asking a window that isn't
-    /// attached, or whose page couldn't be loaded, is a programming error.
+    /// If the page runtime has not started yet, waits up to `timeout` for it. Calling on an unattached window or one
+    /// whose page cannot host a bridge logs a programming error.
     ///
     /// - Parameters:
-    ///   - name: The name the page's handler is registered under.
-    ///   - arguments: The arguments passed to the handler. They must encode as a JSON object.
-    ///   - type: The type of the answer. It can be left out when it can be inferred from the context.
-    ///   - timeout: The longest time to wait for the answer, in seconds, or `nil` to wait without limit.
-    /// - Returns: The page's answer, decoded as `Answer`.
-    /// - Throws: An ``AskError`` when there's no usable answer.
+    ///   - name: Registered page handler name.
+    ///   - arguments: Arguments payload encoded as a JSON object.
+    ///   - type: Expected decoded return type (inferred when possible).
+    ///   - timeout: Maximum wait duration in seconds, or `nil` for no timeout.
+    /// - Returns: Decoded response value.
+    /// - Throws: ``AskError`` if the query fails, times out, or produces an invalid response.
     public final func __swiftDuetAsk<Answer: Decodable>(
         _ name: String,
         _ arguments: some Encodable,
@@ -1061,18 +992,18 @@ open class Window {
         return try await bridge.ask(name, arguments: arguments, as: type, timeout: timeout)
     }
 
-    /// Asks the page a question and waits for its answer, with a time limit given as a `Duration`.
+    /// Invokes a JavaScript question handler registered on the page and awaits its response with a `Duration` timeout.
     ///
-    /// Called by the code that ``Ask(_:arguments:timeout:)-(_,_,Duration)`` generates. Don't call this method yourself.
-    /// It's ``__swiftDuetAsk(_:_:as:timeout:)-(_,_,_,TimeInterval?)``, with the time limit in seconds.
+    /// Called by code generated by ``Ask(_:arguments:timeout:)-(_,_,Duration)``; do not call directly. Delegates to
+    /// ``__swiftDuetAsk(_:_:as:timeout:)-(_,_,_,TimeInterval?)``.
     ///
     /// - Parameters:
-    ///   - name: The name the page's handler is registered under.
-    ///   - arguments: The arguments passed to the handler. They must encode as a JSON object.
-    ///   - type: The type of the answer. It can be left out when it can be inferred from the context.
-    ///   - timeout: The longest time to wait for the answer.
-    /// - Returns: The page's answer, decoded as `Answer`.
-    /// - Throws: An ``AskError`` when there's no usable answer.
+    ///   - name: Registered page handler name.
+    ///   - arguments: Arguments payload encoded as a JSON object.
+    ///   - type: Expected decoded return type (inferred when possible).
+    ///   - timeout: Maximum wait duration.
+    /// - Returns: Decoded response value.
+    /// - Throws: ``AskError`` if the query fails, times out, or produces an invalid response.
     @available(macOS 13, *)
     public final func __swiftDuetAsk<Answer: Decodable>(
         _ name: String,
@@ -1091,8 +1022,8 @@ open class Window {
 
     // MARK: Internal
 
-    /// The native window of another attached window of the window's group, whose web process the page shares, or `nil`
-    /// if the window isn't in a group or is the only one of its group that is attached.
+    /// Native window of another attached window in the same web process group to share processes with, or `nil` if
+    /// none.
     private var webProcessPeer: NativeWindow? {
         guard let group = webProcessGroup else {
             return nil
@@ -1100,7 +1031,8 @@ open class Window {
         return Desktop.shared.windows.first { $0 !== self && $0.webProcessGroup === group && $0.isAttached }?.native
     }
 
-    /// Creates the native window and webview, gives the webview its opacity, loads the page, and calls ``didAttach()``.
+    /// Creates the native window and webview, applies ``webViewOpacity``, starts loading the page, and calls
+    /// ``didAttach()``.
     func attachNative() {
         let native = NativeWindow(
             owner: self,
@@ -1118,8 +1050,8 @@ open class Window {
         didAttach()
     }
 
-    /// Where the window's top-left corner goes when it's attached. A cascade becomes a point, or the centre for the
-    /// first window, so that fitting the page later keeps it.
+    /// Computes the initial top-left placement upon attachment, converting `.cascade` into an explicit coordinate (or
+    /// `.center` for the first window) so subsequent auto-fitting stays anchored.
     private func initialOrigin(of native: NativeWindow) -> Point {
         if case let .beside(other, _, _) = placement.kind, other.window == nil {
             // The window to be beside was released, so it's closed: the window goes where it goes without a position.
@@ -1148,8 +1080,8 @@ open class Window {
         return WindowPosition.center.origin(of: native.frame.size, in: native.screenArea, reference: nil)
     }
 
-    /// Where the top-left corner of `native` goes at `position`, or `nil` for a position beside a window that isn't
-    /// attached. A cascade is centred: it's worked out once, when the window is attached.
+    /// Computes the top-left origin for `native` at `position`, or `nil` when placed relative to an unattached sibling
+    /// window (falling back to `.center` for `.cascade`).
     private func origin(at position: WindowPosition, of native: NativeWindow) -> Point? {
         switch position.kind {
         case let .beside(other, _, _):
@@ -1164,8 +1096,7 @@ open class Window {
         }
     }
 
-    /// Dismisses the file dialog, keeps the native window's size and position, then destroys the native window and the
-    /// bridge.
+    /// Cancels active dialogs, saves current size and position, and tears down the native window and bridge.
     func detachNative() {
         guard let native else {
             return
@@ -1191,8 +1122,7 @@ open class Window {
         menuIdentities.reset()
     }
 
-    /// The native window reported that the window was minimised, maximised or restored: notes it, then calls
-    /// ``didMinimize()``, ``didMaximize()`` or ``didRestore()``.
+    /// Records an OS-reported display state transition and invokes the corresponding lifecycle hook.
     func displayStateDidChange(to state: WindowDisplayState) {
         guard native != nil else {
             return
@@ -1205,10 +1135,9 @@ open class Window {
         }
     }
 
-    /// The webview shows a page at another address, or none: calls ``didChangeLocation(to:)`` if it changed.
+    /// Updates ``currentLocation`` and invokes ``didChangeLocation(to:)`` when the navigated URL changes.
     ///
-    /// An address that reaches the callback of the window's ``WebSitePage`` is left out: WebKit shows the address of a
-    /// page that it was told to load before the navigation is decided, and goes back when it's cancelled.
+    /// Intercepted ``WebSitePage`` callback URLs are suppressed so optimistic WebKit provisional URLs never leak here.
     func locationDidChange(to url: URL?) {
         guard native != nil, url != location else {
             return
@@ -1223,7 +1152,7 @@ open class Window {
         }
     }
 
-    /// A navigation of the window's ``WebSitePage`` reached the page's callback, and was cancelled.
+    /// Notifies the window that an intercepted ``WebSitePage`` callback URL was reached.
     func callbackReached(_ url: URL) {
         guard native != nil else {
             return
@@ -1231,8 +1160,7 @@ open class Window {
         didReachCallback(url)
     }
 
-    /// The web engine's process that showed the page ended, as it does when it crashes or when the system takes its
-    /// memory back, and left the window blank.
+    /// Handles termination of the web content process (for instance due to a crash or memory pressure).
     ///
     /// The page loads again at once if the window is shown or its page hadn't finished loading, and when it's next
     /// shown otherwise, so that a hidden window doesn't appear by itself when ``didLoad()`` shows it. A page that makes
@@ -1252,7 +1180,7 @@ open class Window {
         }
     }
 
-    /// Loads the page again after the process that showed it ended, unless it was loaded again too often lately.
+    /// Reloads the page after content-process termination unless restart rate limits have been exceeded.
     private func reloadAfterContentProcessEnded() {
         reloadsWhenShown = false
         guard let native else {
@@ -1278,7 +1206,7 @@ open class Window {
         native.load(page)
     }
 
-    /// Reads ``page``, noting meanwhile that it's being read.
+    /// Evaluates ``page`` under the re-entrancy guard.
     private func readPage() -> any Page {
         isReadingPage = true
         defer { isReadingPage = false }
@@ -1302,7 +1230,7 @@ open class Window {
         return .rectangle
     }
 
-    /// Reads ``menuBar`` and resolves it for this platform, or `nil` if the window has none.
+    /// Evaluates ``menuBar`` under the re-entrancy guard and resolves item IDs for this window.
     private func resolvedMenuBar() -> ResolvedMenuBar? {
         isReadingMenuBar = true
         let bar = menuBar
@@ -1385,10 +1313,9 @@ open class Window {
         native?.dragRegionPressed(clicks: clicks)
     }
 
-    /// The user pressed a file input of the page, an `<input type="file">`: asks for the files, or the directories.
+    /// Presents a file/directory picker for an `<input type="file">` element and returns the selected URLs.
     ///
-    /// - Returns: The URLs the user chose; none if the user cancelled, if a dialog is already shown, or if the window
-    /// closed meanwhile.
+    /// - Returns: Selected URLs, or an empty array if cancelled, blocked by another dialog, or the window closed.
     func chooseFilesForPage(allowsMultiple: Bool, allowsDirectories: Bool) async -> [URL] {
         guard let native else {
             return []
@@ -1402,12 +1329,12 @@ open class Window {
         return await dialogs.present(request, on: native, owner: "\(type(of: self))")
     }
 
-    /// Returns `size` kept within the limits of the ``configuration`` on this platform.
+    /// Clamps `size` to this window's platform minimum and maximum bounds.
     private func clamped(_ size: Size) -> Size {
         Self.clamp(size, minimum: configuration.platformMinimumSize, maximum: configuration.platformMaximumSize)
     }
 
-    /// Returns `size` kept within `minimum` and `maximum`; where they conflict, `minimum` wins.
+    /// Clamps `size` between `minimum` and `maximum` (`minimum` wins if bounds conflict).
     static func clamp(_ size: Size, minimum: Size?, maximum: Size?) -> Size {
         var width = size.width
         var height = size.height

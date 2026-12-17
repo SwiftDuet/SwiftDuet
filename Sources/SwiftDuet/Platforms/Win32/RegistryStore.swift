@@ -3,8 +3,7 @@ import Foundation
 // MARK: - UserSettings + Win32
 
 extension UserSettings {
-    /// The store of the settings on Windows, a key of the registry under `HKEY_CURRENT_USER`, or `nil` if they aren't
-    /// saved on Windows.
+    /// Returns the Windows Registry settings store under `HKEY_CURRENT_USER`, or `nil` if `win32` is `nil`.
     static func platformStore(
         appKit: AppKitUserSettingsConfiguration?,
         win32: Win32UserSettingsConfiguration?,
@@ -16,19 +15,18 @@ extension UserSettings {
 
 // MARK: - RegistryStore
 
-/// The user's settings in a key of the registry, each as a value of the type that
-/// ``Win32UserSettingsConfiguration`` lists.
+/// Stores user settings as values in a Windows Registry key according to ``Win32UserSettingsConfiguration``.
 @MainActor
 final class RegistryStore: UserSettingsStore {
-    /// The key.
+    /// Registry key holding the settings.
     private let key: UserRegistryKey
 
-    /// Creates the store of a key, which may not exist yet.
+    /// Creates a store backed by `key` (which need not exist yet).
     init(key: UserRegistryKey) {
         self.key = key
     }
 
-    /// Reads the key's values that are settings. A key that can't be read has none, with an error in the log.
+    /// Reads all recognised settings from the registry key, logging an error and returning `[:]` on failure.
     func load() -> [String: UserSetting] {
         do {
             return try key.values().compactMapValues(Self.setting)
@@ -39,7 +37,7 @@ final class RegistryStore: UserSettingsStore {
         }
     }
 
-    /// Sets the key's value of a setting.
+    /// Writes `value` for `name` in the registry key.
     func write(_ value: UserSetting, for name: String) {
         do {
             try key.setValue(Self.registryValue(value), named: name)
@@ -51,7 +49,7 @@ final class RegistryStore: UserSettingsStore {
         }
     }
 
-    /// Deletes the key's value of a setting.
+    /// Deletes the registry value for `name`.
     func remove(_ name: String) {
         do {
             try key.removeValue(named: name)
@@ -63,7 +61,7 @@ final class RegistryStore: UserSettingsStore {
         }
     }
 
-    /// Deletes the key's values of the given settings, and keeps the others and the key.
+    /// Deletes the registry values for `names` while leaving other values and the key itself intact.
     func removeAll(_ names: [String]) {
         for name in names {
             remove(name)
@@ -72,7 +70,7 @@ final class RegistryStore: UserSettingsStore {
 
     // MARK: Types
 
-    /// The setting of a value of the registry, or `nil` if it isn't one.
+    /// Converts a registry value into a ``UserSetting``, or returns `nil` if unsupported.
     static func setting(_ value: UserRegistryKey.Value) -> UserSetting? {
         switch value {
         case let .dword(number):
@@ -88,7 +86,7 @@ final class RegistryStore: UserSettingsStore {
         }
     }
 
-    /// The value of the registry that keeps a setting.
+    /// Converts a ``UserSetting`` into its registry value representation.
     static func registryValue(_ setting: UserSetting) -> UserRegistryKey.Value {
         switch setting {
         case let .bool(value):
@@ -96,7 +94,7 @@ final class RegistryStore: UserSettingsStore {
         case let .int(value):
             .qword(UInt64(bitPattern: Int64(value)))
         case let .double(value):
-            // Swift's text of a `Double` is the shortest that reads back as the same number, and has no locale.
+            // Swift's `Double.description` guarantees round-trip exactness without locale formatting.
             .string(value.description)
         case let .string(value):
             .string(value)

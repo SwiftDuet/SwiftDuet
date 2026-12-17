@@ -37,7 +37,7 @@ input.wide { width: 320px; }
 code { font: 12px ui-monospace, "Cascadia Mono", monospace; -webkit-user-select: text; user-select: text; }
 button:disabled { opacity: 0.5; }
 
-/* The window without a frame: the border shows its edges, and the header is its drag region. */
+/* Frameless window: the border marks the edges and the header acts as the drag region. */
 body.frameless {
   height: 100vh;
   box-sizing: border-box;
@@ -55,7 +55,7 @@ body.frameless {
 .frameless main { flex: 1; align-content: center; justify-items: center; text-align: center; }
 .frameless .size { margin: 0; font: 600 28px ui-monospace, "Cascadia Mono", monospace; }
 
-/* The window with a shape: no border, which the shape would cut, and a tint, so that the shape stands out. */
+/* Shaped window: omit the border (which the mask would clip) and add a tint so the window shape stands out. */
 body.shapes {
   height: 100vh;
   display: flex;
@@ -72,12 +72,11 @@ body.shapes {
 .shapes .size { margin: 0; font: 600 28px ui-monospace, "Cascadia Mono", monospace; }
 .shapes fieldset { border: 0; margin: 0; padding: 0; justify-content: center; }
 
-/* The first window: a button for each of the others. */
+/* Launcher window: button for each demo window. */
 .start button { padding: 6px 12px; text-align: left; }
 
-/* The window with native overlays: the empty element in the middle of the stage, which the calendar covers, and the
-   one beside it, which the video player covers. Their outlines are drawn outside them, so they stay visible around
-   the calendar and the video. */
+/* Native overlay window: centred calendar placeholder and adjacent video placeholder. Outlines sit outside the boxes so
+   they remain visible around the native overlays. */
 body.overlay {
   height: 100vh;
   display: flex;

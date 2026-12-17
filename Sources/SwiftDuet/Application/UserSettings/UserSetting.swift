@@ -2,10 +2,10 @@ import Foundation
 
 // MARK: - UserSetting
 
-/// A value of the user's settings: a Boolean, a number, a text, a list of texts or bytes.
+/// Typed value stored in ``UserSettings`` (`Bool`, `Int`, finite `Double`, `String`, `[String]`, or `Data`).
 ///
-/// These are the values that every platform's store keeps as one of its own types: the property lists of macOS's user
-/// defaults, the registry's values on Windows and JSON on Linux. Each has a literal, so you rarely name a case:
+/// Maps cleanly to native platform representations (`UserDefaults` property lists on macOS, Registry values on Windows,
+/// and JSON on Linux) and conforms to standard literal protocols for ergonomic reads and writes:
 ///
 /// ```swift
 /// let settings = Desktop.shared.userSettings
@@ -19,37 +19,35 @@ import Foundation
 /// let zoom = settings["zoom"]?.double ?? 1
 /// ```
 ///
-/// Each case has a property of the same name that returns its value, or `nil` for another case. Read numbers through
-/// ``int`` and ``double``, which accept both kinds of number, and their texts: Linux's JSON file writes a whole
-/// `Double`
-/// without a fraction, so it reads back as an ``int(_:)``, and Windows's registry keeps a `Double` as its text, so it
-/// reads back as a ``string(_:)``. For the first reason, a number equals another of the other kind with the same value:
-/// `.int(1) == .double(1)`. A text never equals a number, so compare a `Double` that may have been saved on Windows
-/// through ``double``: `settings["zoom"]?.double == 1.25`.
+/// Always read numeric settings via ``int`` or ``double``, which convert across integer, floating-point, and string
+/// representations: Linux JSON stores whole `Double` numbers as integers, and Windows Registry stores `Double` values
+/// as strings. Numeric equality treats equal values across `.int` and `.double` as equal (`.int(1) == .double(1)`),
+/// whereas `.string` does not compare equal to numeric cases—so always compare via ``double`` (e.g.
+/// `settings["zoom"]?.double == 1.25`).
 ///
-/// A `Double` must be finite: storing `NaN` or an infinity is a programming error, as it is in JSON.
+/// Floating-point values must be finite (`NaN` and infinities trigger a programming error).
 public enum UserSetting: Sendable, Equatable {
-    /// A Boolean value.
+    /// Boolean value.
     case bool(Bool)
 
-    /// An integer.
+    /// Integer value.
     case int(Int)
 
-    /// A floating-point number, which must be finite.
+    /// Finite floating-point value.
     case double(Double)
 
-    /// A text.
+    /// String value.
     case string(String)
 
-    /// A list of texts.
+    /// Array of strings.
     case strings([String])
 
-    /// Bytes.
+    /// Raw binary data.
     case data(Data)
 
     // MARK: Values
 
-    /// The Boolean value, or `nil` if the setting isn't a Boolean.
+    /// Boolean value if stored as ``bool(_:)``, or `nil` otherwise.
     public var bool: Bool? {
         switch self {
         case let .bool(value):
@@ -59,10 +57,8 @@ public enum UserSetting: Sendable, Equatable {
         }
     }
 
-    /// The integer, or `nil` if the setting isn't a whole number that fits in `Int`.
-    ///
-    /// A `Double` is converted if it has no fraction, and a text if it's such a number as Swift writes it, such as
-    /// `"42"` or `"2.0"`.
+    /// Integer value, converting exact whole `Double` values and numeric string representations (such as `"42"` or
+    /// `"2.0"`), or `nil` if non-integral or non-numeric.
     public var int: Int? {
         switch self {
         case let .int(value):
@@ -76,10 +72,8 @@ public enum UserSetting: Sendable, Equatable {
         }
     }
 
-    /// The number, or `nil` if the setting isn't a number.
-    ///
-    /// An integer is converted, to the nearest `Double` if it has more digits than one can hold, and so is a text that
-    /// is a finite number as Swift writes it, such as `"1.25"` or `"1e-07"`, as Windows keeps a `Double`.
+    /// Finite `Double` value, converting integer values and finite numeric string representations (such as `"1.25"` or
+    /// `"1e-07"` as stored on Windows), or `nil` if non-numeric.
     public var double: Double? {
         switch self {
         case let .int(value):
@@ -93,7 +87,7 @@ public enum UserSetting: Sendable, Equatable {
         }
     }
 
-    /// The text, or `nil` if the setting isn't a text.
+    /// String value if stored as ``string(_:)``, or `nil` otherwise.
     public var string: String? {
         switch self {
         case let .string(value):
@@ -123,12 +117,12 @@ public enum UserSetting: Sendable, Equatable {
         }
     }
 
-    /// The finite number of a text, as Swift writes it, or `nil` if it isn't one.
+    /// Parses a finite `Double` from Swift's string representation, or returns `nil` if invalid.
     private static func number(_ text: String) -> Double? {
         Double(text).flatMap { $0.isFinite ? $0 : nil }
     }
 
-    /// Whether the value can be stored: a `Double` must be finite.
+    /// Whether the setting can be stored (`Double` values must be finite).
     var isStorable: Bool {
         switch self {
         case let .double(value):
@@ -140,11 +134,11 @@ public enum UserSetting: Sendable, Equatable {
 
     // MARK: Equality
 
-    /// Returns whether two settings are equal: of the same case with equal values, or numbers with the same value.
+    /// Returns whether two settings are equal (matching case and value, or numerically equal numbers).
     ///
     /// - Parameters:
-    ///   - lhs: A setting.
-    ///   - rhs: Another setting.
+    ///   - lhs: A setting to compare.
+    ///   - rhs: Another setting to compare.
     /// - Returns: `true` if the settings are equal.
     public static func == (lhs: UserSetting, rhs: UserSetting) -> Bool {
         switch (lhs, rhs) {

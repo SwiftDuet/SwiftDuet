@@ -1,28 +1,26 @@
 import Foundation
 
-/// The directory that a `.local` page serves, with its subdirectories.
+/// Sandboxed root directory (and subdirectories) served by a ``LocalPage``.
 struct LocalDirectory: Hashable {
     enum Resolution: Equatable {
         case file(URL)
         case notFound
-        /// The path tries to leave the root directory.
+        /// The path attempts to escape the root directory.
         case forbidden
     }
 
-    /// The root directory, with symbolic links resolved.
+    /// Canonical root directory with symlinks resolved.
     let root: URL
 
-    /// Creates a directory that serves `root`, after resolving its symbolic links, as the platform does: on Windows,
-    /// also its junctions and mapped drives.
+    /// Creates a directory handle rooted at `root` after resolving symlinks (and Windows junctions or mapped drives).
     init(root: URL) {
         self.root = root.platformResolvingSymlinksInPath
     }
 
-    /// Finds the file for a request path, such as `/assets/main.js`.
+    /// Resolves a request path such as `/assets/main.js` within ``root``.
     ///
-    /// Refuses any path that tries to leave the root: `..`, encodings such as `%2e%2e` or `%2f`, and symbolic links
-    /// that point outside. On Windows, it also refuses the names that mean something else there: those with `\\` or
-    /// `:`, and those of devices, such as `NUL`.
+    /// Rejects path traversal (`..`, `%2e%2e`, `%2f`), symlinks escaping ``root``, and (on Windows) paths containing
+    /// `\\` or `:` or reserved DOS device names such as `NUL`.
     func resolve(percentEncodedPath path: String) -> Resolution {
         var url = root
         for component in path.split(separator: "/") {
@@ -55,8 +53,7 @@ struct LocalDirectory: Hashable {
         return .file(resolved)
     }
 
-    /// Whether the system takes a name as it's written, as that of a file or a directory. It's always so outside
-    /// Windows.
+    /// Returns whether `name` is a plain file or directory component (always `true` outside Windows).
     private static func isPlainName(_ name: String) -> Bool {
         #if os(Windows)
             // `.` and `..` are handled apart.
@@ -76,7 +73,7 @@ struct LocalDirectory: Hashable {
     }
 
     #if os(Windows)
-        /// The names of Windows's devices, which have them in every directory, with any extension.
+        /// Reserved Windows DOS device names rejected regardless of extension.
         private static let deviceNames: Set<String> = {
             let numbers = (0 ... 9).map(String.init) + ["¹", "²", "³"]
             return Set(["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"] + numbers.flatMap { ["COM" + $0, "LPT" + $0] })

@@ -3,12 +3,12 @@ import Foundation
 
 // MARK: - GTKFileDialog
 
-/// GTK's file dialog, `GtkFileDialog`, on ``GTKThread``, where it's created and used only.
+/// GTK-thread wrapper around `GtkFileDialog`; created and used exclusively on ``GTKThread``.
 ///
-/// GTK shows the desktop's own dialog, through its portal, where there is one, and answers asynchronously, so GTK's
-/// thread goes on meanwhile.
+/// Uses the desktop portal file chooser when available and delivers results asynchronously so ``GTKThread`` stays
+/// responsive.
 final class GTKFileDialog: @unchecked Sendable {
-    /// What the dialog chooses.
+    /// Selection mode.
     enum Kind: Sendable {
         case openFile
         case openFiles
@@ -17,32 +17,32 @@ final class GTKFileDialog: @unchecked Sendable {
         case selectFolders
     }
 
-    /// A type of file that the dialog lists: its name, and the extensions of its files.
+    /// File extension filter displayed in the dialog.
     struct Filter: Sendable, Equatable {
         var name: String
         var extensions: [String]
     }
 
-    /// What a dialog is like.
+    /// Configuration options for creating a `GtkFileDialog`.
     struct Options: Sendable, Equatable {
         var kind = Kind.openFile
         var title: String?
         var acceptLabel: String?
-        /// The path of the directory shown first, or `nil` to let the system choose.
+        /// Initial directory path, or `nil` for the system default.
         var initialFolder: String?
         var initialName: String?
         var filters: [Filter] = []
         var isModal = true
     }
 
-    /// GTK's dialog.
+    /// Underlying `GtkFileDialog` pointer.
     private let dialog: OpaquePointer
-    /// Dismisses the dialog.
+    /// `GCancellable` used to dismiss the dialog programmatically.
     private let cancellable: UnsafeMutablePointer<GCancellable>
-    /// What the dialog chooses.
+    /// Selection mode.
     private let kind: Kind
 
-    /// Creates the dialog, on GTK's thread, without showing it.
+    /// Creates a hidden `GtkFileDialog` on ``GTKThread``.
     init(_ options: Options) {
         precondition(GTKThread.isCurrent, "SwiftDuet: a file dialog must be created on GTK's thread")
         guard let dialog = gtk_file_dialog_new(), let cancellable = g_cancellable_new() else {
@@ -68,7 +68,7 @@ final class GTKFileDialog: @unchecked Sendable {
         setFilters(options.filters)
     }
 
-    /// Releases GTK's dialog, on GTK's thread.
+    /// Releases `dialog` and `cancellable` on ``GTKThread``.
     deinit {
         let dialog = Int(bitPattern: dialog)
         let cancellable = Int(bitPattern: cancellable)
@@ -82,7 +82,7 @@ final class GTKFileDialog: @unchecked Sendable {
         }
     }
 
-    /// Gives the dialog its list of types, the first one chosen.
+    /// Populates the dialog's file filters, selecting the first as the default.
     private func setFilters(_ filters: [Filter]) {
         guard !filters.isEmpty, let store = g_list_store_new(gtk_file_filter_get_type()) else {
             return
@@ -105,8 +105,8 @@ final class GTKFileDialog: @unchecked Sendable {
         g_object_unref(UnsafeMutableRawPointer(store))
     }
 
-    /// Shows the dialog, over a window if there's one, and passes on the URLs chosen, none if the user cancelled, or
-    /// why the dialog failed.
+    /// Displays the dialog (transient for `window` if non-`nil`) and calls `completion` with the selected URLs, an
+    /// empty array if cancelled, or a failure.
     func show(over window: GTKWindow?, completion: @escaping @Sendable (Result<[URL], DialogFailure>) -> Void) {
         let kind = kind
         let dialog = dialog
@@ -125,12 +125,12 @@ final class GTKFileDialog: @unchecked Sendable {
         }
     }
 
-    /// Dismisses the dialog, which then answers as if the user had cancelled it.
+    /// Cancels the dialog as if the user dismissed it.
     func cancel() {
         g_cancellable_cancel(cancellable)
     }
 
-    /// The URLs that a finished dialog chose, none if it was cancelled or dismissed, or why it failed.
+    /// Extracts selected URLs (or cancellation / failure) from a completed `GAsyncResult`.
     private static func finish(
         _ kind: Kind,
         of dialog: OpaquePointer,
@@ -162,7 +162,7 @@ final class GTKFileDialog: @unchecked Sendable {
     }
 }
 
-/// Why a dialog of GTK's failed.
+/// Error reported when a `GtkFileDialog` fails.
 struct DialogFailure: Error, CustomStringConvertible {
     let message: String
 
@@ -171,7 +171,7 @@ struct DialogFailure: Error, CustomStringConvertible {
     }
 }
 
-/// The URL of a `GFile`, which it releases: a file URL, or another for a file that isn't on the disk.
+/// Converts a `GFile` to a `URL` (preferring a local file path) and releases it.
 private func takeURL(_ file: OpaquePointer) -> URL? {
     defer { g_object_unref(UnsafeMutableRawPointer(file)) }
     if let path = g_file_get_path(file) {
@@ -185,7 +185,7 @@ private func takeURL(_ file: OpaquePointer) -> URL? {
     return URL(string: String(cString: uri))
 }
 
-/// The URLs of a list of `GFile`s, which it releases.
+/// Converts a `GListModel` of `GFile`s to `[URL]` and releases it.
 private func takeURLs(_ files: OpaquePointer) -> [URL] {
     defer { g_object_unref(UnsafeMutableRawPointer(files)) }
     return (0 ..< g_list_model_get_n_items(files)).compactMap { index in
@@ -193,7 +193,7 @@ private func takeURLs(_ files: OpaquePointer) -> [URL] {
     }
 }
 
-/// The `GAsyncReadyCallback` of a file dialog.
+/// `GAsyncReadyCallback` for `GtkFileDialog` operations.
 private func handleFileDialog(_ source: UnsafeMutablePointer<GObject>?, _ result: OpaquePointer?, _ data: gpointer?) {
     CallbackBox<OpaquePointer?>.call(data, with: result)
 }

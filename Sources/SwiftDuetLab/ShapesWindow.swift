@@ -1,45 +1,46 @@
 import Foundation
 import SwiftDuet
 
-/// The window in which to try the shapes of a window without a frame, as the user resizes it.
+/// Demonstration window for custom frameless window shapes during interactive resizing.
 ///
-/// The page chooses the shape and the corners' radius, and shows the size of the content area, which follows
-/// ``didResize(to:)``. The superellipse is a path drawn for each size; the ticket, a PNG image whose corners keep their
-/// size while its edges stretch. Shapes are drawn on macOS only, so on Windows and Linux the window stays rectangular.
+/// The page selects the shape and corner radius and displays the content area dimensions from ``didResize(to:)``. The
+/// superellipse is generated as a path for each window size; the ticket is a nine-part stretched PNG whose corner
+/// notches keep a fixed size while its edges stretch. Custom shapes are supported only on macOS; Windows and Linux
+/// windows remain rectangular.
 @Exposed("Web/ShapesWindow.js")
 final class ShapesWindow: Window {
-    /// The shapes that the page offers.
+    /// Window shape options exposed on the page.
     enum Kind: String, Codable, Sendable {
-        /// The whole window.
+        /// Standard rectangular bounds.
         case rectangle
-        /// Corners that are quarter circles.
+        /// Rounded rectangle with circular quarter-circle corners.
         case circular
-        /// Continuous corners, like those of macOS's windows.
+        /// Rounded rectangle with continuous curvature corners, matching macOS windows.
         case continuous
-        /// A superellipse that fills the window.
+        /// A superellipse fitting the window dimensions.
         case superellipse
-        /// The ticket image, stretched in nine parts.
+        /// A ticket mask image using nine-part stretching.
         case ticket
     }
 
-    /// The shape the window has.
+    /// Currently active window shape.
     @Tell var kind: Kind = .continuous
-    /// The radius of the corners of a rounded rectangle, in points.
+    /// Corner radius in points used for rounded-rectangle shapes.
     @Tell var radius: Double = 24
-    /// The size of the content area, as the page shows it.
+    /// Formatted content area dimensions shown on the page.
     @Tell var sizeText = ""
 
-    /// The bytes of the ticket image, a PNG at twice the density, with a concave notch in each corner.
+    /// 2x PNG ticket mask with concave corner notches.
     private let ticket = Bundle.module.url(forResource: "ticket", withExtension: "png").flatMap {
         try? Data(contentsOf: $0)
     }
 
-    /// The page with the choice of shape, the radius and the size.
+    /// HTML page hosting shape controls and live dimensions.
     override var page: any Page {
         LocalPage(index: Bundle.module.url(forResource: "shapes", withExtension: "html")!)
     }
 
-    /// Creates the window, without a frame, in the bottom-left corner of the screen.
+    /// Creates the frameless window positioned in the bottom-left corner of the screen.
     init() {
         super.init(
             title: "SwiftDuet Lab: Shapes",
@@ -50,7 +51,7 @@ final class ShapesWindow: Window {
         sizeText = Self.text(of: size)
     }
 
-    /// The shape that the page chose, at the window's size.
+    /// Builds the selected ``WindowShape`` for the given `size`.
     override func shape(for size: Size) -> WindowShape {
         switch kind {
         case .rectangle:
@@ -66,24 +67,24 @@ final class ShapesWindow: Window {
         }
     }
 
-    /// Gives the window another shape.
+    /// Switches to `kind` and triggers a shape update.
     @Invocable func setKind(_ kind: Kind) {
         self.kind = kind
         invalidateShape()
     }
 
-    /// Changes the radius of the corners, which can't be negative.
+    /// Updates the corner radius (clamped to non-negative values) and triggers a shape update.
     @Invocable func setRadius(_ radius: Double) {
         self.radius = max(0, radius)
         invalidateShape()
     }
 
-    /// Shows the new size in the page.
+    /// Updates the displayed content size after a resize.
     override func didResize(to size: Size) {
         sizeText = Self.text(of: size)
     }
 
-    /// The superellipse `|x / a|⁵ + |y / b|⁵ = 1` that fills `size`, as a polygon of 720 sides.
+    /// Samples the superellipse `|x / a|⁵ + |y / b|⁵ = 1` fitted to `size` as a 720-vertex polygon.
     private static func superellipse(in size: Size) -> ShapePath {
         let a = size.width / 2
         let b = size.height / 2
@@ -108,7 +109,7 @@ final class ShapesWindow: Window {
         }
     }
 
-    /// The text of a size, in whole points.
+    /// Formats `size` as rounded integer points (for example, `"420 × 300"`).
     private static func text(of size: Size) -> String {
         "\(Int(size.width.rounded())) × \(Int(size.height.rounded()))"
     }

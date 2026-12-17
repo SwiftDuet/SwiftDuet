@@ -2,18 +2,18 @@ import Yams
 
 // MARK: - ConfigValue
 
-/// A value of the configuration file as YAML wrote it, before the schema gives it a meaning.
+/// Intermediate representation of a parsed YAML configuration value prior to schema validation.
 ///
-/// The file is read into these values once, so that inheritance and validation don't depend on Yams.
+/// Decoded from YAML once so profile inheritance and schema checking are decoupled from `Yams`.
 public indirect enum ConfigValue: Equatable, Sendable {
-    /// A scalar: a string, a number, a Boolean or null.
+    /// Scalar value (string, number, Boolean, or null).
     case scalar(ConfigScalar)
-    /// A list.
+    /// Sequence of values.
     case sequence([ConfigValue])
-    /// A dictionary, in the order the file wrote it.
+    /// Ordered key-value mapping preserving declaration order.
     case mapping(ConfigMapping)
 
-    /// The scalar's text, or `nil` if the value isn't a scalar or is null.
+    /// Scalar text value, or `nil` if non-scalar or null.
     var text: String? {
         guard case let .scalar(scalar) = self, scalar.kind != .null else {
             return nil
@@ -21,7 +21,7 @@ public indirect enum ConfigValue: Equatable, Sendable {
         return scalar.text
     }
 
-    /// Whether the value is a null scalar, as a key with nothing after it is.
+    /// Whether this value is an explicit or implicit null scalar.
     var isNull: Bool {
         switch self {
         case let .scalar(scalar):
@@ -31,7 +31,7 @@ public indirect enum ConfigValue: Equatable, Sendable {
         }
     }
 
-    /// A word for the value's kind, for the messages of type errors.
+    /// Human-readable kind name used in type-mismatch error messages.
     var kindName: String {
         switch self {
         case let .scalar(scalar):
@@ -52,32 +52,32 @@ public indirect enum ConfigValue: Equatable, Sendable {
 
 // MARK: - ConfigScalar
 
-/// A scalar of the configuration file: its text, and the type that YAML's rules give it.
+/// Parsed YAML scalar value paired with its core-schema kind.
 public struct ConfigScalar: Equatable, Sendable {
-    /// The type YAML's core schema gives a scalar. A quoted scalar is always a string.
+    /// YAML core schema scalar type (quoted scalars are always strings).
     public enum Kind: Equatable, Sendable {
-        /// Text.
+        /// String value.
         case string
         /// `true` or `false`.
         case bool
-        /// An integer.
+        /// Integer value.
         case int
-        /// A number with a fraction or an exponent.
+        /// Floating-point number.
         case float
-        /// Nothing: `null`, `~`, or no value at all.
+        /// Null (`null`, `~`, or empty).
         case null
     }
 
-    /// The text, as the file wrote it, without quotes.
+    /// Unquoted scalar text.
     public var text: String
-    /// The type YAML gives the text.
+    /// YAML core schema type.
     public var kind: Kind
 
-    /// Creates a scalar.
+    /// Creates a scalar value.
     ///
     /// - Parameters:
-    ///   - text: The text, without quotes.
-    ///   - kind: The type YAML gives it.
+    ///   - text: Unquoted text.
+    ///   - kind: YAML scalar kind.
     public init(_ text: String, kind: Kind = .string) {
         self.text = text
         self.kind = kind
@@ -86,43 +86,43 @@ public struct ConfigScalar: Equatable, Sendable {
 
 // MARK: - ConfigMapping
 
-/// A dictionary of the configuration file, whose keys keep the order the file gave them.
+/// Ordered dictionary parsed from a YAML mapping preserving key order.
 public struct ConfigMapping: Equatable, Sendable {
-    /// A key and its value.
+    /// Single key-value entry.
     public struct Entry: Equatable, Sendable {
-        /// The key.
+        /// Entry key.
         public var key: String
-        /// The value.
+        /// Entry value.
         public var value: ConfigValue
     }
 
-    /// The entries, in the file's order.
+    /// Entries in file order.
     public private(set) var entries: [Entry] = []
 
-    /// The keys, in the file's order.
+    /// Keys in file order.
     public var keys: [String] {
         entries.map(\.key)
     }
 
-    /// Whether the dictionary has no keys.
+    /// Whether the mapping contains no keys.
     public var isEmpty: Bool {
         entries.isEmpty
     }
 
-    /// Creates an empty dictionary.
+    /// Creates an empty mapping.
     public init() {
     }
 
-    /// Creates a dictionary from keys and values, in order; a repeated key keeps its first place and its last value.
+    /// Creates a mapping from key-value pairs in order (duplicate keys keep the first position and last value).
     ///
-    /// - Parameter entries: The keys and their values.
+    /// - Parameter entries: Key-value pairs.
     public init(_ entries: KeyValuePairs<String, ConfigValue>) {
         for (key, value) in entries {
             self[key] = value
         }
     }
 
-    /// The value of a key, or `nil`. Setting a key that isn't there adds it at the end; setting `nil` removes it.
+    /// Accesses or updates the value for `key`. Assigning a new key appends at the end; assigning `nil` removes it.
     public subscript(key: String) -> ConfigValue? {
         get {
             entries.first { $0.key == key }?.value
@@ -142,15 +142,15 @@ public struct ConfigMapping: Equatable, Sendable {
         }
     }
 
-    /// This dictionary with `other`'s keys over it: dictionaries under the same key merge in the same way, and any
-    /// other value of `other` replaces this one's, keeping its place.
+    /// Returns a mapping merging `other` on top of `self`. Nested mappings under matching keys are merged recursively;
+    /// all other values overwrite while retaining key order.
     ///
     /// ```swift
     /// // [A: 1, B: [C: 2, D: 3]] merging [B: [D: 4], E: 5] is [A: 1, B: [C: 2, D: 4], E: 5].
     /// ```
     ///
-    /// - Parameter other: The dictionary whose values win.
-    /// - Returns: The merged dictionary.
+    /// - Parameter other: Mapping whose values take precedence.
+    /// - Returns: Merged mapping.
     public func merging(_ other: ConfigMapping) -> ConfigMapping {
         var result = self
         for entry in other.entries {
@@ -168,14 +168,15 @@ public struct ConfigMapping: Equatable, Sendable {
 // MARK: - Reading YAML
 
 public extension ConfigMapping {
-    /// Reads the text of a configuration file, whose top level must be a dictionary.
+    /// Parses a YAML configuration document, requiring the root node to be a mapping (empty documents return an empty
+    /// mapping).
     ///
     /// - Parameters:
-    ///   - yaml: The text of the file.
-    ///   - file: The file's name, for the messages.
-    /// - Returns: The top-level dictionary; an empty file gives an empty one.
-    /// - Throws: ``BundlerError`` if the text isn't YAML, its top level isn't a dictionary, a key isn't a scalar, or a
-    /// dictionary repeats a key.
+    ///   - yaml: Raw YAML text.
+    ///   - file: File name used in diagnostic messages.
+    /// - Returns: Top-level mapping.
+    /// - Throws: ``BundlerError`` if the document is invalid YAML, non-mapping at root, uses non-scalar keys, or
+    /// contains duplicate keys.
     static func parsing(yaml: String, file: String) throws(BundlerError) -> ConfigMapping {
         let node: Node?
         do {
@@ -199,7 +200,7 @@ public extension ConfigMapping {
 }
 
 extension ConfigValue {
-    /// Converts a node of Yams, whose path names it in the messages.
+    /// Converts a Yams `Node` into a ``ConfigValue`` with `path` for error context.
     init(_ node: Node, path: String) throws(BundlerError) {
         switch node {
         case let .scalar(scalar):
@@ -228,7 +229,7 @@ extension ConfigValue {
         }
     }
 
-    /// The type YAML's rules give a scalar; quoted scalars are strings.
+    /// Determines the YAML core schema scalar kind for `scalar` (quoted scalars are always strings).
     private static func kind(of scalar: Node.Scalar) -> ConfigScalar.Kind {
         guard scalar.style == .plain || scalar.style == .any else {
             return .string

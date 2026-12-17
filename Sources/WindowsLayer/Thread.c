@@ -1,4 +1,4 @@
-// The windows' thread, and the work that the others leave to it.
+// Dedicated windows UI thread and cross-thread work queue.
 
 #include "Internal.h"
 #include <process.h>
@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <wchar.h>
 
-// The libraries of Windows that the layer uses.
+// Windows system libraries linked by WindowsLayer.
 #pragma comment(lib, "advapi32")
 #pragma comment(lib, "comdlg32")
 #pragma comment(lib, "dwmapi")
@@ -18,39 +18,40 @@
 #pragma comment(lib, "user32")
 #pragma comment(lib, "uuid")
 
-/// The message that tells the hub that there's work.
+/// Message posted to the hub window to drain the queued work items.
 #define WORK_MESSAGE (WM_APP)
 
-/// Work in the queue.
+/// A queued work item for the windows thread.
 typedef struct WorkItem {
     struct WorkItem *next;
     WLWork work;
     void *payload;
-    /// The event that ends the wait for the work, or `NULL` if no one waits. If someone does, the item is theirs.
+    /// Completion event for synchronous ``WLRun`` calls, or `NULL` for asynchronous ``WLPost`` calls (stack-allocated by
+    /// the caller when non-`NULL`).
     HANDLE done;
 } WorkItem;
 
-/// The state of the thread, in one process.
+/// Lifecycle state of the windows thread.
 typedef enum {
     ThreadIdle,
     ThreadRunning,
     ThreadStopped,
 } ThreadState;
 
-/// Protects the thread's state.
+/// Protects thread lifecycle state.
 static SRWLOCK stateLock = SRWLOCK_INIT;
 static ThreadState state = ThreadIdle;
 static HANDLE thread;
 static unsigned threadID;
 
-/// Protects the queue, which isn't used by messages: another process can send them.
+/// Protects the work queue (protected separately from the message queue so work cannot be lost if `PostMessageW` fails).
 static SRWLOCK queueLock = SRWLOCK_INIT;
 static WorkItem *firstItem;
 static WorkItem *lastItem;
-/// The window that receives the messages about the queue, while the thread takes work.
+/// Message-only hub window that receives `WORK_MESSAGE` notifications on the windows thread.
 static HWND hub;
 
-/// Receives the problems.
+/// Diagnostic callback for asynchronous failures.
 static void (*_Atomic problemHandler)(WLProblemLevel, const uint16_t *);
 
 // Memory
@@ -117,7 +118,7 @@ size_t WLDescribe(WLResult result, uint16_t *buffer, size_t capacity) {
         (DWORD)capacity,
         NULL
     );
-    // The system ends its messages with a line break.
+    // `FormatMessageW` appends trailing CR/LF and spaces; trim them.
     while (length > 0 && (buffer[length - 1] == L'\r' || buffer[length - 1] == L'\n' || buffer[length - 1] == L' ')) {
         length -= 1;
     }
@@ -158,7 +159,7 @@ HWND WLMakeWindow(const wchar_t *className, const wchar_t *title, DWORD style, D
 
 // The queue
 
-/// Takes the first item of the queue, or `NULL` if it's empty.
+/// Pops the next work item from the queue, or returns `NULL` if empty.
 static WorkItem *takeItem(void) {
     AcquireSRWLockExclusive(&queueLock);
     WorkItem *item = firstItem;
@@ -172,13 +173,14 @@ static WorkItem *takeItem(void) {
     return item;
 }
 
-/// Does the work in the queue. Work that handles messages, as a dialog does, may do the rest of the queue's meanwhile.
+/// Drains and executes all queued work items. Items that enter a modal loop (such as dialogs) may pump subsequent
+/// `WORK_MESSAGE` deliveries re-entrantly.
 static void runItems(void) {
     for (WorkItem *item = takeItem(); item; item = takeItem()) {
         HANDLE done = item->done;
         item->work(item->payload);
         if (done) {
-            // The item may no longer exist once this is known.
+            // Signalling `done` unblocks the caller, which immediately invalidates the stack-allocated `item`.
             SetEvent(done);
         }
         else {
@@ -187,7 +189,7 @@ static void runItems(void) {
     }
 }
 
-/// Handles the messages of the hub.
+/// Window procedure for the hidden message-only hub window.
 static LRESULT CALLBACK hubProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
     case WORK_MESSAGE:
@@ -195,15 +197,15 @@ static LRESULT CALLBACK hubProcedure(HWND window, UINT message, WPARAM wParam, L
         return 0;
     case WM_INPUT:
         WLMouseMoved();
-        // Raw input must reach the system, to be freed.
+        // Forward raw input to `DefWindowProcW` so the system frees the input buffer.
         break;
     }
     return DefWindowProcW(window, message, wParam, lParam);
 }
 
-/// Puts an item in the queue.
+/// Appends `item` to the work queue and notifies the hub window.
 ///
-/// - Returns: Whether the thread takes work.
+/// - Returns: `true` if the thread is active and accepted the item.
 static bool enqueue(WorkItem *item) {
     AcquireSRWLockExclusive(&queueLock);
     HWND window = hub;
@@ -220,8 +222,8 @@ static bool enqueue(WorkItem *item) {
     if (!window) {
         return false;
     }
-    // Each item has a message, so that those that come while one handles messages are done. It can only fail when the
-    // system's own queue is full, and then the messages already there do this item too.
+    // Post one `WORK_MESSAGE` per item so items queued while a modal dialog loop is active still get dispatched. Even if
+    // `PostMessageW` fails when the message queue is full, already-posted `WORK_MESSAGE` deliveries drain the list.
     PostMessageW(window, WORK_MESSAGE, 0, 0);
     return true;
 }
@@ -256,16 +258,16 @@ HWND WLHub(void) {
 
 // The thread
 
-/// What starting the thread passes to it.
+/// Startup handshake payload passed to the windows thread entry point.
 typedef struct {
     HANDLE ready;
     HRESULT result;
 } Start;
 
-/// Handles the messages of the windows, until the thread is told to end.
+/// Entry point for the windows thread; pumps messages until ``WLStop`` posts quit.
 static unsigned __stdcall threadMain(void *argument) {
     Start *start = argument;
-    // WebView2 and the system's dialogs need it.
+    // WebView2 and Win32 shell/file dialogs require STA COM initialisation.
     HRESULT result = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     bool isInitialized = SUCCEEDED(result);
     if (isInitialized) {
@@ -285,20 +287,20 @@ static unsigned __stdcall threadMain(void *argument) {
     if (SUCCEEDED(result)) {
         MSG message;
         while (GetMessageW(&message, NULL, 0, 0) > 0) {
-            // The keys that go to the webview's page never come here, and WebView2 reports them instead.
+            // WebView2 captures keystrokes destined for the page and forwards unhandled accelerators separately.
             if (WLHandleShortcutMessage(&message) || WLHandleDialogMessage(&message)) {
                 continue;
             }
             TranslateMessage(&message);
             DispatchMessageW(&message);
         }
-        // Their owners wait for them.
+        // Wait/dismiss open dialogs before tearing down their owner windows.
         WLModalDialogEndAll();
         while (WLWindows) {
             WLWindowEnd(WLWindows);
         }
         WLOverlayEndAll();
-        // An icon left in the notification area would stay there until the pointer passed over it.
+        // Explicitly remove tray icons so ghost icons do not linger in the notification area until hovered.
         while (WLStatusItems) {
             WLStatusItemEnd(WLStatusItems);
         }
@@ -307,7 +309,7 @@ static unsigned __stdcall threadMain(void *argument) {
         hub = NULL;
         ReleaseSRWLockExclusive(&queueLock);
         DestroyWindow(window);
-        // No one waits for what wasn't done.
+        // Unblock any threads still waiting on unexecuted synchronous work items.
         for (WorkItem *item = takeItem(); item; item = takeItem()) {
             if (item->done) {
                 SetEvent(item->done);
@@ -327,8 +329,8 @@ WLResult WLStart(void) {
         result = E_ABORT;
     }
     else if (state == ThreadIdle) {
-        // The process must be aware of each screen's scale before its first window. It's refused when the application's
-        // manifest already says so.
+        // Enable per-monitor DPI v2 awareness before creating any windows; fails with `ERROR_ACCESS_DENIED` if already
+        // set in the application manifest.
         if (!SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)
             && GetLastError() != ERROR_ACCESS_DENIED) {
             WLCheck(WLLastResult(), L"SetProcessDpiAwarenessContext");
@@ -351,7 +353,7 @@ WLResult WLStart(void) {
     return result;
 }
 
-/// Ends the thread's loop, and those of the dialogs that are open.
+/// Posts `WM_QUIT` to exit the thread's message loop (and any nested modal loops).
 static void quit(void *payload) {
     (void)payload;
     PostQuitMessage(0);

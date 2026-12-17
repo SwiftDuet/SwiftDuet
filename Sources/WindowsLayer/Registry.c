@@ -1,8 +1,8 @@
-// The current user's part of the registry, `HKEY_CURRENT_USER`.
+// Windows Registry access under `HKEY_CURRENT_USER`.
 
 #include "Internal.h"
 
-/// Whether the layer reads values of a type of the registry's.
+/// Returns `true` if `type` corresponds to a supported ``WLRegistryType``.
 static bool isKnownType(DWORD type) {
     switch (type) {
     case REG_SZ:
@@ -23,7 +23,7 @@ WLResult WLReadRegistryValues(const uint16_t *path, WLRegistryValueHandler handl
     if (status != ERROR_SUCCESS) {
         return HRESULT_FROM_WIN32(status);
     }
-    // The number of values, the length of the longest name, without its zero, and the size of the largest value.
+    // Query value count, longest value name length (excluding null terminator), and largest value data size.
     DWORD count = 0;
     DWORD nameCapacity = 0;
     DWORD dataCapacity = 0;
@@ -41,11 +41,11 @@ WLResult WLReadRegistryValues(const uint16_t *path, WLRegistryValueHandler handl
         DWORD length = dataCapacity;
         status = RegEnumValueW(key, index, name, &nameLength, NULL, &type, data, &length);
         if (status == ERROR_NO_MORE_ITEMS) {
-            // Another process deleted values meanwhile.
+            // Another process deleted values during enumeration.
             break;
         }
         if (status != ERROR_SUCCESS) {
-            // Another process made the value longer meanwhile.
+            // Another process grew the value name or data beyond the queried buffer size.
             WLReport(
                 WLProblemWarning,
                 L"The registry value %ls of %ls can't be read: 0x%08X",
@@ -80,7 +80,7 @@ WLResult WLWriteRegistryValue(
     if (status != ERROR_SUCCESS) {
         return HRESULT_FROM_WIN32(status);
     }
-    // Empty bytes may have no address.
+    // Pass a valid non-null dummy pointer when `bytes` is `NULL` for empty payloads.
     static const BYTE nothing = 0;
     status = RegSetValueExW(key, name, 0, (DWORD)type, bytes ? bytes : &nothing, (DWORD)length);
     RegCloseKey(key);

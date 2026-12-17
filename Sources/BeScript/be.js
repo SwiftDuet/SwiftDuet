@@ -1,145 +1,144 @@
 /**
- * @file be.js: the JavaScript runtime that SwiftDuet injects at the start of every page, in the main frame only.
+ * @file be.js: JavaScript runtime injected at document start in the main frame of every page.
  *
- * It creates the global `be` object, which is everything the page sees of SwiftDuet:
+ * Exposes the global `be` object, which forms the page's interface to SwiftDuet:
  *
  * ```js
- * be.ready                                                 // resolved when the initial state arrives
- * be.state.count                                           // read-only
- * const stop = be.listen("count", v => …)                  // called right away (if there is a value) and on every change
- * await be.invoke("click", { direction: "up" })            // resolves with the returned value; rejects with BeError
+ * be.ready                                                 // resolves once initial state arrives
+ * be.state.count                                           // read-only synced state
+ * const stop = be.listen("count", v => …)                  // called immediately (if set) and on every change
+ * await be.invoke("click", { direction: "up" })            // resolves with return value; rejects with BeError
  * const unanswer = be.answer("canClose", async args => …)  // answers a question from Swift
  * ```
  *
- * It also makes the elements marked with `data-be-drag` move the window when pressed, as a title bar does.
+ * Also enables window dragging on elements marked with `data-be-drag`.
  *
- * It isn't a script on its own: `Sources/BeScript/Sync.py` makes `Sources/SwiftDuet/Bridge/BeScript.swift` of it,
- * without its comments, and that puts it in a function, after the platform's channel, which declares `postMessage`
- * ({@link PostMessage}) and `connect` ({@link Connect}). Run `Sync.py` after changing this file.
+ * Compiled into `Sources/SwiftDuet/Bridge/BeScript.swift` by `Sources/BeScript/Sync.py` (which strips comments and wraps
+ * the script after the platform channel snippet declaring `postMessage` ({@link PostMessage}) and `connect`
+ * ({@link Connect})). Re-run `Sync.py` after editing this file.
  *
- * The messages are those of the protocol in appendix A.8 of `Documentation/ArchitectureDesign.md`.
+ * Message formats follow appendix A.8 of `Documentation/ArchitectureDesign.md`.
  */
 
 /**
- * Sends JSON text to Swift. Declared by the platform's channel, before this script.
+ * Sends a JSON-encoded message to Swift. Declared by the platform channel snippet prepended at runtime.
  *
  * @callback PostMessage
- * @param {string} text - A message, as JSON text.
+ * @param {string} text - Serialised JSON message.
  * @returns {void}
  */
 
 /**
- * Gives the channel the function that receives Swift's messages, already parsed. Declared by the platform's channel,
- * before this script.
+ * Registers the receiver called with parsed messages from Swift. Declared by the platform channel snippet prepended at
+ * runtime.
  *
  * @callback Connect
- * @param {(message: IncomingMessage) => void} receive - Called with each message from Swift.
+ * @param {(message: IncomingMessage) => void} receive - Handler invoked for each incoming message from Swift.
  * @returns {void}
  */
 
 /**
- * The description of an error that crosses the bridge.
+ * Error payload transmitted across the bridge.
  *
  * @typedef {object} ErrorFields
- * @property {string} type - The error's type: the name of a Swift error, or of a JavaScript one.
- * @property {string} message - What went wrong.
+ * @property {string} type - Error class/type name (Swift or JavaScript).
+ * @property {string} message - Human-readable error description.
  */
 
 /**
- * New values of the window's state: `{"t":"tell","values":{"count":3}}`. The first one, the reply to `hello`,
- * carries all of it.
+ * State update snapshot from Swift (`{"t":"tell","values":{"count":3}}`). The initial reply to `hello` includes all
+ * exposed state.
  *
  * @typedef {object} TellMessage
  * @property {"tell"} t
- * @property {Record<string, unknown>} values - The properties that changed, by name, with their new values.
+ * @property {Record<string, unknown>} values - Updated property values keyed by name.
  */
 
 /**
- * A question from Swift, which a handler registered with `be.answer` answers: `{"t":"ask","id":3,"name":"canClose",
- * "args":{}}`.
+ * Question sent from Swift to a handler registered with `be.answer`: `{"t":"ask","id":3,"name":"canClose","args":{}}`.
  *
  * @typedef {object} AskMessage
  * @property {"ask"} t
- * @property {number} id - The question's identifier, in a sequence kept by Swift, which the answer carries back.
- * @property {string} name - The question's name.
- * @property {Record<string, unknown>} args - The question's arguments, by name.
+ * @property {number} id - Question sequence ID assigned by Swift and echoed in the response.
+ * @property {string} name - Question name.
+ * @property {Record<string, unknown>} args - Question arguments keyed by name.
  */
 
 /**
- * The outcome of an invocation, which carries the invocation's identifier and no `t`: `{"id":7,"ok":null}` or
+ * Reply to an invocation, matching its request `id` (without a `t` field): `{"id":7,"ok":null}` or
  * `{"id":7,"error":{"type":"FileNotFound","message":"…"}}`.
  *
  * @typedef {object} ReplyMessage
  * @property {undefined} [t]
- * @property {number} id - The identifier of the invocation, chosen by this script.
- * @property {unknown} [ok] - The value that the method returned, when it succeeded.
- * @property {ErrorFields} [error] - The error that the method threw, when it failed.
+ * @property {number} id - Invocation ID assigned by this runtime.
+ * @property {unknown} [ok] - Return value on success.
+ * @property {ErrorFields} [error] - Error details on failure.
  */
 
 /** @typedef {TellMessage | AskMessage | ReplyMessage} IncomingMessage */
 
 /**
- * A call of `be.invoke` that waits for its reply.
+ * In-flight `be.invoke` call awaiting its reply.
  *
  * @typedef {object} PendingCall
- * @property {(value: unknown) => void} resolve - Fulfils the promise that `be.invoke` returned.
+ * @property {(value: unknown) => void} resolve - Resolves the promise returned by `be.invoke`.
  * @property {(error: BeError) => void} reject - Rejects it.
  */
 
 /**
- * A handler registered with `be.answer`. The entry, and not the handler, identifies the registration, so that removing
- * it twice, or after another handler took its place, does nothing.
+ * Registration record for a `be.answer` handler. Compared by object identity so removing the same registration twice,
+ * or after it has been replaced, is a no-op.
  *
  * @typedef {object} AnswerEntry
- * @property {(args: Record<string, unknown>) => unknown} handler - Answers the question, with a value or a promise.
+ * @property {(args: Record<string, unknown>) => unknown} handler - Produces a value or promise answering the question.
  */
 
 /**
- * Sends a message to Swift, as JSON text.
+ * Serialises and sends a message to Swift.
  *
- * @param {object} message - The message, which must be serialisable to JSON.
+ * @param {object} message - JSON-serialisable message object.
  * @returns {void}
  */
 const send = message => postMessage(JSON.stringify(message));
 
 /**
- * The window's state, by property name: the values of the last `tell` messages, frozen. It has no prototype, so that
- * no name of `Object.prototype` looks like a property of the state.
+ * Backing store of frozen property values from received `tell` messages. Uses a null prototype so `Object.prototype`
+ * names never collide with exposed state properties.
  *
  * @type {Record<string, unknown>}
  */
 const state = Object.create(null);
 
 /**
- * The listeners registered with `be.listen`, by property name.
+ * Listeners registered via `be.listen`, keyed by property name.
  *
  * @type {Map<string, Set<(value: unknown) => void>>}
  */
 const listeners = new Map();
 
 /**
- * The calls of `be.invoke` that wait for a reply, by identifier.
+ * In-flight `be.invoke` calls awaiting a reply, keyed by request ID.
  *
  * @type {Map<number, PendingCall>}
  */
 const pending = new Map();
 
 /**
- * The handlers registered with `be.answer`, by question name.
+ * Question handlers registered via `be.answer`, keyed by question name.
  *
  * @type {Map<string, AnswerEntry>}
  */
 const answers = new Map();
 
 /**
- * The identifier of the next invocation.
+ * Sequence ID for the next invocation.
  *
  * @type {number}
  */
 let nextID = 1;
 
 /**
- * Whether the first `tell` has arrived, and resolved {@link ready}.
+ * Whether the initial `tell` message has arrived and resolved {@link ready}.
  *
  * @type {boolean}
  */
@@ -153,14 +152,14 @@ let isReady = false;
 let markReady;
 
 /**
- * `be.ready`: resolved when the initial state arrives, with the first `tell` message.
+ * `be.ready`: resolves when initial state arrives with the first `tell` message.
  *
  * @type {Promise<void>}
  */
 const ready = new Promise(resolve => { markReady = resolve; });
 
 /**
- * `be.BeError`: the error with which `be.invoke` rejects when the Swift method throws, or the call can't be made.
+ * `be.BeError`: rejection error produced when an invoked Swift method throws or the invocation violates the protocol.
  *
  * @example
  * try {
@@ -171,16 +170,16 @@ const ready = new Promise(resolve => { markReady = resolve; });
  */
 class BeError extends Error {
   /**
-   * Makes an error of the given type.
+   * Creates an error with the given type and message.
    *
-   * @param {string} type - The error's type, such as the name of the Swift error.
-   * @param {string} message - What went wrong.
+   * @param {string} type - Error type name (typically the Swift error type).
+   * @param {string} message - Error description.
    */
   constructor(type, message) {
     super(message);
     this.name = "BeError";
     /**
-     * The error's type, such as the name of the Swift error.
+     * Error type name (typically the Swift error type).
      *
      * @type {string}
      */
@@ -189,11 +188,11 @@ class BeError extends Error {
 }
 
 /**
- * Freezes a value and everything it contains, so that the page can't change the state it reads.
+ * Recursively freezes a JSON value so callers cannot mutate synced state.
  *
  * @template T
- * @param {T} value - A value parsed from JSON.
- * @returns {T} The same value, frozen.
+ * @param {T} value - Value parsed from JSON.
+ * @returns {T} The frozen value.
  */
 const freeze = value => {
   if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
@@ -204,9 +203,9 @@ const freeze = value => {
 };
 
 /**
- * Refuses a change of `be.state`.
+ * Rejects direct mutations of `be.state`.
  *
- * @param {string | symbol} key - The property that the page tried to change.
+ * @param {string | symbol} key - Property key the caller attempted to mutate.
  * @returns {never}
  * @throws {TypeError} Always.
  */
@@ -215,7 +214,7 @@ const readOnly = key => {
 };
 
 /**
- * `be.state`: a view of {@link state} that reads it and throws on every change.
+ * `be.state`: read-only Proxy over {@link state} that throws on any mutation attempt.
  *
  * @type {Readonly<Record<string, unknown>>}
  */
@@ -228,10 +227,10 @@ const stateView = new Proxy(state, {
 });
 
 /**
- * Calls the listeners of a property with its value. A listener that throws is reported, as an uncaught error would be,
- * and the others are still called. Listeners added or removed by a listener take effect at the next change.
+ * Notifies listeners registered for `name`. Errors thrown by a listener are surfaced via `reportError` without
+ * interrupting remaining listeners. Listener additions or removals take effect on the next state update.
  *
- * @param {string} name - The property that changed.
+ * @param {string} name - Updated property name.
  * @returns {void}
  */
 const notify = name => {
@@ -290,8 +289,8 @@ const errorFields = error => {
  * handler answers gets the error `NoAnswer`. A value that can't be serialised to JSON, such as a function, a symbol,
  * a circular structure or a `BigInt`, makes an error too, so every question gets a well-formed answer.
  *
- * @param {AskMessage} message - The question.
- * @returns {Promise<void>} Fulfilled once the answer is sent.
+ * @param {AskMessage} message - Incoming question from Swift.
+ * @returns {Promise<void>} Resolves once the reply has been sent.
  */
 const answerQuestion = async ({ id, name, args }) => {
   const entry = answers.get(name);
@@ -312,10 +311,10 @@ const answerQuestion = async ({ id, name, args }) => {
 };
 
 /**
- * Handles a message from Swift: a question, new values of the state, which are stored before any listener is called,
- * or the reply to an invocation. A reply to no pending invocation is ignored.
+ * Processes an incoming message from Swift (`ask`, `tell` storing all updated values before notifying listeners, or
+ * `invoke` reply). Replies to unknown invocation IDs are ignored.
  *
- * @param {IncomingMessage} message - The message, already parsed by the channel.
+ * @param {IncomingMessage} message - Parsed message from the platform channel.
  * @returns {void}
  */
 const receive = message => {
@@ -344,11 +343,11 @@ const receive = message => {
 };
 
 /**
- * The global `be` object: the page's side of the bridge to its window in Swift. It is frozen, and so is `window.be`.
+ * Global `be` bridge API exposed to the page as a frozen property on `window`.
  */
 const be = Object.freeze({
   /**
-   * Resolved when the initial state arrives; until then, `be.state` is empty.
+   * Resolves when initial state arrives; until then, `be.state` is empty.
    *
    * @type {Promise<void>}
    * @example
@@ -358,9 +357,7 @@ const be = Object.freeze({
   ready,
 
   /**
-   * The window's exposed properties, by name, with their values. The view and the values are read-only: assigning,
-   * defining or deleting a property throws a `TypeError`. The state changes only from Swift, so change it with
-   * `be.invoke`.
+   * Read-only view of exposed window properties. Mutating properties throws `TypeError`; update state via `be.invoke`.
    *
    * @type {Readonly<Record<string, unknown>>}
    * @example
@@ -369,9 +366,9 @@ const be = Object.freeze({
   state: stateView,
 
   /**
-   * Calls a function with a property's value, now, if it has one, and on every change.
+   * Registers a listener called with the property's current value (if present) and on every subsequent change.
    *
-   * The same function can be registered more than once, and each registration is called and removed on its own.
+   * Registering the same callback multiple times creates independent subscriptions.
    *
    * @param {string} name - The property's name.
    * @param {(value: unknown) => void} callback - Called with the property's value. If it throws, the error is
@@ -405,13 +402,13 @@ const be = Object.freeze({
   },
 
   /**
-   * Calls one of the window's invocable methods in Swift.
+   * Calls an `@Invocable` method on the Swift window.
    *
-   * @param {string} name - The method's name.
-   * @param {Record<string, unknown>} [args={}] - The arguments, by label. They must be serialisable to JSON.
-   * @returns {Promise<unknown>} Fulfilled with the value that the method returned (`null` for none). Rejected with a
-   *   {@link BeError} if the method threw, or Swift couldn't call it; with a `TypeError` if `name` isn't a string or
-   *   `args` isn't a plain object; or with the error of `JSON.stringify` if `args` can't be serialised.
+   * @param {string} name - Method name.
+   * @param {Record<string, unknown>} [args={}] - Arguments object keyed by parameter label (must be JSON-serialisable).
+   * @returns {Promise<unknown>} Resolves with the Swift return value (`null` for `Void`). Rejects with {@link BeError}
+   *   on Swift errors or invocation failures, `TypeError` for invalid arguments, or a `JSON.stringify` error if `args`
+   *   cannot be serialised.
    * @example
    * const total = await be.invoke("add", { amount: 2 });
    */
@@ -429,15 +426,14 @@ const be = Object.freeze({
   },
 
   /**
-   * Registers the handler that answers a question from Swift. A question has one handler at a time.
+   * Registers a handler to answer `@Ask` questions from Swift (one handler per question name).
    *
-   * @param {string} name - The question's name.
-   * @param {(args: Record<string, unknown>) => unknown} handler - Called with the question's arguments, by label. It
-   *   returns the answer, or a promise of it, which must be serialisable to JSON; `undefined` becomes `null`. If it
-   *   throws, or its promise is rejected, Swift gets the error, with its name as the type.
-   * @returns {() => void} A function that removes the handler. Calling it again, or after another handler took its
-   *   place, does nothing. Without a handler, a question gets the error `NoAnswer`.
-   * @throws {TypeError} If `name` isn't a string, `handler` isn't a function, or the question already has a handler.
+   * @param {string} name - Question name.
+   * @param {(args: Record<string, unknown>) => unknown} handler - Invoked with labelled arguments; returns a
+   *   JSON-serialisable answer or promise (`undefined` becomes `null`). Errors reject the Swift question using the
+   *   error name as type.
+   * @returns {() => void} Idempotent unregister function. Questions without a handler fail with `NoAnswer`.
+   * @throws {TypeError} If `name` is not a string, `handler` is not a function, or a handler is already registered.
    * @example
    * const unanswer = be.answer("canClose", async () => confirm("Discard the changes?"));
    */
@@ -454,12 +450,12 @@ const be = Object.freeze({
     };
   },
 
-  /** The class of the errors with which `be.invoke` rejects, for `instanceof`. */
+  /** Error class used when `be.invoke` rejects due to a Swift or protocol error. */
   BeError,
 });
 
 /**
- * The controls that keep their clicks inside a drag region: links, buttons, fields, labels and editable content.
+ * Interactive elements inside drag regions that retain normal click handling.
  *
  * @type {string}
  */
@@ -467,10 +463,9 @@ const controls = "a[href], button, input, select, textarea, label, summary, "
   + "[contenteditable]:not([contenteditable='false'])";
 
 /**
- * Drag regions: pressing an element marked with `data-be-drag` with the primary button sends a `drag` message with the
- * number of clicks, and the platform moves the window, or, for a double click, does what double-clicking a title bar
- * does. Controls inside a region, and elements marked `data-be-drag="false"` with what they contain, keep their clicks.
- * The listener captures, so that it sees the press before the page's own listeners.
+ * Enables window dragging and title-bar double-click behaviour on elements marked with `data-be-drag` (unless inside an
+ * interactive control or a descendant marked `data-be-drag="false"`). Uses a capture listener to intercept clicks
+ * before page handlers.
  */
 document.addEventListener("mousedown", event => {
   if (event.button !== 0 || !(event.target instanceof Element)) return;

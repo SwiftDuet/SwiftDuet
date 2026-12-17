@@ -1,29 +1,30 @@
 import Foundation
 import SwiftDuet
 
-/// The window in which to try the dialogs: modal dialogs made in the page, file dialogs and printing.
-///
-/// Everything that happens, such as an action running or a dialog being ignored, is added to ``events``, which the page
-/// shows. A text field of a modal dialog made in the page.
+/// A text field of a modal dialog presented from the page.
 struct LabField: Codable {
-    /// The title over the field; empty for none.
+    /// Label displayed above the field, or empty for none.
     var title: String
-    /// The text in the field when the dialog opens.
+    /// Initial text populated when the dialog opens.
     var initialValue: String
-    /// Whether the field shows dots instead of the characters.
+    /// Whether characters are masked.
     var hideCharacters: Bool
 }
 
+/// Demonstration window for testing modal dialogs, file dialogs, and printing.
+///
+/// Events such as actions running or ignored dialogs are appended to ``events`` and shown on the page.
 @Exposed("Web/DialogsWindow.js")
 final class DialogsWindow: Window {
-    /// What happened, the latest last.
+    /// Logged events in chronological order.
     @Tell var events: [String] = []
-    /// The title of the modal dialogs whose own title is empty, ``StandardTexts/dialogTitle``.
+    /// Fallback title used for modal dialogs with an empty title (`StandardTexts/dialogTitle`).
     @Tell var dialogTitle = ""
-    /// Whether ``Desktop/standardTexts`` has the lab's texts in Portuguese, rather than the platform's in English.
+    /// Whether ``Desktop/standardTexts`` currently uses the lab's Portuguese strings instead of the platform's English
+    /// defaults.
     @Tell var standardTextsArePortuguese = false
 
-    /// The page with the controls and the events.
+    /// HTML page hosting the dialog controls and event log.
     override var page: any Page {
         LocalPage(index: Bundle.module.url(forResource: "index", withExtension: "html")!)
     }
@@ -34,7 +35,7 @@ final class DialogsWindow: Window {
         dialogTitle = Desktop.shared.standardTexts.dialogTitle
     }
 
-    /// Adds an event, with the time, keeping the last 200.
+    /// Appends a timestamped event, retaining only the most recent 200 entries.
     private func log(_ event: String) {
         let time = Date.now.formatted(date: .omitted, time: .standard)
         events.append("\(time)  \(event)")
@@ -43,25 +44,26 @@ final class DialogsWindow: Window {
         }
     }
 
-    /// Empties the events.
+    /// Clears the event log.
     @Invocable func clearEvents() {
         events = []
     }
 
     // MARK: Modal dialogs
 
-    /// Presents a modal dialog made in the page.
+    /// Presents a modal dialog configured from the page.
     ///
     /// - Parameters:
-    ///   - title: The title; empty for ``StandardTexts/dialogTitle``.
-    ///   - message: The message.
-    ///   - fields: The text fields, in order.
-    ///   - buttons: The buttons' titles, in order: the last is the primary one.
-    ///   - cancelIndex: The index of the cancel action, or `nil` for none.
-    ///   - runsBeforeAnyAction: Whether the dialog has a `beforeAnyAction`, which logs that it ran.
-    ///   - presentAfter: The seconds to wait before presenting it, to hide or minimise the window meanwhile.
-    ///   - dismissAfter: The seconds after which the task that presented it is cancelled, or `nil` for never.
-    ///   - presentsTwice: Whether a second dialog is presented while the first is shown, which the window ignores.
+    ///   - title: Dialog title, or empty to fall back to ``StandardTexts/dialogTitle``.
+    ///   - message: Dialog body message.
+    ///   - fields: Text input fields, in display order.
+    ///   - buttons: Button titles in order; the last button is the primary action.
+    ///   - cancelIndex: Index of the cancel action button, or `nil` for none.
+    ///   - runsBeforeAnyAction: Whether to attach a `beforeAnyAction` callback that logs when invoked.
+    ///   - presentAfter: Delay in seconds before presenting, allowing the window to be hidden or minimised beforehand.
+    ///   - dismissAfter: Delay in seconds after which the presenting task is cancelled, or `nil` to keep it open.
+    ///   - presentsTwice: Whether to attempt presenting a second dialog while the first is active (which should be
+    /// ignored).
     @Invocable(arguments: .object)
     func presentModalDialog(
         title: String,
@@ -100,14 +102,14 @@ final class DialogsWindow: Window {
         }
     }
 
-    /// Presents a ``ModalDialog/acknowledgement(title:message:okButtonTitle:)``.
+    /// Presents a ``ModalDialog/acknowledgement(title:message:okButtonTitle:)`` alert.
     @Invocable func presentAcknowledgement(title: String, message: String) {
         let dialog = ModalDialog.acknowledgement(title: title, message: message)
         present(dialog, named: title, after: 0, dismissAfter: nil)
     }
 
     /// Presents a ``ModalDialog/binaryOption(title:message:beforeAnyAction:secondaryTitle:secondaryAction:primaryTitle:primaryAction:)``
-    /// whose actions log that they ran.
+    /// whose callbacks log to ``events``.
     @Invocable func presentBinaryOption(title: String, message: String) {
         let dialog = ModalDialog.binaryOption(
             title: title,
@@ -121,8 +123,9 @@ final class DialogsWindow: Window {
 
     // MARK: Standard texts
 
-    /// Gives ``Desktop/standardTexts`` the lab's texts in Portuguese, or the platform's in English, keeping the dialog
-    /// title, and reads the application's menu bar again.
+    /// Switches ``Desktop/standardTexts`` between the lab's Portuguese strings and the default English strings
+    /// (preserving
+    /// ``StandardTexts/dialogTitle``), and rebuilds the menu bar.
     @Invocable func setStandardTextsInPortuguese(_ isPortuguese: Bool) {
         var texts = isPortuguese ? Self.portugueseTexts : StandardTexts()
         texts.dialogTitle = Desktop.shared.standardTexts.dialogTitle
@@ -139,7 +142,7 @@ final class DialogsWindow: Window {
         log("The dialog title is “\(title)”")
     }
 
-    /// The standard texts in European Portuguese, with macOS's Quit, which has the application's name.
+    /// European Portuguese standard texts, including macOS's application-specific Quit title.
     private static var portugueseTexts: StandardTexts {
         let name = ProcessInfo.processInfo.processName
         var texts = StandardTexts()
@@ -175,8 +178,8 @@ final class DialogsWindow: Window {
         return texts
     }
 
-    /// Presents `dialog` after `delay` seconds, and cancels the task after `dismissAfter` seconds, if given, logging
-    /// what happens; `name` names it in the events.
+    /// Presents `dialog` after `delay` seconds, optionally cancelling the presenting task after `dismissAfter` seconds,
+    /// logging lifecycle events under `name`.
     private func present(_ dialog: ModalDialog, named name: String, after delay: Double, dismissAfter: Double?) {
         let name = name.isEmpty ? "(no title)" : name
         let task = Task {
@@ -199,7 +202,7 @@ final class DialogsWindow: Window {
 
     // MARK: File dialogs
 
-    /// Shows a dialog that opens a file.
+    /// Shows an open-file dialog.
     @Invocable func openFile() {
         Task {
             let url = await present(.openFile.title("Open a file"))
@@ -207,7 +210,7 @@ final class DialogsWindow: Window {
         }
     }
 
-    /// Shows a dialog that opens files.
+    /// Shows a multi-file open dialog.
     @Invocable func openFiles() {
         Task {
             let urls = await present(.openFiles.title("Open files"))
@@ -215,7 +218,7 @@ final class DialogsWindow: Window {
         }
     }
 
-    /// Shows a dialog that opens a directory.
+    /// Shows a directory picker dialog.
     @Invocable func openDirectory() {
         Task {
             let url = await present(.openDirectory.title("Open a directory"))
@@ -223,7 +226,7 @@ final class DialogsWindow: Window {
         }
     }
 
-    /// Shows a dialog that saves a file.
+    /// Shows a save-file dialog.
     @Invocable func saveFile() {
         Task {
             let text = FileType("Text", extensions: ["txt"])

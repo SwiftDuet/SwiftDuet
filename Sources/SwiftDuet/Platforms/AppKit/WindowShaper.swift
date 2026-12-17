@@ -3,13 +3,14 @@ import QuartzCore
 
 // MARK: - ShapedContentView
 
-/// The content view of a window without a frame, which holds the page, or the visual effect under it, so that the
-/// window's shape can cut both: the shape is its layer's mask.
+/// Borderless window content container holding either the webview or its backdrop visual-effect view, allowing the
+/// window shape layer mask to clip both.
 final class ShapedContentView: NSView {
-    /// Whether a point of the view, in its own coordinates, is inside the window's shape. The window's shaper sets it.
+    /// Hit-test predicate in view coordinates determining whether a point lies inside the window shape. Set by
+    /// ``WindowShaper``.
     var covers: (NSPoint) -> Bool = { _ in true }
 
-    /// Creates a view the size of `content`, which it holds and keeps at its own size.
+    /// Creates a container sized to `content`, wrapping and resizing it to match.
     init(content: NSView) {
         super.init(frame: content.frame)
         wantsLayer = true
@@ -18,15 +19,15 @@ final class ShapedContentView: NSView {
         addSubview(content)
     }
 
-    /// Not used: the view is only made in code.
+    /// Unavailable; containers are always constructed programmatically.
     required init?(coder: NSCoder) {
         nil
     }
 
-    /// Leaves out the points outside the window's shape, so that the page, which isn't drawn there, never receives
-    /// their clicks: the window's frame view does, which resizes the window near its edges.
+    /// Excludes points outside the window shape so clicks pass through to the window frame view (which handles
+    /// edge-resizing) rather than reaching the clipped web page.
     override func hitTest(_ point: NSPoint) -> NSView? {
-        // The point is in the superview's coordinates.
+        // `point` is in the superview's coordinate space.
         guard covers(convert(point, from: superview)) else {
             return nil
         }
@@ -36,79 +37,73 @@ final class ShapedContentView: NSView {
 
 // MARK: - WindowShaper
 
-/// Cuts a window without a frame to its ``WindowShape``, and lets the clicks outside the shape through.
+/// Clips a borderless window to a ``WindowShape`` and passes pointer events outside the shape through to windows
+/// beneath.
 ///
-/// The shape is the mask of the content view's layer, so it cuts the page, background and all, and nothing needs to be
-/// transparent but the window around it. While the window has a shape, it isn't opaque, and its background is clear;
-/// its shadow follows the shape. A visual effect behind the page is masked too, with its own mask image, because the
-/// system draws a material that blends with what is behind the window outside Core Animation.
+/// The shape is applied as a Core Animation mask on the content view's layer so the page and its background are clipped
+/// without needing transparency. While shaped, the window itself becomes non-opaque with a clear background so macOS
+/// casts its shadow along the shape. Any visual-effect backdrop receives its own mask image because system materials
+/// composite outside Core Animation.
 ///
-/// AppKit sends a window the clicks in all of its rectangle, so the shaper follows the mouse, with event monitors in
-/// the application and outside it, and makes the window ignore the mouse while it's over a part that the shape leaves
-/// out. The monitors only watch the mouse's movements and releases; while a button is pressed, as when the user drags
-/// or resizes the window, nothing changes.
-///
-/// AppKit resizes a window by the edges and the corners of its rectangle, which a shape may leave out, as large rounded
-/// corners do. So, while the user can resize the window, it keeps the mouse in a narrow margin along its rectangle,
-/// ``resizeEdgeMargin`` points wide and ``resizeCornerMargin`` at the corners, as ordinary windows have an invisible
-/// margin to be resized by. The page doesn't receive the clicks there: the content view leaves out the points outside
-/// the shape, so they reach the window's frame view, which resizes the window.
+/// Because AppKit delivers clicks anywhere inside a window's bounding rectangle, the shaper tracks the pointer with
+/// local and global event monitors and toggles `ignoresMouseEvents` whenever the pointer leaves the hit-test region
+/// (paused while a mouse button is held so window drags and resizes are uninterrupted). For resizable windows, a narrow
+/// border (``resizeEdgeMargin`` along edges and ``resizeCornerMargin`` at corners) stays responsive so users can grab
+/// resize handles even when corners are rounded away; clicks there bypass the content view and hit AppKit's frame view.
 @MainActor
 final class WindowShaper {
-    /// The width, in points, of the margin along the window's edges in which a window that the user can resize keeps
-    /// the mouse outside its shape.
+    /// Width in points of the edge strip kept interactive on resizable shaped windows so resize cursors work.
     static let resizeEdgeMargin = 4.0
 
-    /// The width and the height, in points, of the margin in each corner of the window in which a window that the user
-    /// can resize keeps the mouse outside its shape.
+    /// Width and height in points of the corner squares kept interactive on resizable shaped windows.
     static let resizeCornerMargin = 8.0
 
-    /// The kinds of mask layer, each of which is reused while the shape keeps its kind.
+    /// Mask layer types reused across updates while the shape kind remains unchanged.
     private enum MaskKind {
-        /// A layer with a background and rounded corners.
+        /// Plain `CALayer` with corner radius and corner curve.
         case roundedRectangle
-        /// A shape layer filled with a path.
+        /// `CAShapeLayer` filled with an arbitrary path.
         case path
-        /// A layer whose contents are an image.
+        /// `CALayer` backed by a 9-sliced CGImage.
         case image
     }
 
-    /// The window that the shape cuts.
+    /// Target AppKit window.
     private let window: NSWindow
-    /// The view whose layer the shape masks.
+    /// Content view whose layer receives the mask.
     let view: ShapedContentView
-    /// The visual effect behind the page, if the window has one.
+    /// Visual-effect view behind the webview, if present.
     private let effectView: NSVisualEffectView?
-    /// The name of the window's class, for messages.
+    /// Window class name used in error log messages.
     private let ownerName: String
-    /// The shape that was last applied, before an image that can't be decoded becomes a rectangle.
+    /// Last applied shape (before falling back to `.rectangle` if an image fails to decode).
     private var shape = WindowShape.rectangle
-    /// The size that the shape was last applied at, or `nil` before the first one.
+    /// Content size when the shape was last applied, or `nil` before initial application.
     private var size: Size?
-    /// The points that the shape covers, in the content area.
+    /// Hit-test region for the active shape in top-left content coordinates.
     private(set) var hitTest = ShapeHitTest.everywhere
-    /// The layer that masks the view's, or `nil` for a rectangle.
+    /// Active layer mask on ``view``, or `nil` when rectangular.
     private var maskLayer: CALayer?
-    /// What kind of layer ``maskLayer`` is.
+    /// Kind of layer currently stored in ``maskLayer``.
     private var maskKind: MaskKind?
-    /// The last PNG image decoded, with the image, or `nil` if its bytes aren't one.
+    /// Cached PNG decoding result to avoid re-decoding the same image across resizes.
     private var decoded: (png: Data, image: ShapeImage?)?
-    /// Whether the window was opaque and what its background was before it had a shape, kept while it has one.
+    /// Original window opacity and background colour saved while shaped.
     private var opacity: (isOpaque: Bool, background: NSColor)?
-    /// The event monitors that follow the mouse, while the window has a shape.
+    /// Local and global pointer monitors active while shaped.
     private var monitors: [Any] = []
-    /// Whether the window's shadow will be worked out again at the next turn of the event loop.
+    /// Whether a shadow invalidation pass is already scheduled on the next run-loop turn.
     private var invalidatesShadowSoon = false
-    /// Called when the mouse moves over a part of the window that the shape leaves out.
+    /// Callback invoked when the pointer moves outside the active shape region.
     var mouseLeftShape: () -> Void = {
     }
 
-    /// A Boolean value that indicates whether the window has a shape other than a rectangle.
+    /// Whether the window currently has a non-rectangular shape mask.
     var isShaped: Bool {
         maskLayer != nil
     }
 
-    /// Creates the shaper of `window`, whose content view is `view`, with `effectView` behind the page if there is one.
+    /// Creates a shaper targeting `window`, its ``ShapedContentView``, and optional backdrop `effectView`.
     init(window: NSWindow, view: ShapedContentView, effectView: NSVisualEffectView?, ownerName: String) {
         self.window = window
         self.view = view
@@ -121,7 +116,7 @@ final class WindowShaper {
 
     // MARK: Applying
 
-    /// Cuts the window to `shape` at `size`, the size of the content area. Nothing happens if neither changed.
+    /// Applies `shape` for content `size`, doing nothing if neither has changed.
     func apply(_ shape: WindowShape, size: Size) {
         guard shape != self.shape || size != self.size else {
             return
@@ -153,7 +148,7 @@ final class WindowShaper {
         invalidateShadowSoon()
     }
 
-    /// Sets the mask of the view's layer for `shape`, reusing the mask layer while the kind of shape stays the same.
+    /// Configures the content layer mask for `shape`, reusing ``maskLayer`` when the mask kind is unchanged.
     private func setMask(for shape: WindowShape, image: ShapeImage?) {
         let bounds = view.bounds
         switch shape {
@@ -171,7 +166,7 @@ final class WindowShaper {
             layer.frame = bounds
             layer.fillColor = NSColor.black.cgColor
             layer.fillRule = .nonZero
-            // The view isn't flipped: its layer's y grows upwards.
+            // `view` is unflipped, so its CALayer y-axis points upwards.
             layer.path = path.cgPath(transform: CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: bounds.height))
         case let .image(_, scale, insets):
             guard let image else {
@@ -189,7 +184,7 @@ final class WindowShaper {
         }
     }
 
-    /// The mask layer of `kind`: the current one if it's of that kind, or a new one made by `make`.
+    /// Returns the existing mask layer if it matches `kind`, or creates and installs a new one.
     private func mask<Layer: CALayer>(_ kind: MaskKind, make: () -> Layer) -> Layer {
         if maskKind == kind, let layer = maskLayer as? Layer {
             return layer
@@ -200,8 +195,7 @@ final class WindowShaper {
         return layer
     }
 
-    /// The part of the image that stretches, in the unit coordinates of a layer's contents, which on macOS start at the
-    /// bottom-left corner.
+    /// Computes the 9-slice `contentsCenter` unit rectangle (with macOS bottom-left layer origin).
     static func contentsCenter(of image: ShapeImage, scale: Double, insets: EdgeInsets) -> CGRect {
         let size = Size(width: Double(image.width) / scale, height: Double(image.height) / scale)
         let insets = NineSlice.clamped(insets, to: size)
@@ -213,7 +207,8 @@ final class WindowShaper {
         )
     }
 
-    /// Masks the visual effect, if there is one, which the system draws outside Core Animation's masks.
+    /// Updates the visual-effect view's `maskImage` because AppKit blends desktop materials outside Core Animation
+    /// masks.
     private func setEffectMask(for shape: WindowShape, image: ShapeImage?) {
         guard let effectView else {
             return
@@ -225,7 +220,7 @@ final class WindowShaper {
             guard case let .path(path) = hitTest else {
                 return
             }
-            // The outline that the hit test uses, in a flipped image, which is measured as it is.
+            // Draw the hit-test path into a flipped mask image matching its top-left coordinate space.
             effectView.maskImage = NSImage(size: view.bounds.size, flipped: true) { _ in
                 guard let context = NSGraphicsContext.current?.cgContext else {
                     return false
@@ -253,7 +248,7 @@ final class WindowShaper {
         }
     }
 
-    /// The image of a PNG's bytes, decoded once; `nil`, reported in the log once, if they aren't a PNG image.
+    /// Decodes `png` with single-entry caching, logging an error once if decoding fails.
     private func decodedImage(_ png: Data) -> ShapeImage? {
         if let decoded, decoded.png == png {
             return decoded.image
@@ -269,8 +264,8 @@ final class WindowShaper {
         return image
     }
 
-    /// Makes the window transparent around the shape while it has one, and gives it back its own opacity and background
-    /// otherwise.
+    /// Makes the window transparent around clipped areas while shaped, and restores its original opacity and background
+    /// afterwards.
     private func updateOpacity() {
         if isShaped {
             if opacity == nil {
@@ -286,14 +281,14 @@ final class WindowShaper {
         }
     }
 
-    /// Works the window's shadow out again at the next turn of the event loop, once the new mask has been drawn: AppKit
-    /// draws the shadow of a window that isn't opaque around what it shows, and doesn't follow it by itself.
+    /// Schedules a window shadow update on the next run-loop turn after the new mask renders, because AppKit does not
+    /// automatically recompute shadows when a layer mask changes.
     private func invalidateShadowSoon() {
         guard window.hasShadow, !invalidatesShadowSoon else {
             return
         }
         invalidatesShadowSoon = true
-        // The main queue runs during a live resize, too.
+        // DispatchQueue.main also fires during live window resizing.
         DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated {
                 guard let self else {
@@ -307,8 +302,8 @@ final class WindowShaper {
 
     // MARK: Mouse
 
-    /// The point of the content area, measured from its top-left corner, at `location` in the window's coordinates, or
-    /// `nil` if it's outside the content area.
+    /// Converts a window-space coordinate into top-left content coordinates, returning `nil` if outside the content
+    /// area.
     private func contentPoint(atWindowLocation location: NSPoint) -> Point? {
         let local = view.convert(location, from: nil)
         guard view.bounds.contains(local) else {
@@ -317,7 +312,7 @@ final class WindowShaper {
         return Point(x: local.x, y: view.isFlipped ? local.y : view.bounds.height - local.y)
     }
 
-    /// Whether the shape covers `location`, in the window's coordinates; outside the content area, it doesn't.
+    /// Whether the active shape contains `location` in window coordinates.
     func covers(windowLocation location: NSPoint) -> Bool {
         guard let point = contentPoint(atWindowLocation: location) else {
             return false
@@ -325,13 +320,13 @@ final class WindowShaper {
         return hitTest.contains(point)
     }
 
-    /// Whether the shape covers `point`, in the content view's own coordinates.
+    /// Whether the active shape contains `point` in `view`'s coordinate system.
     private func covers(viewPoint point: NSPoint) -> Bool {
         hitTest.contains(Point(x: point.x, y: view.isFlipped ? point.y : view.bounds.height - point.y))
     }
 
-    /// Whether the window takes the mouse at `point` of its content area: over its shape, and, if the user can resize
-    /// it, in the margin along its rectangle where AppKit resizes it.
+    /// Whether the window should accept pointer events at `point` (either inside the shape, or within the resize border
+    /// of a resizable non-fullscreen window).
     func takesMouse(at point: Point) -> Bool {
         if hitTest.contains(point) {
             return true
@@ -342,8 +337,7 @@ final class WindowShaper {
         return Self.isInResizeMargin(point, of: Size(width: view.bounds.width, height: view.bounds.height))
     }
 
-    /// Whether `point` of a content area of `size` is in the margin along its edges, or in the larger one at its
-    /// corners, where a window that the user can resize keeps the mouse.
+    /// Whether `point` lies within the edge or corner resize strip of a `size` content rectangle.
     static func isInResizeMargin(_ point: Point, of size: Size) -> Bool {
         let edge = resizeEdgeMargin
         if point.x < edge || point.y < edge || point.x > size.width - edge || point.y > size.height - edge {
@@ -355,8 +349,8 @@ final class WindowShaper {
         return isNearASide && isNearTopOrBottom
     }
 
-    /// Makes the window ignore the mouse while it's over a part that the shape leaves out, outside the margin where the
-    /// window is resized, and take it again over the shape, unless a button is pressed.
+    /// Updates `window.ignoresMouseEvents` based on whether the pointer currently lies inside the shape or resize
+    /// border (paused while any mouse button is held).
     func followMouse() {
         guard !monitors.isEmpty, NSEvent.pressedMouseButtons == 0 else {
             return
@@ -364,7 +358,7 @@ final class WindowShaper {
         let screenLocation = NSEvent.mouseLocation
         guard window.frame.contains(screenLocation),
               let point = contentPoint(atWindowLocation: window.convertPoint(fromScreen: screenLocation)) else {
-            // Away from the window, its rectangle receives nothing anyway.
+            // When the pointer is outside the window bounds, re-enable mouse events so re-entry is tracked normally.
             if window.ignoresMouseEvents {
                 window.ignoresMouseEvents = false
             }
@@ -379,10 +373,8 @@ final class WindowShaper {
         }
     }
 
-    /// Starts following the mouse, in the application and outside it, if it isn't followed already.
-    ///
-    /// While the window ignores the mouse, its events go to what is under it: another application, whose events the
-    /// global monitor sees, or another window of this one, whose events the local monitor sees.
+    /// Installs local and global pointer monitors so ``followMouse()`` tracks cursor re-entry even while the window is
+    /// ignoring mouse events.
     private func startFollowingMouse() {
         guard monitors.isEmpty else {
             return
@@ -414,7 +406,7 @@ final class WindowShaper {
         }
     }
 
-    /// Stops following the mouse, and lets the window take it everywhere again.
+    /// Removes pointer monitors and restores normal mouse event delivery.
     private func stopFollowingMouse() {
         for monitor in monitors {
             NSEvent.removeMonitor(monitor)
@@ -423,7 +415,7 @@ final class WindowShaper {
         window.ignoresMouseEvents = false
     }
 
-    /// Stops following the mouse, before the window is destroyed.
+    /// Tears down pointer monitors and callbacks before window deallocation.
     func tearDown() {
         stopFollowingMouse()
         mouseLeftShape = {

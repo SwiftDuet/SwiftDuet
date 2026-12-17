@@ -2,23 +2,23 @@ import WindowsLayer
 
 // MARK: - NativeModalDialog
 
-/// A ``ModalDialog`` on Windows: a dialog of the layer's own, made of the system's controls, over the window, which
-/// receives none of the user's clicks and keys while it's shown.
+/// Native Windows implementation of ``ModalDialog`` built from standard Win32 controls in a modeless dialog over the
+/// owner window.
 ///
-/// Neither `TaskDialogIndirect` nor `MessageBox` has text fields. The dialog is open on the windows' thread, which goes
-/// on handling the other windows meanwhile, and answers asynchronously, so the main actor goes on too, as it does with
-/// a sheet on macOS. The buttons are in a row at the trailing end, in their order, the primary one, the last, at the
-/// end, as on the other platforms.
+/// Neither `TaskDialogIndirect` nor `MessageBoxW` supports text input fields, so WindowsLayer constructs a custom
+/// dialog handled on the windows thread while disabling only the owner window. Results return asynchronously so the
+/// main actor stays unblocked (matching macOS sheets). Action buttons are aligned at the trailing edge in display order
+/// with the primary button last, consistent across platforms.
 @MainActor
 final class NativeModalDialog: PlatformModalDialog {
-    /// The layer's dialog.
+    /// Underlying `WLModalDialog` pointer.
     private let layerDialog: OpaquePointer
-    /// The initial values of the fields, the texts of a dialog that the windows' thread can no longer answer.
+    /// Fallback field values returned if the windows thread exits before dismissal can read live inputs.
     private let initialValues: [String]
-    /// What to call when the dialog ends; `nil` before it's shown and after it ended.
+    /// Completion callback for `run(on:completion:)`, cleared once invoked.
     private var completion: (@MainActor (ModalDialogAnswer) -> Void)?
 
-    /// Creates the dialog of `request`, without showing it.
+    /// Creates a hidden `WLModalDialog` from `request`.
     init(_ request: ModalDialogRequest) {
         let memory = LayerMemory()
         let fields = request.fields.map { field in
@@ -52,15 +52,15 @@ final class NativeModalDialog: PlatformModalDialog {
         WLModalDialogRelease(layerDialog)
     }
 
-    /// The dialog's window, an `HWND`, while it's shown, or `nil`. `GetDlgItem` finds its controls by the identifiers
-    /// `WLModalDialogButtonID`, `WLModalDialogFieldID` and `WLModalDialogFieldTitleID` plus their index.
+    /// Win32 `HWND` of the dialog while shown, or `nil`. Controls can be looked up with `GetDlgItem` using
+    /// `WLModalDialogButtonID`, `WLModalDialogFieldID`, or `WLModalDialogFieldTitleID` plus the item's index.
     var handle: UnsafeMutableRawPointer? {
         WLModalDialogWindow(layerDialog)
     }
 
-    // MARK: Showing
+    // MARK: Display
 
-    /// Shows the dialog over `window`, after restoring the window if it's minimised.
+    /// Displays the dialog over `window` (restoring `window` first if minimised).
     func run(on window: NativeWindow, completion: @escaping @MainActor (ModalDialogAnswer) -> Void) {
         self.completion = completion
         let answer = Completion<ModalDialogAnswer> { [weak self] answer in
@@ -73,8 +73,8 @@ final class NativeModalDialog: PlatformModalDialog {
         WLModalDialogShow(layerDialog, owner, finishModalDialog, answer.context)
     }
 
-    /// Dismisses the dialog, without choosing a button, with the texts of its fields, and waits for the windows' thread
-    /// to close it. If it isn't shown yet, it won't be.
+    /// Programmatically dismisses the dialog without selecting a button, blocking briefly on the windows thread to
+    /// capture the current field values (or preventing display if not yet shown).
     func cancel() {
         guard completion != nil else {
             return
@@ -86,7 +86,7 @@ final class NativeModalDialog: PlatformModalDialog {
         end(with: ModalDialogAnswer(button: nil, texts: box.texts ?? initialValues))
     }
 
-    /// Passes on the answer, the first time it's called.
+    /// Invokes `completion` once with `answer` and clears it.
     private func end(with answer: ModalDialogAnswer) {
         let completion = completion
         self.completion = nil
@@ -94,13 +94,13 @@ final class NativeModalDialog: PlatformModalDialog {
     }
 }
 
-/// Where ``NativeModalDialog/cancel()`` receives the texts of the fields, which the layer passes while it waits.
+/// Temporary box populated synchronously by ``NativeModalDialog/cancel()`` during `WLModalDialogDismiss`.
 private final class TextsBox {
-    /// The texts, or `nil` if the layer didn't pass them because the windows' thread has ended.
+    /// Captured field values, or `nil` if the windows thread had already exited.
     var texts: [String]?
 }
 
-/// Receives the texts of a dialog that is dismissed, in the ``TextsBox`` of ``NativeModalDialog/cancel()``.
+/// C callback storing dismissed dialog field texts into the ``TextsBox`` passed from ``NativeModalDialog/cancel()``.
 private func receiveModalDialogTexts(
     _ context: UnsafeMutableRawPointer,
     _ texts: UnsafePointer<UnsafePointer<UInt16>>,
@@ -109,8 +109,7 @@ private func receiveModalDialogTexts(
     Unmanaged<TextsBox>.fromOpaque(context).takeUnretainedValue().texts = String.array(utf16: texts, count: count)
 }
 
-/// Receives how a dialog ended: the index of the chosen button, or a negative one if it was dismissed, and the texts of
-/// the fields.
+/// C callback completing `WLModalDialogShow` with the chosen button index (negative if dismissed) and field texts.
 private func finishModalDialog(
     _ context: UnsafeMutableRawPointer,
     _ button: Int32,

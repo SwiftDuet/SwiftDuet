@@ -2,23 +2,23 @@ import SwiftDuetSyntax
 import SwiftSyntax
 import SwiftSyntaxMacros
 
-/// `@Ask`: writes the body of a method that asks the page a question and returns its answer.
+/// `@Ask`: synthesises the body of a method that asks the web page a question and awaits its answer.
 ///
-/// The body gathers the parameters into an `Encodable` structure, whose keys are the arguments' names, and asks the
-/// page through `Window.__swiftDuetAsk(_:_:as:timeout:)`.
+/// The generated body packs parameters into an `Encodable` struct keyed by argument name and forwards the request to
+/// `Window.__swiftDuetAsk(_:_:as:timeout:)`.
 public struct AskMacro: BodyMacro {
-    /// The time limit used when the attribute doesn't give one, in seconds, which every macOS that SwiftDuet supports
-    /// can pass. It must match the default in `Macros.swift`.
+    /// Default timeout in seconds when `@Ask` omits `timeout`, chosen for compatibility with all supported macOS
+    /// versions. Must match the default in `Macros.swift`.
     static let defaultTimeout = "10"
 
-    /// Writes the body that asks the question.
+    /// Generates the method body for an `@Ask` declaration.
     ///
     /// - Parameters:
-    ///   - node: The `@Ask` attribute.
-    ///   - declaration: The method the attribute is attached to.
-    ///   - context: The context in which to report errors.
-    /// - Returns: The method's body. When the method isn't valid, a body that stops the application, so that the only
-    /// errors are the macro's own.
+    ///   - node: The `@Ask` attribute syntax.
+    ///   - declaration: The annotated method declaration.
+    ///   - context: Macro expansion context for reporting diagnostics.
+    /// - Returns: The generated body, or a `fatalError` stub when validation fails so diagnostics stay focused on the
+    /// macro errors.
     public static func expansion(
         of node: AttributeSyntax,
         providingBodyFor declaration: some DeclSyntaxProtocol & WithOptionalCodeBlockSyntax,

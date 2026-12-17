@@ -1,4 +1,4 @@
-// The user's generic credentials in the Credential Manager, which keep SwiftDuet's secrets.
+// Generic Windows Credential Manager storage used for SwiftDuet secrets.
 
 #include "Internal.h"
 
@@ -31,7 +31,7 @@ WLResult WLWriteCredential(const uint16_t *target, const void *bytes, size_t len
     }
     CREDENTIALW credential = {0};
     credential.Type = CRED_TYPE_GENERIC;
-    // The functions take the name and the secret as they are, and don't keep them.
+    // `CredWriteW` reads these pointers synchronously without retaining them.
     credential.TargetName = (LPWSTR)target;
     credential.CredentialBlobSize = (DWORD)length;
     credential.CredentialBlob = length > 0 ? (LPBYTE)bytes : NULL;

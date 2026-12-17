@@ -1,25 +1,23 @@
 // MARK: - SecretsError
 
-/// An error thrown when the application's secrets, ``Desktop/secrets``, can't be read or kept.
+/// Error thrown by ``Desktop/secrets`` when reading, writing, or deleting stored secrets fails.
 public enum SecretsError: Error, Equatable, Sendable, CustomStringConvertible {
-    /// The application's identifier or the key breaks the rules.
+    /// Invalid application identifier or secret key format.
     ///
-    /// This is a programming error: using the secrets without a valid ``Desktop/applicationID``, or with a key that
-    /// isn't made of lower-case ASCII letters, digits, `.`, `_` and `-`. In debug builds, a programming error stops the
-    /// application, so this error is only thrown in release builds, after the problem is written to the log.
+    /// Logs a programming error in debug builds (terminating execution); thrown in release builds when using secrets
+    /// without a valid ``Desktop/applicationID`` or with a key containing characters outside `a...z`, `0...9`, `.`,
+    /// `_`, and `-`.
     ///
-    /// - Parameter message: A description of the problem.
+    /// - Parameter message: Description of the naming violation.
     case invalidName(String)
 
-    /// The secret has more than ``Secrets/maximumSize`` bytes.
+    /// Secret exceeds ``Secrets/maximumSize`` bytes.
     case tooLarge
 
-    /// The system has no store that the application can reach.
+    /// Platform secret store is unavailable in the current environment.
     ///
-    /// The reason says what is missing, so that the application can tell the user what to do: on Linux, there's no
-    /// session bus, no Secret Service on it, or no default collection; on macOS, the keychain can't be reached or can't
-    /// ask the user; on Windows, the user's logon session has no credentials. Match `.unavailable` alone when the
-    /// reason doesn't matter:
+    /// Inspect the associated ``UnavailableReason`` if you need platform-specific remediation messaging, or match
+    /// `.unavailable` broadly:
     ///
     /// ```swift
     /// do {
@@ -28,23 +26,23 @@ public enum SecretsError: Error, Equatable, Sendable, CustomStringConvertible {
     ///     token = nil
     ///     showHint("Install GNOME Keyring or KWallet to stay signed in.")
     /// } catch SecretsError.unavailable {
-    ///     token = nil   // the user signs in again at each launch
+    ///     token = nil   // user signs in again at each launch
     /// }
     /// ```
     ///
-    /// - Parameter reason: What is missing.
+    /// - Parameter reason: Underlying availability cause.
     case unavailable(UnavailableReason)
 
-    /// The user refused: denied the application the keychain's item on macOS, or closed the Secret Service's prompt to
-    /// unlock a collection on Linux, which also ends this way when the service can't show it, as without a display.
+    /// Access denied by the user or prompt cancellation (for example, denying macOS keychain access or dismissing the
+    /// Linux Secret Service unlock prompt, including non-interactive environments without a display).
     case denied
 
-    /// The store failed. The error is written to SwiftDuet's log too.
+    /// Underlying platform store operation failed (also logged to ``SDLogger/swiftDuet``).
     ///
-    /// - Parameter message: What the system said, in English, with the function that failed.
+    /// - Parameter message: System error details including the failing API call.
     case failed(String)
 
-    /// A description of the error, in English.
+    /// Human-readable error description in English.
     public var description: String {
         switch self {
         case let .invalidName(message):
@@ -64,32 +62,29 @@ public enum SecretsError: Error, Equatable, Sendable, CustomStringConvertible {
 // MARK: - UnavailableReason
 
 public extension SecretsError {
-    /// What is missing when the system's store of secrets can't be reached, the reason of
-    /// ``SecretsError/unavailable(_:)``.
+    /// Specific reason why the platform secret store could not be reached in ``SecretsError/unavailable(_:)``.
     ///
-    /// Each platform has reasons of its own, and never throws another's.
+    /// Each platform produces only its own platform-specific cases.
     enum UnavailableReason: Hashable, Sendable, CaseIterable, CustomStringConvertible {
-        /// On Linux, the process has no session bus, as in a session without a desktop or over SSH.
+        /// On Linux, no D-Bus session bus is available (for instance, headless or SSH sessions).
         case noSessionBus
 
-        /// On Linux, no program on the session bus provides the Secret Service, `org.freedesktop.secrets`, nor can the
-        /// bus start one: neither GNOME Keyring nor KWallet, nor another, such as KeePassXC, is installed or has it on.
+        /// On Linux, no daemon implements `org.freedesktop.secrets` (such as GNOME Keyring, KWallet, or KeePassXC).
         case noSecretService
 
-        /// On Linux, the Secret Service has no default collection, the one that its alias `default` names, usually the
-        /// login keyring, in which the secrets are kept.
+        /// On Linux, the Secret Service daemon has no `default` collection alias configured.
         case noDefaultCollection
 
-        /// On macOS, the keychain is locked and can't ask the user to unlock it, as from an SSH session.
+        /// On macOS, the keychain is locked and cannot prompt the user interactively (such as in SSH sessions).
         case lockedKeychain
 
-        /// On macOS, the user has no keychain, or no default keychain.
+        /// On macOS, no user/default keychain exists.
         case noKeychain
 
-        /// On Windows, the user's logon session has no credentials, as a network logon's.
+        /// On Windows, the current logon session cannot access Windows Credential Manager (e.g. network logon).
         case noLogonSession
 
-        /// What is missing, in English.
+        /// Human-readable cause description in English.
         public var description: String {
             switch self {
             case .noSessionBus:

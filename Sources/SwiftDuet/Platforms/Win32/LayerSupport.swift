@@ -4,43 +4,42 @@ import WindowsLayer
 
 // MARK: - WindowsThread
 
-/// The thread of `WindowsLayer` to which every window, webview and dialog belongs.
+/// Manages the dedicated WindowsLayer UI thread that owns all native windows, webviews, and dialogs.
 ///
-/// It starts by itself, with the first of them. The main thread never waits for what it does on its own, such as
-/// keeping a dialog open, so the main actor goes on meanwhile.
+/// The thread starts lazily on first use. Modal loops (such as open dialogs or window dragging) run exclusively on this
+/// thread, keeping the main actor responsive.
 enum WindowsThread {
-    /// How serious a problem is.
+    /// Severity level for asynchronous diagnostic messages from WindowsLayer.
     enum ProblemLevel: Sendable {
-        /// It's only useful to find out what happened.
+        /// Informational diagnostic useful for debugging.
         case debug
-        /// Something wasn't done.
+        /// Recoverable failure or unexpected condition.
         case warning
     }
 
-    /// What receives the problems.
+    /// Registered problem callback.
     private static let problemHandler = Mutex<(@Sendable (ProblemLevel, String) -> Void)?>(nil)
 
-    /// Sets the function that receives the problems of what isn't waited for, such as showing a window. It can be
-    /// called on any thread.
+    /// Registers a callback to receive asynchronous diagnostics from WindowsLayer. Safe to call from any thread.
     static func reportProblems(to handler: @escaping @Sendable (ProblemLevel, String) -> Void) {
         problemHandler.withLock { $0 = handler }
         WLSetProblemHandler(receiveProblem)
     }
 
-    /// Passes a problem on.
+    /// Forwards a diagnostic message to the registered handler.
     fileprivate static func report(_ message: String, level: ProblemLevel) {
         let handler = problemHandler.withLock { $0 }
         handler?(level, message)
     }
 
-    /// Closes everything that is open and ends the thread, as the process is about to exit. It waits for the thread a
-    /// few seconds at most. Nothing can be created afterwards.
+    /// Closes all open UI resources and stops the windows thread before process exit (waiting up to a few seconds). No
+    /// further WindowsLayer objects can be created afterwards.
     static func stop() {
         WLStop()
     }
 }
 
-/// Receives the problems of the layer.
+/// C callback forwarding asynchronous WindowsLayer diagnostics to ``WindowsThread``.
 private func receiveProblem(_ level: WLProblemLevel, _ message: UnsafePointer<UInt16>) {
     switch level {
     case .debug: WindowsThread.report(String(utf16: message), level: .debug)
@@ -50,30 +49,30 @@ private func receiveProblem(_ level: WLProblemLevel, _ message: UnsafePointer<UI
 
 // MARK: - WindowsError
 
-/// A call to the system that failed.
+/// A failed Win32 or COM call represented by its `HRESULT`.
 struct WindowsError: Error, Sendable, Equatable, CustomStringConvertible {
-    /// The system's result, an `HRESULT`.
+    /// Underlying Windows `HRESULT` code.
     let result: Int32
 
-    /// Creates the error of a result, an `HRESULT`.
+    /// Creates a `WindowsError` from an `HRESULT`.
     init(result: Int32) {
         self.result = result
     }
 
-    /// Whether what was needed doesn't exist: `HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)`.
+    /// Whether the error is `HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)`.
     var isFileNotFound: Bool {
         result == Int32(bitPattern: 0x8007_0002)
     }
 
-    /// The result of what was abandoned, such as a page that is gone: `E_ABORT`.
+    /// Error representing an aborted operation (`E_ABORT`), such as a request cancelled when a page closes.
     static let aborted = WindowsError(result: Int32(bitPattern: 0x8000_4004))
 
-    /// Whether the user cancelled what was asked: `HRESULT_FROM_WIN32(ERROR_CANCELLED)`.
+    /// Whether the user cancelled the operation (`HRESULT_FROM_WIN32(ERROR_CANCELLED)`).
     var isCancelled: Bool {
         result == Int32(bitPattern: 0x8007_04C7)
     }
 
-    /// The system's description, and the number of the result as it's usually written.
+    /// Human-readable system message and hexadecimal `HRESULT` code.
     var description: String {
         let number = "0x" + String(UInt32(bitPattern: result), radix: 16, uppercase: true)
         var buffer = [UInt16](repeating: 0, count: 512)
@@ -84,7 +83,7 @@ struct WindowsError: Error, Sendable, Equatable, CustomStringConvertible {
         return "\(String(decoding: buffer.prefix(length), as: UTF16.self)) (error \(number))"
     }
 
-    /// Throws the error of a result, if it's a failure.
+    /// Throws ``WindowsError`` if `result` indicates failure (`result < 0`).
     static func check(_ result: WLResult) throws(WindowsError) {
         if result < 0 {
             throw WindowsError(result: result)
@@ -92,15 +91,15 @@ struct WindowsError: Error, Sendable, Equatable, CustomStringConvertible {
     }
 }
 
-// MARK: - Texts and bytes
+// MARK: - UTF-16 strings and temporary buffers
 
 extension String {
-    /// Creates a text from one of the layer's.
+    /// Decodes a null-terminated UTF-16 C string from WindowsLayer.
     init(utf16 text: UnsafePointer<UInt16>) {
         self.init(decodingCString: text, as: UTF16.self)
     }
 
-    /// Creates a text from one of the layer's, or `nil` if there's none.
+    /// Decodes an optional null-terminated UTF-16 C string from WindowsLayer.
     init?(utf16 text: UnsafePointer<UInt16>?) {
         guard let text else {
             return nil
@@ -108,23 +107,24 @@ extension String {
         self.init(utf16: text)
     }
 
-    /// Creates the texts of an array of the layer's.
+    /// Decodes a C array of `count` null-terminated UTF-16 strings.
     static func array(utf16 texts: UnsafePointer<UnsafePointer<UInt16>>, count: Int) -> [String] {
         (0 ..< count).map { String(utf16: texts[$0]) }
     }
 
-    /// Passes the text to `body` as the layer takes it.
+    /// Passes a null-terminated UTF-16 pointer to `body`.
     func withUTF16Text<Result>(_ body: (UnsafePointer<UInt16>) throws -> Result) rethrows -> Result {
         try withCString(encodedAs: UTF16.self, body)
     }
 }
 
-/// Texts and bytes as the layer takes them, which live as long as this object, so that a call can be given several.
+/// Scoped arena allocating temporary null-terminated UTF-16 strings and byte buffers for C calls that need multiple
+/// pointers alive simultaneously; all buffers are freed on `deinit`.
 final class LayerMemory {
-    /// The memory given out.
+    /// Allocated raw buffers freed on deallocation.
     private var buffers: [UnsafeMutableRawPointer] = []
 
-    /// Creates empty memory.
+    /// Creates an empty temporary buffer arena.
     init() {
     }
 
@@ -134,7 +134,7 @@ final class LayerMemory {
         }
     }
 
-    /// Adds a text.
+    /// Allocates a null-terminated UTF-16 copy of `text` valid for the lifetime of this `LayerMemory`.
     func text(_ text: String) -> UnsafePointer<UInt16> {
         let units = Array(text.utf16) + [0]
         let buffer = UnsafeMutablePointer<UInt16>.allocate(capacity: units.count)
@@ -143,12 +143,12 @@ final class LayerMemory {
         return UnsafePointer(buffer)
     }
 
-    /// Adds a text, if there's one.
+    /// Allocates a null-terminated UTF-16 copy of `text` if non-`nil`.
     func text(_ text: String?) -> UnsafePointer<UInt16>? {
         text.map { self.text($0) }
     }
 
-    /// Adds bytes; `nil` for none.
+    /// Allocates a copy of `data`, or returns `nil` if empty.
     func bytes(_ data: Data) -> UnsafePointer<UInt8>? {
         guard !data.isEmpty else {
             return nil
@@ -160,29 +160,29 @@ final class LayerMemory {
     }
 }
 
-// MARK: - The main actor
+// MARK: - Main-actor bridging
 
-/// What a call of the layer's passes its result to, once, on the main actor.
+/// One-shot callback wrapper marshalling a result from a WindowsLayer C callback back onto the main actor.
 final class Completion<Value: Sendable>: Sendable {
-    /// Receives the result.
+    /// Main-actor closure invoked with the result.
     private let body: @MainActor @Sendable (Value) -> Void
 
-    /// Creates a completion that passes the result to `body`.
+    /// Creates a completion wrapper invoking `body`.
     init(_ body: @escaping @MainActor @Sendable (Value) -> Void) {
         self.body = body
     }
 
-    /// The context to give the layer, which holds the completion until ``finish(_:with:)``.
+    /// Retained opaque pointer to pass as a C `context` argument until ``finish(_:with:)`` consumes it.
     var context: UnsafeMutableRawPointer {
         Unmanaged.passRetained(self).toOpaque()
     }
 
-    /// Passes a result to the completion of a context of ``context``, and releases it.
+    /// Consumes the retained `context` pointer and delivers `value` on the main actor.
     static func finish(_ context: UnsafeMutableRawPointer, with value: Value) {
         Unmanaged<Completion>.fromOpaque(context).takeRetainedValue().finish(with: value)
     }
 
-    /// Passes a result on.
+    /// Schedules delivery of `value` to `body` on the main actor.
     func finish(with value: Value) {
         onMainActor { [body] in
             body(value)
@@ -190,53 +190,53 @@ final class Completion<Value: Sendable>: Sendable {
     }
 }
 
-/// Runs `body` in the main actor, after what was left to it before.
+/// Enqueues `body` on the main actor while preserving FIFO ordering across calls.
 func onMainActor(_ body: @escaping @MainActor @Sendable () -> Void) {
-    // Its priority is the same for all, so that they run in order.
+    // Use a fixed priority so enqueued main-actor tasks execute in submission order.
     Task(priority: .userInitiated) { @MainActor in
         body()
     }
 }
 
-// MARK: - Measures
+// MARK: - Geometry conversions
 
 extension WLSize {
-    /// Creates the layer's form of a size; zero for none.
+    /// Converts an optional `Size` to `WLSize` (defaulting `nil` to zero).
     init(_ size: Size?) {
         self.init(width: size?.width ?? 0, height: size?.height ?? 0)
     }
 }
 
 extension WLPoint {
-    /// Creates the layer's form of a point.
+    /// Converts a `Point` to `WLPoint`.
     init(_ point: Point) {
         self.init(x: point.x, y: point.y)
     }
 }
 
 extension WLRect {
-    /// Creates the layer's form of a rectangle.
+    /// Converts a `Rect` to `WLRect`.
     init(_ rectangle: Rect) {
         self.init(origin: WLPoint(rectangle.origin), size: WLSize(rectangle.size))
     }
 }
 
 extension Size {
-    /// Creates a size from the layer's form.
+    /// Converts a `WLSize` to `Size`.
     init(_ size: WLSize) {
         self.init(width: size.width, height: size.height)
     }
 }
 
 extension Point {
-    /// Creates a point from the layer's form.
+    /// Converts a `WLPoint` to `Point`.
     init(_ point: WLPoint) {
         self.init(x: point.x, y: point.y)
     }
 }
 
 extension Rect {
-    /// Creates a rectangle from the layer's form.
+    /// Converts a `WLRect` to `Rect`.
     init(_ rectangle: WLRect) {
         self.init(origin: Point(rectangle.origin), size: Size(rectangle.size))
     }

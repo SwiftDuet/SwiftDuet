@@ -1,10 +1,9 @@
-/// The script that measures a page, to size its window to fit it.
+/// JavaScript snippet that measures a page's natural size for fit-to-content window sizing.
 ///
-/// The width is the page's natural width (`max-content`), kept between a minimum and a maximum; the height is the
-/// page's height at that width, kept within the same limits.
+/// Width is the page's intrinsic `max-content` width clamped between minimum and maximum bounds; height is the page's
+/// resulting height at that width, also clamped.
 enum MeasureScript {
-    /// The body of a JavaScript function that returns the width and the height. Its parameters are `minimumWidth` and
-    /// `maximumWidth`.
+    /// Body of a JavaScript function returning `[width, height]`, given `minimumWidth` and `maximumWidth` parameters.
     static let body = """
     const root = document.documentElement;
     const body = document.body;
@@ -22,7 +21,7 @@ enum MeasureScript {
     return [width, height];
     """
 
-    /// The size that the script's result describes, or `nil` if it's not one.
+    /// Converts the script's numeric `[width, height]` result into a `Size`, or returns `nil` if invalid.
     static func size(from numbers: [Double], minimum: Size, maximum: Size) -> Size? {
         guard numbers.count == 2, numbers.allSatisfy({ $0.isFinite && $0 > 0 }) else {
             return nil

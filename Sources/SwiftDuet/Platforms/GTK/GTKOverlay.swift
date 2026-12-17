@@ -2,17 +2,16 @@ import CGTK
 
 // MARK: - GTKOverlay
 
-/// A native view above the page on Linux: a widget of GTK's, the host, which the application fills.
+/// A native GTK view layered above the web page on Linux, consisting of a host widget that the application populates.
 ///
-/// SwiftDuet makes the host, a vertical `GtkBox` whose children share its height, places it above the page and keeps it
-/// there, and the application puts in it what it wants: a widget of GTK's, such as a `GtkCalendar` or a `GtkVideo`, or
-/// one that a library draws in. A `GtkVideo` plays through GTK's backend of GStreamer, which older distributions
-/// package apart, such as Debian 12 in `libgtk-4-media-gstreamer`, and plays the formats of the GStreamer plugins that
-/// are installed.
+/// SwiftDuet creates the host—a vertical `GtkBox` whose children share its height equally—positions it above the page,
+/// and keeps its bounds synchronised. Your application adds whatever GTK widgets it needs, such as a `GtkCalendar`, a
+/// `GtkVideo`, or a custom drawing widget. `GtkVideo` relies on GTK's GStreamer media backend (packaged separately on
+/// older distributions such as `libgtk-4-media-gstreamer` on Debian 12) and supports formats covered by the installed
+/// GStreamer plugins.
 ///
-/// SwiftDuet's own module of GTK is internal, so the application calls GTK through a system library target of its own,
-/// which it names otherwise, such as `AppGTK`, and turns the host, an `OpaquePointer`, into a pointer of that module's
-/// types:
+/// Because SwiftDuet's internal GTK module is not exposed publicly, the application must define its own system library
+/// target (for example, `AppGTK`) and cast the host `OpaquePointer` to that module's widget pointer types:
 ///
 /// ```swift
 /// // Package.swift
@@ -53,34 +52,36 @@ import CGTK
 /// }
 /// ```
 ///
-/// ## GTK's thread
+/// ## Threading
 ///
-/// GTK is used from a single thread, and SwiftDuet's is a thread of its own, not the main one. So the application fills
-/// a host instead of giving SwiftDuet a widget of its own: create the widgets that go in the host in `fill`, and change
-/// them in a closure given to ``perform(_:)``, which both run there. Connect the widgets' signals in `fill` too: their
-/// handlers run on GTK's thread.
+/// GTK must be used from a single thread, and SwiftDuet runs it on a dedicated GTK thread rather than the main thread.
+/// Create child widgets and connect their signals inside the `fill` closure, and mutate them later via ``perform(_:)``;
+/// both run on the GTK thread.
 ///
-/// Those closures and handlers run on GTK's thread, while the main actor may be waiting for it, so they mustn't wait
-/// for the main actor: start a `Task` to tell the window something.
+/// Because the main actor may synchronously wait on the GTK thread, closures passed to `fill` or ``perform(_:)`` and
+/// GTK signal handlers must never block waiting on the main actor. Start an asynchronous `Task` instead whenever you
+/// need to communicate back to the window.
 ///
-/// ## The life of the host
+/// ## Host Lifecycle
 ///
-/// The host is created when the overlay is first added to a window, with ``Window/addOverlay(_:)``, and released, with
-/// the widgets in it, some time after the overlay is released. Meanwhile it goes on existing, even if the overlay is
-/// removed or its window closes, so an overlay added again, to the same window or another, has what it had. What plays
-/// goes on playing too: pause it in ``Window/didClose()``.
+/// The host widget is created lazily when the overlay is first added to a window via ``Window/addOverlay(_:)``, and is
+/// destroyed along with its child widgets after the overlay is deallocated. Meanwhile, removing the overlay or closing
+/// its window preserves the host and its contents, so re-adding the overlay (to the same or another window) restores
+/// its state. Any active playback continues across removal as well; pause it in ``Window/didClose()`` if needed.
 ///
-/// The host draws nothing itself: where its widgets draw nothing, the page shows through.
+/// The host renders no background of its own, allowing the web page to show through wherever child widgets do not
+/// paint.
 @MainActor
 public final class GTKOverlay {
-    /// The host and its state, on GTK's thread.
+    /// The host widget and its state, managed exclusively on the GTK thread.
     nonisolated let host: GTKOverlayHost
-    /// The native window that shows the overlay, or `nil`.
+    /// The native window currently hosting this overlay, if any.
     private weak var native: NativeWindow?
 
-    /// Whether the overlay isn't seen, although a window has it; `false` by default.
+    /// Whether the overlay is hidden while still attached to a window; defaults to `false`.
     ///
-    /// The clicks in its place then reach the page. If the overlay had the keyboard, the page has it.
+    /// When hidden, pointer events pass through to the page below, and keyboard focus returns to the page if the
+    /// overlay previously held it.
     public var isHidden = false {
         didSet {
             if isHidden != oldValue {
@@ -93,11 +94,10 @@ public final class GTKOverlay {
         }
     }
 
-    /// Creates an overlay, which has no host until it's first added to a window.
+    /// Creates an overlay whose host widget is created lazily when the overlay is first added to a window.
     ///
-    /// - Parameter fill: A closure that puts what the overlay shows in its host, a vertical `GtkBox`. It's called once,
-    /// on GTK's thread, with the host, before the host is seen, when the overlay is first added to a window. It mustn't
-    /// wait for the main actor.
+    /// - Parameter fill: A closure that populates the vertical `GtkBox` host. Called once on the GTK thread before the
+    /// host becomes visible when the overlay is first added to a window. Must not block waiting on the main actor.
     public init(fill: @escaping @Sendable (OpaquePointer) -> Void) {
         host = GTKOverlayHost(fill: fill)
     }
@@ -109,8 +109,7 @@ public final class GTKOverlay {
         }
     }
 
-    /// Runs a closure with the host, on GTK's thread, after what was asked of GTK before: the way to change what is in
-    /// the host from the window's code.
+    /// Executes a closure with the host widget on the GTK thread after all previously queued GTK work completes.
     ///
     /// ```swift
     /// video.perform { host in
@@ -119,9 +118,9 @@ public final class GTKOverlay {
     /// }
     /// ```
     ///
-    /// The host exists from when the overlay is first added to a window: before then, the closure isn't called.
+    /// The host exists only after the overlay has been added to a window; calls before then are ignored.
     ///
-    /// - Parameter work: What to do with the host, a vertical `GtkBox`. It mustn't wait for the main actor.
+    /// - Parameter work: The closure to run with the vertical `GtkBox` host. Must not block waiting on the main actor.
     public func perform(_ work: @escaping @Sendable (OpaquePointer) -> Void) {
         let host = host
         GTKThread.post {
@@ -131,12 +130,12 @@ public final class GTKOverlay {
         }
     }
 
-    /// Moves and resizes the overlay to a rectangle of the content area, such as the one that the page's
-    /// `getBoundingClientRect()` returns for the element that leaves room for it.
+    /// Positions and sizes the overlay within the window's content area (for example, matching
+    /// `getBoundingClientRect()` for a placeholder DOM element).
     ///
-    /// The rectangle is empty until it's set, so the overlay isn't seen. The overlay keeps it if it's removed and added
-    /// again. GTK never makes a widget smaller than what it needs, so the overlay is as large as its widgets need, if
-    /// the rectangle is smaller.
+    /// Until a non-empty frame is set, the overlay remains hidden. The frame is preserved across removal and
+    /// re-addition. Because GTK never shrinks a widget below its minimum natural size, the overlay expands if its child
+    /// widgets require more space than the given dimensions.
     ///
     /// - Parameters:
     ///   - x: The left edge, in points from the left edge of the content area.
@@ -151,8 +150,8 @@ public final class GTKOverlay {
         }
     }
 
-    /// Shows the overlay in a native window, above its page and its other overlays, after taking it away from the one
-    /// that had it.
+    /// Attaches the overlay to `native` above the web page and existing overlays, detaching it from any previous
+    /// window.
     func add(to native: NativeWindow) {
         if self.native !== native {
             self.native?.forgetOverlay(self)
@@ -165,7 +164,7 @@ public final class GTKOverlay {
         }
     }
 
-    /// Takes the overlay away from the native window that has it.
+    /// Detaches the overlay from its current native window.
     func remove() {
         native = nil
         let host = host
@@ -177,26 +176,25 @@ public final class GTKOverlay {
 
 // MARK: - GTKOverlayHost
 
-/// An overlay's host and its state, on GTK's thread, where it's used only.
+/// Holds a ``GTKOverlay`` host widget and its layout/visibility state on the GTK thread.
 final class GTKOverlayHost: @unchecked Sendable {
-    /// Fills the host, until it's done.
+    /// Population callback invoked once when the host widget is created, then cleared.
     private var fill: (@Sendable (OpaquePointer) -> Void)?
-    /// The host, a vertical `GtkBox` to which the object keeps a reference, or `nil` before the overlay is first added
-    /// to a window and after it's released.
+    /// The vertical `GtkBox` host widget retained by this object, or `nil` before creation or after destruction.
     private(set) var widget: UnsafeMutablePointer<GtkWidget>?
-    /// The host's rectangle, from the top-left corner of the content area.
+    /// The overlay frame relative to the top-left corner of the content area.
     private(set) var frame = Rect(origin: Point(x: 0, y: 0), size: Size(width: 0, height: 0))
-    /// Whether the overlay isn't seen.
+    /// Whether the overlay has been explicitly hidden.
     private(set) var isHidden = false
-    /// The window that shows the host, or `nil`.
+    /// The GTK window currently displaying the host widget, if any.
     weak var window: GTKWindow?
 
-    /// Creates the state of an overlay without a host.
+    /// Creates host state prior to widget creation.
     init(fill: @escaping @Sendable (OpaquePointer) -> Void) {
         self.fill = fill
     }
 
-    /// The host, which is made and filled the first time it's asked for, or `nil` if the overlay was released.
+    /// Creates and populates the host widget on first call, returning `nil` if the overlay has already been destroyed.
     func makeWidget() -> UnsafeMutablePointer<GtkWidget>? {
         if let widget {
             return widget
@@ -213,31 +211,31 @@ final class GTKOverlayHost: @unchecked Sendable {
         return box
     }
 
-    /// Whether the host is seen: it isn't hidden, and its rectangle isn't empty.
+    /// Whether the host should be visible (not explicitly hidden and with a non-empty frame).
     var isVisible: Bool {
         !isHidden && frame.size.width > 0 && frame.size.height > 0
     }
 
-    /// Gives the host another rectangle.
+    /// Updates the host frame and notifies the containing window.
     func setFrame(_ frame: Rect) {
         self.frame = frame
         window?.overlayDidChange(self)
     }
 
-    /// Hides or shows the host.
+    /// Updates the hidden state and notifies the containing window.
     func setHidden(_ isHidden: Bool) {
         self.isHidden = isHidden
         window?.overlayDidChange(self)
     }
 
-    /// Makes GTK's visibility of the host what ``isVisible`` says.
+    /// Synchronises the GTK widget's visibility with ``isVisible``.
     func updateVisibility() {
         if let widget {
             gtk_widget_set_visible(widget, isVisible ? 1 : 0)
         }
     }
 
-    /// Takes the host away from its window and releases it, with the widgets in it, when the overlay is released.
+    /// Removes the host from its window and releases the widget and its children upon overlay deallocation.
     func destroy() {
         window?.removeOverlay(self)
         fill = nil

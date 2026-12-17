@@ -2,13 +2,12 @@
     import UniformTypeIdentifiers
 #endif
 
-/// The MIME types of the files that SwiftDuet's `LocalPage` serves and that `sd-cli cassette` records, so that both
-/// give a file the same type.
+/// Shared MIME type mapping used identically by SwiftDuet's `LocalPage` and `sd-cli cassette`.
 package enum MIMEType {
     package static let html = "text/html"
 
-    /// The types that WebKit loads, plus the usual files of a web page, so they do not depend on the system's type
-    /// database. Each extension appears once: a dictionary literal with a repeated key traps when it is first used.
+    /// Built-in web MIME types independent of host OS databases. Keys must be unique (duplicate dictionary literal keys
+    /// trap at runtime).
     private static let known: [String: String] = [
         // Documents
         "html": html,
@@ -148,7 +147,7 @@ package enum MIMEType {
             ?? "application/octet-stream"
     }
 
-    /// The MIME type that the system's type database gives an extension, where there's one.
+    /// Queries the platform type database for `fileExtension` where available.
     private static func systemType(forExtension fileExtension: String) -> String? {
         #if canImport(UniformTypeIdentifiers)
             UTType(filenameExtension: fileExtension)?.preferredMIMEType
@@ -157,7 +156,8 @@ package enum MIMEType {
         #endif
     }
 
-    /// The `Content-Type` header for a MIME type. Text is UTF-8, unless the type has parameters, which are kept.
+    /// Formats a `Content-Type` header for `type`, appending `; charset=utf-8` for textual media types when no
+    /// parameters are present.
     package static func contentType(_ type: String) -> String {
         guard !type.contains(";") else {
             return type
@@ -168,7 +168,8 @@ package enum MIMEType {
         return isText ? type + "; charset=utf-8" : type
     }
 
-    /// A MIME type without its parameters, spaces or capitals: `text/html` for `Text/HTML; charset=utf-8`.
+    /// Extracts the lowercased MIME type essence without parameters or whitespace (e.g. `text/html` from
+    /// `Text/HTML; charset=utf-8`).
     package static func essence(of type: String) -> String {
         type.prefix { $0 != ";" }.filter { !$0.isWhitespace }.lowercased()
     }

@@ -1,4 +1,4 @@
-/// Rules for the names that Swift declarations get in JavaScript.
+/// Validation rules for JavaScript identifier names exposed from Swift declarations.
 package enum JavaScriptName {
     /// Words that cannot be used as identifiers in strict-mode JavaScript modules.
     package static let reservedWords: Set<String> = [
@@ -64,7 +64,7 @@ package enum JavaScriptName {
         return nil
     }
 
-    /// Whether `name` has the shape of a JavaScript identifier, whether or not it's a reserved word.
+    /// Returns whether `name` matches JavaScript identifier syntax (regardless of whether it is a reserved word).
     package static func isIdentifier(_ name: String) -> Bool {
         guard let first = name.first, first.isLetter || first == "_" || first == "$" else {
             return false

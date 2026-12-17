@@ -3,34 +3,33 @@ import MIMETypes
 
 // MARK: - SchemeResponse
 
-/// The response to a request to the application's own origin (section 4 of the design).
+/// Response to a request targeting the application's custom origin (section 4 of the design).
 struct SchemeResponse {
     let url: URL
     let statusCode: Int
     let headers: [String: String]
     let body: Data
 
-    /// What HTTP calls the status.
+    /// Standard HTTP reason phrase for `statusCode`.
     var reason: String {
         Self.reason(of: statusCode)
     }
 
-    /// What the scheme serves for the current page: nothing, for an ``ExternalPage``, or what the page answers.
+    /// Content handled by the custom scheme (`none` for an ``ExternalPage``, or the active page).
     enum Content {
         case none
         case page(any Page)
     }
 
-    /// How a request is answered: at once, with an error, or when the page has answered.
+    /// Resolution of a scheme request: either ready immediately (e.g. an error) or deferred to an async page response.
     enum Answer {
         /// The response, ready to send.
         case now(SchemeResponse)
-        /// A request that the page answers.
+        /// A validated request deferred to the active page.
         case later(Pending)
     }
 
-    /// What the response depends on besides the content: the request's URL, its range and whether it's a `HEAD`, and
-    /// the window's policy for HTML.
+    /// Normalized request parameters: URL, optional byte range, `HEAD` flag, and window Content-Security-Policy.
     struct Request {
         let url: URL
         let range: PageRange?
@@ -38,13 +37,13 @@ struct SchemeResponse {
         let contentSecurityPolicy: String?
     }
 
-    /// A request that the page answers, already checked: a `GET` or a `HEAD` to the application's origin.
+    /// Validated `GET` or `HEAD` request awaiting the page's response.
     struct Pending {
         let page: any Page
         let request: Request
 
-        /// Waits for the page's response to the request of the window named `windowName`. A thrown error and an invalid
-        /// response become a 500. The result is `nil` if the task is cancelled, and then nothing is sent.
+        /// Awaits the page's response for `windowName`. Converts thrown errors and invalid responses to HTTP 500, and
+        /// returns `nil` if the task is cancelled so nothing is sent.
         func response(windowName: String) async -> SchemeResponse? {
             let url = request.url
             let answer: PageResponse
@@ -83,9 +82,9 @@ struct SchemeResponse {
         }
     }
 
-    /// Works out how to answer a request with the page's content. Without a URL or a method, the request is a `GET` of
-    /// the root. `range` is the request's `Range` header, which only a `GET` has, as HTTP says: a `HEAD` asks for what
-    /// a `GET` of the whole resource would get. Only a valid request for a page waits for it.
+    /// Resolves how to respond to a request for `content`. Missing URLs or methods default to `GET /`. The `Range`
+    /// header is parsed only for `GET` requests (per HTTP, `HEAD` describes the full representation). Only valid
+    /// requests are forwarded asynchronously to the page.
     static func answer(
         url: URL?,
         method: String?,
@@ -128,8 +127,9 @@ struct SchemeResponse {
         )
     }
 
-    /// What's wrong with a page's response to a request of `range`, or `nil` if it can be sent. A response reads no
-    /// more than the request wants: a request of a range gets a part of it, and a request of the whole content no part.
+    /// Validates a page's response against the requested `range`, returning a diagnostic message if invalid. A range
+    /// request requires a partial or unsatisfiable response, whereas a full request must return the whole
+    /// representation.
     static func problem(of response: PageResponse, for range: PageRange?) -> String? {
         let status = response.status
         guard (200 ... 299).contains(status) || (400 ... 599).contains(status) else {
@@ -204,10 +204,8 @@ struct SchemeResponse {
         }
     }
 
-    /// A response with the given status, MIME type and body, which is empty if a `HEAD` didn't read it. The
-    /// `Content-Length` header is the length of the body that a `GET` gets, or is left out with `nil`. A part gets its
-    /// `Content-Range` header, responses to ranges get `Accept-Ranges`, HTML gets the `Content-Security-Policy` header,
-    /// if there's one, and `HEAD` requests get no body.
+    /// Builds a response with status, MIME type, headers (`Content-Length`, `Content-Range`, `Accept-Ranges`, and HTML
+    /// `Content-Security-Policy` if present), and body (always empty for `HEAD` requests).
     private init(
         _ request: Request,
         status: Int,
@@ -243,7 +241,7 @@ struct SchemeResponse {
         self.body = request.isHead ? Data() : body
     }
 
-    /// What HTTP calls a status, or its class for one without a name here.
+    /// Returns the HTTP reason phrase for `status`, or a class fallback for unlisted codes.
     static func reason(of status: Int) -> String {
         switch status {
         case 200: "OK"

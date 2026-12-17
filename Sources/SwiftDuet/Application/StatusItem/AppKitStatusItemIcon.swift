@@ -2,45 +2,40 @@ import Foundation
 
 // MARK: - AppKitStatusItemIcon
 
-/// The icon of a status item in macOS's menu bar, named after AppKit's images.
+/// macOS configuration for a ``StatusItem`` menu bar icon.
 ///
-/// The menu bar's icons are usually 16 to 18 points high. A template image, the usual kind, is drawn only by its
-/// opacity: macOS paints it to suit the menu bar, light or dark, and highlights it while its menu is open. Each of SF
-/// Symbols' symbols is one. ``StatusItemIcon``'s presets and modifiers change these settings for you; change them
-/// directly for what only macOS can do.
+/// Menu bar icons are typically 16–18 points tall. Template images (including SF Symbols) use opacity only so macOS can
+/// automatically adapt colour to light/dark menu bars and open-menu highlights. ``StatusItemIcon`` presets and
+/// modifiers configure these properties automatically; customise them directly for macOS-specific control.
 public struct AppKitStatusItemIcon: Sendable, Hashable {
-    /// Where an image comes from.
+    /// Icon image source.
     public enum Image: Sendable, Hashable {
-        /// A symbol of SF Symbols, by name, such as `"cloud"`.
+        /// SF Symbol name (such as `"cloud"`).
         case sfSymbol(String)
-        /// The bytes of a PNG image, drawn at ``AppKitStatusItemIcon/scale``.
+        /// PNG bytes rendered at ``AppKitStatusItemIcon/scale``.
         case png(Data)
     }
 
-    /// The image shown on a menu bar of either appearance, unless the appearance's own is given, or `nil` for none. The
-    /// default is `nil`.
+    /// Default icon image used when no light/dark variant applies, or `nil` for none (default `nil`).
     public var image: Image?
 
-    /// The image shown on a light menu bar, or `nil` to show ``image`` there. The default is `nil`.
-    ///
-    /// The menu bar's appearance follows the system's, and the wallpaper behind it.
+    /// Icon image used on light menu bars, or `nil` to fall back to ``image`` (default `nil`).
     public var lightImage: Image?
 
-    /// The image shown on a dark menu bar, or `nil` to show ``image`` there. The default is `nil`.
+    /// Icon image used on dark menu bars, or `nil` to fall back to ``image`` (default `nil`).
     public var darkImage: Image?
 
-    /// How many of a PNG image's pixels make a point. The default is 2, for screens of high resolution: an image 36
-    /// pixels high is an icon of 18 points.
+    /// Pixel-to-point density for PNG icons (defaults to `2`, so a 36 px image renders at 18 pt).
     ///
     /// A scale that isn't a finite number greater than 0 is a programming error, reported when the icon is shown; in
     /// release builds, the item takes no room in the menu bar.
     public var scale: Double = 2
 
-    /// A Boolean value that indicates whether macOS paints the image to suit the menu bar, using only its opacity. The
-    /// default is `true`.
+    /// Whether macOS treats the icon as a monochrome opacity template adapted to the menu bar appearance (defaults to
+    /// `true`).
     public var isTemplate = true
 
-    /// Creates the settings of an icon without an image.
+    /// Creates an empty macOS status icon configuration.
     public init() {
     }
 }

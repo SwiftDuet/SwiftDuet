@@ -2,36 +2,36 @@ import AppKit
 
 // MARK: - NativeModalDialog
 
-/// A ``ModalDialog`` on macOS: an `NSAlert`, shown as a sheet of a window.
+/// macOS ``ModalDialog`` backed by `NSAlert` presented as a window sheet.
 ///
-/// The alert is never run with `runModal()`. A dialog is shown by a main-actor task, and the nested run loop of
-/// `runModal()` wouldn't run any other until the user answered: the bridge would stop.
+/// The alert never uses `runModal()` because dialogs run inside a main-actor task, and `runModal()`'s nested run loop
+/// would block other main-actor tasks (including the JS bridge) until dismissed.
 ///
-/// `NSAlert` puts its first button at the trailing end and gives it the Return key, so the buttons are added in the
-/// reverse order of the actions, the primary first. It gives the Escape key to a button titled “Cancel”, whatever the
-/// dialog's cancel action is, so the dialog takes the Escape key itself, while it's the key window, and chooses the
-/// cancel action's button, or nothing if there's none. The Return key in a field of the accessory view reaches no
-/// button, so the dialog takes it too, and chooses the primary button.
+/// Because `NSAlert` places its first button at the trailing edge and binds Return to it, buttons are added in reverse
+/// action order so the primary button comes first. Furthermore, `NSAlert` automatically binds Escape to any button
+/// titled "Cancel" regardless of the configured cancel action, so a local key monitor intercepts Escape and activates
+/// the designated cancel button (or consumes Escape when none exists). The monitor also routes Return presses inside
+/// accessory text fields directly to the primary button.
 ///
-/// The fields are the alert's accessory view: a column, each field under its title, if it has one.
+/// Any text fields are laid out vertically in an accessory view, each beneath its title label if non-empty.
 @MainActor
 final class NativeModalDialog: PlatformModalDialog {
-    /// AppKit's alert.
+    /// Underlying AppKit alert.
     let alert = NSAlert()
-    /// The fields in which the user types, in the request's order.
+    /// Text fields in request order.
     let textFields: [NSTextField]
-    /// The index of the button that the Escape key chooses, in the alert's order, or `nil` if it chooses none.
+    /// Button index (in `alert.buttons` order) triggered by Escape, or `nil` if Escape does nothing.
     let escapeButton: Int?
-    /// The window the alert is a sheet of, while it's shown.
+    /// Window currently hosting the alert sheet, if shown.
     private var sheetWindow: NSWindow?
     /// The window that holds the sheet when the dialog's window isn't on the screen, while it's shown (``SheetHost``).
     private var hostWindow: NSWindow?
     /// The monitor that takes the Escape and Return keys, while the alert is shown.
     private var keyMonitor: Any?
-    /// What to call when the dialog ends; `nil` before it's shown and after it ended.
+    /// Completion callback invoked when the dialog closes; `nil` before presentation and after dismissal.
     private var completion: (@MainActor (ModalDialogAnswer) -> Void)?
 
-    /// Creates the alert of `request`, without showing it.
+    /// Creates an alert configured for `request` without presenting it yet.
     init(_ request: ModalDialogRequest) {
         alert.messageText = request.title
         alert.informativeText = request.message
@@ -49,23 +49,23 @@ final class NativeModalDialog: PlatformModalDialog {
         }
         if !textFields.isEmpty {
             alert.accessoryView = Self.column(of: request.fields, in: textFields)
-            // Laid out now, the alert places its icon for its final height; otherwise, the sheet leaves the icon where
-            // it was for the height without fields, over the title and, with several fields, over the first.
+            // Lay out now so the alert positions its icon for the final height; otherwise the sheet keeps the icon
+            // positioned for a fieldless alert, floating over the title or first field.
             alert.layout()
         }
     }
 
-    /// The width of the fields, and of their titles, which wrap.
+    /// Width of fields and their wrapping labels.
     private static let columnWidth: CGFloat = 260
-    /// The space between a title and its field: the focus ring is drawn a few points outside the field.
+    /// Vertical gap between a title label and its text field (leaving room for the focus ring).
     private static let titleSpacing: CGFloat = 8
-    /// The space between a field and the next field's title.
+    /// Vertical gap between a text field and the next field's title.
     private static let fieldSpacing: CGFloat = 12
 
-    /// The accessory view: the text fields in a column, each under its field's title, if it has one.
+    /// Builds the accessory view containing text fields stacked with their optional title labels.
     ///
-    /// The views are placed with frames, not with Auto Layout: in a stack view, the first title was squashed, and cut,
-    /// when the first of several fields had the keyboard.
+    /// Views are positioned with explicit frames rather than Auto Layout because `NSStackView` squashed and clipped the
+    /// first title when the first of multiple fields gained focus.
     private static func column(of fields: [ModalDialogField], in textFields: [NSTextField]) -> NSView {
         var views: [(view: NSView, height: CGFloat, spacing: CGFloat)] = []
         for (field, textField) in zip(fields, textFields) {
@@ -117,27 +117,26 @@ final class NativeModalDialog: PlatformModalDialog {
             end(with: answer(for: response))
         }
         if let first = textFields.first {
-            // The Tab key goes through the fields from the top.
+            // Rebuild the key view loop so Tab traverses all fields from top to bottom.
             alert.window.recalculateKeyViewLoop()
             alert.window.makeFirstResponder(first)
         }
     }
 
-    /// Dismisses the alert, without choosing a button.
+    /// Dismisses the alert sheet programmatically without selecting a button.
     func cancel() {
         guard completion != nil else {
             return
         }
         let sheetWindow = sheetWindow
-        // Ending the sheet calls its handler, which finds the dialog ended.
+        // Ending the sheet invokes its completion handler, which sees the dialog has already ended.
         end(with: ModalDialogAnswer(button: nil, texts: texts))
         if let sheetWindow, alert.window.sheetParent != nil {
             sheetWindow.endSheet(alert.window, returnCode: .abort)
         }
     }
 
-    /// The answer of the alert's `response`: the action of the button it names, which ``run(on:completion:)`` added in
-    /// the reverse order, or none.
+    /// Maps an `NSAlert` modal response back to a ``ModalDialogAnswer`` (accounting for reversed button insertion).
     func answer(for response: NSApplication.ModalResponse) -> ModalDialogAnswer {
         let position = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
         let count = alert.buttons.count
@@ -145,15 +144,15 @@ final class NativeModalDialog: PlatformModalDialog {
         return .init(button: button, texts: texts)
     }
 
-    /// The texts of the fields, in their order.
+    /// Current text field values in request order.
     private var texts: [String] {
         textFields.map(\.stringValue)
     }
 
-    /// Chooses a button when a key that does goes down in the alert, as ``response(toKey:modifiers:characters:)`` says,
-    /// and keeps the key from the alert.
+    /// Intercepts Escape and Return key events targeted at the alert when handled by
+    /// ``response(toKey:modifiers:characters:)``.
     ///
-    /// - Returns: Whether the event was taken.
+    /// - Returns: `true` if the event was consumed and should not propagate to AppKit.
     private func takes(_ event: NSEvent) -> Bool {
         guard event.window === alert.window else {
             return false
@@ -173,20 +172,21 @@ final class NativeModalDialog: PlatformModalDialog {
         }
     }
 
-    /// What a key does in the alert, as its button's index in the alert's order.
+    /// Action taken for an intercepted key event in the alert.
     enum KeyResponse: Equatable {
-        /// The alert handles the key.
+        /// Pass the key event through to AppKit as normal.
         case ignored
-        /// The key does nothing.
+        /// Consume the key event without clicking any button.
         case taken
-        /// The key clicks the button at this index of the alert's buttons.
+        /// Click the button at the given index (in `alert.buttons` order).
         case click(Int)
     }
 
-    /// What a key does in the alert. The Escape key, or Command-period, chooses the cancel action's button, or nothing,
-    /// and is kept from the alert, whose text fields would otherwise complete words with it. The Return key, or Enter,
-    /// chooses the primary button while a field is edited: the fields would otherwise keep it. Neither is taken while
-    /// the field holds text that an input method is composing, which the key ends.
+    /// Determines how to handle a key-down event inside the alert.
+    ///
+    /// Escape or Command-Period triggers the cancel button (or is consumed if none exists so text fields do not invoke
+    /// auto-complete). Return or Enter triggers the primary button when editing a text field. Both are ignored while an
+    /// input method is actively composing marked text.
     func response(toKey keyCode: UInt16, modifiers: NSEvent.ModifierFlags, characters: String?) -> KeyResponse {
         let editor = alert.window.firstResponder as? NSTextView
         let edited = textFields.first { $0 === editor?.delegate }
@@ -200,7 +200,7 @@ final class NativeModalDialog: PlatformModalDialog {
         if isEscape || isCommandPeriod {
             return escapeButton.map(KeyResponse.click) ?? .taken
         }
-        // 36 is Return, and 76 Enter, on the numeric keypad.
+        // Key code 36 is Return; 76 is numeric keypad Enter.
         if keyCode == 36 || keyCode == 76, isPlain, edited != nil {
             return .click(0)
         }

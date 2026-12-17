@@ -2,23 +2,21 @@ import AppKit
 
 // MARK: - NativeClipboard
 
-/// The clipboard on macOS: a pasteboard of AppKit's, the general one unless the tests give one of their own.
+/// macOS clipboard backend wrapping `NSPasteboard` (defaulting to `.general`, or a custom pasteboard in tests).
 ///
-/// An image is written in PNG and in TIFF, which some applications read instead, and read from either. Files are file
-/// URLs, one item each, as the Finder copies them.
+/// Images are written in both PNG and TIFF formats for broader application compatibility, and read back from either.
+/// File entries map to individual `NSURL` pasteboard items, matching Finder copy operations.
 @MainActor
 final class NativeClipboard {
-    /// The pasteboard.
+    /// Backing AppKit pasteboard.
     private let pasteboard: NSPasteboard
 
-    /// Creates the clipboard of a pasteboard.
-    ///
-    /// - Parameter pasteboard: The pasteboard; the general one, which the user copies to, by default.
+    /// Creates a clipboard wrapper around `pasteboard` (defaults to `.general`).
     init(pasteboard: NSPasteboard = .general) {
         self.pasteboard = pasteboard
     }
 
-    /// Reads the files in the pasteboard if it has any, or else the content of a kind, if it has it.
+    /// Reads file URLs if present on the pasteboard, or otherwise reads content matching `kind`.
     func read(_ kind: ClipboardContent.Kind) async -> ClipboardContent? {
         let options: [NSPasteboard.ReadingOptionKey: Any] = [.urlReadingFileURLsOnly: true]
         if let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: options) as? [URL], !urls.isEmpty {
@@ -34,8 +32,8 @@ final class NativeClipboard {
         }
     }
 
-    /// Replaces what the pasteboard has with some content, or empties it. An image that can't be decoded leaves the
-    /// pasteboard as it was, with a warning in the log.
+    /// Replaces the pasteboard contents with `content`, or clears it when `nil`. Unreadable PNG data logs a warning and
+    /// leaves the pasteboard unchanged.
     func write(_ content: ClipboardContent?) {
         switch content {
         case let .text(text):
@@ -59,7 +57,7 @@ final class NativeClipboard {
         }
     }
 
-    /// The pasteboard's image in PNG, converted from TIFF if it has only that, or `nil`.
+    /// Returns PNG image data from the pasteboard, converting from TIFF if no PNG representation is present.
     private func readPNGImage() -> Data? {
         if let png = pasteboard.data(forType: .png) {
             return png

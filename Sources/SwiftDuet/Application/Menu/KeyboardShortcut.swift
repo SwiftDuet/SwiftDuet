@@ -1,9 +1,8 @@
 // MARK: - KeyboardShortcut
 
-/// A key, and the modifier keys held with it, that chooses a ``MenuItem`` from the keyboard.
+/// Key and modifier combination triggering a ``MenuItem`` from the keyboard.
 ///
-/// A single character is a shortcut with ``Modifiers/command``, which is ⌘ on macOS and Ctrl on Windows, so the same
-/// shortcut follows each platform's convention:
+/// String/character literals default to ``Modifiers/command`` (`⌘` on macOS, `Ctrl` on Windows and Linux):
 ///
 /// ```swift
 /// MenuItem("&Save", shortcut: "s") { save() }                                         // ⌘S, Ctrl+S
@@ -21,127 +20,124 @@
 /// key on Windows and Linux, or ``Key/delete`` and ``Key/backspace`` on macOS. These rules are checked when the menu
 /// bar is read.
 ///
-/// The shortcuts of items of your own, and of the standard items that aren't about editing, such as
-/// ``MenuItem/quit`` or ``MenuItem/close``, reach the menu before the page, which doesn't receive the key. Those of the
-/// editing items, such as ``MenuItem/copy``, reach the page first, and then the webview, as in a browser. An item that
-/// isn't enabled leaves its key to the page.
+/// Custom items and non-editing standard items (such as ``MenuItem/quit`` or ``MenuItem/close``) handle shortcuts in
+/// the menu bar before the web page; editing standard items (such as ``MenuItem/copy``) go to the web page first.
+/// Disabled items pass their key events through to the page.
 public struct KeyboardShortcut: Sendable, Hashable, ExpressibleByExtendedGraphemeClusterLiteral {
-    /// The modifier keys held with a key.
+    /// Modifier keys held alongside the primary key.
     ///
-    /// | Modifier | macOS | Windows |
+    /// | Modifier | macOS | Windows / Linux |
     /// |---|---|---|
-    /// | ``command`` | ⌘ Command | Ctrl |
-    /// | ``shift`` | ⇧ Shift | Shift |
-    /// | ``option`` | ⌥ Option | Alt |
-    /// | ``control`` | ⌃ Control | Ctrl |
+    /// | ``command`` | `⌘` Command | `Ctrl` |
+    /// | ``shift`` | `⇧` Shift | `Shift` |
+    /// | ``option`` | `⌥` Option | `Alt` |
+    /// | ``control`` | `⌃` Control | `Ctrl` |
     ///
-    /// Use ``command`` for an application's commands: it's the key that each platform uses for them. On Windows,
-    /// ``control`` is the same key, so a shortcut with both is the same as one with either.
+    /// Prefer ``command`` for application shortcuts. On Windows and Linux, ``control`` maps to the same modifier key as
+    /// ``command``.
     public struct Modifiers: OptionSet, Sendable, Hashable {
-        /// The bits of the modifiers.
+        /// Bitmask representation.
         public let rawValue: Int
 
-        /// Creates modifiers from their bits.
+        /// Creates a modifier set from its raw bitmask.
         ///
-        /// - Parameter rawValue: The bits of the modifiers.
+        /// - Parameter rawValue: Bitmask value.
         public init(rawValue: Int) {
             self.rawValue = rawValue
         }
 
-        /// ⌘ Command on macOS, and Ctrl on Windows: the key of an application's commands.
+        /// `⌘` Command on macOS; `Ctrl` on Windows and Linux.
         public static let command = Modifiers(rawValue: 1 << 0)
 
-        /// ⇧ Shift.
+        /// `⇧` Shift.
         public static let shift = Modifiers(rawValue: 1 << 1)
 
-        /// ⌥ Option on macOS, and Alt on Windows.
+        /// `⌥` Option on macOS; `Alt` on Windows and Linux.
         public static let option = Modifiers(rawValue: 1 << 2)
 
-        /// ⌃ Control on macOS, and Ctrl on Windows, where it's the same as ``command``.
+        /// `⌃` Control on macOS; `Ctrl` on Windows and Linux (equivalent to ``command`` there).
         public static let control = Modifiers(rawValue: 1 << 3)
     }
 
-    /// A key of the keyboard.
+    /// Primary keyboard key.
     public enum Key: Sendable, Hashable {
-        /// The key that types a character, such as `s`, `1` or `,`, written in lowercase.
-        ///
-        /// On Windows, the keyboard's layout says which key types the character.
+        /// Lowercase printable character key (e.g. `s`, `1`, `,`). Windows matches against the active keyboard layout.
         case character(Character)
-        /// The key that deletes a selection: ⌫ on macOS, and Delete on Windows.
+        /// Selection delete key (`⌫` on macOS, `Delete` on Windows/Linux).
         case delete
-        /// ⌫ on macOS, and Backspace on Windows: the key that deletes backwards.
+        /// Backward delete key (`⌫` on macOS, `Backspace` on Windows/Linux).
         case backspace
-        /// ⌦ on macOS, and Delete on Windows: the key that deletes forwards.
+        /// Forward delete key (`⌦` on macOS, `Delete` on Windows/Linux).
         case forwardDelete
-        /// Esc.
+        /// Escape key.
         case escape
-        /// ↩ Return on macOS, and Enter on Windows.
+        /// Return (`↩` on macOS) or Enter (Windows/Linux).
         case `return`
-        /// ⇥ Tab.
+        /// Tab (`⇥`).
         case tab
-        /// The space bar.
+        /// Space bar.
         case space
-        /// ↑.
+        /// Up arrow (`↑`).
         case upArrow
-        /// ↓.
+        /// Down arrow (`↓`).
         case downArrow
-        /// ←.
+        /// Left arrow (`←`).
         case leftArrow
-        /// →.
+        /// Right arrow (`→`).
         case rightArrow
-        /// Home, or ↖ on macOS.
+        /// Home (`↖` on macOS).
         case home
-        /// End, or ↘ on macOS.
+        /// End (`↘` on macOS).
         case end
-        /// Page Up, or ⇞ on macOS.
+        /// Page Up (`⇞` on macOS).
         case pageUp
-        /// Page Down, or ⇟ on macOS.
+        /// Page Down (`⇟` on macOS).
         case pageDown
-        /// A function key, from F1 to F12. Another number is a programming error, and the shortcut is left out.
+        /// Function key `F1`–`F12` (out-of-range numbers log a programming error and omit the shortcut).
         case function(Int)
     }
 
-    /// The key.
+    /// Primary key.
     public let key: Key
 
-    /// The modifier keys held with the key.
+    /// Modifier keys held with ``key``.
     public let modifiers: Modifiers
 
-    /// Creates a shortcut from a key and its modifiers.
+    /// Creates a shortcut from a key and modifier mask.
     ///
     /// ```swift
     /// KeyboardShortcut(.delete, modifiers: [.command])   // ⌘⌫, Ctrl+Delete
     /// ```
     ///
     /// - Parameters:
-    ///   - key: The key.
-    ///   - modifiers: The modifier keys held with it. The default is ``Modifiers/command``.
+    ///   - key: Primary key.
+    ///   - modifiers: Held modifiers (defaults to ``Modifiers/command``).
     public init(_ key: Key, modifiers: Modifiers = .command) {
         self.key = key
         self.modifiers = modifiers
     }
 
-    /// Creates a shortcut from the character of a key and its modifiers.
+    /// Creates a shortcut from a lowercase character and modifier mask.
     ///
     /// - Parameters:
-    ///   - character: The character that the key types, in lowercase, such as `s` or `,`.
-    ///   - modifiers: The modifier keys held with it. The default is ``Modifiers/command``.
+    ///   - character: Lowercase key character (such as `s` or `,`).
+    ///   - modifiers: Held modifiers (defaults to ``Modifiers/command``).
     public init(_ character: Character, modifiers: Modifiers = .command) {
         self.init(.character(character), modifiers: modifiers)
     }
 
-    /// Creates a shortcut with ``Modifiers/command`` from the character of a key, written as a literal.
+    /// Creates a command-modified shortcut from a character literal.
     ///
     /// ```swift
     /// let save: KeyboardShortcut = "s"   // ⌘S, Ctrl+S
     /// ```
     ///
-    /// - Parameter value: The character that the key types, in lowercase.
+    /// - Parameter value: Lowercase key character.
     public init(extendedGraphemeClusterLiteral value: Character) {
         self.init(value)
     }
 
-    /// How the shortcut is written in messages, such as `command+shift+s`.
+    /// Diagnostic string representation (such as `"command+shift+s"`).
     var text: String {
         var names: [String] = []
         if modifiers.contains(.command) {

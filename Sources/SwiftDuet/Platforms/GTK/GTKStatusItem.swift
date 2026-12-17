@@ -3,111 +3,109 @@ import Foundation
 
 // MARK: - GTKStatusItem
 
-/// An icon in the panel of a Linux desktop, with its menu, on ``GTKThread``, where it's created and used only.
+/// A Linux desktop panel status item and its menu, created and used exclusively on ``GTKThread``.
 ///
-/// GTK 4 has no tray icon, so the item is a StatusNotifierItem, which the desktop's panel shows, with its menu exported
-/// through `com.canonical.dbusmenu`, both written with GDBus. The panel draws the icon and the menu itself, and calls
-/// the item's methods when the user clicks: `Activate` for the primary button, and `ContextMenu` for the secondary when
-/// the item has no menu. The item turns those calls, and the choice of a menu's item, into ``Event``s, which it sends
-/// to the main actor.
+/// GTK 4 has no built-in tray icon API, so this class implements `StatusNotifierItem` over GDBus alongside a
+/// `com.canonical.dbusmenu` menu. The desktop panel draws both the icon and menu itself, invoking `Activate` on primary
+/// click and `ContextMenu` on secondary click when there is no menu. Those callbacks and menu activations are converted
+/// into ``Event`` values and sent to the main actor.
 ///
-/// Each item has a connection of its own to the session bus, on which it owns the name
-/// `org.kde.StatusNotifierItem-<process>-<number>` and exports its objects at the paths that the specification gives,
-/// `/StatusNotifierItem` and `/MenuBar`. It registers the name with the `StatusNotifierWatcher` once both exist, and
-/// again whenever a watcher appears, as when the panel restarts. Releasing the name, and the connection, is how the
-/// watcher learns that the item is gone.
+/// Each item creates its own session D-Bus connection, claims `org.kde.StatusNotifierItem-<pid>-<count>`, and exports
+/// `/StatusNotifierItem` and `/MenuBar`. It registers with `StatusNotifierWatcher` once both the bus name and watcher
+/// exist, and re-registers whenever a new watcher appears (for example after a panel restart). Closing the connection
+/// and releasing the bus name signals to the watcher that the item has been removed.
 final class GTKStatusItem: @unchecked Sendable {
-    /// What the user does with the icon or its menu.
+    /// User interaction events forwarded from the desktop panel or menu.
     enum Event: Sendable {
-        /// The icon was clicked with the primary button.
+        /// Primary click on the status icon.
         case activated
-        /// The icon was clicked with the secondary button, and the item has no menu for the panel to open.
+        /// Secondary click on the status icon when no menu is attached for the panel to open.
         case contextMenuRequested
-        /// An item of the menu was chosen.
+        /// A menu item was clicked.
         case menuItemChosen(MenuItemID)
     }
 
-    /// What the item shows, as the main actor gives it.
+    /// Snapshot of the item's visual state provided by the main actor.
     struct Content: Sendable, Equatable {
-        /// The icon's name in the icon theme, or `nil` for none.
+        /// Icon name in the current desktop icon theme, or `nil` if none.
         var themeName: String?
-        /// The bytes of a PNG image, which the panel shows when its theme has no icon of that name, or `nil` for none.
+        /// Fallback PNG image data used when the panel theme lacks the named icon, or `nil`.
         var png: Data?
-        /// The text shown when the pointer rests on the icon, or `nil` for none.
+        /// Tooltip text displayed on hover, or `nil`.
         var toolTip: String?
-        /// The menu's items, or `nil` for no menu.
+        /// Top-level menu items, or `nil` when there is no menu.
         var menu: [GTKMenuItem]?
-        /// Whether a click shows a window, so that the panel gives the primary click to the item instead of the menu.
+        /// Whether primary clicks toggle an associated window instead of opening the menu.
         var hasWindow = false
     }
 
-    /// An image of the icon, as the StatusNotifierItem carries it: ARGB32 pixels, not premultiplied, in the network's
-    /// byte order.
+    /// Icon image formatted for StatusNotifierItem: unpremultiplied ARGB32 pixels in network byte order.
     private struct Pixmap: Equatable {
         var width: Int32
         var height: Int32
         var argb: Data
     }
 
-    /// An item of the menu, with the identifiers of its items.
+    /// A menu node along with the identifiers of its submenu children.
     private struct MenuNode {
-        /// The item, or `nil` for the menu's root.
+        /// Underlying menu item, or `nil` for the root node (`0`).
         var item: GTKMenuItem?
-        /// The identifiers of the items of its submenu.
+        /// Identifiers of child items in display order.
         var children: [Int32]
     }
 
-    /// The path of the StatusNotifierItem.
+    /// D-Bus object path for the status item interface.
     private static let itemPath = "/StatusNotifierItem"
-    /// The path of the menu.
+    /// D-Bus object path for the exported menu interface.
     private static let menuPath = "/MenuBar"
-    /// The path that says the item has no menu, as KDE and GNOME's AppIndicator extension read it.
+    /// Sentinel object path indicating the absence of a menu, recognised by KDE and GNOME's AppIndicator extension.
     private static let noMenuPath = "/NO_DBUSMENU"
     private static let itemInterface = "org.kde.StatusNotifierItem"
     private static let menuInterface = "com.canonical.dbusmenu"
     private static let propertiesInterface = "org.freedesktop.DBus.Properties"
-    /// The watcher's bus name and interface.
+    /// Bus name and object path of the StatusNotifierWatcher service.
     private static let watcherName = "org.kde.StatusNotifierWatcher"
     private static let watcherPath = "/StatusNotifierWatcher"
-    /// The first identifier of the menu's separators, which have none of their own; above those of the other items.
+    /// Starting ID for separator items (which have no caller-assigned IDs), placed above normal item IDs.
     private static let firstSeparatorID: Int32 = 0x10000
 
-    /// How many items the process created, which numbers their names.
+    /// Monotonic counter used to construct unique D-Bus names within the process.
     private nonisolated(unsafe) static var createdCount = 0
-    /// The token that the panel gave last with `ProvideXdgActivationToken`, until a window takes it.
+    /// Most recent XDG activation token supplied via `ProvideXdgActivationToken`, consumed when showing a window.
     private nonisolated(unsafe) static var activationToken: String?
 
-    /// The item's own connection to the session bus.
+    /// Dedicated D-Bus session connection owned by this status item.
     private let connection: OpaquePointer
-    /// The bus name that the item owns.
+    /// Unique D-Bus name owned by this item.
     let busName: String
-    /// Sends the item's events to the main actor.
+    /// Callback used to forward panel and menu events to the main actor.
     private let send: @Sendable (Event) -> Void
-    /// Receives GDBus's calls.
+    /// Receiver bridging GDBus C callbacks back to `self`.
     private lazy var receiver = SignalReceiver(self)
-    /// The registrations of the item's objects.
+    /// Object registration handles to unregister upon removal.
     private var registrations: [guint] = []
-    /// The ownership of the bus name, and the watch of the watcher's.
+    /// Handle for the owned D-Bus name and watcher name watch.
     private var nameOwnership: guint = 0
     private var watcherWatch: guint = 0
-    /// Whether the item owns its bus name.
+    /// Whether this item currently owns its D-Bus name.
     private var ownsName = false
-    /// Whether a `StatusNotifierWatcher` is on the bus.
+    /// Whether a `StatusNotifierWatcher` is currently present on the bus.
     private var hasWatcher = false
-    /// Whether the item was removed.
+    /// Whether ``remove()`` has been called.
     private(set) var isRemoved = false
-    /// What the item shows.
+    /// Currently displayed content.
     private var content = Content()
-    /// The icon's image, from the PNG image, or `nil` if there's none.
+    /// Decoded ARGB pixmap for the current PNG icon, if any.
     private var pixmap: Pixmap?
-    /// The revision of the menu's layout, which grows each time it changes.
+    /// Monotonically incremented menu layout revision advertised to panels.
     private var menuRevision: UInt32 = 1
-    /// The menu's items by identifier, with its root, 0.
+    /// Menu nodes keyed by ID, seeded with the root node at ID `0`.
     private var menuNodes: [Int32: MenuNode] = [0: MenuNode(children: [])]
 
-    /// Creates the item, which the panel shows once the watcher knows it, and sends its events with `send`.
+    /// Creates a status item, exports it on D-Bus for the panel once registered, and sends interaction events via
+    /// `send`.
     ///
-    /// - Returns: `nil` if there's no session bus to export the item on.
+    /// - Returns: `nil` if no D-Bus session bus is available.
     init?(_ content: Content, send: @escaping @Sendable (Event) -> Void) {
         precondition(GTKThread.isCurrent, "SwiftDuet: a status item must be created on GTK's thread")
         guard let connection = Self.makeConnection() else {
@@ -162,7 +160,7 @@ final class GTKStatusItem: @unchecked Sendable {
         )
     }
 
-    /// A connection of the item's own to the session bus, or `nil` if there's no session bus.
+    /// Opens a private D-Bus connection to the session bus, or returns `nil` if unavailable.
     private static func makeConnection() -> OpaquePointer? {
         var error: UnsafeMutablePointer<GError>?
         guard let address = g_dbus_address_get_for_bus_sync(G_BUS_TYPE_SESSION, nil, &error) else {
@@ -180,18 +178,18 @@ final class GTKStatusItem: @unchecked Sendable {
             SDLogger.swiftDuet.warning("The session's D-Bus can't be reached: \(takeMessage(of: error) ?? "")")
             return nil
         }
-        // Closing it, as removing the item does, mustn't end the process.
+        // Closing this dedicated connection when removing the item must not terminate the app.
         g_dbus_connection_set_exit_on_close(connection, 0)
         return connection
     }
 
     // MARK: Availability
 
-    /// Whether the session has a panel that shows StatusNotifierItems: a `StatusNotifierWatcher` on the session bus,
-    /// which says that a host is registered. A watcher that doesn't say counts as one that has a host.
+    /// Whether the session includes a desktop panel displaying StatusNotifierItems (a `StatusNotifierWatcher` on the
+    /// session bus reporting a registered host, or any watcher that omits the property).
     ///
-    /// GNOME has no watcher unless the AppIndicator extension is enabled; KDE, Xfce, Cinnamon, MATE and most panels of
-    /// Wayland's compositors have one.
+    /// GNOME requires the AppIndicator extension for a watcher to exist; KDE, Xfce, Cinnamon, MATE, and most Wayland
+    /// panels provide one out of the box.
     static var isAvailable: Bool {
         guard let connection = DBus.sessionBus,
               let hasOwner = DBus.callAndWait(
@@ -231,8 +229,8 @@ final class GTKStatusItem: @unchecked Sendable {
         }
     }
 
-    /// Takes the activation token that the panel gave for the last click on an icon, if it gave one, so that a window
-    /// that the click shows can have the focus on Wayland.
+    /// Returns and clears the activation token sent by the panel for the most recent icon click, so the window shown in
+    /// response can receive focus on Wayland.
     static func takeActivationToken() -> String? {
         defer { activationToken = nil }
         return activationToken
@@ -240,7 +238,7 @@ final class GTKStatusItem: @unchecked Sendable {
 
     // MARK: Changes
 
-    /// Changes what the item shows, and tells the panel what changed.
+    /// Updates the displayed icon, tooltip, or menu and emits D-Bus signals for any changed properties.
     func update(_ content: Content) {
         guard !isRemoved else {
             return
@@ -271,8 +269,8 @@ final class GTKStatusItem: @unchecked Sendable {
         if menuObjectPath != before.menuObjectPath {
             changed.append("Menu")
         }
-        // The specification has no signal for ItemIsMenu and Menu, so NewStatus is emitted for them too: the panels
-        // that read every property again on any of its signals, such as KDE's and Xfce's, read them then.
+        // StatusNotifierItem defines no dedicated signal for ItemIsMenu or Menu changes; emit NewStatus so panels that
+        // re-read all properties on any signal (such as KDE and Xfce) pick them up.
         if status != before.status || changed.contains("ItemIsMenu") || changed.contains("Menu") {
             changed.append("Status")
             emitItemSignal("NewStatus", DBusValue.tuple([DBusValue.string(status)]))
@@ -302,8 +300,8 @@ final class GTKStatusItem: @unchecked Sendable {
         }
     }
 
-    /// Takes the content, with its image and its menu, without telling the panel. Bytes that aren't a PNG image are
-    /// reported, and the icon keeps the image it had.
+    /// Applies `content` locally without emitting D-Bus signals. Unreadable PNG data logs a warning and preserves the
+    /// existing icon.
     private func apply(_ content: Content) {
         if content.png != self.content.png {
             if let png = content.png {
@@ -326,11 +324,11 @@ final class GTKStatusItem: @unchecked Sendable {
         self.content = content
     }
 
-    /// Takes the item from the panel: releases its bus name, and its connection, which closes once GLib has finished
-    /// with it. It does nothing afterwards.
+    /// Unregisters the item from the panel, releases its D-Bus name, and drops its connection reference so GLib closes
+    /// it once pending dispatches finish. Safe to call repeatedly.
     ///
-    /// The connection isn't closed at once: watching a name and owning one send their first messages a moment after
-    /// they begin, which GLib reports as critical errors if the connection is closed by then.
+    /// The connection is not force-closed synchronously because `g_bus_own_name` and `g_bus_watch_name` send initial
+    /// messages asynchronously; closing immediately triggers GLib critical warnings.
     func remove() {
         guard !isRemoved else {
             return
@@ -345,7 +343,7 @@ final class GTKStatusItem: @unchecked Sendable {
         g_object_unref(UnsafeMutableRawPointer(connection))
     }
 
-    /// Emits a signal of the StatusNotifierItem.
+    /// Emits a signal on the `org.kde.StatusNotifierItem` interface.
     private func emitItemSignal(_ signal: String, _ parameters: OpaquePointer? = nil) {
         DBus.emit(
             connection,
@@ -358,13 +356,13 @@ final class GTKStatusItem: @unchecked Sendable {
 
     // MARK: Watcher
 
-    /// The item owns its bus name.
+    /// Called when the item acquires its D-Bus name.
     fileprivate func nameAcquired() {
         ownsName = true
         registerWithWatcher()
     }
 
-    /// The item lost its bus name, which another program took, or the connection closed.
+    /// Called if the item loses its D-Bus name or the connection closes.
     fileprivate func nameLost() {
         ownsName = false
         if !isRemoved {
@@ -372,18 +370,18 @@ final class GTKStatusItem: @unchecked Sendable {
         }
     }
 
-    /// A watcher appeared on the bus, or was there when the item began watching.
+    /// Called when `StatusNotifierWatcher` appears on the session bus.
     fileprivate func watcherAppeared() {
         hasWatcher = true
         registerWithWatcher()
     }
 
-    /// The watcher left the bus; the item registers again with the next one.
+    /// Called when `StatusNotifierWatcher` disappears; registration will retry when a new watcher appears.
     fileprivate func watcherVanished() {
         hasWatcher = false
     }
 
-    /// Registers the item with the watcher, if both its name and the watcher exist.
+    /// Registers the status item with the watcher once both the bus name and watcher are present.
     private func registerWithWatcher() {
         guard ownsName, hasWatcher, !isRemoved else {
             return
@@ -406,27 +404,27 @@ final class GTKStatusItem: @unchecked Sendable {
 
     // MARK: StatusNotifierItem
 
-    /// `Active`, or `Passive` while the icon has no image, which the panels hide.
+    /// `Active` when an icon is set, or `Passive` when hidden due to having no icon.
     private var status: String {
         content.themeName?.isEmpty == false || pixmap != nil ? "Active" : "Passive"
     }
 
-    /// The item's name, which panels read to screen readers: the tool tip, or else the application's name.
+    /// Accessible title reported to screen readers: the tooltip if present, otherwise the application name.
     private var title: String {
         content.toolTip ?? PlatformApplication.name
     }
 
-    /// Whether the panel opens the menu with the primary click too: when there's a menu and no window.
+    /// Whether panels should open the menu on primary click (when a menu is set and no window is associated).
     private var itemIsMenu: Bool {
         content.menu != nil && !content.hasWindow
     }
 
-    /// The path of the menu, or the one that says there's none.
+    /// Exported menu object path, or the sentinel path when no menu exists.
     private var menuObjectPath: String {
         content.menu == nil ? Self.noMenuPath : Self.menuPath
     }
 
-    /// The value of one of the StatusNotifierItem's properties, or `nil` if it has none of that name.
+    /// Returns the requested `StatusNotifierItem` D-Bus property value, or `nil` if unknown.
     fileprivate func itemProperty(_ name: String) -> OpaquePointer? {
         switch name {
         case "Category": DBusValue.string("ApplicationStatus")
@@ -451,9 +449,10 @@ final class GTKStatusItem: @unchecked Sendable {
         }
     }
 
-    /// Does what the panel asked of the StatusNotifierItem, and returns the answer, or `nil` for an empty one.
+    /// Handles a StatusNotifierItem D-Bus method call from the panel and returns the response variant, or `nil` for an
+    /// empty response.
     ///
-    /// - Throws: ``DBusMethodError`` for a method the item doesn't have.
+    /// - Throws: ``DBusMethodError`` if the method name is unknown.
     private func callItemMethod(
         _ method: String,
         _ parameters: OpaquePointer
@@ -473,7 +472,7 @@ final class GTKStatusItem: @unchecked Sendable {
         return nil
     }
 
-    /// The `a(iiay)` of an image, or of none.
+    /// Encodes an optional pixmap as a D-Bus `a(iiay)` variant.
     private static func pixmaps(_ pixmap: Pixmap?) -> OpaquePointer {
         DBusValue.array(of: "(iiay)", pixmap.map { pixmap in
             [DBusValue.tuple([
@@ -484,7 +483,7 @@ final class GTKStatusItem: @unchecked Sendable {
         } ?? [])
     }
 
-    /// The image of a PNG image's bytes, or `nil` if they aren't a PNG image that can be read.
+    /// Decodes a PNG image into an ARGB8888 pixmap, or returns `nil` if the data is not a readable PNG.
     private static func pixmap(fromPNG png: Data) -> Pixmap? {
         guard let texture = GTKWindow.texture(fromPNG: png) else {
             return nil
@@ -494,7 +493,7 @@ final class GTKStatusItem: @unchecked Sendable {
             return nil
         }
         defer { gdk_texture_downloader_free(downloader) }
-        // Alpha, red, green and blue, a byte each, in that order, without premultiplying.
+        // Unpremultiplied 8-bit alpha, red, green, blue bytes in order.
         gdk_texture_downloader_set_format(downloader, GDK_MEMORY_A8R8G8B8)
         var stride: gsize = 0
         guard let bytes = gdk_texture_downloader_download_bytes(downloader, &stride) else {
@@ -516,7 +515,8 @@ final class GTKStatusItem: @unchecked Sendable {
 
     // MARK: Menu
 
-    /// Gives the menu's items their identifiers: their own, and from ``firstSeparatorID`` for the separators.
+    /// Assigns menu node identifiers, reusing item IDs for commands/submenus and sequential IDs from
+    /// ``firstSeparatorID`` for separators.
     private func makeMenuNodes(_ items: [GTKMenuItem]) {
         var nodes: [Int32: MenuNode] = [:]
         var nextSeparatorID = Self.firstSeparatorID
@@ -542,7 +542,7 @@ final class GTKStatusItem: @unchecked Sendable {
         menuNodes = nodes
     }
 
-    /// The value of one of the menu's properties, or `nil` if it has none of that name.
+    /// Returns the requested D-Bus menu property value, or `nil` if no property matches `name`.
     fileprivate func menuProperty(_ name: String) -> OpaquePointer? {
         switch name {
         case "Version": DBusValue.uint32(3)
@@ -553,8 +553,7 @@ final class GTKStatusItem: @unchecked Sendable {
         }
     }
 
-    /// The properties of an item of the menu, as `com.canonical.dbusmenu` names them, leaving out those that have their
-    /// default values.
+    /// Encodes a menu node's properties in `com.canonical.dbusmenu` format, omitting properties with default values.
     private static func properties(of node: MenuNode) -> [(String, OpaquePointer)] {
         guard let item = node.item else {
             return [("children-display", DBusValue.string("submenu"))]
@@ -581,8 +580,8 @@ final class GTKStatusItem: @unchecked Sendable {
         return properties
     }
 
-    /// The names of a shortcut's modifiers and key, as `com.canonical.dbusmenu` writes them, such as
-    /// `["Control", "q"]`, or `nil` if GDK has no name for the key.
+    /// Returns the `com.canonical.dbusmenu` modifier and key names for `shortcut` (such as `["Control", "q"]`), or
+    /// `nil` if GDK has no name for the key.
     static func keys(of shortcut: GTKMenuItem.Shortcut) -> [String]? {
         guard let name = gdk_keyval_name(shortcut.keyval) else {
             return nil
@@ -596,8 +595,8 @@ final class GTKStatusItem: @unchecked Sendable {
         return modifiers.filter { shortcut.modifiers & $0.0.rawValue != 0 }.map(\.1) + [String(cString: name)]
     }
 
-    /// The layout of an item of the menu and of its items, `(ia{sv}av)`, down to `depth` levels, or every level for a
-    /// negative depth.
+    /// Encodes the `(ia{sv}av)` menu layout for `id` and its descendants up to `depth` levels (or all levels when
+    /// `depth` is negative).
     private func layout(of id: Int32, node: MenuNode, depth: Int32) -> OpaquePointer {
         let children = depth == 0 ? [] : node.children.compactMap { child in
             menuNodes[child].map { DBusValue.variant(layout(of: child, node: $0, depth: depth - 1)) }
@@ -609,14 +608,14 @@ final class GTKStatusItem: @unchecked Sendable {
         ])
     }
 
-    /// The `(ia{sv})` of an item of the menu.
+    /// Encodes the `(ia{sv})` property tuple for a menu item.
     private func groupProperties(of id: Int32, node: MenuNode) -> OpaquePointer {
         DBusValue.tuple([DBusValue.int32(id), DBusValue.dictionary(Self.properties(of: node))])
     }
 
-    /// Does what an event of the panel's on an item of the menu asks: a click chooses it.
+    /// Dispatches a panel menu event (invoking the item if `eventID` is `"clicked"`).
     ///
-    /// - Returns: Whether the menu has the item.
+    /// - Returns: Whether the menu contains an item with `id`.
     private func handleMenuEvent(id: Int32, eventID: String) -> Bool {
         guard let node = menuNodes[id] else {
             return false
@@ -627,12 +626,12 @@ final class GTKStatusItem: @unchecked Sendable {
         return true
     }
 
-    /// Does what the panel asked of the menu, and returns the answer, or `nil` for an empty one.
+    /// Handles a `com.canonical.dbusmenu` D-Bus method call and returns the response variant, or `nil` for an empty
+    /// response.
     ///
-    /// The names of the properties that the panel asks for are ignored: every property is given, which the
-    /// specification allows.
+    /// Requested property name filters are ignored; all properties are returned, as permitted by the specification.
     ///
-    /// - Throws: ``DBusMethodError`` for a method the menu doesn't have, or an item it doesn't have.
+    /// - Throws: ``DBusMethodError`` if the method, item, or property is unknown.
     private func callMenuMethod(
         _ method: String,
         _ parameters: OpaquePointer
@@ -706,7 +705,7 @@ final class GTKStatusItem: @unchecked Sendable {
 
     // MARK: D-Bus
 
-    /// Answers a call of a method of one of the item's objects.
+    /// Dispatches an incoming D-Bus method call for either the item or menu interface.
     fileprivate func call(
         _ method: String,
         path: String,
@@ -724,7 +723,7 @@ final class GTKStatusItem: @unchecked Sendable {
         }
     }
 
-    /// The description of the StatusNotifierItem's interface.
+    /// Introspection XML describing the `org.kde.StatusNotifierItem` D-Bus interface.
     fileprivate nonisolated(unsafe) static let itemInterfaceInfo = DBus.interface(itemInterface, in: """
     <node>
       <interface name="org.kde.StatusNotifierItem">
@@ -775,7 +774,7 @@ final class GTKStatusItem: @unchecked Sendable {
     </node>
     """)
 
-    /// The description of the menu's interface.
+    /// Introspection XML describing the `com.canonical.dbusmenu` D-Bus interface.
     fileprivate nonisolated(unsafe) static let menuInterfaceInfo = DBus.interface(menuInterface, in: """
     <node>
       <interface name="com.canonical.dbusmenu">
@@ -838,13 +837,13 @@ final class GTKStatusItem: @unchecked Sendable {
 
 // MARK: - DBusMethodError
 
-/// Why a method of the item's objects couldn't answer, as a D-Bus error.
+/// D-Bus error returned when a status item or menu method invocation cannot be fulfilled.
 private enum DBusMethodError: Error {
     case unknownMethod
     case unknownItem(Int32)
     case unknownProperty(String)
 
-    /// The D-Bus error's name.
+    /// The D-Bus error name.
     var name: String {
         switch self {
         case .unknownMethod: "org.freedesktop.DBus.Error.UnknownMethod"
@@ -852,7 +851,7 @@ private enum DBusMethodError: Error {
         }
     }
 
-    /// The D-Bus error's message.
+    /// The D-Bus error message.
     var message: String {
         switch self {
         case .unknownMethod: "No such method"
@@ -864,7 +863,7 @@ private enum DBusMethodError: Error {
 
 // MARK: - Handlers
 
-/// The `GDBusInterfaceMethodCallFunc` of the item's objects.
+/// `GDBusInterfaceMethodCallFunc` callback for the status item and menu D-Bus objects.
 private func handleMethodCall(
     _ connection: OpaquePointer?,
     _ sender: UnsafePointer<gchar>?,
@@ -886,7 +885,7 @@ private func handleMethodCall(
     item.call(String(cString: method), path: String(cString: path), parameters: parameters, invocation: invocation)
 }
 
-/// The `GDBusInterfaceGetPropertyFunc` of the item's objects.
+/// `GDBusInterfaceGetPropertyFunc` callback for the status item and menu D-Bus objects.
 private func handleGetProperty(
     _ connection: OpaquePointer?,
     _ sender: UnsafePointer<gchar>?,
@@ -903,17 +902,17 @@ private func handleGetProperty(
     return String(cString: path) == "/MenuBar" ? item.menuProperty(name) : item.itemProperty(name)
 }
 
-/// The `GBusNameAcquiredCallback` of the item's bus name.
+/// `GBusNameAcquiredCallback` invoked when the status item claims its D-Bus name.
 private func handleNameAcquired(_ connection: OpaquePointer?, _ name: UnsafePointer<gchar>?, _ data: gpointer?) {
     SignalReceiver.object(from: data, as: GTKStatusItem.self)?.nameAcquired()
 }
 
-/// The `GBusNameLostCallback` of the item's bus name.
+/// `GBusNameLostCallback` invoked if the status item loses its D-Bus name.
 private func handleNameLost(_ connection: OpaquePointer?, _ name: UnsafePointer<gchar>?, _ data: gpointer?) {
     SignalReceiver.object(from: data, as: GTKStatusItem.self)?.nameLost()
 }
 
-/// The `GBusNameAppearedCallback` of the watcher's bus name.
+/// `GBusNameAppearedCallback` invoked when the StatusNotifierWatcher appears on D-Bus.
 private func handleWatcherAppeared(
     _ connection: OpaquePointer?,
     _ name: UnsafePointer<gchar>?,
@@ -923,13 +922,12 @@ private func handleWatcherAppeared(
     SignalReceiver.object(from: data, as: GTKStatusItem.self)?.watcherAppeared()
 }
 
-/// The `GBusNameVanishedCallback` of the watcher's bus name.
+/// `GBusNameVanishedCallback` invoked when the StatusNotifierWatcher leaves the bus.
 private func handleWatcherVanished(_ connection: OpaquePointer?, _ name: UnsafePointer<gchar>?, _ data: gpointer?) {
     SignalReceiver.object(from: data, as: GTKStatusItem.self)?.watcherVanished()
 }
 
-/// The `GAsyncReadyCallback` of the registration with the watcher, which logs why it failed, unless the item was
-/// removed meanwhile.
+/// `GAsyncReadyCallback` for watcher registration; logs failures unless the item has since been removed.
 private func handleRegistration(_ source: UnsafeMutablePointer<GObject>?, _ result: OpaquePointer?, _ data: gpointer?) {
     let item = SignalReceiver.object(from: data, as: GTKStatusItem.self)
     releaseSignalReceiver(data)

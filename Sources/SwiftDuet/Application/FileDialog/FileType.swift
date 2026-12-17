@@ -11,21 +11,21 @@
 ///
 /// The types only guide the user. Check the file itself before trusting what it contains.
 public struct FileType: Sendable, Hashable {
-    /// The name shown to the user where the platform lists the types, such as "Images".
+    /// The display name shown where the platform lists file types, such as `"Images"`.
     public let name: String
 
-    /// The file name extensions of the type, without a dot, such as `png`.
+    /// The file name extensions for this type, without a leading dot, such as `png`.
     public let extensions: [String]
 
-    /// Creates a type of file.
+    /// Creates a file type.
     ///
-    /// An extension is written without a dot or a wildcard: `png`, not `.png` or `*.png`. Only the last extension of a
-    /// file counts, so compressed archives are `gz`, not `tar.gz`. Any other extension is a programming error; in
-    /// release builds, it's left out.
+    /// Write extensions without a dot or wildcard (`png`, not `.png` or `*.png`). Only the final extension of a file is
+    /// matched, so compressed tarballs use `gz` rather than `tar.gz`. Passing any other extension is a programming
+    /// error and is omitted in release builds.
     ///
     /// - Parameters:
-    ///   - name: The name shown to the user where the platform lists the types.
-    ///   - extensions: The file name extensions of the type.
+    ///   - name: The display name shown where the platform lists file types.
+    ///   - extensions: The file name extensions for this type.
     public init(_ name: String, extensions: [String]) {
         self.name = name
         self.extensions = extensions.filter { fileExtension in

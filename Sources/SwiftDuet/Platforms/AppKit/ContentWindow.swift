@@ -2,36 +2,37 @@ import AppKit
 
 // MARK: - ContentWindow
 
-/// The `NSWindow` of a ``NativeWindow``.
+/// `NSWindow` subclass backing a ``NativeWindow``.
 ///
-/// Without a title bar, an `NSWindow` can't become the key window, so the page wouldn't receive the keyboard, and the
-/// Close and Minimize menu items would be disabled. This subclass keeps both working.
+/// Borderless `NSWindow` instances cannot become key or main windows by default, which prevents the web page from
+/// receiving keyboard input and disables the Close and Minimize menu items. This subclass overrides those defaults so
+/// frameless windows keep both working.
 final class ContentWindow: NSWindow {
-    /// Lets the window receive the keyboard, even without a title bar.
+    /// Allows the window to become the key window even without a title bar.
     override var canBecomeKey: Bool {
         true
     }
 
-    /// Lets the window become the main window, even without a title bar.
+    /// Allows the window to become the main window even without a title bar.
     override var canBecomeMain: Bool {
         true
     }
 
-    /// Closes the window as its close button would, even without a title bar.
+    /// Closes the window cleanly even when there is no title bar close button.
     override func performClose(_ sender: Any?) {
         if !FramelessActions.close(self) {
             super.performClose(sender)
         }
     }
 
-    /// Minimises the window as its minimise button would, even without a title bar.
+    /// Minimises the window even when there is no title bar minimise button.
     override func performMiniaturize(_ sender: Any?) {
         if !FramelessActions.miniaturize(self) {
             super.performMiniaturize(sender)
         }
     }
 
-    /// Enables Close and Minimize in the menu for a window without a title bar.
+    /// Enables the Close and Minimize menu items for borderless windows.
     override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         FramelessActions.validate(menuItem, in: self) ?? super.validateMenuItem(menuItem)
     }
@@ -39,29 +40,29 @@ final class ContentWindow: NSWindow {
 
 // MARK: - ContentPanel
 
-/// The `NSPanel` of a ``NativeWindow``, which keeps the keyboard and the menu working without a title bar, as
-/// ``ContentWindow`` does. Like every panel, it never becomes the main window.
+/// `NSPanel` subclass backing a borderless tool or status-item ``NativeWindow``, preserving keyboard focus and Close/
+/// Minimize menu actions while never becoming the main window.
 final class ContentPanel: NSPanel {
-    /// Lets the panel receive the keyboard, even without a title bar.
+    /// Allows the panel to become the key window even without a title bar.
     override var canBecomeKey: Bool {
         true
     }
 
-    /// Closes the panel as its close button would, even without a title bar.
+    /// Closes the panel cleanly even when there is no title bar close button.
     override func performClose(_ sender: Any?) {
         if !FramelessActions.close(self) {
             super.performClose(sender)
         }
     }
 
-    /// Minimises the panel as its minimise button would, even without a title bar.
+    /// Minimises the panel even when there is no title bar minimise button.
     override func performMiniaturize(_ sender: Any?) {
         if !FramelessActions.miniaturize(self) {
             super.performMiniaturize(sender)
         }
     }
 
-    /// Enables Close and Minimize in the menu for a panel without a title bar.
+    /// Enables the Close and Minimize menu items for borderless panels.
     override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         FramelessActions.validate(menuItem, in: self) ?? super.validateMenuItem(menuItem)
     }
@@ -69,11 +70,12 @@ final class ContentPanel: NSPanel {
 
 // MARK: - FramelessActions
 
-/// What the Close and Minimize menu items do in a window without a title bar, where AppKit has no buttons to press.
+/// Implements Close and Minimize menu actions for borderless windows, where AppKit disables them because no title bar
+/// buttons exist.
 @MainActor
 enum FramelessActions {
-    /// Asks the window's delegate whether to close, as the close button would. Returns `false`, doing nothing, if the
-    /// window has a title bar or can't be closed.
+    /// Forwards a close attempt to the window delegate. Returns `false` if the window has a title bar or is not
+    /// closable.
     static func close(_ window: NSWindow) -> Bool {
         guard !window.styleMask.contains(.titled), window.styleMask.contains(.closable) else {
             return false
@@ -82,8 +84,7 @@ enum FramelessActions {
         return true
     }
 
-    /// Minimises the window, as the minimise button would. Returns `false`, doing nothing, if the window has a title
-    /// bar or can't be minimised.
+    /// Minimises a borderless window. Returns `false` if the window has a title bar or is not miniaturisable.
     static func miniaturize(_ window: NSWindow) -> Bool {
         guard !window.styleMask.contains(.titled), window.styleMask.contains(.miniaturizable) else {
             return false
@@ -92,7 +93,7 @@ enum FramelessActions {
         return true
     }
 
-    /// Whether Close or Minimize is enabled in a window without a title bar, or `nil` to let AppKit decide.
+    /// Returns whether Close or Minimize should be enabled for a borderless window, or `nil` to fall back to AppKit.
     static func validate(_ menuItem: NSMenuItem, in window: NSWindow) -> Bool? {
         guard !window.styleMask.contains(.titled) else {
             return nil
@@ -110,18 +111,16 @@ enum FramelessActions {
 
 // MARK: - PageContainerView
 
-/// The view that holds the webview of a ``NativeWindow`` and, above it, the window's overlays: the views of AppKit that
-/// the application adds with ``Window/addOverlay(_:)``.
+/// Container view hosting a ``NativeWindow`` webview alongside any AppKit overlays added via ``Window/addOverlay(_:)``.
 ///
-/// The webview fills the container, and the overlays come after it, in the order in which they were added. Each overlay
-/// takes the clicks only within its frame, so the rest reach the page, without hit testing of the container's own. The
-/// container is flipped, so an overlay's frame is measured from the top-left corner of the content area, as the page
-/// measures its elements.
+/// The webview fills the container, with overlays stacked above it in insertion order. Each overlay handles hit testing
+/// solely within its own frame, allowing clicks outside overlays to pass through to the web page. Flipped coordinates
+/// ensure overlay frames match DOM content coordinates from the top-left corner.
 final class PageContainerView: NSView {
-    /// The webview, the container's first subview.
+    /// The underlying webview, always kept as the bottommost subview.
     let page: NSView
 
-    /// Creates the container with the frame of `page`, which fills it and follows its size.
+    /// Creates a container wrapping `page`, resizing it to fill the container bounds.
     init(page: NSView) {
         self.page = page
         super.init(frame: page.frame)
@@ -130,18 +129,18 @@ final class PageContainerView: NSView {
         addSubview(page)
     }
 
-    /// Not available: the container is only made in code.
+    /// Unavailable; containers are always constructed programmatically.
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("PageContainerView is only made in code")
     }
 
-    /// Measures the subviews' frames from the top-left corner, with `y` growing downwards, as the page does.
+    /// Uses top-left flipped coordinates matching web page layout (`y` increases downwards).
     override var isFlipped: Bool {
         true
     }
 
-    /// The overlays, from the bottom up: every subview but the webview.
+    /// Active overlay views ordered bottom-to-top (all subviews other than the webview).
     var overlays: [NSView] {
         subviews.filter { $0 !== page }
     }
@@ -150,7 +149,7 @@ final class PageContainerView: NSView {
 // MARK: - AppKitWindowConfiguration.VisualEffect.Material + AppKit
 
 extension AppKitWindowConfiguration.VisualEffect.Material {
-    /// AppKit's material.
+    /// Corresponding AppKit visual effect material.
     var native: NSVisualEffectView.Material {
         switch self {
         case .titlebar: .titlebar
@@ -174,7 +173,7 @@ extension AppKitWindowConfiguration.VisualEffect.Material {
 // MARK: - AppKitWindowConfiguration.VisualEffect.State + AppKit
 
 extension AppKitWindowConfiguration.VisualEffect.State {
-    /// AppKit's state.
+    /// Corresponding AppKit visual effect state.
     var native: NSVisualEffectView.State {
         switch self {
         case .followsWindowActiveState: .followsWindowActiveState

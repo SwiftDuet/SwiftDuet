@@ -1,12 +1,10 @@
 // MARK: - StatusItem
 
-/// An icon of the application's in the menu bar on macOS, or in the notification area of the taskbar on Windows, or in
-/// the panel on Linux, with a menu, a window, or both.
+/// System tray/menu-bar status item (macOS menu bar, Windows taskbar notification area, or Linux desktop panel) with an
+/// optional menu and/or popover window.
 ///
-/// Subclass `StatusItem` and override its properties, built from the application's state, as a window builds its menu
-/// bar: ``icon``, ``toolTip``, ``menu`` and ``window``. ``Desktop`` shows the item from when it's attached, with
-/// ``Desktop/attach(_:)-(StatusItem)``, until it's detached, and reads the properties again each time ``update()`` is
-/// called:
+/// Subclass `StatusItem`, override ``icon``, ``toolTip``, ``menu``, and ``window``, attach with
+/// ``Desktop/attach(_:)-(StatusItem)``, and call ``update()`` whenever state changes:
 ///
 /// ```swift
 /// final class SyncStatus: StatusItem {
@@ -35,50 +33,45 @@
 /// Desktop.shared.attach(SyncStatus())
 /// ```
 ///
-/// A click on the icon opens its menu. An item with a window shows the window instead, under the icon, and a secondary
-/// click, or a click with Control, opens the menu, if it has one, or else shows the window too. An item with neither
-/// only informs, by its icon and its tool tip, and clicks do nothing.
+/// When ``window`` is `nil`, clicking the icon opens ``menu`` (if provided). When ``window`` is non-nil, primary clicks
+/// toggle the window and secondary/Control clicks open ``menu``.
 ///
-/// A status item doesn't keep the application running: an application that has one and no windows usually sets
-/// ``Desktop/terminatesAfterLastWindowClosed`` to `false`, and on macOS ``Desktop/showsDockIcon`` too.
+/// Status items do not keep the application alive on exit; apps without regular windows typically set
+/// ``Desktop/terminatesAfterLastWindowClosed`` (and ``Desktop/showsDockIcon`` on macOS) to `false`.
 ///
-/// On Windows, a new icon is in the window of the icons that don't fit in the notification area until the user moves it
-/// beside the others. The menu's shortcuts are shown, but only its mnemonics work while it's open.
-///
-/// On Linux, the item is shown by the desktop's panel, which must support StatusNotifierItems, as those of KDE, Xfce,
-/// Cinnamon, MATE and most of Wayland's compositors do; GNOME's does only with the AppIndicator extension. The panel
-/// draws the menu itself, and some don't show its shortcuts. ``isAvailable`` says whether the session has such a panel;
-/// if it hasn't, the item is kept as if it were shown.
+/// On Windows, new icons appear in the notification overflow flyout until pinned by the user, and only menu mnemonics
+/// operate while open. On Linux, items require a StatusNotifierItem-compatible panel (KDE, Xfce, Cinnamon, MATE, most
+/// Wayland compositors, or GNOME with the AppIndicator extension); some panels omit shortcut labels. Check
+/// ``isAvailable`` before relying on a status item as the sole UI.
 @MainActor
 open class StatusItem {
-    /// The platform's status item, while the item is attached.
+    /// Platform status item wrapper while attached.
     private(set) var native: NativeStatusItem?
-    /// The identifiers of the items of the menu.
+    /// Identifier allocator for status menu items.
     private let menuIdentities = MenuItemIdentities()
-    /// Whether the properties are being read, so that updating meanwhile is caught.
+    /// Re-entrancy guard set while evaluating ``icon``, ``toolTip``, ``menu``, and ``window``.
     private var isReading = false
-    /// Whether the missing icon was reported, so that it's reported once until there's one.
+    /// Prevents repeating missing-icon programming error logs on every update until resolved.
     private var hasReportedMissingIcon = false
-    /// The window that a click shows, as ``window`` gave it last, while the item is attached.
+    /// Window currently managed by this status item while attached.
     private(set) var shownWindow: Window?
     /// How many times the properties were read to be shown, so that a reading that another overtook isn't shown.
     private var readings = 0
 
-    /// Creates a status item, which isn't shown until it's attached.
+    /// Creates a detached status item (not shown until attached to ``Desktop``).
     public init() {
     }
 
-    /// A Boolean value that indicates whether the item is attached, and so shown.
+    /// Whether the status item is currently attached and active.
     public var isAttached: Bool {
         native != nil
     }
 
-    /// A Boolean value that indicates whether the desktop shows status items.
+    /// Whether the current desktop session can display status items.
     ///
-    /// It's always `true` on macOS and Windows. On Linux, it's `true` when the session has a panel that shows
-    /// StatusNotifierItems, which a `StatusNotifierWatcher` on D-Bus says: KDE's, Xfce's, Cinnamon's, MATE's and those
-    /// of most of Wayland's compositors, or GNOME's with the AppIndicator extension. An application whose only window
-    /// is a status item's can check it before attaching one, and open an ordinary window instead:
+    /// Always `true` on macOS and Windows. On Linux, queries D-Bus (blocking up to 1 second) for an active
+    /// `StatusNotifierWatcher` with a registered host (KDE, Xfce, Cinnamon, MATE, most Wayland panels, or GNOME with
+    /// AppIndicator):
     ///
     /// ```swift
     /// if StatusItem.isAvailable {
@@ -89,49 +82,37 @@ open class StatusItem {
     /// }
     /// ```
     ///
-    /// The answer can change while the application runs, as when the user enables the extension; an item attached
-    /// meanwhile appears when the panel does. On Linux, reading it asks D-Bus, and waits for the answer for a second at
-    /// most.
+    /// Availability on Linux can change dynamically if the user enables/disables extensions; attached items appear as
+    /// soon as a panel registers.
     public static var isAvailable: Bool {
         NativeStatusItem.isAvailable
     }
 
-    /// The icon, with an image for each platform.
+    /// Status item icon configured per platform.
     ///
-    /// Override this property to give the item its icon, which can change with the application's state; call
-    /// ``update()`` after it does. An icon without an image for the platform the application runs on is a programming
-    /// error, reported once until it has one; in release builds, the item takes no room until it has one.
-    ///
-    /// The default implementation returns an icon without images.
+    /// Override and call ``update()`` when state changes. Returning an icon with no image for the current platform logs
+    /// a programming error once and hides the item in release builds. Defaults to an empty icon.
     open var icon: StatusItemIcon {
         .init()
     }
 
-    /// The text shown when the pointer rests on the icon, or `nil` for none.
-    ///
-    /// It's also the icon's label for accessibility, which screen readers read, so give one that names what the icon
-    /// shows, such as "Syncing is paused".
-    ///
-    /// The default implementation returns `nil`.
+    /// Hover tooltip text and screen-reader accessibility label, or `nil` for none (defaults to `nil`).
     open var toolTip: String? {
         nil
     }
 
-    /// The menu that a click on the icon opens, or `nil` for none.
+    /// Popup menu displayed when the icon is clicked (or secondary-clicked when ``window`` is also set), or `nil` for
+    /// none.
     ///
-    /// Override this property to give the item a menu, built from the application's state, and call ``update()`` after
-    /// the state that the menu shows changes. The menu's title isn't shown, so build it with
-    /// ``Menu/init(items:)``. The actions can capture `self`: SwiftDuet keeps them only while the item is attached.
-    /// Shortcuts are shown beside the items, and work while the menu is open.
-    ///
-    /// The default implementation returns `nil`.
+    /// Build with ``Menu/init(items:)`` (menu titles are not shown), and call ``update()`` when menu state changes.
+    /// Strong captures of `self` are retained only while attached. Defaults to `nil`.
     open var menu: Menu? {
         nil
     }
 
-    /// The window that a click on the icon shows and hides, or `nil` for none.
+    /// Popover or flyout window toggled by primary clicks on the status icon, or `nil` for none.
     ///
-    /// Override this property to show a page when the icon is clicked, with a ``Window`` that the item keeps:
+    /// Store the window lazily on the status item without attaching it manually to ``Desktop``:
     ///
     /// ```swift
     /// lazy var panel = QuickPanel()
@@ -141,35 +122,24 @@ open class StatusItem {
     /// }
     /// ```
     ///
-    /// The window is an ordinary `Window`, with its page and its bridge, but the application doesn't attach it:
-    /// SwiftDuet attaches it with the item, hidden, so that its page is ready, and shows it under the icon when the
-    /// icon is clicked, until the user clicks elsewhere or the icon again. Its ``Window/didLoad()`` doesn't show it.
-    /// ``Window/show()`` and ``Window/hide()`` show and hide it from code too. If it's closed, the next click attaches
-    /// it again. It doesn't count for ``Desktop/terminatesAfterLastWindowClosed``. When the item is detached, or gives
-    /// another window, the window is closed.
+    /// SwiftDuet attaches it automatically while hidden so its page preloads, suppresses ``Window/didLoad()`` showing,
+    /// toggles it via clicks (as well as ``Window/show()`` / ``Window/hide()``), hides it on focus loss, reattaches it
+    /// if closed, and excludes it from ``Desktop/terminatesAfterLastWindowClosed``. Detaching the status item or
+    /// returning a different window detaches the old window.
     ///
-    /// On macOS, it's shown in a popover, with an arrow that points at the icon: its size is the popover's, and its
-    /// title, its position and the settings of its configuration, other than its webview's, are ignored. On Windows,
-    /// it's shown without a frame beside the icon, between the icon and the rest of the screen, above the other windows
-    /// and without a button in the taskbar, as the notification area's own windows are, and hidden when it loses the
-    /// focus; its title, its position and the settings of its configuration, other than its webview's, are ignored
-    /// there too. On Linux, it's shown without a frame where the desktop chooses, since GTK 4 can't place windows, and
-    /// hidden when it loses the focus; its position and the settings of its configuration, other than its webview's,
-    /// are ignored.
+    /// Platform presentation ignores window title, position, and non-webview configuration properties:
+    /// - **macOS**: Displays inside an arrow popover anchored beneath the status icon using popover sizing.
+    /// - **Windows**: Displays borderless near the notification area above other windows with no taskbar button.
+    /// - **Linux**: Displays borderless where the desktop compositor places it.
     ///
-    /// Giving a window that the application has attached is a programming error; the item then behaves as if it had
-    /// none.
-    ///
-    /// The default implementation returns `nil`.
+    /// Returning an already-attached window logs a programming error and behaves as `nil`. Defaults to `nil`.
     open var window: Window? {
         nil
     }
 
-    /// Reads ``icon``, ``toolTip``, ``menu`` and ``window`` again, and changes the item to match them.
+    /// Re-evaluates ``icon``, ``toolTip``, ``menu``, and ``window`` and updates the status item incrementally.
     ///
-    /// Call it after the state that they show changes. Only what changed is redrawn, so calling it when nothing did
-    /// costs little. If the item isn't attached, this method does nothing: the properties are read when it's attached.
-    /// Calling it while they're being read is a programming error, and does nothing.
+    /// Does nothing if detached; calling re-entrantly while reading properties logs a programming error and is ignored.
     public func update() {
         guard !isReading else {
             programmingError("\(type(of: self)).update() was called while its properties were being read")
@@ -181,7 +151,7 @@ open class StatusItem {
         show(in: native)
     }
 
-    /// Creates the platform's status item, and shows the item.
+    /// Creates the platform status item wrapper and applies initial content.
     func attachNative() {
         let native = NativeStatusItem(owner: self)
         self.native = native
@@ -200,7 +170,7 @@ open class StatusItem {
         native.update(resolved)
     }
 
-    /// Removes the platform's status item, and closes its window.
+    /// Removes the status item from the desktop and detaches any owned window.
     func detachNative() {
         native?.remove()
         native = nil
@@ -209,8 +179,7 @@ open class StatusItem {
         adopt(nil)
     }
 
-    /// The user clicked the icon of an item with a window: shows the window, attaching it if it was closed, or hides
-    /// it.
+    /// Toggles visibility of ``shownWindow`` when the status icon is clicked, reattaching if previously closed.
     func toggleWindow() {
         guard let shownWindow else {
             return
@@ -260,7 +229,7 @@ open class StatusItem {
         Desktop.shared.attach(window)
     }
 
-    /// Reads the properties and resolves them for the platform.
+    /// Reads status item properties and resolves them for the current platform.
     private func resolved() -> ResolvedStatusItem {
         isReading = true
         let icon = icon
@@ -291,14 +260,14 @@ open class StatusItem {
 
 // MARK: - ResolvedStatusItem
 
-/// A status item's properties, as the platform shows them.
+/// Resolved snapshot of a ``StatusItem`` passed to platform backends.
 struct ResolvedStatusItem: Sendable {
-    /// The icon, from which the platform takes its own.
+    /// Icon specification.
     let icon: StatusItemIcon
-    /// The text shown when the pointer rests on the icon, and its label for accessibility.
+    /// Tooltip and accessibility label text, or `nil`.
     let toolTip: String?
-    /// The menu, resolved as a menu bar whose menus are its items, or `nil` for none.
+    /// Flattened popup menu, or `nil` when absent.
     let menu: ResolvedMenuBar?
-    /// Whether a click shows a window, so that the menu opens with a secondary click.
+    /// Whether clicking the icon toggles a window instead of opening the menu on primary click.
     let hasWindow: Bool
 }
