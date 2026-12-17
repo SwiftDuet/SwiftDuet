@@ -266,6 +266,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Platforms/GTK/GTKWindow.swift:489-494`
 - **Root cause & impact:** `setMenuBar` creates `actions` (`g_simple_action_group_new()`) and unrefs the old group on replacement (line 513), but `destroy()` only calls `signals.disconnect(from: actions)` (which does not disconnect signals connected to individual `GSimpleAction` objects) and never calls `g_object_unref(UnsafeMutableRawPointer(actions))`, leaking the entire action group and all menu signal receivers on every closed window.
 - **Fix:** Disconnect signals on each action (or disconnect all menu signals via a dedicated `SignalSet` / `signals.disconnectAll()`) and call `g_object_unref(UnsafeMutableRawPointer(actions))` and clear `self.actions = nil` in `destroy()`.
+- **Status:** ✅ Fixed. `GTKWindow.destroy()` releases the window's own reference to the action group and forgets it; the group's actions then go with it, which disconnects their `activate` handlers and releases the `SignalReceiver` references they held, as replacing the menu bar already did. Not compiled or tested here (no Linux machine).
 
 ### 36. [Medium] `GetProperty` on `com.canonical.dbusmenu` leaks all non-requested floating `GVariant`s
 - **Location:** `Sources/SwiftDuet/Platforms/GTK/GTKStatusItem.swift:655-665`

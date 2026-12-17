@@ -486,8 +486,12 @@ final class GTKWindow: @unchecked Sendable {
         for host in overlays {
             removeOverlay(host)
         }
+        // The window holds the group while it lives; this reference is the window's own. Freeing the group frees its
+        // actions, which disconnects their handlers and releases what they hold.
         if let actions {
             signals.disconnect(from: UnsafeMutableRawPointer(actions))
+            g_object_unref(UnsafeMutableRawPointer(actions))
+            self.actions = nil
         }
         gtk_window_destroy(window)
         g_object_unref(window)
