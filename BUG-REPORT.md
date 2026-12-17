@@ -284,6 +284,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Platforms/GTK/GTKWindow.swift:565-569`
 - **Root cause & impact:** `Menu+GTK.swift:97` propagates `isEnabled` into `GTKMenuItem(.submenu)` (honored by `GTKStatusItem`), but `GTKWindow.menu(of:)` uses `g_menu_append_submenu` and ignores `item.isEnabled`.
 - **Fix:** Reflect `item.isEnabled` for submenus in `GTKWindow.menu(of:)` (e.g., bind a disabled `GSimpleAction` on the submenu item or disable its child actions/item as supported by `GMenu`).
+- **Status:** ✅ Fixed. `GTKWindow.menu(of:actions:shortcuts:)` adds a disabled submenu with the new `addDisabledSubmenu(_:_:to:actions:)`: its `GMenuItem` has an `action` attribute naming an action of its own that is never enabled, which GTK's menu tracker shows as insensitive; its items were already disabled by the resolver. Not compiled or tested here (no Linux machine); whether GTK greys out the submenu's own title wasn't seen.
 
 ### 39. [Medium] `SecretServiceStore.prompt(_:)` can deadlock permanently if Secret Service vanishes (and accepts spoofed signals)
 - **Location:** `Sources/SwiftDuet/Platforms/GTK/SecretServiceStore.swift:256-274`
