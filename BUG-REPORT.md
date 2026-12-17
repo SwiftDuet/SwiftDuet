@@ -186,6 +186,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Application/Window.swift:1268-1281`
 - **Root cause & impact:** `if shape != reportedImpossibleShape` is always `true` when `shape` contains `NaN` (`Double.nan != Double.nan`), spamming `programmingError` on every resize frame.
 - **Fix:** Track the reported problem string (or compare with a `NaN`-aware equality / `reportedImpossibleProblem: String?`).
+- **Status:** ✅ Fixed. `Window` keeps the reported problem (`reportedShapeProblem: String?`) instead of the shape, so a shape with a NaN is reported once until the window returns one that can be drawn, or one with another problem. Test: `aShapeWithANaNIsReportedOnce`.
 
 ### 24. [Low] Stale `measurePage` callback races with `size`, `updatePage()`, and detach
 - **Location:** `Sources/SwiftDuet/Application/Window.swift:87-96`, `712-727`, `1292-1311`

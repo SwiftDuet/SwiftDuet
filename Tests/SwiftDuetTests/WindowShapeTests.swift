@@ -121,6 +121,17 @@ struct WindowShapeTests {
         #expect(recording { _ = window.readShape(for: Size(width: 100, height: 100)) }.count == 1)
     }
 
+    @Test func aShapeWithANaNIsReportedOnce() {
+        let window = ShapingWindow()
+        window.nextShape = .roundedRectangle(cornerRadius: .nan)
+        let messages = recording {
+            _ = window.readShape(for: Size(width: 100, height: 100))
+            _ = window.readShape(for: Size(width: 120, height: 100))
+            _ = window.readShape(for: Size(width: 140, height: 100))
+        }
+        #expect(messages.count == 1)
+    }
+
     @Test func invalidatingTheShapeWhileItsBeingReadIsAProgrammingError() {
         let window = ShapingWindow()
         window.invalidatesWhileShaping = true

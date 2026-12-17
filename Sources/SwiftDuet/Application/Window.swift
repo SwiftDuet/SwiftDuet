@@ -251,9 +251,9 @@ open class Window {
     private var isReadingPage = false
     /// Whether ``shape(for:)`` is being called, so that invalidating the shape meanwhile is caught.
     private var isReadingShape = false
-    /// The last shape that ``shape(for:)`` returned and couldn't be drawn, so that it's reported once, not at every
-    /// resize.
-    private var reportedImpossibleShape: WindowShape?
+    /// Why the last shape that ``shape(for:)`` returned couldn't be drawn, so that it's reported once, not at every
+    /// resize. The problem is kept rather than the shape, since a shape with a NaN is never equal to itself.
+    private var reportedShapeProblem: String?
     /// The address of the page shown, while the window is attached.
     private var location: URL?
     /// The page loaded in the webview, while the window is attached, so that ``updatePage()`` loads only a new one.
@@ -1189,7 +1189,7 @@ open class Window {
         isLoadingPage = false
         contentProcessRestarts = ContentProcessRestarts()
         displayState = .normal
-        reportedImpossibleShape = nil
+        reportedShapeProblem = nil
         menuIdentities.reset()
     }
 
@@ -1283,17 +1283,17 @@ open class Window {
     }
 
     /// Calls ``shape(for:)``, noting meanwhile that it's being called. A shape that can't be drawn is a programming
-    /// error, reported once while the window keeps returning it, and becomes a rectangle.
+    /// error, reported once while the window keeps returning shapes with the same problem, and becomes a rectangle.
     func readShape(for size: Size) -> WindowShape {
         isReadingShape = true
         let shape = shape(for: size)
         isReadingShape = false
         guard let problem = shape.problem else {
-            reportedImpossibleShape = nil
+            reportedShapeProblem = nil
             return shape
         }
-        if shape != reportedImpossibleShape {
-            reportedImpossibleShape = shape
+        if problem != reportedShapeProblem {
+            reportedShapeProblem = problem
             programmingError("\(type(of: self)).shape(for:) returned \(problem), so the window stays rectangular")
         }
         return .rectangle
