@@ -198,6 +198,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Application/Desktop.swift:297-314`
 - **Root cause & impact:** `defer { windowsBeingDetached.remove(id) }` runs after `window.didClose()`. If `didClose()` synchronously re-attaches and closes `window`, the inner `detach` sees `id` in `windowsBeingDetached` and returns early without detaching it.
 - **Fix:** Remove `id` from `windowsBeingDetached` right before invoking `window.didClose()`.
+- **Status:** ✅ Fixed. `Desktop.detach(_:)` removes the window from `windowsBeingDetached` once it's detached, right before `didClose()`, and on the early return, instead of in a `defer`. Test: `aWindowThatsAttachedAgainWhenItClosesCanCloseAgain` (`DesktopTests`; failed before the fix).
 
 ### 26. [Low] `UserSettingsFile.save()` replaces a dangling symlink with a regular file
 - **Location:** `Sources/SwiftDuet/Application/UserSettings/UserSettingsFile.swift:123-145`

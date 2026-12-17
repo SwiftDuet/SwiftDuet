@@ -25,6 +25,25 @@ private final class AskingWindow: Window {
     }
 }
 
+/// A window whose `didClose()` attaches it again and closes it, once.
+@MainActor
+private final class ReopeningWindow: Window {
+    /// How many times the window was closed.
+    private(set) var closes = 0
+
+    override var page: any Page {
+        LiteralPage(html: "<!doctype html><p>reopening</p>")
+    }
+
+    override func didClose() {
+        closes += 1
+        if closes == 1 {
+            Desktop.shared.attach(self)
+            close()
+        }
+    }
+}
+
 /// Waits until a condition holds, or 10 seconds pass.
 @MainActor
 private func wait(until condition: () -> Bool) async throws {
@@ -67,6 +86,16 @@ extension ScreenTests {
             window.answer(true)
             try await wait { !window.isAttached }
             #expect(!window.isAttached)
+        }
+
+        @Test func aWindowThatsAttachedAgainWhenItClosesCanCloseAgain() {
+            Desktop.shared.terminatesAfterLastWindowClosed = false
+            let window = ReopeningWindow()
+            Desktop.shared.attach(window)
+            window.close()
+            #expect(window.closes == 2)
+            #expect(!window.isAttached)
+            #expect(!Desktop.shared.windows.contains { $0 === window })
         }
 
         @Test func terminationDoesntAskAWindowThatsBeingAskedToClose() async throws {

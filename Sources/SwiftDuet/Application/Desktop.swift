@@ -295,18 +295,18 @@ public final class Desktop {
             return
         }
         windowsBeingDetached.insert(id)
-        defer {
-            windowsBeingDetached.remove(id)
-        }
         for owned in windows where owned !== window && owned.configuration.platformOwner === window {
             detach(owned)
         }
         // Closing the owned windows changed the list, and so the window's index.
         guard let index = windows.firstIndex(where: { $0 === window }) else {
+            windowsBeingDetached.remove(id)
             return
         }
         window.detachNative()
         windows.remove(at: index)
+        // Detached by now, so that a didClose() that attaches the window again can close it again.
+        windowsBeingDetached.remove(id)
         window.didClose()
         if terminatesAfterLastWindowClosed, Self.isLast(window, remaining: windows) {
             terminate()
