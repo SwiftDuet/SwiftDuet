@@ -308,6 +308,7 @@ The following design decisions were approved for the fixes below:
   - `init?` does not return `nil` when `createLayerView` returns `nil`, and `load(completion:)` hits `guard let layerView else { return }` without calling `end(loaded: false)` (unlike `print` and `printToPDF`, which explicitly complete with `.failed`).
   - If `allowsNavigation` returns `false` on the initial load (`navigation == nil`), `navigation` remains `nil`, so `navigationCompleted` ignores the failed navigation and never calls `end(loaded: false)`.
 - **Fix:** Return `nil` from `init?` if `createLayerView` returns `nil` (destroying `layerWindow`), call `end(loaded: false)` in `load(completion:)` if `layerView == nil`, and call `end(loaded: false)` when `!isAllowed && navigation == nil`.
+- **Status:** ✅ Fixed. `init?(source:owner:)` destroys its window and fails when `createLayerView` gives no webview; `load(completion:)` ends with `false` at once without a webview; and a navigation that isn't allowed before the document's own started ends the load with `false`. Not compiled or tested here (no Windows machine).
 
 ### 42. [Medium] First ordinary window misses the application menu bar if a `StatusItem` window is already attached
 - **Location:** `Sources/SwiftDuet/Platforms/Win32/PlatformApplication.swift:113-117`
