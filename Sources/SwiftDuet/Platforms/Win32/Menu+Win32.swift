@@ -51,7 +51,7 @@ extension KeyboardShortcut {
     /// Ctrl, and ``Key/delete`` and ``Key/forwardDelete`` are both Delete, so two items with such shortcuts are caught
     /// as having the same one.
     var platformEquivalent: KeyboardShortcut {
-        var modifiers = modifiers
+        var modifiers = self.modifiers
         if !modifiers.isDisjoint(with: [.command, .control]) {
             modifiers.subtract(.control)
             modifiers.insert(.command)
