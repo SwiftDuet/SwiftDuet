@@ -126,6 +126,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Application/Desktop.swift:345-351`
 - **Root cause & impact:** Captures `index` before calling `statusItem.detachNative()`, which calls `adopt(nil)` → `Desktop.shared.detach(previous)` → user-overridable `previous.didClose()`. If `didClose()` detaches an earlier status item (or `statusItem` itself), `statusItems.remove(at: index)` crashes with index-out-of-range or removes a different live `StatusItem`.
 - **Fix:** Remove `statusItem` from `statusItems` before calling `detachNative()` (or re-find its index by identity `===` before removing, guarding against re-entrant detachment).
+- **Status:** ✅ Fixed. `Desktop.detach(_:)` removes the status item from `statusItems` before `detachNative()`, so a `didClose()` that detaches items finds the list already right, and detaching the same item again does nothing. Test: `aWindowThatDetachesAnotherItemWhenItClosesDetachesTheRightOne` (`DesktopTests`).
 
 ### 15. [High] Re-entrancy in `StatusItem.adopt(_:)` / `resolved()` corrupts state or updates torn-down native items
 - **Location:** `Sources/SwiftDuet/Application/StatusItem/StatusItem.swift:171-187`, `216-265`

@@ -40,6 +40,34 @@ private final class TestStatusItem: StatusItem {
     }
 }
 
+/// A window that runs a closure when it closes.
+@MainActor
+private final class ClosingWindow: Window {
+    var onClose: (() -> Void)?
+
+    override var page: any Page {
+        LiteralPage(html: "<!doctype html><p>panel</p>")
+    }
+
+    override func didClose() {
+        onClose?()
+    }
+}
+
+/// A status item with an icon for every platform and a window set by the test.
+@MainActor
+private final class PanelStatusItem: StatusItem {
+    var panel: Window?
+
+    override var icon: StatusItemIcon {
+        everyPlatformIcon
+    }
+
+    override var window: Window? {
+        panel
+    }
+}
+
 extension ScreenTests {
     /// The status items, as the core attaches them.
     @MainActor
@@ -67,6 +95,29 @@ extension ScreenTests {
             Desktop.shared.attach(item)
             #expect(item.isAttached)
             Desktop.shared.detach(item)
+        }
+
+        @Test func aWindowThatDetachesAnotherItemWhenItClosesDetachesTheRightOne() {
+            Desktop.shared.terminatesAfterLastWindowClosed = false
+            let earlier = TestStatusItem()
+            let item = PanelStatusItem()
+            let panel = ClosingWindow()
+            item.panel = panel
+            panel.onClose = { Desktop.shared.detach(earlier) }
+            Desktop.shared.attach(earlier)
+            Desktop.shared.attach(item)
+            let later = TestStatusItem()
+            Desktop.shared.attach(later)
+            defer {
+                Desktop.shared.detach(later)
+            }
+
+            Desktop.shared.detach(item)
+            #expect(!item.isAttached)
+            #expect(!earlier.isAttached)
+            #expect(later.isAttached)
+            #expect(!Desktop.shared.statusItems.contains { $0 === item || $0 === earlier })
+            #expect(Desktop.shared.statusItems.contains { $0 === later })
         }
 
         @Test func updatingWhileReadingIsAProgrammingError() {

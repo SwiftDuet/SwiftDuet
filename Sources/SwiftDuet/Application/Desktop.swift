@@ -346,8 +346,9 @@ public final class Desktop {
         guard let index = statusItems.firstIndex(where: { $0 === statusItem }) else {
             return
         }
-        statusItem.detachNative()
+        // Removed first: closing the item's window calls its didClose(), which may detach status items too.
         statusItems.remove(at: index)
+        statusItem.detachNative()
     }
 
     /// Whether a window that closed was the last that keeps the application running, given the windows that remain: the
