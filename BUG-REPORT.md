@@ -278,6 +278,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Platforms/GTK/PlatformApplication.swift:123-127`
 - **Root cause & impact:** `windowWillAttach` checks `!Desktop.shared.windows.contains(where: { $0 !== window && $0.isAttached })` without filtering `$0.statusItem == nil`, so attaching a `StatusItem` window first prevents the first ordinary window from receiving the application menu bar.
 - **Fix:** Add `&& $0.statusItem == nil` to the predicate.
+- **Status:** ✅ Fixed. `windowWillAttach(_:)` ignores status items' windows, both as the window being attached and among the windows already attached. Not compiled or tested here (no Linux machine).
 
 ### 38. [Medium] Disabled submenus remain enabled in GTK window menu bars
 - **Location:** `Sources/SwiftDuet/Platforms/GTK/GTKWindow.swift:565-569`
