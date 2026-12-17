@@ -3,16 +3,16 @@ import MIMETypes
 
 // MARK: - PageSource
 
-/// What a webview needs to load a ``Page``.
+/// Configuration needed by a webview to load a ``Page``.
 struct PageSource {
-    /// Where the page is loaded from.
+    /// URL loaded into the webview.
     let url: URL
-    /// What the page's navigations may do, and its origin, the only one allowed to talk to the backend if the page has
-    /// the bridge: SwiftDuet's own, or that of an ``ExternalPage`` or a ``WebSitePage``.
+    /// Navigation rules and allowed origin (for bridge communication when enabled): SwiftDuet's own origin, or that of
+    /// an ``ExternalPage`` or ``WebSitePage``.
     let rules: NavigationPolicy.Rules
-    /// What SwiftDuet serves at its own origin while the page is shown.
+    /// Content served by SwiftDuet at its own origin while the page is displayed.
     let content: SchemeResponse.Content
-    /// Whether the page gets `be.js` and the bridge: all but a ``WebSitePage`` do.
+    /// Whether `be.js` and the bridge are injected (`true` for all pages except ``WebSitePage``).
     let hasBridge: Bool
 
     /// The page's origin.
@@ -20,7 +20,7 @@ struct PageSource {
         rules.origin
     }
 
-    /// Creates a source with the given URL, origin and content, which has the bridge.
+    /// Creates a bridge-enabled page source for `url`, `origin`, and `content`.
     init(url: URL, origin: Origin, content: SchemeResponse.Content) {
         self.url = url
         rules = NavigationPolicy.Rules(origin: origin)
@@ -28,12 +28,13 @@ struct PageSource {
         hasBridge = true
     }
 
-    /// Works out how to load `page` in the window named `windowName`. A page that can't be loaded is a programming
-    /// error, and gives `nil`. An ``ExternalPage``, which is for development, has the bridge on any host, so that its
-    /// server can run on another machine; in release builds, a warning says so, and it starts at its URL, with its
-    /// query. A ``WebSitePage`` starts at its URL too, without the bridge, and its main frame may go anywhere on the
-    /// web. Any other page is served from SwiftDuet's origin, starting at its ``Page/startPath``, with its
-    /// ``Page/startQueryItems``.
+    /// Resolves how to load `page` for `windowName`, returning `nil` on invalid configuration (logged as a programming
+    /// error).
+    ///
+    /// An ``ExternalPage`` (intended for development) receives the bridge on any host so its dev server can run on
+    /// another machine, and logs a warning in release builds. A ``WebSitePage`` loads directly from its URL without the
+    /// bridge and allows main-frame navigation across the web. All other pages serve from SwiftDuet's origin using
+    /// ``Page/startPath`` and ``Page/startQueryItems``.
     init?(_ page: any Page, windowName: String) {
         if let site = page as? WebSitePage {
             let scheme = site.url.scheme?.lowercased() ?? ""
@@ -92,9 +93,9 @@ struct PageSource {
 // MARK: - PageSource + Printing
 
 extension PageSource {
-    /// Works out how a webview loads `document` to print it, for the window named `windowName`: a page as a window
-    /// would, and a PDF document served at the root of SwiftDuet's origin, or beside its file. A document that can't be
-    /// loaded is a programming error, and gives `nil`.
+    /// Resolves how to load a `PrintDocument` for printing in `windowName`: pages load normally, while PDF data or
+    /// files are served from SwiftDuet's origin. Returns `nil` if the document URL is invalid (logged as a programming
+    /// error).
     init?(printing document: PrintDocument, windowName: String) {
         switch document {
         case let .page(page):

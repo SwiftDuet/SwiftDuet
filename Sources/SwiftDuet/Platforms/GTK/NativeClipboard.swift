@@ -3,19 +3,18 @@ import Foundation
 
 // MARK: - NativeClipboard
 
-/// The clipboard on Linux: GDK's clipboard of the default display, used only on GTK's thread.
+/// Linux clipboard backend backed by the default GDK display's `GdkClipboard` on the GTK thread.
 ///
-/// GDK reads the clipboard asynchronously, on GTK's thread, which goes on meanwhile, and the answer comes back to the
-/// main actor. What GDK can make of what the clipboard offers decides what is read: a list of files, from
-/// `text/uri-list` and the file managers' formats; a texture, from the images' formats; or a string, from text. A
-/// texture is read back in PNG, and given in the formats that GTK offers for textures.
+/// GDK reads clipboard data asynchronously on the GTK thread and resumes the result on the main actor. Offered MIME
+/// types determine the resolved content: file lists (`text/uri-list` and file-manager formats), PNG-encoded images, or
+/// plain text strings.
 @MainActor
 final class NativeClipboard {
-    /// Creates the clipboard, which does nothing until it's used.
+    /// Creates the clipboard wrapper.
     init() {
     }
 
-    /// Reads the clipboard's files if it has any, or else its content of a kind, if it has it.
+    /// Reads file URLs if the clipboard holds any, or otherwise reads content matching `kind` if available.
     func read(_ kind: ClipboardContent.Kind) async -> ClipboardContent? {
         await withCheckedContinuation { continuation in
             GTKThread.post {
@@ -26,7 +25,7 @@ final class NativeClipboard {
         }
     }
 
-    /// Replaces what the clipboard has with some content, or empties it.
+    /// Replaces the clipboard contents with `content`, or clears the clipboard when `nil`.
     func write(_ content: ClipboardContent?) {
         GTKThread.post {
             writeClipboard(content)
@@ -34,24 +33,23 @@ final class NativeClipboard {
     }
 }
 
-/// The type of GLib's strings, `G_TYPE_STRING`, which C defines with a macro.
+/// GLib's `G_TYPE_STRING` constant (defined as a C macro and unavailable directly in Swift).
 private let stringType = GType(16 << 2)
 
-/// The clipboard of the default display, or `nil` if there's no display. On GTK's thread.
+/// Returns the default display's `GdkClipboard`, or `nil` if no display is available. Must be called on the GTK thread.
 private func defaultClipboard() -> OpaquePointer? {
     gdk_display_get_default().flatMap { gdk_display_get_clipboard($0) }
 }
 
 // MARK: Reading
 
-/// Reads the clipboard's files if it has any, or else its content of a kind, if it has it, and passes it to
-/// `completion`, on GTK's thread, now or once GDK has read it.
+/// Reads file URLs if offered, or otherwise content matching `kind`, and invokes `completion` on the GTK thread.
 private func readClipboard(_ kind: ClipboardContent.Kind, completion: @escaping @Sendable (ClipboardContent?) -> Void) {
     guard let clipboard = defaultClipboard() else {
         return completion(nil)
     }
-    // The types that GDK can make of the formats that the clipboard offers, such as a list of files from
-    // `text/uri-list`, as well as those of what the application put there itself.
+    // Include both deserialisable GTypes for offered formats (e.g. file lists from text/uri-list) and native types
+    // placed on the clipboard by this process.
     let formats = gdk_content_formats_ref(gdk_clipboard_get_formats(clipboard))
     let types = gdk_content_formats_union_deserialize_gtypes(formats)
     defer { gdk_content_formats_unref(types) }
@@ -86,7 +84,7 @@ private func readClipboard(_ kind: ClipboardContent.Kind, completion: @escaping 
     }
 }
 
-/// The files that GDK read, or `nil`, with a warning, if it couldn't.
+/// Completes an async clipboard file-list read, logging a warning on failure.
 private func finishReadingFiles(of clipboard: OpaquePointer, result: OpaquePointer?) -> ClipboardContent? {
     var error: UnsafeMutablePointer<GError>?
     guard let value = gdk_clipboard_read_value_finish(clipboard, result, &error),
@@ -94,7 +92,7 @@ private func finishReadingFiles(of clipboard: OpaquePointer, result: OpaquePoint
         reportFailure(error)
         return nil
     }
-    // The list is new, but its files are the value's.
+    // Only the GSList container needs freeing; its GFile elements belong to the GValue.
     let files = gdk_file_list_get_files(OpaquePointer(boxed))
     defer { g_slist_free(files) }
     var urls: [URL] = []
@@ -108,7 +106,7 @@ private func finishReadingFiles(of clipboard: OpaquePointer, result: OpaquePoint
     return urls.isEmpty ? nil : .files(urls)
 }
 
-/// The text that GDK read, or `nil`, with a warning, if it couldn't.
+/// Completes an async clipboard text read, logging a warning on failure.
 private func finishReadingText(of clipboard: OpaquePointer, result: OpaquePointer?) -> ClipboardContent? {
     var error: UnsafeMutablePointer<GError>?
     guard let text = gdk_clipboard_read_text_finish(clipboard, result, &error) else {
@@ -119,7 +117,7 @@ private func finishReadingText(of clipboard: OpaquePointer, result: OpaquePointe
     return .text(String(cString: text))
 }
 
-/// The image that GDK read, in PNG, or `nil`, with a warning, if it couldn't.
+/// Completes an async clipboard image read and encodes the texture as PNG, logging a warning on failure.
 private func finishReadingImage(of clipboard: OpaquePointer, result: OpaquePointer?) -> ClipboardContent? {
     var error: UnsafeMutablePointer<GError>?
     guard let texture = gdk_clipboard_read_texture_finish(clipboard, result, &error) else {
@@ -138,7 +136,7 @@ private func finishReadingImage(of clipboard: OpaquePointer, result: OpaquePoint
     return .pngImage(Data(bytes: data, count: Int(length)))
 }
 
-/// The URL of a `GFile`, which it doesn't release: a file URL, or another for a file that isn't on the disk.
+/// Returns a URL for `file` without consuming its reference (either a file URL or its non-local URI).
 private func url(of file: OpaquePointer) -> URL? {
     if let path = g_file_get_path(file) {
         defer { g_free(path) }
@@ -151,20 +149,20 @@ private func url(of file: OpaquePointer) -> URL? {
     return URL(string: String(cString: uri))
 }
 
-/// Logs why the clipboard couldn't be read, such as when another application stopped offering what it had.
+/// Logs a clipboard read failure, such as when the source application withdraws the data mid-transfer.
 private func reportFailure(_ error: UnsafeMutablePointer<GError>?) {
     SDLogger.swiftDuet.warning("The clipboard can't be read: \(takeMessage(of: error) ?? "unknown error")")
 }
 
-/// The `GAsyncReadyCallback` of the clipboard's reads.
+/// `GAsyncReadyCallback` for clipboard read operations.
 private func handleRead(_ source: UnsafeMutablePointer<GObject>?, _ result: OpaquePointer?, _ data: gpointer?) {
     CallbackBox<OpaquePointer?>.call(data, with: result)
 }
 
 // MARK: Writing
 
-/// Replaces what the clipboard has with some content, or empties it, on GTK's thread. An image that can't be decoded
-/// leaves the clipboard as it was, with a warning.
+/// Writes `content` to the clipboard (or clears it when `nil`) on the GTK thread. Unreadable PNG data logs a warning
+/// and leaves the clipboard unchanged.
 private func writeClipboard(_ content: ClipboardContent?) {
     guard let clipboard = defaultClipboard() else {
         SDLogger.swiftDuet.warning("The clipboard can't be written: there's no display")
@@ -186,7 +184,7 @@ private func writeClipboard(_ content: ClipboardContent?) {
             let file = g_file_new_for_path(url.path(percentEncoded: false))
             files = g_slist_prepend(files, UnsafeMutableRawPointer(file))
         }
-        // The list of GDK's takes its own references to the files.
+        // `gdk_file_list_new_from_list` takes its own references to the GFile elements.
         let list = gdk_file_list_new_from_list(files)
         g_slist_free_full(files, g_object_unref)
         var value = GValue()

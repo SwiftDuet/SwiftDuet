@@ -12,20 +12,21 @@ final class AppleWebView: NSObject {
     private weak var owner: Window?
     /// WebKit's view, which the platform's window shows.
     let webView: WKWebView
-    /// Holds `be.js` and the handler of the page's messages.
+    /// Holds `be.js` and the script message handler.
     private let contentController = WKUserContentController()
-    /// Serves `be://be.localhost`.
+    /// Custom URL scheme handler serving `be://be.localhost`.
     private let schemeHandler: SchemeHandler
-    /// Receives the page's messages.
+    /// Receives bridge messages posted by JavaScript.
     private let messageHandler = ScriptMessageHandler()
-    /// What the current page's navigations may do, and its origin, the only one allowed to talk to the backend.
+    /// Navigation policy and trusted app origin for the current page (the only origin permitted to call into the
+    /// backend).
     private var rules = NavigationPolicy.Rules(origin: .app)
-    /// Tells the window when the address of its page changes.
+    /// KVO observation notified when the webview's URL changes.
     private var locationObservation: NSKeyValueObservation?
-    /// Opens a URL in the system's browser or mail client; set by the platform's window.
+    /// Callback invoked to open an external URL in the system browser or mail client; assigned by the native window.
     var openExternally: (URL) -> Void = { _ in }
 
-    /// The owner's class name, for log messages.
+    /// Owner's type name for diagnostic log messages.
     private var ownerName: String {
         owner.map { String(describing: type(of: $0)) } ?? "Window"
     }
@@ -120,7 +121,7 @@ final class AppleWebView: NSObject {
         #endif
     }
 
-    /// How `be.js` sends messages to WebKit's handler and receives those of ``deliver(_:)``.
+    /// Channel script connecting `be.js` to WebKit's script message handler and ``deliver(_:)``.
     private static let channel = #"""
     const channel = window.webkit.messageHandlers.be;
     const postMessage = channel.postMessage.bind(channel);
@@ -129,7 +130,7 @@ final class AppleWebView: NSObject {
     };
     """#
 
-    /// Stops loading and disconnects everything, so nothing reaches the window afterwards.
+    /// Stops loading and clears delegates and message handlers so no callbacks arrive after teardown.
     func tearDown() {
         locationObservation?.invalidate()
         locationObservation = nil
@@ -144,8 +145,8 @@ final class AppleWebView: NSObject {
 
     // MARK: Page
 
-    /// Loads a page, with the bridge for its origin: SwiftDuet's own, or that of an ``ExternalPage``. A
-    /// ``WebSitePage`` has none.
+    /// Loads `page`, injecting the SwiftDuet bridge for `.local`/`.literal`/``ExternalPage`` sources (omitted for
+    /// ``WebSitePage``).
     func load(_ page: any Page) {
         guard let owner else {
             return
@@ -174,8 +175,7 @@ final class AppleWebView: NSObject {
         webView.load(URLRequest(url: source.url))
     }
 
-    /// Measures the size of the content area that fits the page, with ``MeasureScript``. The result is `nil` if the
-    /// page can't be measured.
+    /// Measures a content size fitting the page via ``MeasureScript``, or completes with `nil` if measurement fails.
     func measurePage(minimum: Size, maximum: Size, completion: @escaping @MainActor (Size?) -> Void) {
         webView.callAsyncJavaScript(
             MeasureScript.body,
@@ -191,7 +191,7 @@ final class AppleWebView: NSObject {
         }
     }
 
-    /// Sends a message to the page's `be.js`.
+    /// Delivers a serialised bridge message to the page's `be.js` runtime.
     private func deliver(_ message: String) {
         webView.callAsyncJavaScript(
             "__swiftDuetReceive(message)",
@@ -205,7 +205,7 @@ final class AppleWebView: NSObject {
         }
     }
 
-    /// Passes a message from the page to the bridge, if it comes from the main frame of the page's origin.
+    /// Forwards a bridge message from `WKWebView` if it originates from the main frame of the allowed page origin.
     fileprivate func receive(_ message: WKScriptMessage) {
         let frame = message.frameInfo
         let frameOrigin = Origin(
@@ -228,8 +228,8 @@ final class AppleWebView: NSObject {
 
     // MARK: Navigation
 
-    /// Carries out a navigation decision: opens the URL in the system, gives it to the window if it reached the page's
-    /// callback, or logs why it was ignored.
+    /// Executes a ``NavigationPolicy`` decision (opening externally, logging ignored URLs, or notifying the owner of
+    /// intercepted callbacks).
     private func apply(_ decision: NavigationPolicy.Decision, to url: URL) {
         switch decision {
         case .allow:
@@ -247,8 +247,8 @@ final class AppleWebView: NSObject {
 // MARK: - WKNavigationDelegate
 
 extension AppleWebView: WKNavigationDelegate {
-    /// Decides a navigation by ``NavigationPolicy``. The decision is given to WebKit before it's carried out, because
-    /// the window may close when its callback is reached.
+    /// Evaluates navigation actions against ``NavigationPolicy``, replying to WebKit before acting because an
+    /// intercepted callback may immediately close the window.
     func webView(
         _ webView: WKWebView,
         decidePolicyFor navigationAction: WKNavigationAction,
@@ -269,12 +269,12 @@ extension AppleWebView: WKNavigationDelegate {
         apply(decision, to: url)
     }
 
-    /// Tells the bridge that a new page is loading, so changes wait for its `hello`.
+    /// Informs the bridge that navigation began so outbound updates wait for the new page's `hello`.
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation?) {
         owner?.bridge?.navigationStarted()
     }
 
-    /// Restores the bridge to the page that stays, and logs real failures.
+    /// Re-enables the bridge on the previous page after a provisional load fails, logging non-cancellation errors.
     func webView(
         _ webView: WKWebView,
         didFailProvisionalNavigation navigation: WKNavigation?,
@@ -286,19 +286,19 @@ extension AppleWebView: WKNavigationDelegate {
         }
     }
 
-    /// Tells the window that its page has finished loading.
+    /// Notifies the owning window when the main page finishes loading.
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation?) {
         owner?.pageDidLoad()
     }
 
-    /// Logs a page that failed to load after it started.
+    /// Logs navigation failures occurring after loading started (excluding cancellations).
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation?, withError error: any Error) {
         if (error as? URLError)?.code != .cancelled {
             SDLogger.swiftDuet.warning("\(ownerName): the page failed to load: \(error)")
         }
     }
 
-    /// Logs that the page's process ended, and has the window load its page again.
+    /// Logs WebKit content process termination and lets the owning window recover.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         SDLogger.swiftDuet.error("\(ownerName): the webview's content process terminated")
         owner?.contentProcessDidEnd()
@@ -308,7 +308,8 @@ extension AppleWebView: WKNavigationDelegate {
 // MARK: - WKUIDelegate
 
 extension AppleWebView: WKUIDelegate {
-    /// `target="_blank"` and `window.open` never create a webview: windows are created in Swift.
+    /// Prevents `target="_blank"` and `window.open()` from spawning new webviews (windows are managed in Swift) and
+    /// routes the URL through ``NavigationPolicy``.
     func webView(
         _ webView: WKWebView,
         createWebViewWith configuration: WKWebViewConfiguration,
@@ -321,9 +322,8 @@ extension AppleWebView: WKUIDelegate {
         return nil
     }
 
-    /// Shows the system's dialog for an `<input type="file">`, which WebKit leaves to the application on macOS.
-    ///
-    /// WebKit doesn't say publicly which types the input's `accept` attribute asks for, so the dialog accepts any.
+    /// Presents a native file picker for `<input type="file">`, accepting all file types because WebKit does not expose
+    /// the element's `accept` attribute.
     func webView(
         _ webView: WKWebView,
         runOpenPanelWith parameters: WKOpenPanelParameters,
@@ -342,12 +342,12 @@ extension AppleWebView: WKUIDelegate {
 
 // MARK: - ScriptMessageHandler
 
-/// Receives the page's messages. `WKUserContentController` holds it strongly, so it holds the webview weakly.
+/// Receives page bridge messages via a weak back-reference to avoid a retain cycle with `WKUserContentController`.
 @MainActor
 private final class ScriptMessageHandler: NSObject, WKScriptMessageHandler {
     weak var target: AppleWebView?
 
-    /// Passes a message from the page to the webview.
+    /// Forwards an incoming script message to the webview wrapper.
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         target?.receive(message)
     }
@@ -355,20 +355,19 @@ private final class ScriptMessageHandler: NSObject, WKScriptMessageHandler {
 
 // MARK: - PageWebView
 
-/// The `WKWebView` of an ``AppleWebView``, which can let the click that activates an inactive window reach the page,
-/// and which leaves to the menu bar the shortcuts that reach it before the page.
+/// `WKWebView` subclass that optionally allows click-through activation and intercepts menu-first shortcuts before the
+/// page handles them.
 final class PageWebView: WKWebView {
-    /// Whether the click that activates the window also reaches the page.
+    /// Whether the click that activates an inactive window should also be delivered to the web page.
     var acceptsFirstClick = false
 
-    /// Lets the click that activates the window reach the page too, when ``acceptsFirstClick`` is set.
+    /// Allows the initial activating click to reach the page when ``acceptsFirstClick`` is `true`.
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         acceptsFirstClick || super.acceptsFirstMouse(for: event)
     }
 
-    /// Chooses the menu item whose shortcut the event is, before the page receives it, if it's an item of the
-    /// application's or a standard item that doesn't edit the page. WebKit would give the page the key first, as
-    /// WebView2 can't, so the order is the same on every platform.
+    /// Intercepts shortcuts belonging to application items or non-editing standard menu items before the page receives
+    /// them (WebKit would otherwise dispatch to the page first, unlike WebView2, so this keeps platforms consistent).
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         if Desktop.shared.platform.performShortcutFirst(event) {
             return true

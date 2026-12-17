@@ -4,21 +4,21 @@ import WindowsLayer
 // MARK: - URL + Path
 
 extension URL {
-    /// The path of a file URL as Windows writes it, such as `C:\Users`.
+    /// File path formatted for Windows (e.g. `C:\Users`).
     var windowsPath: String {
         var path = path(percentEncoded: false)
-        // The path of a file URL starts with a slash, before the drive.
+        // Strip the leading `/` that file URLs place before a drive letter.
         if path.first == "/", path.dropFirst(2).first == ":" {
             path.removeFirst()
         }
         return path.replacing("/", with: "\\")
     }
 
-    /// The file URL with its symbolic links, junctions and mapped drives resolved, as the system has it, for the rules
-    /// of the server; the URL as it is if the file or directory doesn't exist.
+    /// Resolves symbolic links, junctions, and mapped drives using the Win32 API for server path enforcement, falling
+    /// back to `self` if the path does not exist.
     ///
-    /// Foundation's `resolvingSymlinksInPath()` and `standardizedFileURL` turn a network path, `//server/share`, into
-    /// one that doesn't exist, `/server/share`, and a mapped drive leads to one.
+    /// Foundation's `resolvingSymlinksInPath()` and `standardizedFileURL` corrupt UNC paths (`//server/share` becomes
+    /// `/server/share`) and do not resolve mapped drives.
     var platformResolvingSymlinksInPath: URL {
         guard let path = URL.finalWindowsPath(of: windowsPath) else {
             return self
@@ -26,11 +26,10 @@ extension URL {
         return URL(fileURLWithPath: path, isDirectory: hasDirectoryPath)
     }
 
-    /// The path of a file or directory that exists, after following its symbolic links, junctions and mapped drives, as
-    /// Windows writes it: `C:\Users`, or `\\server\share\directory` for one on the network; `nil` if the file or
-    /// directory can't be opened, usually because it doesn't exist.
+    /// Resolves symlinks, junctions, and mapped drives for an existing Windows path (`C:\Users` or
+    /// `\\server\share\directory`), returning `nil` if the path cannot be opened (typically because it does not exist).
     ///
-    /// - Parameter path: The path, as Windows writes it.
+    /// - Parameter path: Windows-style path.
     static func finalWindowsPath(of path: String) -> String? {
         path.withUTF16Text { path in
             var buffer = [UInt16](repeating: 0, count: 1024)
@@ -46,7 +45,7 @@ extension URL {
         }
     }
 
-    /// A path without the prefix of long paths, `\\?\`, which the system's final paths have.
+    /// Strips the Win32 `\\?\` or `\\?\UNC\` extended-length prefix from a resolved path.
     private static func withoutLongPrefix(_ path: String) -> String {
         if path.hasPrefix(#"\\?\UNC\"#) {
             return #"\\"# + path.dropFirst(8)

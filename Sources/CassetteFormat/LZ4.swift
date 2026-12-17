@@ -3,22 +3,20 @@ import LZ4
 
 // MARK: - LZ4
 
-/// LZ4's block format, with LZ4's own library: a cassette's ``CassetteMethod/lz4`` entries.
+/// LZ4 block decoder for ``CassetteMethod/lz4`` cassette entries.
 ///
-/// Each entry is one block, compressed with LZ4's high-compression compressor, which spends time when the cassette is
-/// packed and none when it's read: every level decompresses at the same speed. A block may refer to the cassette's
-/// dictionary as if it came right before it.
+/// Entries are high-compression LZ4 blocks (decompressing at full speed regardless of packing compression level) and
+/// may back-reference the cassette's shared dictionary as a prefix.
 package enum LZ4 {
-    /// The longest dictionary that LZ4 uses, in bytes: its matches reach 64 KiB back.
+    /// Maximum LZ4 dictionary window size in bytes (64 KiB).
     package static let dictionaryLimit = 1 << 16
-    /// The longest content that LZ4 compresses in one block, in bytes.
+    /// Maximum uncompressed block size accepted by LZ4.
     package static let inputLimit = Int(LZ4_MAX_INPUT_SIZE)
 
-    /// The content of `block`, which must decompress to exactly `length` bytes with `dictionary`, or `nil` if it's
-    /// damaged.
+    /// Decompresses `block` into an exact `length`-byte `Data` buffer using `dictionary`, or returns `nil` on
+    /// corruption.
     ///
-    /// LZ4 writes the content into memory that isn't cleared first, since it writes every byte, and the content keeps
-    /// that memory without a copy.
+    /// Allocates uninitialised output memory directly (since LZ4 overwrites every byte) and adopts it without copying.
     package static func decompress(
         _ block: UnsafeRawBufferPointer,
         length: Int,

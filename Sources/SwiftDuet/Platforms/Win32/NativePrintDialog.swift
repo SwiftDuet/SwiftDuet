@@ -3,32 +3,33 @@ import WindowsLayer
 
 // MARK: - NativePrintDialog
 
-/// A ``PrintDialog`` on Windows: the system's dialog, `PrintDlgEx`, over the window, and the document printed by a
-/// hidden ``PrintWebView2`` with what the user chose.
+/// Native Windows implementation of ``PrintDialog``: displays the system `PrintDlgEx` dialog over the owner window and
+/// prints the document via a hidden ``PrintWebView2`` using the chosen settings.
 ///
-/// The document loads while the dialog is shown, so that it's ready, or nearly, when the user chooses to print.
+/// The document begins loading in the background as soon as the dialog opens so it is ready (or nearly ready) by the
+/// time the user confirms printing.
 @MainActor
 final class NativePrintDialog: PlatformPrintDialog {
-    /// What to print, and how.
+    /// Print dialog configuration and document to print.
     let dialog: PrintDialog
-    /// The window that prints.
+    /// Owning window requesting the print job.
     private weak var owner: Window?
-    /// The name of the window that prints, for log messages.
+    /// Owning window class name for log messages.
     private let ownerName: String
-    /// The layer's print dialog, while it's shown.
+    /// Underlying `WLPrintDialog` pointer while the system dialog is open.
     private var layerDialog: OpaquePointer?
-    /// The webview that loads the document.
+    /// Hidden WebView2 instance loading the document to print.
     private var webView: PrintWebView2?
-    /// Whether the document loaded, once it's known.
+    /// Whether the document finished loading successfully (`nil` while loading).
     private var isLoaded: Bool?
-    /// What the user chose, once they did.
+    /// Resolved print settings (from the dialog or silent defaults), once available.
     private var chosen: PrintSettings?
-    /// Whether the document has been given to the printer.
+    /// Whether printing has started on `webView`.
     private var isPrinting = false
-    /// What to call when printing ends; `nil` before it starts and after it ended.
+    /// Completion callback for `run(on:completion:)`, cleared once invoked.
     private var completion: (@MainActor (PrintOutcome) -> Void)?
 
-    /// Creates the dialog that prints for `owner`, without showing it.
+    /// Creates a print coordinator for `dialog` on `owner` without showing the dialog yet.
     init(_ dialog: PrintDialog, owner: Window) {
         self.dialog = dialog
         self.owner = owner
@@ -39,8 +40,8 @@ final class NativePrintDialog: PlatformPrintDialog {
         releaseLayerDialog()
     }
 
-    /// What the application asks of every print, before the user chooses the printer: the orientation, the backgrounds,
-    /// the header and the footer, and the scale, which is kept within WebView2's range.
+    /// Application-specified print settings merged into the user's dialog selection (orientation, background printing,
+    /// headers/footers, and scale factor clamped to WebView2's `[0.1, 2.0]` range).
     var requestedSettings: PrintSettings {
         let settings = dialog.win32
         var requested = PrintSettings()
@@ -62,8 +63,8 @@ final class NativePrintDialog: PlatformPrintDialog {
 
     // MARK: Running
 
-    /// Starts loading the document, and shows the system's dialog over `window`, unless the dialog's settings say not
-    /// to.
+    /// Begins loading the document and presents the system print dialog over `window` (unless `showsDialog` is
+    /// `false`).
     func run(on window: NativeWindow, completion: @escaping @MainActor (PrintOutcome) -> Void) {
         self.completion = completion
         guard let owner,
@@ -112,7 +113,7 @@ final class NativePrintDialog: PlatformPrintDialog {
         WLPrintDialogShow(layerDialog, layerWindow, finishPrintDialog, answer.context)
     }
 
-    /// Prints, once the user has chosen and the document has loaded.
+    /// Starts printing once both print settings and document loading have completed.
     private func printIfReady() {
         guard completion != nil, !isPrinting, let chosen, let isLoaded else {
             return
@@ -141,7 +142,7 @@ final class NativePrintDialog: PlatformPrintDialog {
         }
     }
 
-    /// Dismisses the dialog, as if the user had cancelled it. If it isn't shown yet, it won't be.
+    /// Programmatically cancels the print dialog (or prevents it from appearing if not yet shown).
     func cancel() {
         guard completion != nil else {
             return
@@ -152,7 +153,7 @@ final class NativePrintDialog: PlatformPrintDialog {
         end(with: .cancelled)
     }
 
-    /// Passes on the outcome, the first time it's called, and destroys the webview.
+    /// Tears down the hidden print webview and invokes `completion` once with `outcome`.
     private func end(with outcome: PrintOutcome) {
         let completion = completion
         self.completion = nil
@@ -161,7 +162,7 @@ final class NativePrintDialog: PlatformPrintDialog {
         completion?(outcome)
     }
 
-    /// Releases the layer's print dialog, which ends when it's no longer shown.
+    /// Releases `layerDialog` (destruction completes once the system dialog finishes closing).
     private func releaseLayerDialog() {
         if let layerDialog {
             self.layerDialog = nil
@@ -170,8 +171,7 @@ final class NativePrintDialog: PlatformPrintDialog {
     }
 }
 
-/// Receives the answer of a print dialog: what the user chose, `nil` if the dialog was dismissed, or the system's
-/// error.
+/// C callback completing `WLPrintDialogShow` with the chosen settings, cancellation, or error.
 private func finishPrintDialog(
     _ context: UnsafeMutableRawPointer,
     _ result: WLResult,
@@ -188,65 +188,64 @@ private func finishPrintDialog(
 
 // MARK: - PrintSettings
 
-/// How a page is printed, as the layer takes it: what the user chose in a print dialog, and what the application asks.
-/// Its texts are Swift's, so that it can go from the windows' thread to the main actor.
+/// Swift representation of `WLPrintSettings` passed between the windows thread and the main actor.
 struct PrintSettings: Sendable, Equatable {
-    /// The orientation of the paper.
+    /// Page orientation.
     enum Orientation: Sendable, Equatable {
-        /// The printer's own.
+        /// Printer's default orientation.
         case `default`
         case portrait
         case landscape
     }
 
-    /// Whether both sides of the paper are printed.
+    /// Duplex (double-sided) printing mode.
     enum Duplex: Sendable, Equatable {
-        /// The printer's own.
+        /// Printer's default duplex mode.
         case `default`
         case oneSided
-        /// Both sides, turned on the long edge.
+        /// Double-sided, flipping along the long edge.
         case longEdge
-        /// Both sides, turned on the short edge.
+        /// Double-sided, flipping along the short edge.
         case shortEdge
     }
 
-    /// Whether the printer prints colours.
+    /// Colour mode.
     enum Color: Sendable, Equatable {
-        /// The printer's own.
+        /// Printer's default colour mode.
         case `default`
         case color
         case grayscale
     }
 
-    /// The printer's name, or `nil` for the default printer.
+    /// Target printer name, or `nil` for the default printer.
     var printerName: String?
-    /// The pages, such as `1-3,5`, or `nil` for all of them.
+    /// Page range expression (e.g. `1-3,5`), or `nil` for all pages.
     var pageRanges: String?
-    /// The number of copies, from 1.
+    /// Number of copies (1 or greater).
     var copies: Int32 = 1
-    /// Whether the copies are collated, each one whole before the next.
+    /// Whether multi-copy prints are collated.
     var collates = true
-    /// The orientation of the paper.
+    /// Page orientation.
     var orientation = Orientation.default
-    /// Whether both sides of the paper are printed.
+    /// Duplex mode.
     var duplex = Duplex.default
-    /// Whether the printer prints colours.
+    /// Colour mode.
     var color = Color.default
-    /// The width and height of the paper, in inches, in portrait; zero for the printer's own.
+    /// Paper dimensions in inches (portrait orientation), or `0` for the printer's default.
     var paperWidth = 0.0
     var paperHeight = 0.0
-    /// How much the content is scaled, from 0.1 to 2.
+    /// Content scale factor (`0.1` to `2.0`).
     var scaleFactor = 1.0
-    /// Whether the backgrounds of the page are printed.
+    /// Whether CSS backgrounds are printed.
     var printsBackgrounds = false
-    /// Whether the browser prints a header and a footer, with the title, the URL, the date and the page's number.
+    /// Whether the browser adds headers and footers (title, URL, date, page number).
     var printsHeaderAndFooter = false
 
-    /// Creates the settings of the default printer, with its own settings.
+    /// Creates default print settings.
     init() {
     }
 
-    /// Creates settings from the layer's.
+    /// Converts from a `WLPrintSettings` struct.
     init(_ settings: WLPrintSettings) {
         printerName = String(utf16: settings.printerName)
         pageRanges = String(utf16: settings.pageRanges)
@@ -262,7 +261,7 @@ struct PrintSettings: Sendable, Equatable {
         printsHeaderAndFooter = settings.printsHeaderAndFooter
     }
 
-    /// Passes the settings to `body` as the layer takes them.
+    /// Builds temporary `WLPrintSettings` and passes them to `body`.
     func withLayerSettings<Result>(_ body: (UnsafePointer<WLPrintSettings>) -> Result) -> Result {
         let memory = LayerMemory()
         var settings = WLPrintSettings(
@@ -285,10 +284,10 @@ struct PrintSettings: Sendable, Equatable {
     }
 }
 
-// MARK: - PrintSettings + The layer's enumerations
+// MARK: - PrintSettings + WindowsLayer conversions
 
 extension PrintSettings.Orientation {
-    /// Creates an orientation from the layer's.
+    /// Converts from a `WLPrintOrientation`.
     init(_ orientation: WLPrintOrientation) {
         self = switch orientation {
         case .default: .default
@@ -297,7 +296,7 @@ extension PrintSettings.Orientation {
         }
     }
 
-    /// The layer's form of the orientation.
+    /// Equivalent `WLPrintOrientation`.
     var layerValue: WLPrintOrientation {
         switch self {
         case .default: .default
@@ -308,7 +307,7 @@ extension PrintSettings.Orientation {
 }
 
 extension PrintSettings.Duplex {
-    /// Creates a duplex from the layer's.
+    /// Converts from a `WLPrintDuplex`.
     init(_ duplex: WLPrintDuplex) {
         self = switch duplex {
         case .default: .default
@@ -318,7 +317,7 @@ extension PrintSettings.Duplex {
         }
     }
 
-    /// The layer's form of the duplex.
+    /// Equivalent `WLPrintDuplex`.
     var layerValue: WLPrintDuplex {
         switch self {
         case .default: .default
@@ -330,7 +329,7 @@ extension PrintSettings.Duplex {
 }
 
 extension PrintSettings.Color {
-    /// Creates a colour from the layer's.
+    /// Converts from a `WLPrintColor`.
     init(_ color: WLPrintColor) {
         self = switch color {
         case .default: .default
@@ -339,7 +338,7 @@ extension PrintSettings.Color {
         }
     }
 
-    /// The layer's form of the colour.
+    /// Equivalent `WLPrintColor`.
     var layerValue: WLPrintColor {
         switch self {
         case .default: .default

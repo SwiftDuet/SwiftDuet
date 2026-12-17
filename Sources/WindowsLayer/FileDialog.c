@@ -1,30 +1,30 @@
-// The dialogs in which the user chooses files or directories.
+// Native file open and save dialogs.
 //
-// The system shows one with a call that returns when the user closes it, and handles messages meanwhile. The windows'
-// thread makes that call, so no other waits. If several dialogs are shown at once, over different windows, the answers
-// of the first ones wait for the last one to close.
+// `IFileDialog::Show` enters a blocking modal message loop until the user closes the dialog. Running it on the windows
+// thread keeps Swift's main actor unblocked. If multiple dialogs are shown concurrently over different windows, nested
+// modal loops mean earlier dialogs return after the most recently opened one closes.
 
 #include "Internal.h"
 #include <shobjidl.h>
 #include <stdlib.h>
 
 struct WLFileDialog {
-    /// The number of references: the layer's user's, and that of the call that shows it.
+    /// Reference count: 1 for the caller plus 1 while a show operation is pending or active.
     volatile LONG references;
     IFileDialog *dialog;
     bool allowsMultipleSelection;
-    /// Whether the call that shows it hasn't returned.
+    /// Whether `IFileDialog::Show` is currently active.
     bool isShowing;
-    /// Whether it was dismissed, so that it's not shown if it hasn't been.
+    /// Set if cancellation was requested before or during display.
     volatile LONG isCancelled;
 };
 
-/// The result of a dialog that was dismissed.
+/// Result returned when a dialog is cancelled by the user or programmatically.
 #define CANCELLED HRESULT_FROM_WIN32(ERROR_CANCELLED)
 
 // Creation
 
-/// Passes a text, if there's one, to one of the dialog's functions.
+/// Calls a string setter on `dialog` when `text` is non-`NULL`.
 static void set(
     IFileDialog *dialog,
     const wchar_t *text,
@@ -36,9 +36,9 @@ static void set(
     }
 }
 
-/// The system's options for a dialog's.
+/// Maps ``WLFileDialogOptions`` flags to Win32 `FILEOPENDIALOGOPTIONS`.
 static FILEOPENDIALOGOPTIONS nativeOptions(const WLFileDialogOptions *options) {
-    // Only files and directories have paths, and the process's current directory is the application's.
+    // Restrict selection to filesystem paths and avoid mutating the process working directory.
     FILEOPENDIALOGOPTIONS native = FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR | FOS_PATHMUSTEXIST;
     native |= options->isSaving ? FOS_OVERWRITEPROMPT : FOS_FILEMUSTEXIST;
     native |= options->isSaving && options->isStrictAboutFileTypes ? FOS_STRICTFILETYPES : 0;
@@ -50,12 +50,12 @@ static FILEOPENDIALOGOPTIONS nativeOptions(const WLFileDialogOptions *options) {
     return native;
 }
 
-/// Makes a dialog start in a directory.
+/// Sets the initial directory for `dialog` if `folder` resolves to a valid shell item.
 static void startIn(IFileDialog *dialog, const wchar_t *folder) {
     IShellItem *item = NULL;
     HRESULT result = SHCreateItemFromParsingName(folder, NULL, &IID_IShellItem, (void **)&item);
     if (FAILED(result)) {
-        // A directory that no longer exists is left to the system.
+        // Fall back to the system default if the folder does not exist.
         WLReport(WLProblemDebug, L"A file dialog can't start in %ls: 0x%08X", folder, (unsigned)result);
         return;
     }
@@ -63,7 +63,7 @@ static void startIn(IFileDialog *dialog, const wchar_t *folder) {
     IShellItem_Release(item);
 }
 
-/// The identifier that 16 bytes are, the first being the most significant.
+/// Decodes a 16-byte big-endian GUID.
 static GUID identifierOf(const uint8_t *bytes) {
     GUID identifier = {
         .Data1 = (ULONG)bytes[0] << 24 | (ULONG)bytes[1] << 16 | (ULONG)bytes[2] << 8 | bytes[3],
@@ -74,7 +74,7 @@ static GUID identifierOf(const uint8_t *bytes) {
     return identifier;
 }
 
-/// Applies the options to a dialog.
+/// Applies `options` to `dialog`.
 static void configure(IFileDialog *dialog, const WLFileDialogOptions *options) {
     const IFileDialogVtbl *functions = dialog->lpVtbl;
     WLCheck(IFileDialog_SetOptions(dialog, nativeOptions(options)), L"IFileDialog.SetOptions");
@@ -104,18 +104,18 @@ static void configure(IFileDialog *dialog, const WLFileDialogOptions *options) {
     }
     set(dialog, options->fileName, functions->SetFileName, L"IFileDialog.SetFileName");
     set(dialog, options->fileNameLabel, functions->SetFileNameLabel, L"IFileDialog.SetFileNameLabel");
-    // The dialog adds it to a name without one, and changes it with the type that the user chooses.
+    // Automatically appended when saving without an extension, and updated when the user switches file-type filters.
     set(dialog, options->defaultExtension, functions->SetDefaultExtension, L"IFileDialog.SetDefaultExtension");
 }
 
-/// What ``WLFileDialogCreate`` passes to the thread.
+/// Synchronous creation request executed on the windows thread.
 typedef struct {
     const WLFileDialogOptions *options;
     WLFileDialog *dialog;
     HRESULT result;
 } Creation;
 
-/// Creates a dialog.
+/// Instantiates and configures the `IFileDialog` COM object on the windows thread.
 static void create(void *payload) {
     Creation *creation = payload;
     IFileDialog *native = NULL;
@@ -148,7 +148,7 @@ WLResult WLFileDialogCreate(const WLFileDialogOptions *options, WLFileDialog **d
     return result;
 }
 
-/// Removes a reference from a dialog.
+/// Decrements `dialog`'s reference count and frees it when it reaches zero.
 static void release(void *payload) {
     WLFileDialog *dialog = payload;
     if (InterlockedDecrement(&dialog->references) == 0) {
@@ -161,9 +161,9 @@ void WLFileDialogRelease(WLFileDialog *dialog) {
     WLPost(release, dialog);
 }
 
-// Answers
+// Result extraction
 
-/// Adds the path of a file or directory to those chosen.
+/// Appends the filesystem path of `item` to `paths`.
 static void addPath(IShellItem *item, wchar_t **paths, size_t *count) {
     wchar_t *path = NULL;
     if (SUCCEEDED(IShellItem_GetDisplayName(item, SIGDN_FILESYSPATH, &path)) && path) {
@@ -172,7 +172,7 @@ static void addPath(IShellItem *item, wchar_t **paths, size_t *count) {
     }
 }
 
-/// The paths that the user chose, which must be freed with those of each one.
+/// Extracts the selected paths (`CoTaskMemFree` each entry, then `free` the array).
 static wchar_t **chosenPaths(WLFileDialog *dialog, size_t *count) {
     *count = 0;
     if (!dialog->allowsMultipleSelection) {
@@ -210,9 +210,9 @@ static wchar_t **chosenPaths(WLFileDialog *dialog, size_t *count) {
     return paths;
 }
 
-// Showing
+// Display
 
-/// What ``WLFileDialogShow`` passes to the thread.
+/// Parameters passed to the windows thread to show a file dialog.
 typedef struct {
     WLFileDialog *dialog;
     WLWindow *owner;
@@ -220,7 +220,7 @@ typedef struct {
     void *context;
 } Showing;
 
-/// Passes the answer of a dialog on.
+/// Invokes the caller's completion callback with a non-`NULL` paths array.
 static void finish(const Showing *showing, HRESULT result, wchar_t **paths, size_t count) {
     static const uint16_t *const none[1];
     showing->completion(
@@ -231,7 +231,7 @@ static void finish(const Showing *showing, HRESULT result, wchar_t **paths, size
     );
 }
 
-/// Shows a dialog, and returns when it ends.
+/// Displays the dialog modally and invokes the completion callback when it closes.
 static void show(void *payload) {
     Showing showing = *(Showing *)payload;
     free(payload);
@@ -267,7 +267,7 @@ void WLFileDialogShow(WLFileDialog *dialog, WLWindow *owner, WLFileDialogComplet
     WLPost(show, showing);
 }
 
-/// The window of a dialog that is being shown, or `NULL` if it can't be found.
+/// Returns the `HWND` of a currently shown file dialog, or `NULL` if unavailable.
 static HWND windowOf(WLFileDialog *dialog) {
     IOleWindow *window = NULL;
     HWND handle = NULL;
@@ -278,12 +278,12 @@ static HWND windowOf(WLFileDialog *dialog) {
     return handle;
 }
 
-/// Dismisses a dialog.
+/// Programmatically closes an active file dialog.
 static void cancel(void *payload) {
     WLFileDialog *dialog = payload;
     if (dialog->isShowing) {
-        // Outside the dialog's own events, `Close` may leave it open, so its Cancel button is pressed too. That does
-        // nothing to a dialog that has closed.
+        // `IFileDialog::Close` can be ignored outside dialog event callbacks, so also post `IDCANCEL` to its `HWND`
+        // (harmless if the dialog already closed).
         HWND window = windowOf(dialog);
         HRESULT result = IFileDialog_Close(dialog->dialog, CANCELLED);
         if (FAILED(result)) {
@@ -297,7 +297,7 @@ static void cancel(void *payload) {
 }
 
 void WLFileDialogCancel(WLFileDialog *dialog) {
-    // The call that shows it may be about to start.
+    // Mark cancelled immediately in case `show` has not started yet.
     InterlockedExchange(&dialog->isCancelled, TRUE);
     InterlockedIncrement(&dialog->references);
     WLPost(cancel, dialog);

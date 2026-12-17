@@ -3,25 +3,25 @@ import WindowsLayer
 
 // MARK: - PlatformApplication
 
-/// The Windows side of ``Desktop``: the main thread's run loop, the application's menu bar, and termination.
+/// Windows platform backend for ``Desktop``, driving the main-actor run loop, application menu bar, and termination.
 ///
-/// The windows, with their messages, are on a thread of their own, so the main one only runs the main actor.
+/// Native windows and message loops run on ``WindowsThread``, leaving the main thread free to run the main actor.
 @MainActor
 final class PlatformApplication {
-    /// The application's name: its executable's.
+    /// Application display name derived from the executable filename.
     nonisolated static var name: String {
         Bundle.main.executableURL?.deletingPathExtension().lastPathComponent ?? "SwiftDuet"
     }
 
-    /// The status with which the process exits, or `nil` while it runs.
+    /// Exit code set once termination begins, or `nil` while running.
     private var exitStatus: Int32?
-    /// The application's menu bar, or `nil` if it has none.
+    /// Application-wide menu bar, or `nil` if none is set.
     private(set) var menuBar: ResolvedMenuBar?
-    /// The window that shows the application's menu bar: the one attached when no other window was. It keeps the menu
-    /// bar while it's detached, and shows it again if it's attached again.
+    /// Window currently displaying the application menu bar (the first attached window; keeps the role across
+    /// detach/reattach).
     private weak var menuBarWindow: Window?
 
-    /// Sends the problems of the windows' thread to the log.
+    /// Routes asynchronous diagnostics from ``WindowsThread`` to ``SDLogger/swiftDuet``.
     init() {
         WindowsThread.reportProblems { level, message in
             switch level {
@@ -31,12 +31,11 @@ final class PlatformApplication {
         }
     }
 
-    /// Registers the application's URL schemes, gives the delegate the files and URLs of the command line, tells it
-    /// that launching finished, and runs the main actor until the process exits.
+    /// Registers URL schemes, forwards command-line files and URLs to the delegate (or to an existing first instance
+    /// when ``DesktopDelegate/isSingleInstance`` is `true`), signals launch completion, and runs the main loop until
+    /// exit.
     ///
-    /// The files and URLs come before ``DesktopDelegate/didFinishLaunching()``, as on macOS. With
-    /// ``DesktopDelegate/isSingleInstance``, an instance launched while another runs gives them to the other, and
-    /// exits.
+    /// Command-line URLs are delivered before ``DesktopDelegate/didFinishLaunching()``, matching macOS.
     func run() -> Never {
         precondition(Thread.isMainThread, "SwiftDuet: Desktop.run() wasn't called on the main thread")
         let urls = LaunchArguments.urls(
@@ -57,19 +56,18 @@ final class PlatformApplication {
                 WindowsThread.stop()
                 exit(exitStatus)
             }
-            // It returns after each thing that it does.
+            // RunLoop returns after processing one source/timer iteration so `exitStatus` can be checked.
             _ = RunLoop.main.run(mode: .default, before: .distantFuture)
         }
     }
 
-    /// Makes this instance the first one of the application, if no other is, so that it receives what later ones are
-    /// launched to open, or else gives the first one what this one was launched to open. If either fails, this instance
-    /// runs on its own, with a warning.
+    /// Claims the first-instance role for `identifier`, or forwards `urls` to the existing first instance. If
+    /// single-instance coordination fails, logs a warning and continues independently.
     ///
     /// - Parameters:
-    ///   - identifier: The application's identifier.
-    ///   - urls: The files and URLs that this instance was launched to open.
-    /// - Returns: Whether another instance received them, so that this one ends.
+    ///   - identifier: Application identifier.
+    ///   - urls: Files and URLs passed on the command line.
+    /// - Returns: `true` if `urls` were forwarded to an existing instance and this process should exit.
     private func forwardsToFirstInstance(_ identifier: String, opening urls: [URL]) -> Bool {
         do {
             let isFirst = try ApplicationInstances.claim(name: identifier) { message in
@@ -93,36 +91,35 @@ final class PlatformApplication {
         }
     }
 
-    /// Does nothing: Windows has no Dock.
+    /// No-op: Windows has no Dock.
     func setShowsDockIcon(_ showsDockIcon: Bool) {
     }
 
-    /// Opens a URL in the application that the user chose for it, through the shell.
+    /// Opens `url` in the user's default browser or mail client via the Windows shell.
     func openExternally(_ url: URL) {
         url.absoluteString.withUTF16Text { WLOpenURL($0) }
     }
 
-    /// Changes the application's menu bar, or takes it away for `nil`, in the window that shows it.
+    /// Updates or removes the application menu bar in the window currently hosting it.
     func setMenuBar(_ bar: ResolvedMenuBar?) {
         menuBar = bar
         menuBarWindow?.native?.showMenuBar()
     }
 
-    /// Makes a window that is being attached the one that shows the application's menu bar, if no other window is
-    /// attached.
+    /// Assigns `window` as the application menu bar host if no other window is currently attached.
     func windowWillAttach(_ window: Window) {
         if !Desktop.shared.windows.contains(where: { $0 !== window && $0.isAttached }) {
             menuBarWindow = window
         }
     }
 
-    /// Whether a window is the one that shows the application's menu bar, unless it has one of its own.
+    /// Returns whether `window` hosts the application menu bar when it does not define its own.
     func showsMenuBar(in window: Window) -> Bool {
         menuBarWindow === window
     }
 
-    /// Tells the user about a problem that keeps the application from working, offering to open a page that may solve
-    /// it, and terminates without asking anyone.
+    /// Presents a fatal error alert (optionally offering to open `help`) and terminates with `EXIT_FAILURE` without
+    /// consulting the delegate or windows.
     func fail(_ problem: String, help: URL?) {
         let completion = Completion<Bool> { [self] isAccepted in
             if isAccepted, let help {
@@ -142,14 +139,14 @@ final class PlatformApplication {
         }
     }
 
-    /// Terminates the application, whose windows and delegate have already agreed, with the given exit status.
+    /// Begins application shutdown (after windows and the delegate have approved) with `status`.
     func terminate(status: Int32 = EXIT_SUCCESS) {
         guard exitStatus == nil else {
             return
         }
         exitStatus = status
         Desktop.shared.delegate?.willTerminate()
-        // A dialog that is open keeps its thread busy.
+        // Cancel open dialogs so their blocking modal loops on the windows thread can exit.
         Desktop.shared.dialogs.cancel()
         for window in Desktop.shared.windows {
             window.dialogs.cancel()
@@ -157,7 +154,7 @@ final class PlatformApplication {
     }
 }
 
-/// Receives the answer to a message about an error.
+/// C callback completing `WLShowError`.
 private func finishErrorMessage(_ context: UnsafeMutableRawPointer, _ isAccepted: Bool) {
     Completion<Bool>.finish(context, with: isAccepted)
 }

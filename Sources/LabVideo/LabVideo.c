@@ -1,4 +1,4 @@
-// The player is a window that gives its handle to an `IMFMediaEngine`, which draws the video in it.
+// Child window that renders video through a Media Foundation `IMFMediaEngine`.
 
 #define WIN32_LEAN_AND_MEAN
 #define COBJMACROS
@@ -16,26 +16,26 @@
 #pragma comment(lib, "oleaut32")
 #pragma comment(lib, "user32")
 
-/// The message by which the engine, on threads of its own, tells the player that it can't play the file.
+/// Message posted by the Media Engine callback thread when playback fails.
 #define FAILED_MESSAGE (WM_APP)
 
-/// The message that asks the player to pause the video.
+/// Message posted to pause playback.
 #define PAUSE_MESSAGE (WM_APP + 1)
 
-/// Receives the engine's events, an object of COM's.
+/// COM callback listener for `IMFMediaEngine` events.
 typedef struct {
     IMFMediaEngineNotify notify;
     LONG references;
     HWND player;
 } Listener;
 
-/// What a player keeps.
+/// Per-window state for a video player control.
 typedef struct {
-    /// The engine, or `NULL` if it can't be created.
+    /// Underlying Media Engine instance, or `NULL` if creation failed.
     IMFMediaEngine *engine;
 } Player;
 
-// The engine's events
+// Media Engine events
 
 static HRESULT STDMETHODCALLTYPE queryInterface(IMFMediaEngineNotify *this, REFIID identifier, void **object) {
     if (!IsEqualIID(identifier, &IID_IUnknown) && !IsEqualIID(identifier, &IID_IMFMediaEngineNotify)) {
@@ -80,11 +80,11 @@ static IMFMediaEngineNotifyVtbl listenerMethods = {
     .EventNotify = receiveEvent,
 };
 
-// The player
+// Player window
 
-/// Creates the engine that draws in a window, or `NULL` if it can't.
+/// Creates an `IMFMediaEngine` configured to render into `window`, or returns `NULL` on failure.
 static IMFMediaEngine *makeEngine(HWND window) {
-    // Media Foundation counts the calls, and ends with the process.
+    // Media Foundation tracks startup reference counts internally and stays initialised until process exit.
     Listener *listener = calloc(1, sizeof(Listener));
     if (!listener || FAILED(MFStartup(MF_VERSION, MFSTARTUP_FULL))) {
         free(listener);
@@ -119,9 +119,9 @@ static IMFMediaEngine *makeEngine(HWND window) {
     return engine;
 }
 
-/// Plays the file of a path.
+/// Attempts to load and play the media file at `path`.
 ///
-/// - Returns: Whether it could start. The engine may find out later that it can't play it.
+/// - Returns: `true` if playback started; asynchronous errors may still occur later via the Media Engine callback.
 static bool play(const Player *player, const wchar_t *path) {
     BSTR url = SysAllocString(path);
     bool isStarted = player->engine && url && SUCCEEDED(IMFMediaEngine_SetSource(player->engine, url))
@@ -130,13 +130,13 @@ static bool play(const Player *player, const wchar_t *path) {
     return isStarted;
 }
 
-/// Tells the player's parent that the file can't be played.
+/// Notifies the parent window that the file could not be played.
 static void reportFailure(HWND window) {
     NMHDR notification = {.hwndFrom = window, .code = LabVideoFailed};
     SendMessageW(GetParent(window), WM_NOTIFY, 0, (LPARAM)&notification);
 }
 
-/// Pauses the video, or plays it again.
+/// Toggles between playing and pausing the video.
 static void toggle(const Player *player) {
     if (!player->engine) {
         return;
@@ -149,7 +149,7 @@ static void toggle(const Player *player) {
     }
 }
 
-/// Makes the video as large as the player, with black bars where its proportions leave room.
+/// Resizes the video stream to fit the client area while preserving its aspect ratio (letterboxing with black bars).
 static void fit(const Player *player, HWND window) {
     IMFMediaEngineEx *engine = NULL;
     if (player->engine
@@ -162,7 +162,7 @@ static void fit(const Player *player, HWND window) {
     }
 }
 
-/// Handles the messages of the players.
+/// Window procedure for player child windows.
 static LRESULT CALLBACK playerProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     Player *player = (Player *)GetWindowLongPtrW(window, GWLP_USERDATA);
     if (!player) {
@@ -170,7 +170,7 @@ static LRESULT CALLBACK playerProcedure(HWND window, UINT message, WPARAM wParam
     }
     switch (message) {
     case WM_SETTEXT:
-        // The text is the path of the file, which the system copies from the thread that sends it.
+        // `WM_SETTEXT` carries the file path, which Windows marshals across threads for us.
         if (!play(player, (const wchar_t *)lParam)) {
             reportFailure(window);
         }
@@ -211,7 +211,7 @@ void *LabVideoCreate(void *parent) {
         .hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH),
         .lpszClassName = L"SwiftDuetLab.Video",
     };
-    // It fails, without harm, from the second player on.
+    // Fails harmlessly once the class is already registered.
     RegisterClassExW(&windowClass);
     Player *player = calloc(1, sizeof(Player));
     HWND window = CreateWindowExW(

@@ -2,12 +2,11 @@ import Foundation
 
 // MARK: - Mailbox
 
-/// The convention by which sd-cli bundle tells the application its identity: a target of the package named
-/// `SDBundlerMailbox`, in whose directory sd-cli bundle writes `AppIdentity.swift` before building.
+/// Mailbox convention used by `sd-cli bundle` to pass identity metadata to an application: if the package defines a
+/// `SDBundlerMailbox` target, `sd-cli bundle` generates `AppIdentity.swift` inside it before building.
 ///
-/// The file is written, or created, every time, and stays: it's committed with the package, so that the programmer and
-/// the compiler see what the application gets. Only a file whose text changes is written, so that the build doesn't
-/// compile the target again for nothing.
+/// Rewritten only when contents change to avoid unnecessary target recompilation. Committed in version control so
+/// builds work without running the bundler every time.
 ///
 /// ```swift
 /// import SDBundlerMailbox
@@ -15,17 +14,17 @@ import Foundation
 /// print("\(AppIdentity.name) \(AppIdentity.version)")
 /// ```
 enum Mailbox {
-    /// The name of the target.
+    /// Expected mailbox target name.
     static let targetName = "SDBundlerMailbox"
-    /// The name of the file sd-cli bundle writes in it.
+    /// Generated file name inside ``targetName``.
     static let fileName = "AppIdentity.swift"
 
-    /// The text of `AppIdentity.swift` for a profile.
+    /// Generates the `AppIdentity.swift` source code for `profile` and `version`.
     ///
     /// - Parameters:
-    ///   - profile: The profile.
-    ///   - version: Its version, with the macros replaced.
-    /// - Returns: The Swift source.
+    ///   - profile: Bundler profile.
+    ///   - version: Expanded application version.
+    /// - Returns: Swift source code.
     static func source(for profile: Profile, version: AppVersion) -> String {
         // The file starts with a directive so that swiftformat, whose `--header strip` would otherwise remove the
         // comment, as SwiftDuet's own .swiftformat says, leaves it alone. The warning stays in the documentation, which
@@ -62,16 +61,16 @@ enum Mailbox {
         """
     }
 
-    /// Writes `AppIdentity.swift` into the package's `SDBundlerMailbox` target, if it has one.
+    /// Writes `AppIdentity.swift` into the package's `SDBundlerMailbox` target if present and changed.
     ///
     /// - Parameters:
-    ///   - package: The package.
-    ///   - product: The product being built, which should depend on the target.
-    ///   - directory: The absolute path of the package's directory.
-    ///   - profile: The profile.
-    ///   - version: Its version.
-    ///   - report: Where the progress and warnings go.
-    /// - Throws: ``BundlerError`` if the file can't be written.
+    ///   - package: Package dependency graph.
+    ///   - product: Executable product being built (warned if it does not depend on `SDBundlerMailbox`).
+    ///   - directory: Absolute package root directory.
+    ///   - profile: Active profile.
+    ///   - version: Expanded version.
+    ///   - report: Progress and warning callback.
+    /// - Throws: ``BundlerError`` if writing the file fails.
     static func deliver(
         to package: PackageGraph,
         product: PackageGraph.Product,

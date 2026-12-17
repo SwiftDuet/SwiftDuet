@@ -1,12 +1,12 @@
 // MARK: - Window + GTK
 
 public extension Window {
-    /// Shows a native view above the page, and above those added before it.
+    /// Displays a native overlay view above the web page and any previously added overlays.
     ///
-    /// Use an overlay for what the page can't show itself, such as a video in a format that WebKitGTK doesn't play, a
-    /// scene drawn with OpenGL, or one of GTK's widgets. A ``GTKOverlay`` is a widget of GTK's that the application
-    /// fills. The page keeps the layout: it leaves an empty element where the overlay goes, measures it, and tells the
-    /// window, which gives the overlay that rectangle.
+    /// Use an overlay to render content that WebKitGTK cannot handle natively, such as unsupported video formats,
+    /// custom OpenGL scenes, or standard GTK widgets. A ``GTKOverlay`` wraps a GTK widget populated by the application.
+    /// Your web page keeps layout responsibility: reserve an empty placeholder element, measure its bounding box, and
+    /// pass that rectangle to the overlay.
     ///
     /// ```swift
     /// @Exposed final class PlayerWindow: Window {
@@ -30,7 +30,7 @@ public extension Window {
     /// }
     /// ```
     ///
-    /// The page measures the element when its size changes, and when the window's does, which can move it:
+    /// Update the placeholder measurement whenever the element's size or the window size changes:
     ///
     /// ```js
     /// const slot = document.getElementById("video")
@@ -42,26 +42,25 @@ public extension Window {
     /// addEventListener("resize", place)
     /// ```
     ///
-    /// The overlay takes the clicks within its rectangle, whether it draws there or not, and the rest reach the page. A
-    /// control that takes the keyboard, such as a text field, takes it from the page, which receives a `blur` event,
-    /// and has it again when the user comes back to the window.
+    /// Pointer events inside the overlay's rectangle go to the overlay even if it draws transparently; events outside
+    /// reach the web page. Focusing a control inside the overlay moves focus away from the web page (firing `blur`)
+    /// until focus returns.
     ///
-    /// The overlay is above everything that the page draws, its menus and dialogs too, so the page can't draw a video's
-    /// buttons over it: put them beside it, or in the overlay. The page's elements neither clip it, as one with
-    /// `overflow: hidden` would, nor scroll it: hide it, or move it, when the page puts something over its place. It
-    /// follows the page's layout a moment later, the time that a message takes to reach the window, so an overlay in a
-    /// part of the page that scrolls, or moves with an animation, trails behind it. A modal dialog of SwiftDuet's is
-    /// above the overlays, which receive none of the user's clicks and keys while it's shown.
+    /// Overlays sit above all web page content—including HTML menus and dialogs—and are neither clipped by
+    /// `overflow: hidden` nor scrolled by page containers, so hide or reposition the overlay when page UI covers it.
+    /// Because frame updates arrive asynchronously over IPC, overlays inside scrolling or animated containers lag
+    /// slightly behind the page. SwiftDuet's modal dialogs render above overlays and block all input to them while
+    /// shown.
     ///
-    /// The overlays belong to the native window. When the window closes, they're removed, with what is in them kept; a
-    /// window attached again has none, so add them in ``didAttach()``, which is called each time the window is
-    /// attached. A ``StatusItem``'s window shows them too. Adding an overlay that the window already has moves it above
-    /// the others; adding one of another window's moves it to this one.
+    /// Overlays belong to the attached native window and are detached when the window closes (preserving their state),
+    /// so add them in ``didAttach()`` each time the window attaches. ``StatusItem`` windows support overlays as well.
+    /// Re-adding an overlay already in the window brings it to the top; adding an overlay from another window moves it
+    /// to this window.
     ///
-    /// The window must be attached. Adding an overlay to a window that isn't is a programming error, and does nothing.
-    /// This method, which takes a ``GTKOverlay``, exists only on Linux: call it within `#if os(Linux)`.
+    /// Calling this on an unattached window logs a programming error and has no effect. Because ``GTKOverlay`` is
+    /// Linux-specific, guard calls with `#if os(Linux)`.
     ///
-    /// - Parameter overlay: The overlay to show above the page.
+    /// - Parameter overlay: The overlay to display above the web page.
     func addOverlay(_ overlay: GTKOverlay) {
         guard let native else {
             programmingError("\(type(of: self)).addOverlay(_:) was called on a window that is not attached")
@@ -70,21 +69,21 @@ public extension Window {
         native.addOverlay(overlay)
     }
 
-    /// Removes the native views above the page that a closure chooses.
+    /// Removes native overlays above the page matching `shouldBeRemoved`.
     ///
     /// ```swift
-    /// removeOverlays { $0 === video }   // one overlay
-    /// removeOverlays()                  // all of them
+    /// removeOverlays { $0 === video }   // Remove a specific overlay
+    /// removeOverlays()                  // Remove all overlays
     /// ```
     ///
-    /// The closure is called with each overlay added with ``addOverlay(_:)`` that is still there, from the bottom up,
-    /// and never with the page. An overlay that it chooses keeps what is in it, and can be added again. A window that
-    /// isn't attached has no overlays, so then this method does nothing.
+    /// The predicate is evaluated bottom-to-top for each overlay currently attached to this window (never for the web
+    /// page itself). Removed overlays retain their widgets and state and can be re-added later. On an unattached
+    /// window, this method does nothing.
     ///
-    /// This method, which takes a ``GTKOverlay``, exists only on Linux: call it within `#if os(Linux)`.
+    /// Guard calls with `#if os(Linux)`.
     ///
-    /// - Parameter shouldBeRemoved: A closure that takes an overlay above the page and returns `true` to remove it. By
-    /// default, every overlay is removed.
+    /// - Parameter shouldBeRemoved: Predicate returning `true` for overlays to remove; defaults to removing all
+    /// overlays.
     func removeOverlays(where shouldBeRemoved: (GTKOverlay) -> Bool = { _ in true }) {
         native?.removeOverlays(where: shouldBeRemoved)
     }

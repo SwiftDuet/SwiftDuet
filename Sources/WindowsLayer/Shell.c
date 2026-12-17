@@ -1,10 +1,10 @@
-// Messages, and what's left to other applications.
+// Error/confirmation message boxes and shell URL launching.
 
 #include "Internal.h"
 #include <shellapi.h>
 #include <stdlib.h>
 
-/// What ``WLShowError`` passes to the thread.
+/// Parameters passed to the windows thread to display a message box.
 typedef struct {
     wchar_t *message;
     wchar_t *title;
@@ -13,7 +13,7 @@ typedef struct {
     void *context;
 } Message;
 
-/// Shows a message, and returns when it ends.
+/// Displays a modal `MessageBoxW` and invokes its completion callback.
 static void showMessage(void *payload) {
     Message *message = payload;
     int answer = MessageBoxW(
@@ -50,10 +50,10 @@ void WLShowError(
     WLPost(showMessage, payload);
 }
 
-/// Opens a URL.
+/// Opens `payload` (a heap-allocated URL string) via `ShellExecuteW` and frees it.
 static void openURL(void *payload) {
     wchar_t *url = payload;
-    // It returns a number that is an error up to 32, in the type of a handle.
+    // `ShellExecuteW` returns an `HINSTANCE` whose integer value <= 32 indicates an error code.
     INT_PTR result = (INT_PTR)ShellExecuteW(NULL, L"open", url, NULL, NULL, SW_SHOWNORMAL);
     if (result <= 32) {
         WLReport(WLProblemWarning, L"%ls could not be opened: error %d", url, (int)result);

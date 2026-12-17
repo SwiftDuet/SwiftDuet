@@ -2,16 +2,16 @@ import Foundation
 
 // MARK: - __SwiftDuetRegistry
 
-/// Collects the state, methods and questions that a window exposes to JavaScript.
+/// Collects the state, methods, and questions a window exposes to JavaScript.
 ///
-/// Used by the code that `@Exposed` generates. Not meant to be used directly.
+/// Used by `@Exposed` generated code; not intended for direct use.
 public struct __SwiftDuetRegistry {
     struct Tell {
         /// The name in JavaScript.
         let name: String
         /// The Swift property's name.
         let property: String
-        /// The class that declares the property.
+        /// The class declaring the property.
         let owner: String
         let value: @MainActor (Window) -> any Encodable
     }
@@ -19,30 +19,30 @@ public struct __SwiftDuetRegistry {
     struct Invocable {
         /// The name in JavaScript.
         let name: String
-        /// The Swift method, such as `click(direction:)`.
+        /// The Swift method signature, such as `click(direction:)`.
         let method: String
-        /// The class that declares the method.
+        /// The class declaring the member.
         let owner: String
-        /// The names of the arguments the method accepts.
+        /// Parameter names accepted by the method.
         let keys: Set<String>
-        /// Decodes the method's arguments, the `args` of an `invoke` message.
+        /// Decodes the `args` payload of an `invoke` message.
         let arguments: (KeyedDecodingContainer<StringKey>) throws -> Any
-        /// Calls the method of a window with the arguments that `arguments` decoded, and returns its result.
+        /// Invokes the method on a window using previously decoded arguments and returns the result.
         let call: @MainActor (Window, Any) throws -> any Encodable
     }
 
     struct Question {
-        /// The Swift method, such as `confirm(title:)`.
+        /// The Swift method signature, such as `confirm(title:)`.
         let method: String
-        /// The class that declares the method.
+        /// The class declaring the member.
         let owner: String
     }
 
     private(set) var tells: [Tell] = []
     private(set) var invocables: [String: Invocable] = [:]
-    /// The `@Ask` questions, by JavaScript name. They are only kept to find repeated names.
+    /// `@Ask` questions keyed by JavaScript name, tracked only to detect duplicate names.
     private(set) var questions: [String: Question] = [:]
-    /// JavaScript names repeated between a class and its superclasses.
+    /// Duplicate JavaScript names across a class and its superclasses.
     private(set) var repeatedNames: [String] = []
 
     /// Creates an empty registry.
@@ -51,13 +51,13 @@ public struct __SwiftDuetRegistry {
 
     /// Registers a `@Tell` property.
     ///
-    /// Called by the code that `@Exposed` generates. Don't call this method yourself.
+    /// Called by `@Exposed` generated code; do not call directly.
     ///
     /// - Parameters:
-    ///   - name: The property's name in JavaScript.
-    ///   - property: The property's name in Swift, for error messages.
-    ///   - type: The class that declares the property.
-    ///   - value: A closure that reads the property's current value from a window of that class.
+    ///   - name: The property's JavaScript name.
+    ///   - property: The property's Swift name, used in error messages.
+    ///   - type: The class declaring the property.
+    ///   - value: Closure that reads the current value from an instance of `type`.
     public mutating func tell<W: Window>(
         _ name: String,
         property: String,
@@ -82,15 +82,15 @@ public struct __SwiftDuetRegistry {
 
     /// Registers an `@Invocable` method.
     ///
-    /// Called by the code that `@Exposed` generates. Don't call this method yourself.
+    /// Called by `@Exposed` generated code; do not call directly.
     ///
     /// - Parameters:
-    ///   - name: The method's name in JavaScript.
-    ///   - method: The method's Swift name with its labels, such as `click(direction:)`, for error messages.
-    ///   - type: The class that declares the method.
-    ///   - keys: The names of the arguments the method accepts.
-    ///   - arguments: The generated structure that decodes the method's arguments.
-    ///   - perform: A closure that calls the method on a window of that class and returns its result.
+    ///   - name: The method's JavaScript name.
+    ///   - method: The method's Swift signature (such as `click(direction:)`), used in error messages.
+    ///   - type: The class declaring the method.
+    ///   - keys: Argument names accepted by the method.
+    ///   - arguments: Generated type used to decode the method's arguments.
+    ///   - perform: Closure that executes the method on an instance of `type` and returns its result.
     public mutating func invocable<W: Window, Arguments: Decodable>(
         _ name: String,
         method: String,
@@ -118,12 +118,12 @@ public struct __SwiftDuetRegistry {
 
     /// Registers an `@Ask` question.
     ///
-    /// Called by the code that `@Exposed` generates. Don't call this method yourself.
+    /// Called by `@Exposed` generated code; do not call directly.
     ///
     /// - Parameters:
-    ///   - name: The question's name in JavaScript.
-    ///   - method: The method's Swift name with its labels, such as `confirm(title:)`, for error messages.
-    ///   - type: The class that declares the method.
+    ///   - name: The question's JavaScript name.
+    ///   - method: The method's Swift signature (such as `confirm(title:)`), used in error messages.
+    ///   - type: The class declaring the method.
     public mutating func question<W: Window>(_ name: String, method: String, of type: W.Type) {
         let question = Question(method: method, owner: String(describing: W.self))
         if let other = questions[name] {
@@ -138,11 +138,11 @@ public struct __SwiftDuetRegistry {
 
 // MARK: - __SwiftDuetNull
 
-/// The value returned to JavaScript by methods that return nothing. Encodes as `null`.
+/// Sentinel value returned to JavaScript by `Void` `@Invocable` methods, encoding as `null`.
 ///
-/// Used by the code that `@Exposed` generates. Not meant to be used directly.
+/// Used by `@Exposed` generated code; not intended for direct use.
 public struct __SwiftDuetNull: Encodable {
-    /// Creates the value.
+    /// Creates a null sentinel value.
     public init() {
     }
 
@@ -155,16 +155,16 @@ public struct __SwiftDuetNull: Encodable {
     }
 }
 
-/// Whether a `@Tell` property's value has changed.
+/// Returns whether a `@Tell` property's value has changed.
 ///
-/// Used by the code that `@Tell` generates. Not meant to be used directly.
+/// Used by `@Tell` generated code; not intended for direct use.
 public func __swiftDuetHasChanged<Value: Equatable>(_ old: Value, _ new: Value) -> Bool {
     old != new
 }
 
 // MARK: - Exposure
 
-/// The complete table of a window class, including what it inherits.
+/// The complete exposure table for a window class, including inherited members.
 @MainActor
 struct Exposure {
     let tells: [__SwiftDuetRegistry.Tell]
@@ -172,7 +172,7 @@ struct Exposure {
 
     private static var cache: [ObjectIdentifier: Exposure] = [:]
 
-    /// The table of `type`. It is built, and checked, the first time the class is used.
+    /// Returns the exposure table for `type`, building and validating it on first access.
     static func of(_ type: Window.Type) -> Exposure {
         let id = ObjectIdentifier(type)
         if let exposure = cache[id] {

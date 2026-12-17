@@ -4,7 +4,7 @@ import WindowsLayer
 // MARK: - Secrets + Win32
 
 extension Secrets {
-    /// The store of the secrets on Windows: the user's generic credentials in the Credential Manager.
+    /// Returns the Windows Credential Manager secret store.
     static func platformStore() -> any SecretStore {
         CredentialStore()
     }
@@ -12,19 +12,20 @@ extension Secrets {
 
 // MARK: - CredentialStore
 
-/// The store of the secrets on Windows: the user's generic credentials in the Credential Manager, through the layer's
-/// `WLReadCredential`, `WLWriteCredential`, `WLDeleteCredential` and `WLListCredentials`.
+/// Windows Credential Manager secret store backed by `WLReadCredential`, `WLWriteCredential`, `WLDeleteCredential`, and
+/// `WLListCredentials`.
 ///
-/// Each secret is a credential of the type `CRED_TYPE_GENERIC`, named as ``CredentialName`` says, and kept on this
-/// computer for every logon session of the user, `CRED_PERSIST_LOCAL_MACHINE`, but not on the user's other computers.
-/// The layer's functions run on the calling thread, the queue of ``Secrets``, never on the windows' thread.
+/// Secrets are stored as generic credentials (`CRED_TYPE_GENERIC`) named via ``CredentialName`` with local-machine
+/// persistence (`CRED_PERSIST_LOCAL_MACHINE`), making them accessible across logon sessions for the user on this
+/// computer without roaming. Calls execute directly on ``Secrets``'s serial queue rather than the windows thread.
 struct CredentialStore: SecretStore {
-    /// `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)`: there's no such credential.
+    /// `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)`: credential does not exist.
     private static let notFound = Int32(bitPattern: 0x8007_0490)
-    /// `HRESULT_FROM_WIN32(ERROR_NO_SUCH_LOGON_SESSION)`: the logon session has no credentials, as a network logon's.
+    /// `HRESULT_FROM_WIN32(ERROR_NO_SUCH_LOGON_SESSION)`: the current logon session has no credential store (for
+    /// example, certain network logons).
     private static let noLogonSession = Int32(bitPattern: 0x8007_0520)
 
-    /// Returns the secret of the credential of a service and a key, or `nil` if there's none.
+    /// Reads the secret stored for `service` and `key`, or returns `nil` if absent.
     func read(service: String, key: String) throws(SecretsError) -> Data? {
         var bytes = [UInt8](repeating: 0, count: Int(WL_CREDENTIAL_MAX_SIZE))
         var length = 0
@@ -38,7 +39,7 @@ struct CredentialStore: SecretStore {
         return Data(bytes.prefix(length))
     }
 
-    /// Writes the credential of a service and a key, in place of the one that was there.
+    /// Writes or replaces the credential for `service` and `key`.
     func write(_ value: Data, contentType: String, service: String, key: String) throws(SecretsError) {
         let result = CredentialName.target(service: service, key: key).withUTF16Text { target in
             value.withUnsafeBytes { bytes in
@@ -48,7 +49,7 @@ struct CredentialStore: SecretStore {
         try Self.check(result, of: "CredWriteW")
     }
 
-    /// Removes the credential of a service and a key, if there's one.
+    /// Deletes the credential for `service` and `key` if it exists.
     func delete(service: String, key: String) throws(SecretsError) {
         let result = CredentialName.target(service: service, key: key).withUTF16Text { target in
             WLDeleteCredential(target)
@@ -56,7 +57,7 @@ struct CredentialStore: SecretStore {
         try Self.check(result, of: "CredDeleteW")
     }
 
-    /// Returns the keys in the names of the generic credentials of a service.
+    /// Returns all stored keys belonging to `service`.
     func keys(service: String) throws(SecretsError) -> [String] {
         var names: [String] = []
         let result = CredentialName.filter(service: service).withUTF16Text { filter in
@@ -68,11 +69,11 @@ struct CredentialStore: SecretStore {
         return names.compactMap { CredentialName.key(in: $0, service: service) }
     }
 
-    /// Throws the error of a result of the layer, if it's a failure.
+    /// Throws an appropriate ``SecretsError`` if `result` indicates failure.
     ///
     /// - Parameters:
-    ///   - result: The result.
-    ///   - function: The function of the Credential Manager that the layer called.
+    ///   - result: WindowsLayer `WLResult` code.
+    ///   - function: Credential Manager API name included in error messages.
     private static func check(_ result: WLResult, of function: String) throws(SecretsError) {
         guard result < 0 else {
             return
@@ -84,7 +85,7 @@ struct CredentialStore: SecretStore {
     }
 }
 
-/// Adds the name of a credential that the layer listed to the array at `context`.
+/// C callback appending an enumerated credential target name to the `[String]` pointer in `context`.
 private func receiveCredentialName(_ context: UnsafeMutableRawPointer, _ name: UnsafePointer<UInt16>) {
     context.assumingMemoryBound(to: [String].self).pointee.append(String(utf16: name))
 }

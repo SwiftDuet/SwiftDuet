@@ -2,14 +2,14 @@ import AppKit
 
 // MARK: - StandardMenuItem + AppKit
 
-/// What the platform-neutral core reads about the standard menu items, taken from macOS's conventions.
+/// macOS conventions and AppKit selector mappings for standard menu items.
 extension StandardMenuItem {
-    /// Whether macOS has the item. It has them all.
+    /// Whether this item is available on macOS (all standard items are supported).
     var platformIsAvailable: Bool {
         true
     }
 
-    /// The item's shortcut on macOS, or `nil` for none.
+    /// Standard macOS keyboard shortcut for this item, or `nil` if none.
     var platformShortcut: KeyboardShortcut? {
         switch self {
         case .hide: "h"
@@ -28,7 +28,7 @@ extension StandardMenuItem {
         }
     }
 
-    /// The action that the item sends along the responder chain, or `nil` for Services, which is a submenu.
+    /// Action selector sent along the AppKit responder chain, or `nil` for the Services submenu.
     var appKitAction: Selector? {
         switch self {
         case .about: #selector(NSApplication.orderFrontStandardAboutPanel(_:))
@@ -37,7 +37,7 @@ extension StandardMenuItem {
         case .hideOthers: #selector(NSApplication.hideOtherApplications(_:))
         case .showAll: #selector(NSApplication.unhideAllApplications(_:))
         case .quit: #selector(NSApplication.terminate(_:))
-        // NSResponder declares them only informally, through NSUndoManager's responders.
+        // Declared informally via NSResponder/NSUndoManager rather than a public selector symbol.
         case .undo: Selector(("undo:"))
         case .redo: Selector(("redo:"))
         case .cut: #selector(NSText.cut(_:))
@@ -57,7 +57,7 @@ extension StandardMenuItem {
 // MARK: - MenuItem + AppKit
 
 extension MenuItem {
-    /// The shortcut of the Settings item on macOS, ⌘,.
+    /// Default macOS shortcut for Settings (`⌘,`).
     static var platformSettingsShortcut: KeyboardShortcut? {
         ","
     }
@@ -66,7 +66,7 @@ extension MenuItem {
 // MARK: - Menu.Role + AppKit
 
 extension Menu.Role {
-    /// Whether macOS shows a menu with this role. It shows them all.
+    /// Whether menus with this role are displayed on macOS (all roles are displayed).
     var platformIsShown: Bool {
         true
     }
@@ -76,8 +76,8 @@ extension Menu.Role {
 
 @MainActor
 extension MenuBar {
-    /// The application's menu bar when its delegate gives none: the standard one, because a macOS application always
-    /// has a menu bar, and the page needs the Edit menu's shortcuts.
+    /// Default macOS menu bar when the delegate specifies none (``.standard``, because macOS apps always require a menu
+    /// bar for standard Edit shortcuts).
     static var platformDefault: MenuBar? {
         .standard
     }
@@ -86,7 +86,7 @@ extension MenuBar {
 // MARK: - KeyboardShortcut + AppKit
 
 extension KeyboardShortcut {
-    /// The shortcut as an `NSMenuItem` takes it: the key equivalent and its modifiers.
+    /// Key equivalent string and AppKit modifier mask for `NSMenuItem`.
     var appKitKeyEquivalent: (key: String, modifiers: NSEvent.ModifierFlags) {
         var flags: NSEvent.ModifierFlags = []
         if modifiers.contains(.command) {
@@ -122,7 +122,8 @@ extension KeyboardShortcut {
         return (key, flags)
     }
 
-    /// The character that AppKit gives a key without one, such as an arrow.
+    /// Converts a non-printable AppKit function key constant into a single-character `NSMenuItem` key equivalent
+    /// string.
     private static func functionKey(_ code: Int) -> String {
         UnicodeScalar(UInt32(code)).map { String(Character($0)) } ?? ""
     }

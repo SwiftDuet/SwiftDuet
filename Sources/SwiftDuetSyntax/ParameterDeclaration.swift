@@ -1,19 +1,19 @@
 import SwiftSyntax
 
-/// A parameter of an `@Invocable` or `@Ask` method, as read from its syntax.
+/// Parsed syntax representation of an `@Invocable` or `@Ask` parameter.
 package struct ParameterDeclaration {
-    /// The argument's name in the JSON object: the label, or the internal name when the label is `_`.
+    /// JSON argument key (external label, or internal name if the label is `_`).
     package let key: String
-    /// The label used when calling the method, as written, or `nil` when it is `_`.
+    /// External parameter label as written, or `nil` when `_`.
     package let label: String?
-    /// The name the parameter has inside the method's body, as written.
+    /// Internal parameter name as written.
     package let internalName: String
-    /// The parameter's type, still part of the file's syntax tree, so that errors can point at it.
+    /// Parameter type syntax, preserved for source-accurate diagnostics.
     package let type: TypeSyntax
-    /// The parameter's syntax.
+    /// Parameter syntax node.
     package let syntax: FunctionParameterSyntax
 
-    /// The parameter's type, as written.
+    /// Parameter type as written.
     package var typeText: String {
         type.trimmedDescription
     }
@@ -21,15 +21,15 @@ package struct ParameterDeclaration {
 
 // MARK: - MethodRules
 
-/// The rules that `@Invocable` and `@Ask` methods share.
+/// Validation rules shared by `@Invocable` and `@Ask` methods.
 enum MethodRules {
-    /// Checks that `function` is neither static nor generic, and reads its parameters.
+    /// Validates that `function` is neither static nor generic and extracts its parameters.
     ///
     /// - Parameters:
-    ///   - function: The method.
-    ///   - macro: The macro's name, such as `Invocable`, for the problems' messages and identifiers.
-    ///   - problems: Where to add the problems found.
-    /// - Returns: The parameters, in order. They are only usable if no problem was added.
+    ///   - function: Target method declaration.
+    ///   - macro: Macro name (such as `"Invocable"`) used in diagnostic IDs and messages.
+    ///   - problems: Diagnostics array populated with any syntax errors.
+    /// - Returns: Extracted parameters in declaration order (only valid if no problems were added).
     static func parameters(
         of function: FunctionDeclSyntax,
         macro: String,
@@ -107,14 +107,14 @@ enum MethodRules {
         return parameters
     }
 
-    /// The method's name with its labels, such as `click(direction:)`.
+    /// Formats a method signature with its parameter labels, such as `click(direction:)`.
     static func signature(name: String, parameters: [ParameterDeclaration]) -> String {
         name.trimmingBackticks + "(" + parameters.map { ($0.label?.trimmingBackticks ?? "_") + ":" }.joined() + ")"
     }
 
-    /// Reads the JavaScript name of a method: the one given in `attribute`, or the method's own.
+    /// Resolves the method's JavaScript name from `attribute`, defaulting to the Swift method name.
     ///
-    /// - Returns: The name, or `nil` if it can't be used, in which case a problem was added.
+    /// - Returns: The resolved name, or `nil` if invalid (a diagnostic is appended to `problems`).
     static func javaScriptName(
         of function: FunctionDeclSyntax,
         attribute: AttributeSyntax,
@@ -138,11 +138,11 @@ enum MethodRules {
 
 // MARK: - OpaqueTypeFinder
 
-/// Finds `some` types, which make a method generic.
+/// Detects `some` opaque parameter or return types that make a method generic.
 private final class OpaqueTypeFinder: SyntaxVisitor {
     private var found = false
 
-    /// Whether `type` contains a `some` type anywhere.
+    /// Returns whether `type` contains any `some` type.
     static func containsOpaqueType(_ type: TypeSyntax) -> Bool {
         let finder = OpaqueTypeFinder(viewMode: .sourceAccurate)
         finder.walk(type)

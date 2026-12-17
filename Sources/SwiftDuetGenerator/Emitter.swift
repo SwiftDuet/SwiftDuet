@@ -1,17 +1,17 @@
 import Foundation
 import SwiftDuetSyntax
 
-/// Writes the generated file for the windows that share an output path.
+/// Renders generated TypeScript or JavaScript source files for window models sharing an output path.
 struct Emitter {
-    /// The language to write.
+    /// Target output language.
     let language: OutputLanguage
-    /// Every declaration the resolver made, by name.
+    /// All resolved type declarations keyed by name.
     let declarations: [String: ScriptDeclaration]
 
-    /// Names that a positional parameter can't have in a strict-mode module, besides the reserved words.
+    /// Identifier names disallowed as positional parameters in strict-mode modules (beyond reserved words).
     private static let forbiddenParameters: Set<String> = ["arguments", "eval"]
 
-    /// The contents of the file at `output` for `models`, or the errors that prevent writing it.
+    /// Renders the output file for `models` targeting `output`, or returns diagnostics if name collisions exist.
     func file(for models: [WindowModel], at output: URL) -> Result<String, EmitFailure> {
         let used = usedDeclarations(models)
         if let failure = checkNames(models, declarations: used) {
@@ -42,11 +42,11 @@ struct Emitter {
 
     // MARK: Names
 
-    /// The declarations that `models` need, in the order they are first used.
+    /// Declarations referenced by `models` in dependency encounter order.
     private func usedDeclarations(_ models: [WindowModel]) -> [ScriptDeclaration] {
         var ordered: [ScriptDeclaration] = []
         var seen: Set<String> = []
-        /// Adds a declaration and, after it, the ones it refers to.
+        /// Appends a declaration and transitively visits any declarations it references.
         func visit(_ name: String) {
             guard seen.insert(name).inserted, let declaration = declarations[name] else {
                 return
@@ -64,7 +64,7 @@ struct Emitter {
         return ordered
     }
 
-    /// Finds two things in the file that would have the same name.
+    /// Detects identifier collisions among generated runtime, type, and window symbols within the same file.
     private func checkNames(_ models: [WindowModel], declarations: [ScriptDeclaration]) -> EmitFailure? {
         var owners: [String: String] = ["be": "the SwiftDuet runtime"]
         for declaration in declarations {
@@ -87,7 +87,7 @@ struct Emitter {
         return problems.isEmpty ? nil : EmitFailure(diagnostics: problems)
     }
 
-    /// The names that the generated code of `model` declares.
+    /// Top-level identifiers generated for `model`.
     private func generatedNames(of model: WindowModel) -> [String] {
         var names = [model.name]
         if !model.tells.isEmpty {
@@ -99,29 +99,29 @@ struct Emitter {
         return names
     }
 
-    /// The name of the interface of a window's state.
+    /// Generated state interface name for `model`.
     private func stateName(_ model: WindowModel) -> String {
         model.name + "State"
     }
 
-    /// The name of the interface of a window's answers.
+    /// Generated answer handlers interface name for `model`.
     private func answersName(_ model: WindowModel) -> String {
         model.name + "Answers"
     }
 
-    /// The name of the private table of the arguments' names of a window's questions.
+    /// Private lookup table name mapping question names to positional parameter keys.
     private func answerKeysName(_ model: WindowModel) -> String {
         model.name.prefix(1).lowercased() + model.name.dropFirst() + "AnswerKeys"
     }
 
-    /// The name of a positional parameter for the argument `key`.
+    /// Safe JavaScript positional parameter name for argument `key`.
     private func parameterName(_ key: String) -> String {
         JavaScriptName.reservedWords.contains(key) || Self.forbiddenParameters.contains(key) ? key + "_" : key
     }
 
     // MARK: Declarations
 
-    /// A type declaration made from a Swift type.
+    /// Renders a generated type declaration.
     private func render(_ declaration: ScriptDeclaration) -> [String] {
         switch declaration {
         case let .union(name, documentation, literals):
@@ -149,7 +149,7 @@ struct Emitter {
         }
     }
 
-    /// A property of a generated interface.
+    /// Property descriptor for rendering an interface or object type.
     private struct Property {
         let key: String
         let type: String
@@ -157,7 +157,7 @@ struct Emitter {
         let documentation: String?
     }
 
-    /// An interface in TypeScript, or an object `@typedef` in JavaScript.
+    /// Renders a TypeScript `interface` or JSDoc `@typedef` object.
     private func interface(
         name: String,
         documentation: String?,
@@ -206,7 +206,7 @@ struct Emitter {
 
     // MARK: Windows
 
-    /// The interfaces and the object of a window.
+    /// Renders interfaces and the frozen export object for a window model.
     private func render(_ model: WindowModel) -> [String] {
         var lines: [String] = []
         if !model.tells.isEmpty {
@@ -264,7 +264,7 @@ struct Emitter {
         return lines
     }
 
-    /// The table of the arguments' names of each question, which `answer` uses to pass them positionally.
+    /// Renders the argument-key lookup table used by `answer` to unpack positional arguments.
     private func answerKeys(_ model: WindowModel) -> [String] {
         let type = "{ readonly [Name in keyof \(answersName(model))]: readonly string[] | null }"
         var lines: [String] =
@@ -281,7 +281,7 @@ struct Emitter {
         return lines + ["}"]
     }
 
-    /// The type of the handler that answers `question`.
+    /// Renders the TypeScript handler function type for `question`.
     private func handlerType(_ question: WindowModel.Question) -> String {
         let answer = question.answer.unwrapped.isOptional ? question.answer.renderedOrUndefined : question.answer
             .rendered
@@ -300,19 +300,19 @@ struct Emitter {
         }
     }
 
-    /// A positional parameter of a generated function or handler.
+    /// Descriptor for a positional parameter in a generated function or handler signature.
     private struct PositionalParameter {
         let key: String
         let name: String
         let type: String
-        /// Whether the parameter can be left out, because it and every parameter after it are optional.
+        /// Whether this parameter and all subsequent parameters are optional and may be omitted.
         let isOptional: Bool
     }
 
-    /// The positional parameters for `parameters`.
+    /// Computes positional parameter types for `parameters`.
     ///
-    /// - Parameter missing: How a missing Swift value arrives: `null`, for arguments Swift decodes, which accept it, or
-    /// `undefined`, for arguments Swift encodes, which leave `nil` out.
+    /// - Parameter missing: Representation of missing optional values (`null` for decoded Swift parameters, `undefined`
+    /// for encoded Swift arguments where `nil` is omitted).
     private func positionalParameters(_ parameters: [WindowModel.Parameter], missing: String) -> [PositionalParameter] {
         var result: [PositionalParameter] = []
         var trailingOptional = true
@@ -339,7 +339,7 @@ struct Emitter {
         return result.reversed()
     }
 
-    /// The object type of the arguments in `parameters`.
+    /// Renders the object parameter type for `parameters`.
     private func objectType(_ parameters: [WindowModel.Parameter], missing: String) -> String {
         let properties = parameters.map { parameter in
             let (type, isOptional) = parameter.type.unwrapped
@@ -443,7 +443,7 @@ struct Emitter {
         }
     }
 
-    /// The method that invokes an `@Invocable` method.
+    /// Renders the generated wrapper method for an `@Invocable` declaration.
     private func invocableMember(_ invocable: WindowModel.Invocable) -> [String] {
         let result = invocable.result?.rendered ?? "void"
         let name = ScriptLiteral.string(invocable.name)
@@ -494,7 +494,7 @@ struct Emitter {
         }
     }
 
-    /// The private access to the SwiftDuet runtime, the global `be` object.
+    /// Renders the internal declaration or lazy accessor for the global `be` runtime object.
     private func runtime(for models: [WindowModel]) -> [String] {
         let hasTells = models.contains { !$0.tells.isEmpty }
         let hasInvocables = models.contains { !$0.invocables.isEmpty }
@@ -527,7 +527,7 @@ struct Emitter {
 
     // MARK: Text
 
-    /// A documentation comment with `text` and then `tags`, or nothing when both are empty.
+    /// Formats a JSDoc/TSDoc comment with `text` and optional `tags`, returning empty if both are empty.
     private func comment(_ text: String?, tags: [String] = []) -> [String] {
         var lines = text.map { $0.replacingOccurrences(of: "*/", with: "*\\/").components(separatedBy: "\n") } ?? []
         if !lines.isEmpty, !tags.isEmpty {
@@ -543,13 +543,13 @@ struct Emitter {
         return ["/**"] + lines.map { $0.isEmpty ? " *" : " * " + $0 } + [" */"]
     }
 
-    /// `lines`, indented by one level.
+    /// Indents non-empty `lines` by two spaces.
     private func indent(_ lines: [String]) -> [String] {
         lines.map { $0.isEmpty ? $0 : "  " + $0 }
     }
 }
 
-/// The errors that prevent writing a generated file.
+/// Validation diagnostics preventing file emission.
 struct EmitFailure: Error {
     let diagnostics: [GeneratorDiagnostic]
 }

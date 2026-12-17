@@ -3,20 +3,20 @@ import UniformTypeIdentifiers
 
 // MARK: - NativeFileDialog
 
-/// A ``FileDialog`` on macOS: an `NSOpenPanel` or an `NSSavePanel`, shown as a sheet of a window or on its own.
+/// macOS ``FileDialog`` backed by `NSOpenPanel` or `NSSavePanel`, presented either as a sheet or standalone.
 ///
-/// The panel is never run with `runModal()`. A dialog is shown by a main-actor task, and the nested run loop of
-/// `runModal()` wouldn't run any other until the user answered: the bridge would stop.
+/// The panel never uses `runModal()` because dialogs run inside a main-actor task, and `runModal()`'s nested run loop
+/// would prevent other main-actor tasks (including bridge messages) from executing until dismissed.
 @MainActor
 final class NativeFileDialog: NSObject, PlatformFileDialog {
-    /// AppKit's panel: an `NSOpenPanel`, or an `NSSavePanel` that isn't one.
+    /// Underlying AppKit panel (`NSOpenPanel` or `NSSavePanel`).
     let panel: NSSavePanel
-    /// The names of the types in the list of a panel that saves a file, for those that don't use the system's.
+    /// Display names for custom save-panel file types whose `UTType` lacks a system description.
     private var typeNames: [UTType: String] = [:]
-    /// What to call when the dialog ends; `nil` before it's shown and after it ended.
+    /// Completion callback invoked when the panel closes; `nil` before presentation and after dismissal.
     private var completion: (@MainActor ([URL]) -> Void)?
 
-    /// Creates the panel of `request`, with its macOS settings, without showing it.
+    /// Creates a panel configured for `request` without presenting it yet.
     init(_ request: FileDialogRequest) {
         panel = request.kind == .saveFile ? NSSavePanel() : NSOpenPanel()
         super.init()
@@ -42,7 +42,7 @@ final class NativeFileDialog: NSObject, PlatformFileDialog {
         panel.canCreateDirectories = settings.canCreateDirectories
         panel.showsHiddenFiles = settings.showsHiddenFiles
         panel.treatsFilePackagesAsDirectories = settings.treatsFilePackagesAsDirectories
-        // Termination asks the windows and the delegate, whether or not a dialog is shown.
+        // Graceful termination prompts windows and the delegate regardless of any open dialog.
         panel.preventsApplicationTerminationWhenModal = false
 
         if let panel = panel as? NSOpenPanel {
@@ -53,7 +53,7 @@ final class NativeFileDialog: NSObject, PlatformFileDialog {
         }
     }
 
-    /// Applies the settings of a dialog that opens files or directories.
+    /// Configures open-panel options for selecting files or directories.
     private func configure(
         _ panel: NSOpenPanel,
         with settings: AppKitFileDialogConfiguration,
@@ -62,14 +62,14 @@ final class NativeFileDialog: NSObject, PlatformFileDialog {
         if settings.canChooseFiles {
             panel.allowedContentTypes = settings.allowedContentTypes.flatMap(Self.contentTypes)
         }
-        // Since macOS 27, setting the types changes what can be chosen, so these come afterwards.
+        // As of macOS 27, assigning allowedContentTypes resets selectable item flags, so set these afterwards.
         panel.canChooseFiles = settings.canChooseFiles
         panel.canChooseDirectories = settings.canChooseDirectories
         panel.allowsMultipleSelection = allowsMultipleSelection
         panel.resolvesAliases = settings.resolvesAliases
     }
 
-    /// Applies the settings of a dialog that saves a file.
+    /// Configures save-panel options and allowed file types.
     private func configure(_ panel: NSSavePanel, with settings: AppKitFileDialogConfiguration) {
         if !settings.nameFieldStringValue.isEmpty {
             panel.nameFieldStringValue = settings.nameFieldStringValue
@@ -77,7 +77,8 @@ final class NativeFileDialog: NSObject, PlatformFileDialog {
         if let label = settings.nameFieldLabel {
             panel.nameFieldLabel = label
         }
-        // Whoever shows the tags must write them to the saved file, but only its URL leaves here.
+        // Tag metadata would need to be written to the saved file by the caller, whereas only the destination URL
+        // leaves here.
         panel.showsTagField = false
         panel.allowsOtherFileTypes = settings.allowsOtherFileTypes
         panel.allowedContentTypes = settings.allowedContentTypes.flatMap(Self.contentTypes)
@@ -93,8 +94,7 @@ final class NativeFileDialog: NSObject, PlatformFileDialog {
         }
     }
 
-    /// The system's types for the extensions of `type`, without repetitions. An extension that no application declares
-    /// gets a type of its own.
+    /// Maps `type`'s extensions to unique `UTType` values (system-provided or dynamic).
     private static func contentTypes(of type: FileType) -> [UTType] {
         var contentTypes: [UTType] = []
         for contentType in type.extensions.compactMap({ UTType(filenameExtension: $0) })
@@ -106,7 +106,7 @@ final class NativeFileDialog: NSObject, PlatformFileDialog {
 
     // MARK: Showing
 
-    /// Shows the panel as a sheet of `window`, if it's on the screen, or on its own.
+    /// Presents the panel as a sheet on `window` (if visible), or as a standalone window.
     func run(on window: NativeWindow?, completion: @escaping @MainActor ([URL]) -> Void) {
         self.completion = completion
         let ended: (NSApplication.ModalResponse) -> Void = { [weak self] response in
@@ -123,7 +123,7 @@ final class NativeFileDialog: NSObject, PlatformFileDialog {
         }
     }
 
-    /// Dismisses the panel, as if the user had cancelled it.
+    /// Cancels the active panel programmatically and completes with an empty selection.
     func cancel() {
         guard completion != nil else {
             return
@@ -133,7 +133,7 @@ final class NativeFileDialog: NSObject, PlatformFileDialog {
         panel.orderOut(nil)
     }
 
-    /// The URLs the user chose.
+    /// Selected URLs reported by the panel.
     private var chosenURLs: [URL] {
         if let panel = panel as? NSOpenPanel {
             return panel.urls
@@ -141,7 +141,7 @@ final class NativeFileDialog: NSObject, PlatformFileDialog {
         return panel.url.map { [$0] } ?? []
     }
 
-    /// Passes on the answer, the first time it's called.
+    /// Invokes the completion callback on first call and clears it afterwards.
     private func end(with urls: [URL]) {
         let completion = completion
         self.completion = nil
@@ -152,7 +152,7 @@ final class NativeFileDialog: NSObject, PlatformFileDialog {
 // MARK: - NSOpenSavePanelDelegate
 
 extension NativeFileDialog: NSOpenSavePanelDelegate {
-    /// Names a type in the list of types after its ``FileType``; `nil` uses the system's description.
+    /// Provides custom display names from ``FileType`` for save-panel types, falling back to system names when `nil`.
     @available(macOS 15, *)
     func panel(_ sender: Any, displayNameFor type: UTType) -> String? {
         typeNames[type]

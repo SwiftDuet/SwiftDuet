@@ -4,31 +4,32 @@ import Synchronization
 
 // MARK: - GTKThread
 
-/// GTK's thread: the one that initialises GTK, owns its windows and WebKit's webviews, and runs GLib's main loop.
+/// Manages the dedicated GTK thread that initialises GTK, owns all GTK windows and WebKit webviews, and runs the GLib
+/// main loop.
 ///
-/// GTK and WebKitGTK must always be used from the same thread, and the main actor doesn't promise one: where Dispatch's
-/// `dispatchMain()` runs the main queue, as when tests run, any of Dispatch's threads may run it. And while GLib's loop
-/// runs, it doesn't run the main queue. So GTK has a thread of its own, as Win32's windows do on Windows, and the main
-/// one runs only the main actor.
+/// GTK and WebKitGTK must always be used from the same thread, which `@MainActor` does not guarantee: when Dispatch's
+/// `dispatchMain()` drives the main queue (such as during tests), work may execute on any Dispatch thread, and running
+/// the GLib main loop would otherwise block the main queue. For this reason, GTK runs on its own thread (matching how
+/// Win32 windows operate on Windows), leaving the main thread solely for the main actor.
 ///
-/// The objects that live on GTK's thread, such as ``GTKWindow`` and ``WebKitView``, are used only there. The main actor
-/// leaves work to the thread with ``post(_:)``, in order, and waits with ``sync(_:)`` only for what it needs answered;
-/// what was asked before is done before. The thread never waits for the main actor, which may be waiting for it: it
-/// sends its events as main-actor tasks, which arrive in order, a moment after they happen.
+/// Objects that live on the GTK thread, such as ``GTKWindow`` and ``WebKitView``, must only be used there. The main
+/// actor enqueues work in FIFO order using ``post(_:)``, and uses ``sync(_:)`` only when it needs a return value;
+/// earlier operations always complete before later ones begin. The GTK thread never blocks waiting for the main actor
+/// (which could itself be waiting on GTK); instead, it forwards events asynchronously via `@MainActor` tasks in order.
 enum GTKThread {
-    /// The work left to the thread, in order, and whether a source that runs it is attached to GLib's context.
+    /// Queued work items for the GTK thread and whether a GLib idle source is currently scheduled to drain them.
     private static let queue = Mutex<(work: [@Sendable () -> Void], isScheduled: Bool)>(([], false))
-    /// The thread, once it started.
+    /// The POSIX thread handle once the GTK thread has started.
     private static let thread = Mutex<pthread_t?>(nil)
-    /// GTK's application object, which owns the windows. Used only on the thread, which creates it.
+    /// The GTK application instance that owns all windows. Created and used exclusively on the GTK thread.
     private(set) nonisolated(unsafe) static var application: UnsafeMutablePointer<GtkApplication>!
 
-    /// Starts the thread and waits until GTK is initialised, the first time it's called.
+    /// Starts the GTK thread on first call and waits until GTK is initialised.
     static func start() {
         _ = isStarted
     }
 
-    /// Whether the thread started.
+    /// Whether the GTK thread has started.
     private static let isStarted: Bool = {
         let ready = DispatchSemaphore(value: 0)
         let thread = Thread {
@@ -40,7 +41,7 @@ enum GTKThread {
         return true
     }()
 
-    /// Whether the code that asks runs on GTK's thread.
+    /// Whether the caller is executing on the GTK thread.
     static var isCurrent: Bool {
         guard let gtk = thread.withLock({ $0 }) else {
             return false
@@ -48,13 +49,12 @@ enum GTKThread {
         return pthread_equal(pthread_self(), gtk) != 0
     }
 
-    /// Initialises GTK, with an application object that is registered at once, says that it's ready, and runs GLib's
-    /// main loop for good.
+    /// Initialises GTK, registers the application instance, signals `ready`, and enters the GLib main loop permanently.
     ///
-    /// GLib's program name is the executable's name first, unless the application gave one: GTK 4 doesn't take it from
-    /// the command line, and the application is registered without `g_application_run`, which would. GTK gives it to
-    /// the windows, as their class on X11 and their `app_id` on Wayland, which desktops match with the `.desktop`
-    /// file's `StartupWMClass`; without it, both are empty.
+    /// GLib's program name defaults to the executable name unless the application has already set one, because GTK 4 no
+    /// longer reads it from the command line and registering without `g_application_run` skips that step. GTK sets this
+    /// name as the window class on X11 and the `app_id` on Wayland so desktops can match it against the `.desktop`
+    /// file's `StartupWMClass`; otherwise both remain empty.
     private static func run(ready: DispatchSemaphore) {
         thread.withLock { $0 = pthread_self() }
         if g_get_prgname() == nil, let name = executableName {
@@ -65,7 +65,7 @@ enum GTKThread {
         }
         self.application = application
         var error: UnsafeMutablePointer<GError>?
-        // Registering it initialises GTK.
+        // Registering the application initialises GTK.
         if g_application_register(gObject(application), nil, &error) == 0 {
             preconditionFailure("SwiftDuet: could not register GTK's application: \(takeMessage(of: error) ?? "")")
         }
@@ -75,17 +75,18 @@ enum GTKThread {
         g_main_loop_run(loop)
     }
 
-    /// The executable's file name, without its directory, which is what `sd-cli bundle` writes as `StartupWMClass`.
+    /// The executable filename without its directory path, matching the `StartupWMClass` written by `sd-cli bundle`.
     static var executableName: String? {
         let name = Bundle.main.executableURL?.lastPathComponent
             ?? CommandLine.arguments.first.map { URL(fileURLWithPath: $0).lastPathComponent }
         return name?.isEmpty == false ? name : nil
     }
 
-    /// Leaves work to GTK's thread, which does it after what was left before. The thread starts first, if it hasn't.
+    /// Enqueues `work` to run asynchronously on the GTK thread after all previously queued items. Starts the GTK thread
+    /// first if needed.
     ///
-    /// - Parameter work: What to do on GTK's thread. It's `@Sendable`, so it isn't isolated to the main actor even when
-    /// it's written in main-actor code, and can run there.
+    /// - Parameter work: The closure to execute on the GTK thread. Marked `@Sendable` so it is not main-actor isolated
+    /// even when created in `@MainActor` code.
     static func post(_ work: @escaping @Sendable () -> Void) {
         start()
         let mustSchedule = queue.withLock { state in
@@ -96,7 +97,7 @@ enum GTKThread {
         guard mustSchedule else {
             return
         }
-        // GLib wakes the thread when a source is attached from another one.
+        // Attaching a GLib source from another thread wakes up the main loop.
         let source = g_idle_source_new()
         g_source_set_priority(source, 0)
         g_source_set_callback(source, handleQueue, nil, nil)
@@ -104,8 +105,8 @@ enum GTKThread {
         g_source_unref(source)
     }
 
-    /// Does work on GTK's thread, after what was left before, and waits for its result. On GTK's thread, it does the
-    /// work at once. The thread starts first, if it hasn't.
+    /// Runs `work` on the GTK thread after all previously queued items and waits for its result, or executes it
+    /// immediately if already on the GTK thread. Starts the GTK thread first if needed.
     static func sync<Result: Sendable>(_ work: @escaping @Sendable () -> Result) -> Result {
         if isCurrent {
             return work()
@@ -124,7 +125,7 @@ enum GTKThread {
         return value
     }
 
-    /// Does the work left to the thread, in order, until there's none.
+    /// Drains all queued work items in order until the queue is empty.
     fileprivate static func runQueue() {
         while true {
             let work = queue.withLock { state in
@@ -145,7 +146,7 @@ enum GTKThread {
     }
 }
 
-/// The `GSourceFunc` that runs the work left to GTK's thread, once.
+/// The `GSourceFunc` callback that drains the GTK thread work queue once.
 private func handleQueue(_ data: gpointer?) -> gboolean {
     GTKThread.runQueue()
     return 0
@@ -153,19 +154,17 @@ private func handleQueue(_ data: gpointer?) -> gboolean {
 
 // MARK: - EventRelay
 
-/// Passes the events of an object on GTK's thread to a handler on the main actor, as main-actor tasks, which arrive in
-/// order.
+/// Forwards events from an object on the GTK thread to a `@MainActor` handler as ordered main-actor tasks.
 @MainActor
 final class EventRelay<Event: Sendable> {
-    /// What handles the events, set once the object that handles them exists.
+    /// The handler called when events arrive, configured once the owning object is ready.
     var handle: ((Event) -> Void)?
 
-    /// Creates a relay without a handler.
+    /// Creates a relay with no handler configured.
     nonisolated init() {
     }
 
-    /// The function that the object on GTK's thread calls with its events. It's made outside the main actor, so that it
-    /// can run on GTK's thread.
+    /// Returns a thread-safe callback that can be called from the GTK thread to forward events to the main actor.
     nonisolated func sink() -> @Sendable (Event) -> Void {
         { [self] event in
             Task { @MainActor in

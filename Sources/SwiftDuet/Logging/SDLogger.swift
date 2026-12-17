@@ -7,10 +7,9 @@ import Foundation
 
 // MARK: - SDLogger
 
-/// Writes an application's messages to the log of the platform it runs on.
+/// Platform-independent logging interface routed to the host platform's logging backend.
 ///
-/// A logger has a subsystem, which names the application or the library that logs, and a category, which names a part
-/// of it. Create a logger for each part whose messages you want to tell apart, and keep it:
+/// Each logger pairs a `subsystem` (the application or library) with a `category` (a specific component):
 ///
 /// ```swift
 /// let logger = SDLogger(subsystem: "com.example.Clicker", category: "Counter")
@@ -19,43 +18,36 @@ import Foundation
 /// logger.warning("\(url.lastPathComponent) can't be read: \(error)")
 /// ```
 ///
-/// Where the messages go is decided when SwiftDuet is built, in this order, and ``destination`` says which:
+/// The active ``destination`` is selected at build time in this priority order:
 ///
-/// 1. On Apple's platforms, Apple's system log, through `os.Logger`. Console, the `log` command and Xcode's console
-/// show the messages, by subsystem and category: `log stream --level debug --predicate 'subsystem == "SwiftDuet"'`
-/// follows SwiftDuet's own.
-/// 2. Elsewhere, with SwiftDuet's `WithAppleSwiftLog` trait, which is optional and not enabled by default, Apple's
-/// swift-log. The application chooses its handler with `LoggingSystem.bootstrap(_:)`, at the start of `main`, before
-/// any logger is created, as swift-log asks; without one, swift-log writes to the standard error. An application
-/// enables the trait by naming it in its manifest:
-///    `.package(path: "../SwiftDuet", traits: ["WithAppleSwiftLog"])`.
-/// 3. Otherwise, the standard output. The messages are written in the order in which they were logged, by a queue of
-/// their own, so logging never waits for the output, except for a ``Level/critical`` message, which is written before
-/// ``critical(_:file:function:line:)`` returns. Those still waiting when the process exits are written then.
+/// 1. **Apple platforms**: Apple's unified system log via `os.Logger`, visible in Console, Xcode, and `log stream`
+/// (e.g. `log stream --level debug --predicate 'subsystem == "SwiftDuet"'`).
+/// 2. **Other platforms with `WithAppleSwiftLog` enabled**: `swift-log` (disabled by default; enable via
+///    `.package(path: "../SwiftDuet", traits: ["WithAppleSwiftLog"])`). Configure its handler via
+///    `LoggingSystem.bootstrap(_:)` in `main` before creating any logger.
+/// 3. **Fallback**: Standard output, written sequentially on a dedicated queue (blocking only on ``Level/critical`` or
+/// process exit).
 ///
-/// Messages less severe than ``minimumLevel`` are discarded before they're built: the message is an expression that is
-/// evaluated only if it's written, so an expensive one costs nothing when its level is off. The destination may discard
-/// more of them: Apple's system log keeps debug messages only while a tool streams them, and swift-log's handler has a
-/// level of its own.
+/// Messages below ``minimumLevel`` are short-circuited via `@autoclosure` without evaluation. Backends may apply
+/// further filtering (for example, Apple's system log discards debug messages unless streamed).
 ///
-/// Messages are public: on Apple's platforms, the system log shows them whole, without redacting what they interpolate,
-/// as the other destinations do. Keep personal information out of them.
+/// - Important: Message strings are logged as public text across all platforms without privacy redaction. Never log
+/// personal or sensitive information.
 ///
-/// `SDLogger` is a `Sendable` value, which any thread or task can use.
+/// `SDLogger` is `Sendable` and safe to share across threads and tasks.
 public struct SDLogger: Sendable {
-    /// The application or the library that logs, such as `com.example.Clicker`.
+    /// Application or library identifier, such as `com.example.Clicker`.
     public let subsystem: String
 
-    /// The part of the subsystem that logs, such as `Counter`.
+    /// Component identifier within the subsystem, such as `Counter`.
     public let category: String
 
-    /// The least severe level that the logger writes.
+    /// Minimum severity threshold written by this logger.
     ///
-    /// Messages less severe are discarded without being built. The default is ``defaultMinimumLevel``.
+    /// Less severe messages are discarded without evaluation. Defaults to ``defaultMinimumLevel``.
     public var minimumLevel: Level
 
-    /// The least severe level that a logger writes unless it's created with another: ``Level/debug`` in debug builds,
-    /// and ``Level/info`` in release builds.
+    /// Default minimum log level: ``Level/debug`` in debug builds and ``Level/info`` in release builds.
     public static var defaultMinimumLevel: Level {
         #if DEBUG
             .debug
@@ -64,7 +56,7 @@ public struct SDLogger: Sendable {
         #endif
     }
 
-    /// Where the logger writes its messages.
+    /// Active logging backend destination.
     public var destination: Destination {
         switch sink {
         #if canImport(os)
@@ -79,14 +71,13 @@ public struct SDLogger: Sendable {
         }
     }
 
-    /// The name of the logger in swift-log and on the standard output: the subsystem and the category, separated by a
-    /// full stop.
+    /// Combined label used by swift-log and standard output (`"<subsystem>.<category>"`).
     let label: String
 
-    /// What writes the messages.
+    /// Underlying log sink.
     private let sink: Sink
 
-    /// Creates a logger for a part of an application or a library.
+    /// Creates a logger for an application or library component.
     ///
     /// ```swift
     /// let logger = SDLogger(subsystem: "com.example.Clicker", category: "Counter")
@@ -94,10 +85,9 @@ public struct SDLogger: Sendable {
     /// ```
     ///
     /// - Parameters:
-    ///   - subsystem: The application or the library that logs. Apple recommends a reverse DNS name, such as
-    ///     `com.example.Clicker`.
-    ///   - category: The part of the subsystem that logs, such as `Counter` or `Network`.
-    ///   - minimumLevel: The least severe level that the logger writes. The default is ``defaultMinimumLevel``.
+    ///   - subsystem: Application or library identifier (reverse-DNS recommended, such as `com.example.Clicker`).
+    ///   - category: Component name within the subsystem, such as `Counter` or `Network`.
+    ///   - minimumLevel: Minimum severity level written by this logger. Defaults to ``defaultMinimumLevel``.
     public init(subsystem: String, category: String, minimumLevel: Level = SDLogger.defaultMinimumLevel) {
         let label = Self.label(subsystem: subsystem, category: category)
         #if canImport(os)
@@ -110,7 +100,7 @@ public struct SDLogger: Sendable {
         self.init(subsystem: subsystem, category: category, minimumLevel: minimumLevel, label: label, sink: sink)
     }
 
-    /// Creates a logger that writes with a sink of its own, which tests choose.
+    /// Creates a logger using an explicit sink (intended for testing).
     init(subsystem: String, category: String, minimumLevel: Level, sink: Sink) {
         let label = Self.label(subsystem: subsystem, category: category)
         self.init(subsystem: subsystem, category: category, minimumLevel: minimumLevel, label: label, sink: sink)
@@ -125,29 +115,28 @@ public struct SDLogger: Sendable {
         self.sink = sink
     }
 
-    /// The label of a logger: the subsystem and the category, separated by a full stop, or the subsystem alone if the
-    /// category is empty.
+    /// Builds the combined logger label `"<subsystem>.<category>"`, omitting the dot when `category` is empty.
     private static func label(subsystem: String, category: String) -> String {
         category.isEmpty ? subsystem : "\(subsystem).\(category)"
     }
 
     // MARK: Logging
 
-    /// Writes a message at a level, if the level is at least ``minimumLevel``.
+    /// Logs a message at the given severity level if it meets ``minimumLevel``.
     ///
-    /// The methods named after the levels, such as ``info(_:file:function:line:)``, are shorter ways to call it. Use
-    /// this one when the level is decided as the code runs:
+    /// Prefer the level-specific helpers (such as ``info(_:file:function:line:)``) unless choosing the level at
+    /// runtime:
     ///
     /// ```swift
     /// logger.log(level: response.isSuccess ? .info : .warning, "\(request) answered \(response.status)")
     /// ```
     ///
     /// - Parameters:
-    ///   - level: How severe the message is.
-    ///   - message: The message, which is evaluated only if `level` is at least ``minimumLevel``.
-    ///   - file: The file that logs, for swift-log. There's no need to pass it, as it defaults to `#fileID`.
-    ///   - function: The function that logs, for swift-log. There's no need to pass it, as it defaults to `#function`.
-    ///   - line: The line that logs, for swift-log. There's no need to pass it, as it defaults to `#line`.
+    ///   - level: Severity level of the message.
+    ///   - message: Message autoclosure, evaluated only if `level >= minimumLevel`.
+    ///   - file: Calling file identifier for `swift-log` (defaults to `#fileID`).
+    ///   - function: Calling function identifier for `swift-log` (defaults to `#function`).
+    ///   - line: Calling line number for `swift-log` (defaults to `#line`).
     public func log(
         level: Level,
         _ message: @autoclosure () -> String,
@@ -172,13 +161,13 @@ public struct SDLogger: Sendable {
         }
     }
 
-    /// Writes a message that follows the code step by step, if ``minimumLevel`` is ``Level/trace``.
+    /// Logs fine-grained execution details when ``minimumLevel`` is ``Level/trace``.
     ///
     /// - Parameters:
-    ///   - message: The message, which is evaluated only if it's written.
-    ///   - file: The file that logs, for swift-log. There's no need to pass it.
-    ///   - function: The function that logs, for swift-log. There's no need to pass it.
-    ///   - line: The line that logs, for swift-log. There's no need to pass it.
+    ///   - message: Message autoclosure, evaluated only if logged.
+    ///   - file: Calling file identifier for `swift-log`.
+    ///   - function: Calling function identifier for `swift-log`.
+    ///   - line: Calling line number for `swift-log`.
     public func trace(
         _ message: @autoclosure () -> String,
         file: String = #fileID,
@@ -188,13 +177,13 @@ public struct SDLogger: Sendable {
         log(level: .trace, message(), file: file, function: function, line: line)
     }
 
-    /// Writes a message for developers, while they debug, if ``minimumLevel`` is ``Level/debug`` or lower.
+    /// Logs developer diagnostic information when ``minimumLevel`` is ``Level/debug`` or lower.
     ///
     /// - Parameters:
-    ///   - message: The message, which is evaluated only if it's written.
-    ///   - file: The file that logs, for swift-log. There's no need to pass it.
-    ///   - function: The function that logs, for swift-log. There's no need to pass it.
-    ///   - line: The line that logs, for swift-log. There's no need to pass it.
+    ///   - message: Message autoclosure, evaluated only if logged.
+    ///   - file: Calling file identifier for `swift-log`.
+    ///   - function: Calling function identifier for `swift-log`.
+    ///   - line: Calling line number for `swift-log`.
     public func debug(
         _ message: @autoclosure () -> String,
         file: String = #fileID,
@@ -204,13 +193,13 @@ public struct SDLogger: Sendable {
         log(level: .debug, message(), file: file, function: function, line: line)
     }
 
-    /// Writes a message about what the application does, if ``minimumLevel`` is ``Level/info`` or lower.
+    /// Logs routine operational information when ``minimumLevel`` is ``Level/info`` or lower.
     ///
     /// - Parameters:
-    ///   - message: The message, which is evaluated only if it's written.
-    ///   - file: The file that logs, for swift-log. There's no need to pass it.
-    ///   - function: The function that logs, for swift-log. There's no need to pass it.
-    ///   - line: The line that logs, for swift-log. There's no need to pass it.
+    ///   - message: Message autoclosure, evaluated only if logged.
+    ///   - file: Calling file identifier for `swift-log`.
+    ///   - function: Calling function identifier for `swift-log`.
+    ///   - line: Calling line number for `swift-log`.
     public func info(
         _ message: @autoclosure () -> String,
         file: String = #fileID,
@@ -220,14 +209,13 @@ public struct SDLogger: Sendable {
         log(level: .info, message(), file: file, function: function, line: line)
     }
 
-    /// Writes a message about something normal that deserves attention, if ``minimumLevel`` is ``Level/notice`` or
-    /// lower.
+    /// Logs normal but notable events when ``minimumLevel`` is ``Level/notice`` or lower.
     ///
     /// - Parameters:
-    ///   - message: The message, which is evaluated only if it's written.
-    ///   - file: The file that logs, for swift-log. There's no need to pass it.
-    ///   - function: The function that logs, for swift-log. There's no need to pass it.
-    ///   - line: The line that logs, for swift-log. There's no need to pass it.
+    ///   - message: Message autoclosure, evaluated only if logged.
+    ///   - file: Calling file identifier for `swift-log`.
+    ///   - function: Calling function identifier for `swift-log`.
+    ///   - line: Calling line number for `swift-log`.
     public func notice(
         _ message: @autoclosure () -> String,
         file: String = #fileID,
@@ -237,14 +225,13 @@ public struct SDLogger: Sendable {
         log(level: .notice, message(), file: file, function: function, line: line)
     }
 
-    /// Writes a message about something unexpected that the application handles, if ``minimumLevel`` is
-    /// ``Level/warning`` or lower.
+    /// Logs unexpected recoverable conditions when ``minimumLevel`` is ``Level/warning`` or lower.
     ///
     /// - Parameters:
-    ///   - message: The message, which is evaluated only if it's written.
-    ///   - file: The file that logs, for swift-log. There's no need to pass it.
-    ///   - function: The function that logs, for swift-log. There's no need to pass it.
-    ///   - line: The line that logs, for swift-log. There's no need to pass it.
+    ///   - message: Message autoclosure, evaluated only if logged.
+    ///   - file: Calling file identifier for `swift-log`.
+    ///   - function: Calling function identifier for `swift-log`.
+    ///   - line: Calling line number for `swift-log`.
     public func warning(
         _ message: @autoclosure () -> String,
         file: String = #fileID,
@@ -254,14 +241,13 @@ public struct SDLogger: Sendable {
         log(level: .warning, message(), file: file, function: function, line: line)
     }
 
-    /// Writes a message about an error that stops an operation, but not the application, if ``minimumLevel`` is
-    /// ``Level/error`` or lower.
+    /// Logs operation-level errors when ``minimumLevel`` is ``Level/error`` or lower.
     ///
     /// - Parameters:
-    ///   - message: The message, which is evaluated only if it's written.
-    ///   - file: The file that logs, for swift-log. There's no need to pass it.
-    ///   - function: The function that logs, for swift-log. There's no need to pass it.
-    ///   - line: The line that logs, for swift-log. There's no need to pass it.
+    ///   - message: Message autoclosure, evaluated only if logged.
+    ///   - file: Calling file identifier for `swift-log`.
+    ///   - function: Calling function identifier for `swift-log`.
+    ///   - line: Calling line number for `swift-log`.
     public func error(
         _ message: @autoclosure () -> String,
         file: String = #fileID,
@@ -271,16 +257,16 @@ public struct SDLogger: Sendable {
         log(level: .error, message(), file: file, function: function, line: line)
     }
 
-    /// Writes a message about an error that the application can't carry on after.
+    /// Logs unrecoverable errors after which the application cannot continue.
     ///
-    /// Critical messages are always written, whatever ``minimumLevel`` is. On the standard output, the message is
-    /// written before the method returns, with those logged before it, so it isn't lost if the process ends next.
+    /// Always logged regardless of ``minimumLevel``. On standard output, flushes synchronously together with all
+    /// earlier buffered messages before returning so nothing is lost if the process terminates immediately.
     ///
     /// - Parameters:
-    ///   - message: The message.
-    ///   - file: The file that logs, for swift-log. There's no need to pass it.
-    ///   - function: The function that logs, for swift-log. There's no need to pass it.
-    ///   - line: The line that logs, for swift-log. There's no need to pass it.
+    ///   - message: Message to log.
+    ///   - file: Calling file identifier for `swift-log`.
+    ///   - function: Calling function identifier for `swift-log`.
+    ///   - line: Calling line number for `swift-log`.
     public func critical(
         _ message: @autoclosure () -> String,
         file: String = #fileID,
@@ -294,16 +280,17 @@ public struct SDLogger: Sendable {
 // MARK: - SDLogger + Destination
 
 public extension SDLogger {
-    /// Where a logger writes its messages, which depends on the platform and on SwiftDuet's traits.
+    /// Backend where a logger writes its messages, chosen by platform and package traits.
     enum Destination: Sendable, Hashable {
-        /// Apple's system log, through `os.Logger`, on Apple's platforms.
+        /// Apple's unified system log via `os.Logger` on Apple platforms.
         case systemLog
 
-        /// Apple's swift-log, through a `Logger` whose handler the application chooses, on the other platforms with
-        /// SwiftDuet's `WithAppleSwiftLog` trait.
+        /// `swift-log` via a `Logger` routed to the application's configured handler when the `WithAppleSwiftLog` trait
+        /// is enabled.
         case swiftLog
 
-        /// The standard output, written by a queue of its own, on the other platforms without the trait, which is the case unless the application enables it.
+        /// Standard output via a dedicated serial queue (default on non-Apple platforms unless `WithAppleSwiftLog` is
+        /// enabled).
         case standardOutput
     }
 }
@@ -311,17 +298,17 @@ public extension SDLogger {
 // MARK: - SDLogger + Sink
 
 extension SDLogger {
-    /// What writes a logger's messages.
+    /// Underlying log sink.
     enum Sink: Sendable {
         #if canImport(os)
-            /// Apple's system log.
+            /// Apple unified system log.
             case systemLog(os.Logger)
         #elseif WithAppleSwiftLog
-            /// swift-log, with the handler that the application chose.
+            /// `swift-log` with the application's configured handler.
             case swiftLog(Logging.Logger)
         #endif
 
-        /// A printer, which writes lines of text: the standard output's, or one of the tests'.
+        /// Asynchronous line printer (used for standard output and tests).
         case printer(LogPrinter)
     }
 }
@@ -329,8 +316,7 @@ extension SDLogger {
 // MARK: - SDLogger + SwiftDuet
 
 extension SDLogger {
-    /// SwiftDuet's own logger, for the messages of the framework, with the subsystem `SwiftDuet` and the category
-    /// `Framework`.
+    /// Internal logger for SwiftDuet framework diagnostics (`subsystem: "SwiftDuet"`, `category: "Framework"`).
     static let swiftDuet = SDLogger(subsystem: "SwiftDuet", category: "Framework")
 }
 
@@ -339,8 +325,8 @@ extension SDLogger {
     // MARK: - SDLogger.Level + OSLogType
 
     fileprivate extension SDLogger.Level {
-        /// The level's type in Apple's system log, which has fewer: a trace is a debug message, a warning an error, and
-        /// a critical message a fault.
+        /// Maps `SDLogger.Level` to `OSLogType` (combining `trace`/`debug` into `.debug`, `warning`/`error` into
+        /// `.error`, and `critical` into `.fault`).
         var systemLogType: OSLogType {
             switch self {
             case .trace, .debug:
@@ -362,7 +348,7 @@ extension SDLogger {
     // MARK: - SDLogger.Level + Logging.Logger.Level
 
     fileprivate extension SDLogger.Level {
-        /// The same level in swift-log.
+        /// Corresponding `swift-log` severity level.
         var swiftLogLevel: Logging.Logger.Level {
             switch self {
             case .trace:

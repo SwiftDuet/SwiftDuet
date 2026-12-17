@@ -3,11 +3,11 @@ import MIMETypes
 
 // MARK: - LiteralPage
 
-/// A small page generated in code, as UTF-8 HTML.
+/// A small in-memory page generated in code as UTF-8 HTML.
 ///
-/// The HTML is served as the root of SwiftDuet's origin, whatever the request's query, or the part of it that a range
-/// asks for; any other path is not found. The window starts at the root, with the query that ``startQueryItems`` gives,
-/// which the page's scripts read from `location.search`.
+/// Serves the payload at SwiftDuet's root path `/` (supporting byte-range requests and ignoring request queries) and
+/// returns `404 Not Found` for other paths. The window opens at `/` with ``startQueryItems`` exposed via
+/// `location.search`.
 ///
 /// ```swift
 /// override var page: any Page {
@@ -15,27 +15,27 @@ import MIMETypes
 /// }
 /// ```
 public struct LiteralPage: Page {
-    /// The content.
+    /// Response payload bytes.
     let body: Data
-    /// The content's MIME type.
+    /// Payload MIME type.
     let mimeType: String
-    /// The items of the query with which the window starts, such as `theme=dark` in `/?theme=dark`.
+    /// Initial query items appended when opening the window, such as `theme=dark` in `/?theme=dark`.
     public let startQueryItems: [URLQueryItem]
 
-    /// Creates a page of the given HTML, in UTF-8.
+    /// Creates a page from UTF-8 HTML data.
     ///
     /// ```swift
     /// LiteralPage(html: Data("<h1>Hello</h1>".utf8))
     /// ```
     ///
     /// - Parameters:
-    ///   - html: The page's HTML, in UTF-8.
-    ///   - queryItems: The items of the query with which the window starts, without percent-encoding; none by default.
+    ///   - html: UTF-8 encoded HTML bytes.
+    ///   - queryItems: Unencoded initial query items appended when the window opens. Defaults to empty.
     public init(html: Data, queryItems: [URLQueryItem] = []) {
         self.init(html, mimeType: MIMEType.html, queryItems: queryItems)
     }
 
-    /// Creates a page of the given HTML, which is served in UTF-8.
+    /// Creates a page from an HTML string served as UTF-8.
     ///
     /// ```swift
     /// await present(.print(.page(LiteralPage(html: report))))
@@ -43,24 +43,23 @@ public struct LiteralPage: Page {
     /// ```
     ///
     /// - Parameters:
-    ///   - html: The page's HTML.
-    ///   - queryItems: The items of the query with which the window starts, without percent-encoding; none by default.
+    ///   - html: HTML markup string.
+    ///   - queryItems: Unencoded initial query items appended when the window opens. Defaults to empty.
     public init(html: String, queryItems: [URLQueryItem] = []) {
         self.init(Data(html.utf8), mimeType: MIMEType.html, queryItems: queryItems)
     }
 
-    /// Creates a page of the given content, of the given MIME type, such as a PDF document to print, which starts with
-    /// the given query.
+    /// Creates an in-memory page with an arbitrary payload and MIME type (for example, a PDF document to print).
     init(_ body: Data, mimeType: String, queryItems: [URLQueryItem] = []) {
         self.body = body
         self.mimeType = mimeType
         startQueryItems = queryItems
     }
 
-    /// Returns the content at the root, whatever the query, a part of it, or `404 Not Found` at any other path.
+    /// Returns the payload (or requested byte range) at `/`, or `404 Not Found` for any other path.
     ///
-    /// - Parameter request: The request, at SwiftDuet's origin.
-    /// - Returns: The content, the part of it that the request's range asks for, or ``PageResponse/notFound``.
+    /// - Parameter request: Incoming request at SwiftDuet's origin.
+    /// - Returns: The full payload, requested byte range, or ``PageResponse/notFound``.
     public func response(to request: PageRequest) async throws -> PageResponse {
         guard request.path == "/" else {
             return .notFound

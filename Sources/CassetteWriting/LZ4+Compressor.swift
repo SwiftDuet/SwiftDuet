@@ -5,16 +5,15 @@ import LZ4
 // MARK: - LZ4 + Compressor
 
 package extension LZ4 {
-    /// The level of compression: the highest, which gives the smallest blocks. Decompression is as fast at every level,
-    /// so only packing pays for it.
+    /// Maximum LZ4 HC compression level (yields the smallest blocks with zero decompression speed penalty).
     static let level = Int32(LZ4HC_CLEVEL_MAX)
 
-    /// Compresses blocks at ``LZ4/level``, reusing its state from one block to the next.
+    /// Reusable high-compression LZ4 encoder at ``LZ4/level``.
     final class Compressor {
-        /// LZ4's state.
+        /// LZ4 HC stream state.
         private let stream: UnsafeMutablePointer<LZ4_streamHC_t>
 
-        /// Creates a compressor.
+        /// Allocates an LZ4 HC stream.
         package init() {
             guard let stream = LZ4_createStreamHC() else {
                 fatalError("LZ4 can't allocate its state")
@@ -26,8 +25,8 @@ package extension LZ4 {
             LZ4_freeStreamHC(stream)
         }
 
-        /// The block of `content`, which may refer to `dictionary`, of at most ``LZ4/dictionaryLimit`` bytes, or
-        /// `nil` if it wouldn't be shorter than `content`, or `content` is empty or longer than ``LZ4/inputLimit``.
+        /// Compresses `content` with an optional shared `dictionary` (up to ``LZ4/dictionaryLimit`` bytes), returning
+        /// `nil` if `content` is empty, exceeds ``LZ4/inputLimit``, or does not shrink.
         package func compress(_ content: Data, dictionary: Data = Data()) -> Data? {
             precondition(dictionary.count <= LZ4.dictionaryLimit)
             guard !content.isEmpty, content.count <= LZ4.inputLimit else {

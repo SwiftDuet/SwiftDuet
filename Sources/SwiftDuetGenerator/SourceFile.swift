@@ -2,23 +2,23 @@ import Foundation
 import SwiftParser
 import SwiftSyntax
 
-/// A Swift file read by the generator.
+/// A Swift source file parsed by the generator.
 final class SourceFile: Sendable {
-    /// The file's real path, with symbolic links resolved.
+    /// Canonical file path with symlinks resolved.
     let url: URL
-    /// The file's syntax tree.
+    /// Parsed syntax tree.
     let tree: SourceFileSyntax
-    /// Converts positions in the tree into lines and columns.
+    /// Maps syntax offsets to line and column numbers.
     private let converter: SourceLocationConverter
 
-    /// Parses `text`, the contents of the file at `url`.
+    /// Parses `text` for the file at `url`.
     init(url: URL, text: String) {
         self.url = url
         tree = Parser.parse(source: text)
         converter = SourceLocationConverter(fileName: url.path, tree: tree)
     }
 
-    /// An error at `node`, which must belong to this file's tree.
+    /// Creates a diagnostic anchored at `node`, which must belong to this file's tree.
     func diagnostic(at node: some SyntaxProtocol, _ message: String) -> GeneratorDiagnostic {
         let location = node.startLocation(converter: converter)
         return .init(path: url.path, line: location.line, column: location.column, message: message)

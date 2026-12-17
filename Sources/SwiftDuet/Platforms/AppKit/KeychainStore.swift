@@ -4,7 +4,7 @@ import Security
 // MARK: - Secrets + AppKit
 
 extension Secrets {
-    /// The store of the secrets on macOS: the login keychain.
+    /// Returns the macOS secret store backed by the login keychain.
     static func platformStore() -> any SecretStore {
         KeychainStore()
     }
@@ -12,20 +12,18 @@ extension Secrets {
 
 // MARK: - KeychainStore
 
-/// The store of the secrets on macOS: the keychain, through the `SecItem` functions.
+/// macOS ``SecretStore`` backed by the file-based login keychain via Security framework `SecItem` APIs.
 ///
-/// Without `kSecUseDataProtectionKeychain`, the functions reach the keychain in a file, the user's login keychain,
-/// which any program of the user's can use. The data protection keychain would need the entitlement of a keychain's
-/// access group, which only a provisioning profile authorises, and neither `swift run` nor `sd-cli bundle` gives one.
+/// Omitting `kSecUseDataProtectionKeychain` targets the user's file-based login keychain, which works without a
+/// provisioning profile or keychain access group entitlement (unlike the Data Protection keychain under `swift run` or
+/// `sd-cli bundle`).
 ///
-/// Its functions may be called on any thread, and are called on the queue of ``Secrets``, because the keychain may ask
-/// the user, and waits for the answer.
-///
-/// Each secret is an item of the class `kSecClassGenericPassword`, whose `kSecAttrService` is the service and whose
-/// `kSecAttrAccount` is the key. A secret is changed with `SecItemUpdate`, so that the item keeps the applications
-/// that the user allowed, and added with `SecItemAdd` only when there's none.
+/// Operations run on ``Secrets``'s serial queue because Security calls may present an interactive authorisation prompt.
+/// Each secret is stored as a `kSecClassGenericPassword` item keyed by `kSecAttrService` (`service`) and
+/// `kSecAttrAccount` (`key`). Updates use `SecItemUpdate` when an item already exists so user-granted application ACLs
+/// are preserved.
 struct KeychainStore: SecretStore {
-    /// Returns the data of the item of a service and a key, or `nil` if there's none.
+    /// Returns the stored secret data for `service` and `key`, or `nil` if none exists.
     func read(service: String, key: String) throws(SecretsError) -> Data? {
         var query = Self.query(service: service, key: key)
         query[kSecReturnData as String] = true
@@ -45,7 +43,7 @@ struct KeychainStore: SecretStore {
         }
     }
 
-    /// Changes the data of the item of a service and a key, or adds the item if there's none.
+    /// Updates the secret data for `service` and `key`, or inserts a new item if none exists.
     func write(_ value: Data, contentType: String, service: String, key: String) throws(SecretsError) {
         let query = Self.query(service: service, key: key)
         let change = [kSecValueData as String: value] as CFDictionary
@@ -54,7 +52,7 @@ struct KeychainStore: SecretStore {
             var item = query
             item[kSecValueData as String] = value
             status = SecItemAdd(item as CFDictionary, nil)
-            // Another process added the item in the meantime: change it.
+            // Retry as an update if another process inserted the item concurrently.
             if status == errSecDuplicateItem {
                 status = SecItemUpdate(query as CFDictionary, change)
             }
@@ -64,7 +62,7 @@ struct KeychainStore: SecretStore {
         }
     }
 
-    /// Removes the item of a service and a key, if there's one.
+    /// Deletes any keychain item matching `service` and `key`.
     func delete(service: String, key: String) throws(SecretsError) {
         let status = SecItemDelete(Self.query(service: service, key: key) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
@@ -72,7 +70,7 @@ struct KeychainStore: SecretStore {
         }
     }
 
-    /// Returns the accounts of the items of a service, which reading the attributes gives without asking the user.
+    /// Returns all account keys stored for `service` by reading item attributes without decrypting payloads.
     func keys(service: String) throws(SecretsError) -> [String] {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -93,7 +91,7 @@ struct KeychainStore: SecretStore {
         }
     }
 
-    /// The query of the item of a service and a key.
+    /// Base keychain lookup dictionary for `service` and `key`.
     private static func query(service: String, key: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
@@ -102,11 +100,11 @@ struct KeychainStore: SecretStore {
         ]
     }
 
-    /// The error of a status that the keychain returned.
+    /// Maps a non-success Security `OSStatus` to a ``SecretsError``.
     ///
     /// - Parameters:
-    ///   - status: The status, which isn't `errSecSuccess`.
-    ///   - function: The function that returned it.
+    ///   - status: Non-success Security status code.
+    ///   - function: Security function name included in unexpected error messages.
     private static func error(_ status: OSStatus, of function: String) -> SecretsError {
         switch status {
         case errSecUserCanceled, errSecAuthFailed:

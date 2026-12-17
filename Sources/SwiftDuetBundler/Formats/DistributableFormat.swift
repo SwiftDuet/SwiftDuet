@@ -3,10 +3,10 @@ import PathWorks
 
 // MARK: - DistributableFormat
 
-/// A distributable that sd-cli bundle makes, such as an application bundle for macOS or a folder for Windows or Linux.
+/// Target distributable format produced by `sd-cli bundle` (e.g. a macOS `.app` bundle or a Windows/Linux folder).
 ///
-/// ``Bundler`` checks what the format needs before building, builds with the arguments the format adds, and then lets
-/// it assemble the distributable from the build's products:
+/// ``Bundler`` validates format prerequisites up front, compiles with format-supplied build flags, and invokes
+/// ``assemble(_:at:)`` to populate the final distributable:
 ///
 /// ```swift
 /// let format: any DistributableFormat = LinuxElfFolder(
@@ -17,72 +17,71 @@ import PathWorks
 /// let destination = format.destination(in: "/Projects/UUIDBar/Distributables")    // the directory itself
 /// ```
 ///
-/// With an ``archive``, ``Bundler`` lets the format assemble the distributable in a temporary directory, which the
-/// archive packs into the output directory.
+/// When ``archive`` is non-nil, ``Bundler`` assembles into a temporary directory and packs the archive into the output
+/// directory.
 protocol DistributableFormat {
-    /// The profile.
+    /// Resolved bundler profile.
     var profile: Profile { get }
-    /// The directory of the configuration file, which the profile's paths are relative to.
+    /// Configuration file directory used to resolve relative profile paths.
     var configurationDirectory: String { get }
-    /// The tools the profile needs, besides `swift` and `git`.
+    /// External tools required beyond `swift` and `git`.
     var requiredTools: [Tool] { get }
-    /// The arguments that the format adds to `swift build`.
+    /// Extra flags appended to `swift build`.
     var buildArguments: [String] { get }
-    /// The files the profile names, with their keys, which must exist before anything is built.
+    /// Input files referenced by the profile (with key paths) that must exist before building.
     var namedFiles: [(key: String, path: String)] { get }
-    /// What the format does differently from what the profile asks, because the platform can't, as warnings.
+    /// Platform-limitation warnings for profile options ignored or adjusted by this format.
     var warnings: [String] { get }
-    /// The archive the distributable is packed into, which the output directory then holds instead of it, or `nil` to
-    /// leave the distributable there.
+    /// Optional archive wrapper written to the output directory instead of leaving the raw distributable on disk.
     var archive: Archive? { get }
 
-    /// The file that shows that the output directory holds a distributable of the profile, which only `--force`
-    /// replaces, for a format made in the output directory itself, whose ``destination(in:)`` is that directory;
-    /// `nil` for a format made inside it, such as a bundle.
+    /// Marker file name inside the output directory indicating an existing distributable that requires `--force` to
+    /// replace (used by flat folder formats whose ``destination(in:)`` is `output` itself; `nil` for self-contained
+    /// formats like app bundles).
     ///
-    /// - Parameter product: The product the distributable is made of, whose name can name the file.
-    /// - Returns: The file's name in the output directory, or `nil`.
+    /// - Parameter product: Executable product being bundled.
+    /// - Returns: Marker file name, or `nil`.
     func outputMarker(for product: PackageGraph.Product) -> String?
 
-    /// The distributable's location in an output directory.
+    /// Output path for the assembled distributable within `output`.
     ///
-    /// - Parameter output: The absolute path of the output directory.
-    /// - Returns: The absolute path of the distributable.
+    /// - Parameter output: Absolute path to the output directory.
+    /// - Returns: Absolute path to the distributable.
     func destination(in output: String) -> String
 
-    /// Checks, before building, what the tools and the version can tell of the profile, such as a signing identity.
+    /// Performs pre-build validation using resolved tools and version (such as verifying signing identities).
     ///
     /// - Parameters:
-    ///   - toolbox: The tools found.
-    ///   - version: The version, with its macros replaced.
-    /// - Throws: ``BundlerError`` if something the profile needs isn't there, or the version doesn't fit the format.
+    ///   - toolbox: Resolved CLI tools.
+    ///   - version: Expanded application version.
+    /// - Throws: ``BundlerError`` if a prerequisite is missing or the version is invalid for this format.
     func checkBeforeBuilding(toolbox: Toolbox, version: AppVersion) throws(BundlerError)
 
-    /// Makes the distributable.
+    /// Assembles the distributable at `destination`.
     ///
     /// - Parameters:
-    ///   - context: The build and the package.
-    ///   - destination: The distributable's location, where nothing is.
-    /// - Throws: ``BundlerError`` if a file can't be copied or written, or a tool fails.
+    ///   - context: Build products and package context.
+    ///   - destination: Empty target path for the distributable.
+    /// - Throws: ``BundlerError`` if file operations or external tools fail.
     func assemble(_ context: AssemblyContext, at destination: String) throws(BundlerError)
 }
 
 extension DistributableFormat {
-    /// No warnings, for the formats that do what the profile asks.
+    /// No warnings by default.
     var warnings: [String] {
         []
     }
 
-    /// No marker, for the formats made inside the output directory.
+    /// No marker file by default (for formats creating a dedicated subdirectory in `output`).
     func outputMarker(for _: PackageGraph.Product) -> String? {
         nil
     }
 
-    /// Checks nothing, for the formats that need no checks of their own.
+    /// No extra pre-build checks by default.
     func checkBeforeBuilding(toolbox _: Toolbox, version _: AppVersion) throws(BundlerError) {
     }
 
-    /// A path of the profile, made absolute against the configuration file's directory.
+    /// Resolves a profile-relative path against the configuration file's directory.
     func resolve(_ path: String) -> String {
         Paths.absolute(path, from: configurationDirectory)
     }
@@ -91,11 +90,11 @@ extension DistributableFormat {
 // MARK: - Shared steps
 
 extension AssemblyContext {
-    /// Copies the resource bundles of the product into a directory, where `Bundle.module` finds them, without the
-    /// `.gitignore` files that SwiftPM's `.copy` brings with a directory of resources.
+    /// Copies the product's SwiftPM resource bundles into `directory` so `Bundle.module` finds them, stripping
+    /// `.gitignore` files included by `.copy` resources.
     ///
-    /// - Parameter directory: The directory, which exists.
-    /// - Throws: ``BundlerError`` if the build's directory can't be read or a bundle can't be copied.
+    /// - Parameter directory: Existing destination directory.
+    /// - Throws: ``BundlerError`` if enumerating or copying bundles fails.
     func copyResourceBundles(to directory: String) throws(BundlerError) {
         let bundles = try package.resourceBundles(among: FileSystem.contents(of: binDirectory), of: product)
         for bundle in bundles {
@@ -106,13 +105,13 @@ extension AssemblyContext {
         }
     }
 
-    /// Copies SwiftDuet's licences that the application needs on a platform into a directory, which is created.
+    /// Copies the required SwiftDuet licence files for `platform` into `directory` (creating `directory` if needed).
     ///
     /// - Parameters:
-    ///   - platform: The platform the distributable is for.
-    ///   - directory: The directory of the licences.
-    ///   - packsWithWrappe: Whether the executable is packed with wrappe, whose runner goes with it.
-    /// - Throws: ``BundlerError`` if a licence can't be copied.
+    ///   - platform: Target platform.
+    ///   - directory: Destination directory for licence files.
+    ///   - packsWithWrappe: Whether the executable is packed with `wrappe` (whose licence must then be included).
+    /// - Throws: ``BundlerError`` if copying any licence file fails.
     func copyLicences(
         for platform: Platform,
         to directory: String,
@@ -139,14 +138,14 @@ extension AssemblyContext {
 
 // MARK: - SwiftToolchain
 
-/// What the Swift toolchain tells of itself.
+/// Introspects the Swift toolchain's target configuration.
 enum SwiftToolchain {
-    /// The directories of the toolchain's Swift libraries, from `swift -print-target-info`, in its order: on Linux,
-    /// `lib/swift/linux` first; on Windows, the directories of the DLLs, among them the runtime's own.
+    /// Returns the toolchain's Swift runtime library search directories from `swift -print-target-info` in declared
+    /// order (e.g. `lib/swift/linux` first on Linux, or DLL directories on Windows).
     ///
-    /// - Parameter swift: The absolute path of `swift`.
-    /// - Returns: The absolute paths of the directories.
-    /// - Throws: ``BundlerError`` if `swift` fails or its output can't be read.
+    /// - Parameter swift: Absolute path to the `swift` executable.
+    /// - Returns: Absolute runtime library directory paths.
+    /// - Throws: ``BundlerError`` if invoking `swift` or decoding its output fails.
     static func runtimeLibraryPaths(swift: String) throws(BundlerError) -> [String] {
         struct TargetInfo: Decodable {
             struct Paths: Decodable {

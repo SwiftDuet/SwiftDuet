@@ -3,30 +3,30 @@ import PathWorks
 
 // MARK: - MacOSAppBundle
 
-/// Makes the `MacOSAppBundle` format: an application bundle, `<Name>.app`.
+/// Implements the `MacOSAppBundle` format: a standard `<Name>.app` bundle.
 ///
 /// ```text
 /// <Name>.app/Contents/
 ///     Info.plist, PkgInfo
 ///     MacOS/<executable>
-///     Frameworks/<the dynamic libraries and frameworks of the build that it links>
+///     Frameworks/<dynamic libraries and frameworks from the build linked by the executable>
 ///     Resources/<package>_<target>.bundle…, AppIcon.icns, Assets.car, Licenses/
 /// ```
 ///
-/// `Bundle.module` finds the resource bundles in `Contents/Resources`, which is `Bundle.main.resourceURL`. The
-/// executable finds the libraries in `Contents/Frameworks` through a run-path search path it's linked with.
+/// `Bundle.module` finds resource bundles in `Contents/Resources` (`Bundle.main.resourceURL`), while `@rpath` resolves
+/// bundled libraries in `Contents/Frameworks`.
 struct MacOSAppBundle: DistributableFormat {
-    /// The profile.
+    /// Bundler profile.
     let profile: Profile
-    /// The format's options.
+    /// Format options.
     let options: MacOSAppBundleOptions
-    /// The directory of the configuration file, which the profile's paths are relative to.
+    /// Directory containing the configuration file, used to resolve relative profile paths.
     let configurationDirectory: String
 
-    /// The name of the icon in the bundle, without its extension, when it's made from `Icns` or `Icon`.
+    /// Base icon file name (without extension) written to `Resources` when built from `Icns` or `Icon`.
     static let iconName = "AppIcon"
 
-    /// The tools the profile needs.
+    /// External CLI tools required for this configuration.
     var requiredTools: [Tool] {
         var tools: [Tool] = [.otool]
         if options.appIcon != nil {
@@ -50,8 +50,8 @@ struct MacOSAppBundle: DistributableFormat {
         return tools
     }
 
-    /// A warning when the signing identity is named, and its name isn't a Developer ID Application certificate's, the
-    /// only one that Apple's notary service accepts outside the App Store.
+    /// Warning emitted when notarisation is configured with a non-Developer ID signing identity (other than a SHA-1
+    /// hash, whose certificate type cannot be inferred from the name).
     var warnings: [String] {
         guard options.notarization != nil, let identity = options.signature?.identity,
               !identity.hasPrefix("Developer ID Application"), !Self.isCertificateHash(identity) else {
@@ -63,29 +63,28 @@ struct MacOSAppBundle: DistributableFormat {
         """]
     }
 
-    /// Whether an identity is a certificate's SHA-1 hash, 40 hexadecimal digits, which doesn't tell its kind.
+    /// Returns whether `identity` looks like a 40-hex-digit SHA-1 certificate hash rather than a named identity.
     static func isCertificateHash(_ identity: String) -> Bool {
         identity.count == 40 && identity.allSatisfy(\.isHexDigit)
     }
 
-    /// The arguments for `swift build` that the format adds: an `--arch` for each architecture, and the run-path search
-    /// path of `Contents/Frameworks`, where the libraries go.
+    /// `swift build` arguments adding `--arch` flags and `@executable_path/../Frameworks` as an rpath.
     var buildArguments: [String] {
         options.architectures.flatMap { ["--arch", $0.rawValue] }
             + ["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"]
     }
 
-    /// The zip archive of `ZipArchive`, made with `ditto`, or `nil`.
+    /// Optional zip archive wrapper (`ditto`), or `nil` if unarchived.
     var archive: Archive? {
         options.zipArchive.map(Archive.ditto)
     }
 
-    /// The bundle's location in an output directory.
+    /// Bundle output path inside `output`.
     func destination(in output: String) -> String {
         output.appendingPathComponent(profile.displayName + ".app")
     }
 
-    /// The files the profile names, which must exist before anything is built.
+    /// Profile-referenced files that must exist before building.
     var namedFiles: [(key: String, path: String)] {
         var files: [(String, String)] = []
         if let appIcon = options.appIcon {
@@ -111,12 +110,13 @@ struct MacOSAppBundle: DistributableFormat {
         return files
     }
 
-    /// Checks that the signing identity is in the keychain, and that the notary service accepts the credentials.
+    /// Verifies that the signing identity is present in the keychain and that Apple's notary service accepts configured
+    /// credentials.
     ///
     /// - Parameters:
-    ///   - toolbox: The tools, with `security`, and `notarytool` with `Notarization`.
-    ///   - version: The version, which this format doesn't check.
-    /// - Throws: ``BundlerError`` if the identity isn't there, or the notary service refuses the credentials.
+    ///   - toolbox: Resolved CLI tools (including `security`, plus `notarytool` when notarising).
+    ///   - version: Application version (unused by this format's pre-build check).
+    /// - Throws: ``BundlerError`` if the signing identity is missing or notary credentials are rejected.
     func checkBeforeBuilding(toolbox: Toolbox, version _: AppVersion) throws(BundlerError) {
         guard let signature = options.signature, !signature.isAdHoc else {
             return
@@ -145,12 +145,12 @@ struct MacOSAppBundle: DistributableFormat {
         }
     }
 
-    /// Makes the bundle.
+    /// Assembles the `.app` bundle at `destination`.
     ///
     /// - Parameters:
-    ///   - context: The build and the package.
-    ///   - destination: The bundle's location, where nothing is.
-    /// - Throws: ``BundlerError`` if a file can't be copied or written, or a tool fails.
+    ///   - context: Build outputs and package metadata.
+    ///   - destination: Empty output path for the bundle.
+    /// - Throws: ``BundlerError`` if copying, signing, notarising, or tool invocation fails.
     func assemble(_ context: AssemblyContext, at destination: String) throws(BundlerError) {
         let contents = destination.appendingPathComponent("Contents")
         let macOS = contents.appendingPathComponent("MacOS")
@@ -199,16 +199,15 @@ struct MacOSAppBundle: DistributableFormat {
 
     // MARK: Info.plist
 
-    /// The oldest macOS the application runs on, its `LSMinimumSystemVersion`: the profile's `MinimumSystemVersion`,
-    /// else the macOS platform of the package's manifest, else that of the SwiftDuet it depends on.
+    /// Resolves `LSMinimumSystemVersion` from `MinimumSystemVersion`, the package manifest's macOS platform, or
+    /// SwiftDuet's manifest (in priority order).
     ///
     /// - Parameters:
-    ///   - profile: The profile's `MinimumSystemVersion`, or `nil`.
-    ///   - package: The macOS platform that the package's manifest declares, or `nil`.
-    ///   - swiftDuet: Reads the macOS platform of SwiftDuet's manifest, or `nil` if the package doesn't depend on
-    /// SwiftDuet or its manifest declares none; called only when the other two are `nil`.
-    /// - Returns: The version, such as `13.0`.
-    /// - Throws: ``BundlerError`` if none of them gives one, or SwiftDuet's manifest can't be read.
+    ///   - profile: Explicit `MinimumSystemVersion` from the profile, or `nil`.
+    ///   - package: macOS version from the root package manifest, or `nil`.
+    ///   - swiftDuet: Closure querying SwiftDuet's manifest lazily only if both earlier sources are `nil`.
+    /// - Returns: Minimum macOS version string (such as `13.0`).
+    /// - Throws: ``BundlerError`` if no source declares a version or reading SwiftDuet's manifest fails.
     static func minimumSystemVersion(
         profile: String?,
         package: String?,
@@ -226,18 +225,17 @@ struct MacOSAppBundle: DistributableFormat {
         )
     }
 
-    /// The `Info.plist` of the bundle: the keys sd-cli bundle writes, those of the icon, and the profile's `InfoPlist`
-    /// over them.
+    /// Builds the `Info.plist` dictionary by merging generated defaults, icon keys, and profile `InfoPlist` overrides.
     ///
     /// - Parameters:
-    ///   - profile: The profile.
-    ///   - options: The format's options.
-    ///   - version: The version, with its macros replaced.
-    ///   - executableName: The executable's name in `Contents/MacOS`.
-    ///   - minimumSystemVersion: The oldest macOS the application runs on.
-    ///   - iconKeys: The keys that name the icon, such as `CFBundleIconFile`.
-    /// - Returns: The property list.
-    /// - Throws: ``BundlerError`` if `InfoPlist` has a value that a property list can't hold.
+    ///   - profile: Active bundler profile.
+    ///   - options: Format options.
+    ///   - version: Expanded application version.
+    ///   - executableName: Executable file name inside `Contents/MacOS`.
+    ///   - minimumSystemVersion: Resolved `LSMinimumSystemVersion`.
+    ///   - iconKeys: Icon entries such as `CFBundleIconFile`.
+    /// - Returns: Serialisable property list dictionary.
+    /// - Throws: ``BundlerError`` if `InfoPlist` contains values unsupported in a property list.
     static func infoPlist(
         profile: Profile,
         options: MacOSAppBundleOptions,
@@ -281,7 +279,7 @@ struct MacOSAppBundle: DistributableFormat {
         return plist
     }
 
-    /// A value of `InfoPlist` as a property list's.
+    /// Converts a configuration `ConfigValue` into a Cocoa property list value.
     private static func propertyListValue(_ value: ConfigValue, path: String) throws(BundlerError) -> Any {
         switch value {
         case let .scalar(scalar):
@@ -318,7 +316,7 @@ struct MacOSAppBundle: DistributableFormat {
         }
     }
 
-    /// A property list as XML.
+    /// Serialises a property list dictionary as XML data.
     private static func encode(_ plist: [String: Any]) throws(BundlerError) -> Data {
         do {
             return try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
@@ -330,8 +328,8 @@ struct MacOSAppBundle: DistributableFormat {
 
     // MARK: Icon
 
-    /// Puts the icon in `Resources`, from `AppIcon`, `Icns` or `Icon`, and returns the keys of `Info.plist` that name
-    /// it; with none of them, the application has the system's generic icon.
+    /// Populates the app icon in `Resources` from `AppIcon`, `Icns`, or `Icon`, returning `Info.plist` keys referencing
+    /// it (or empty if no icon is configured).
     private func makeIcon(
         in resources: String,
         minimumSystemVersion: String,
@@ -383,7 +381,7 @@ struct MacOSAppBundle: DistributableFormat {
         return [:]
     }
 
-    /// Makes an `.icns` file from a PNG with `sips` and `iconutil`, through an icon set of every size macOS uses.
+    /// Generates an `.icns` file from a PNG using `sips` and `iconutil` across all standard macOS icon sizes.
     private func makeIcns(from png: String, to icns: String, context: AssemblyContext) throws(BundlerError) {
         let iconSet = context.temporaryDirectory.appendingPathComponent(Self.iconName + ".iconset")
         try FileSystem.createDirectory(iconSet)
@@ -409,11 +407,8 @@ struct MacOSAppBundle: DistributableFormat {
 
     // MARK: Libraries
 
-    /// Copies the dynamic libraries and frameworks of the build that a binary links, and those they link in turn, to
-    /// `Contents/Frameworks`.
-    ///
-    /// They're those the binary names through `@rpath`, from its load commands, that are among the build's products.
-    /// Others, such as Swift's own libraries, come with the system.
+    /// Recursively copies build-produced dynamic libraries and frameworks referenced via `@rpath` into
+    /// `Contents/Frameworks` (non-build libraries such as Swift system libraries are expected on the host system).
     private func copyLibraries(
         of binary: String,
         to frameworks: String,
@@ -451,11 +446,11 @@ struct MacOSAppBundle: DistributableFormat {
         }
     }
 
-    /// The libraries that the output of `otool -l` loads through `@rpath`: `libX.dylib` for a dynamic library, and
-    /// `X.framework` for a framework, each once, in order.
+    /// Extracts `@rpath`-referenced dynamic libraries (`libX.dylib`) and frameworks (`X.framework`) from `otool -l`
+    /// output, deduplicated in encounter order.
     ///
-    /// - Parameter output: The output of `otool -l` for a binary.
-    /// - Returns: The libraries' names.
+    /// - Parameter output: Raw output from `otool -l`.
+    /// - Returns: Referenced library and framework names.
     static func rpathLibraries(inLoadCommands output: String) -> [String] {
         let loadingCommands: Set = ["LC_LOAD_DYLIB", "LC_LOAD_WEAK_DYLIB", "LC_REEXPORT_DYLIB", "LC_LAZY_LOAD_DYLIB"]
         var libraries: [String] = []
@@ -487,7 +482,8 @@ struct MacOSAppBundle: DistributableFormat {
 
     // MARK: Signature
 
-    /// Signs the libraries in `Contents/Frameworks`, then the bundle, with `codesign`, and checks the signature.
+    /// Signs bundled libraries in `Contents/Frameworks` and then signs and strictly verifies the app bundle via
+    /// `codesign`.
     private func sign(
         _ bundle: String,
         with signature: MacOSAppBundleOptions.Signature,
@@ -515,37 +511,37 @@ struct MacOSAppBundle: DistributableFormat {
 
     // MARK: Notarisation
 
-    /// What `notarytool submit` and `notarytool wait` write with `--output-format json`.
+    /// JSON output emitted by `notarytool submit` and `notarytool wait` under `--output-format json`.
     private struct Submission: Decodable {
-        /// The submission's ID.
+        /// Submission UUID.
         let id: String
-        /// `Accepted`, `Invalid`, `Rejected` or `In Progress`; `submit` without `--wait` gives none.
+        /// Status string (`Accepted`, `Invalid`, `Rejected`, or `In Progress`, or `nil` if omitted).
         let status: String?
     }
 
-    /// What `notarytool log` writes: the issues the notary service found, if any.
+    /// JSON log returned by `notarytool log` listing issues reported by Apple's notary service.
     private struct NotaryLog: Decodable {
-        /// An issue.
+        /// Individual issue reported in the notary log.
         struct Issue: Decodable {
             /// `error` or `warning`.
             let severity: String?
-            /// The file in the archive.
+            /// Path within the submitted archive.
             let path: String?
-            /// What's wrong.
+            /// Issue description.
             let message: String?
-            /// The architecture of the binary, if it's one.
+            /// Architecture slice associated with the issue, if any.
             let architecture: String?
         }
 
-        /// The issues.
+        /// Reported issues.
         let issues: [Issue]?
     }
 
-    /// Zips the signed bundle with `ditto`, sends it to Apple's notary service with `notarytool`, waits for its answer,
-    /// and staples the ticket to the bundle with `stapler`, unless `Staple` is `false`.
+    /// Submits the signed bundle for notarisation (`ditto` + `notarytool`), awaits the result, and staples the ticket
+    /// via `stapler` unless `Staple` is `false`.
     ///
-    /// - Throws: ``BundlerError`` if the bundle can't be sent, the service rejects it, with the issues of its log, or
-    /// doesn't answer within `Timeout`.
+    /// - Throws: ``BundlerError`` if submission fails, the service rejects the bundle (including log issues), or the
+    /// wait deadline expires.
     private func notarize(
         _ bundle: String,
         with notarization: MacOSAppBundleOptions.Notarization,
@@ -598,15 +594,15 @@ struct MacOSAppBundle: DistributableFormat {
         context.report(.progress("Stapled the notary service's ticket to \(name)"))
     }
 
-    /// The submission that `notarytool` describes in JSON, or `nil` if its output isn't one.
+    /// Decodes a `notarytool` JSON response, returning `nil` if malformed.
     private static func submission(in output: String) -> Submission? {
         try? JSONDecoder().decode(Submission.self, from: Data(output.utf8))
     }
 
-    /// The issues of a notary log, one per line after a colon, for the error; or the log itself if it can't be read.
+    /// Formats `notarytool log` JSON issues as bulleted error lines, or returns raw output if unparseable.
     ///
-    /// - Parameter log: What `notarytool log` writes, in JSON.
-    /// - Returns: The text that follows the error's first sentence.
+    /// - Parameter log: JSON log string from `notarytool log`.
+    /// - Returns: Formatted suffix appended to the notarisation error message.
     static func issues(inLog log: String) -> String {
         guard let notaryLog = try? JSONDecoder().decode(NotaryLog.self, from: Data(log.utf8)) else {
             return ":\n" + log.trimmingWhitespace()

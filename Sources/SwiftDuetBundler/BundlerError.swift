@@ -1,24 +1,23 @@
 // MARK: - BundlerError
 
-/// An error that stops `sd-cli bundle`, with the message it prints.
-///
-/// The messages are sentences without the tool's name or a final full stop, as `sd-cli bundle: <message>` prints them:
+/// An error that stops `sd-cli bundle`, formatted for CLI output without a tool prefix or trailing full stop (printed
+/// as `sd-cli bundle: <message>`):
 ///
 /// ```swift
 /// throw BundlerError("profile not selected or not found")
 /// ```
 public struct BundlerError: Error, Equatable, CustomStringConvertible {
-    /// The message, without the tool's name.
+    /// Error description without tool prefix.
     public let message: String
 
-    /// The message, as ``message`` gives it.
+    /// Formatted error description matching ``message``.
     public var description: String {
         message
     }
 
-    /// Creates an error with its message.
+    /// Creates a bundler error.
     ///
-    /// - Parameter message: What went wrong, and what to do about it if that isn't obvious.
+    /// - Parameter message: Description of the failure and any recommended remedy.
     public init(_ message: String) {
         self.message = message
     }

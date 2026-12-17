@@ -5,7 +5,7 @@ import ImageIO
 // MARK: - ShapePath + CoreGraphics
 
 extension ShapePath {
-    /// The path as Core Graphics draws it, with each point transformed by `transform`.
+    /// Converts this path to a `CGPath`, transforming each point by `transform`.
     func cgPath(transform: CGAffineTransform = .identity) -> CGPath {
         let path = CGMutablePath()
         for element in elements {
@@ -32,7 +32,7 @@ extension ShapePath {
 }
 
 extension Point {
-    /// The point as Core Graphics measures it.
+    /// Equivalent Core Graphics `CGPoint`.
     var cgPoint: CGPoint {
         .init(x: x, y: y)
     }
@@ -40,20 +40,17 @@ extension Point {
 
 // MARK: - RoundedRectOutline
 
-/// The outline of a rounded rectangle, for working out which points it covers.
+/// Computes an outline path matching Core Animation's rounded rectangle rendering for hit testing.
 ///
-/// Core Animation draws a ``WindowShape/roundedRectangle(cornerRadius:style:)`` itself, with its own corner curves, but
-/// it can't say which points the result covers. This outline is drawn the same way: quarter circles for
-/// ``WindowShape/CornerStyle/circular`` corners, and, for ``WindowShape/CornerStyle/continuous`` ones, a quarter circle
-/// whose ends are replaced by Bézier curves that ease into the straight edges, as Figma draws its smoothed corners.
-/// With a smoothing of 60%, the one that Figma gives for Apple's curve, the two outlines differ by a fraction of a
-/// point.
+/// Because Core Animation does not expose a hit-testing path for layer corner curves, this enum replicates them:
+/// quarter-circle arcs for ``WindowShape/CornerStyle/circular`` and Figma-style 60% corner smoothing (within a fraction
+/// of a point of Apple's continuous curve) for ``WindowShape/CornerStyle/continuous``.
 enum RoundedRectOutline {
-    /// How much of each corner's quarter circle the continuous curve replaces with its easing curves.
+    /// Fraction of each corner's quarter circle replaced by easing Bézier curves for continuous corners.
     static let smoothing = 0.6
 
-    /// The outline of a rectangle whose corners have the given radius and curve. The radius is kept within half the
-    /// shorter side, as Core Animation keeps it.
+    /// Builds a rounded rectangle path inside `rect`, clamping `radius` to half the shorter dimension just as Core
+    /// Animation does.
     static func path(in rect: CGRect, radius: Double, style: WindowShape.CornerStyle) -> CGPath {
         let budget = min(rect.width, rect.height) / 2
         let radius = min(max(radius, 0), budget)
@@ -68,8 +65,7 @@ enum RoundedRectOutline {
         }
     }
 
-    /// The outline with continuous corners. Where a corner's curve would be longer than half the shorter side, the
-    /// smoothing is reduced until it fits.
+    /// Builds a continuous-corner outline, reducing smoothing if needed so corners fit within half the shorter side.
     private static func continuousPath(in rect: CGRect, radius: Double, budget: Double) -> CGPath {
         var smoothing = smoothing
         var length = (1 + smoothing) * radius
@@ -78,8 +74,8 @@ enum RoundedRectOutline {
             length = min(length, budget)
         }
         let corner = Corner(radius: radius, smoothing: smoothing, length: length)
-        // Clockwise from the top edge, with y growing downwards: each corner and the directions of the edges that meet
-        // there.
+        // Clockwise from the top edge in top-left (y-down) coordinates: corner vertex, incoming tangent, outgoing
+        // tangent.
         let corners: [(point: CGPoint, incoming: CGVector, outgoing: CGVector)] = [
             (CGPoint(x: rect.maxX, y: rect.minY), CGVector(dx: 1, dy: 0), CGVector(dx: 0, dy: 1)),
             (CGPoint(x: rect.maxX, y: rect.maxY), CGVector(dx: 0, dy: 1), CGVector(dx: -1, dy: 0)),
@@ -95,18 +91,18 @@ enum RoundedRectOutline {
         return path
     }
 
-    /// The measures of one continuous corner, as Figma works them out for its smoothed corners.
+    /// Precomputed dimensions for a single smoothed continuous corner (following Figma's smoothed-corner geometry).
     private struct Corner {
-        /// The corner's radius.
+        /// Corner circle radius.
         let radius: Double
-        /// How far from the corner the curve leaves each straight edge.
+        /// Distance from the sharp corner along each edge where the curve begins.
         let length: Double
-        /// The lengths that place the control points of the easing curves along the edge.
+        /// Control point segment lengths along each straight edge.
         let a: Double, b: Double
-        /// The offsets, along and across the edge, of the point where an easing curve meets the circle.
+        /// Parallel and perpendicular offsets where the easing Bézier meets the circular arc.
         let c: Double, d: Double
 
-        /// Works out the measures of a corner with the given radius, smoothing and length along each edge.
+        /// Computes corner curve parameters for `radius`, `smoothing`, and edge `length`.
         init(radius: Double, smoothing: Double, length: Double) {
             let degrees = Double.pi / 180
             let arcMeasure = 90 * (1 - smoothing)
@@ -122,12 +118,10 @@ enum RoundedRectOutline {
             self.length = length
         }
 
-        /// Adds the corner at `point` to `path`, which is at the end of the edge that runs along `incoming`: a straight
-        /// line to where the curve starts, an easing curve, an arc of the circle, and an easing curve to the edge that
-        /// runs along `outgoing`.
+        /// Appends the corner at `point` to `path`: straight edge, entry Bézier, circular arc, and exit Bézier onto the
+        /// outgoing edge.
         func add(to path: CGMutablePath, at point: CGPoint, incoming: CGVector, outgoing: CGVector) {
-            /// The point at `along` before the corner on the incoming edge's line, moved `across` along the outgoing
-            /// one.
+            /// Returns a point `along` back from `point` along the incoming edge and `across` along the outgoing edge.
             func at(_ along: Double, _ across: Double) -> CGPoint {
                 .init(
                     x: point.x - along * incoming.dx + across * outgoing.dx,
@@ -161,13 +155,12 @@ enum RoundedRectOutline {
 
 // MARK: - NineSlice
 
-/// Where a point of the window falls in an image cut in nine parts and stretched over it, as Core Animation stretches a
-/// layer's contents with `contentsCenter`.
+/// Maps window coordinates to source image coordinates under Core Animation's 9-slice (`contentsCenter`) stretching.
 enum NineSlice {
-    /// The point of the image, in its points from its top-left corner, that is drawn at `point` of a window of `size`.
+    /// Returns the source image coordinate (in points from top-left) drawn at `point` within a window of `size`.
     ///
-    /// The insets keep their size, unless the window is too small for them, where they shrink in proportion; what lies
-    /// between them stretches.
+    /// Edge insets stay unstretched unless the window is narrower/shorter than their sum, in which case they shrink
+    /// proportionally while the centre stretches otherwise.
     static func imagePoint(of point: Point, in size: Size, image: Size, insets: EdgeInsets) -> Point {
         .init(
             x: map(point.x, across: size.width, image: image.width, start: insets.left, end: insets.right),
@@ -175,7 +168,7 @@ enum NineSlice {
         )
     }
 
-    /// The insets kept within the image: the start first, then the end within what remains.
+    /// Clamps `insets` to `image` bounds (leading/top clamped first, trailing/bottom clamped within remaining space).
     static func clamped(_ insets: EdgeInsets, to image: Size) -> EdgeInsets {
         let left = min(insets.left, image.width)
         let top = min(insets.top, image.height)
@@ -187,8 +180,7 @@ enum NineSlice {
         )
     }
 
-    /// The coordinate of the image drawn at `value` along a side of the window `length` long, whose image side is
-    /// `image` long with the given insets at its start and end.
+    /// Maps a 1D window coordinate `value` across `length` to its corresponding source coordinate within `image`.
     private static func map(
         _ value: Double,
         across length: Double,
@@ -217,24 +209,24 @@ enum NineSlice {
 
 // MARK: - ShapeImage
 
-/// A PNG image of a ``WindowShape/image(png:scale:insets:)`` shape, decoded once, with the alpha of each pixel.
+/// Decoded PNG image and per-pixel alpha channel for ``WindowShape/image(png:scale:insets:)``.
 final class ShapeImage {
-    /// The decoded image.
+    /// Decoded Core Graphics image.
     let image: CGImage
-    /// The alpha of each pixel, row by row from the top.
+    /// Per-pixel alpha channel stored row-major from top-left.
     private let alpha: [UInt8]
 
-    /// The width, in pixels.
+    /// Image width in pixels.
     var width: Int {
         image.width
     }
 
-    /// The height, in pixels.
+    /// Image height in pixels.
     var height: Int {
         image.height
     }
 
-    /// Decodes a PNG image, or returns `nil` if the bytes aren't one.
+    /// Decodes `png` into an image and alpha table, returning `nil` if the data is not a valid PNG.
     init?(png: Data) {
         guard let source = CGImageSourceCreateWithData(png as CFData, nil),
               let type = CGImageSourceGetType(source), type as String == "public.png",
@@ -255,7 +247,7 @@ final class ShapeImage {
             ) else {
                 return false
             }
-            // A bitmap context keeps its top row first.
+            // CGContext stores rows top-down in memory when drawing into this buffer.
             context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
             return true
         }
@@ -266,7 +258,7 @@ final class ShapeImage {
         alpha = stride(from: 3, to: pixels.count, by: 4).map { pixels[$0] }
     }
 
-    /// The alpha of the pixel at column `x` and row `y` from the top, both kept within the image.
+    /// Returns the alpha value at `(x, y)` clamped within image bounds.
     func alpha(x: Int, y: Int) -> UInt8 {
         let column = min(max(x, 0), width - 1)
         let row = min(max(y, 0), height - 1)
@@ -276,16 +268,17 @@ final class ShapeImage {
 
 // MARK: - ShapeHitTest
 
-/// Which points of the content area a shape covers, for letting clicks outside it through.
+/// Determines which points inside a window's content area belong to its ``WindowShape`` so exterior clicks pass
+/// through.
 enum ShapeHitTest {
-    /// The whole content area.
+    /// Entire rectangular content area.
     case everywhere
-    /// The inside of a path, in points from the content area's top-left corner, filled with the nonzero winding rule.
+    /// Interior of `CGPath` (top-left origin, non-zero winding rule).
     case path(CGPath)
-    /// The pixels of an image cut in nine parts that aren't completely transparent.
+    /// Non-transparent pixels of a 9-sliced shape image.
     case image(ShapeImage, scale: Double, insets: EdgeInsets, size: Size)
 
-    /// The points that `shape` covers in a content area of `size`, with its image already decoded, if it has one.
+    /// Builds hit-test geometry for `shape` at `size`, using an already-decoded `image` when applicable.
     init(_ shape: WindowShape, size: Size, image: ShapeImage?) {
         let bounds = CGRect(x: 0, y: 0, width: size.width, height: size.height)
         switch shape {
@@ -304,7 +297,7 @@ enum ShapeHitTest {
         }
     }
 
-    /// Whether the shape covers `point`, in points from the content area's top-left corner.
+    /// Whether `point` (in points from the content area's top-left corner) lies inside the shape.
     func contains(_ point: Point) -> Bool {
         switch self {
         case .everywhere:

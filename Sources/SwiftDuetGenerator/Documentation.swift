@@ -1,11 +1,11 @@
 import Foundation
 import SwiftSyntax
 
-/// Reading documentation comments, to copy them into the generated code.
+/// Extracts doc comments from Swift declarations for forwarding into generated bindings.
 enum Documentation {
-    /// The text of the documentation comments (`///` or `/** … */`) right before `node`, or `nil` if there are none.
+    /// Returns the combined doc comment (`///` or `/** … */`) immediately preceding `node`, or `nil` if none exists.
     ///
-    /// Lines keep their relative indentation, without the comment markers.
+    /// Preserves relative indentation with comment delimiters stripped.
     static func of(_ node: some SyntaxProtocol) -> String? {
         var lines: [String] = []
         for piece in node.leadingTrivia {
@@ -35,7 +35,7 @@ enum Documentation {
         return lines.isEmpty ? nil : lines.joined(separator: "\n")
     }
 
-    /// The lines of a `/** … */` comment, without the markers and the leading `*` of each line.
+    /// Extracts lines from a `/** … */` block comment without delimiters or leading `*` prefixes.
     private static func blockLines(_ text: String) -> [String] {
         let body = text.dropFirst(3).dropLast(2)
         return body.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map { line in

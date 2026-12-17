@@ -2,43 +2,43 @@ import Foundation
 
 // MARK: - NativePrintDialog
 
-/// A ``PrintDialog`` on Linux: GTK's print dialog over the window, and the document printed with what the user chose, a
-/// page by a hidden ``PrintWebKitView`` and a PDF document by GTK.
+/// Linux ``PrintDialog`` implementation that presents GTK's print dialog over the window and prints either a web page
+/// (via a hidden ``PrintWebKitView``) or a PDF file (via GTK).
 ///
-/// The dialog is a ``GTKPrintDialog``, on GTK's thread. A page loads while the dialog is shown, so that it's ready, or
-/// nearly, when the user chooses to print.
+/// The underlying ``GTKPrintDialog`` runs on the GTK thread. Web pages load concurrently while the print dialog is
+/// displayed so printing can begin immediately once the user confirms.
 @MainActor
 final class NativePrintDialog: PlatformPrintDialog {
-    /// What the user chose in the dialog: nothing yet, or the setup, `nil` without the dialog.
+    /// Tracks whether the user has responded to the print dialog (`nil` when no dialog was shown).
     private enum Choice {
         case pending
         case chosen(GTKPrintDialog.Setup?)
     }
 
-    /// What to print, and how.
+    /// Print dialog configuration and target document.
     let dialog: PrintDialog
-    /// The window that prints.
+    /// Owning window that initiated printing.
     private weak var owner: Window?
-    /// The name of the window that prints, for log messages.
+    /// Type name of the owning window, used in log messages.
     private let ownerName: String
-    /// GTK's dialog, once it's created.
+    /// Underlying GTK print dialog once created.
     private var printer: GTKPrintDialog?
-    /// The webview that loads a page to print, while there's one.
+    /// Hidden WebKit view used to load a web page for printing, when printing a page.
     private var webView: PrintWebKitView?
-    /// The PDF file to print, and whether it was written for printing, and is removed afterwards.
+    /// PDF path to print, and whether it is a temporary file that should be deleted afterwards.
     private var file: (path: String, isTemporary: Bool)?
-    /// Whether the document loaded, once it's known.
+    /// Whether the page or PDF document finished loading successfully.
     private var isLoaded: Bool?
-    /// What the user chose.
+    /// User's chosen print setup, if any.
     private var choice = Choice.pending
-    /// Whether the document has been given to the printer.
+    /// Whether submission to the printer has started.
     private var isPrinting = false
-    /// What to call when printing ends; `nil` before it starts and after it ended.
+    /// Completion callback invoked when printing ends; `nil` before start and after completion.
     private var completion: (@MainActor (PrintOutcome) -> Void)?
-    /// A PDF file that the document is saved to instead of a printer, without the dialog. Tests set it.
+    /// Optional PDF output path bypassing the dialog and physical printers (used by tests).
     var savingURL: URL?
 
-    /// Creates the dialog that prints for `owner`, without showing it.
+    /// Creates a native print dialog for `owner` without presenting it yet.
     init(_ dialog: PrintDialog, owner: Window) {
         self.dialog = dialog
         self.owner = owner
@@ -47,7 +47,7 @@ final class NativePrintDialog: PlatformPrintDialog {
 
     // MARK: Running
 
-    /// Starts loading the document, and shows GTK's dialog over `window`, unless the dialog's settings say not to.
+    /// Begins loading the document and presents GTK's print dialog over `window` unless configured to print silently.
     func run(on window: NativeWindow, completion: @escaping @MainActor (PrintOutcome) -> Void) {
         self.completion = completion
         let settings = dialog.gtk
@@ -79,8 +79,8 @@ final class NativePrintDialog: PlatformPrintDialog {
         }
     }
 
-    /// Starts loading a page, or finds the file of a PDF document, writing it if it's in memory. Returns whether the
-    /// document can be printed.
+    /// Prepares the document for printing (loading a web page or validating/writing a PDF file). Returns `false` if the
+    /// document could not be prepared.
     private func prepare(_ document: PrintDocument, printsBackgrounds: Bool) -> Bool {
         switch document {
         case .page:
@@ -121,8 +121,8 @@ final class NativePrintDialog: PlatformPrintDialog {
         return true
     }
 
-    /// Whether a file starts as a PDF document does. A printer may take any file as it is, so what isn't a PDF document
-    /// fails here, as it does on the other platforms.
+    /// Checks for a `%PDF-` header so invalid files fail consistently across platforms even if a printer accepts raw
+    /// data.
     private static func isPDF(atPath path: String) -> Bool {
         guard let handle = FileHandle(forReadingAtPath: path) else {
             return false
@@ -132,7 +132,7 @@ final class NativePrintDialog: PlatformPrintDialog {
         return start == Data("%PDF-".utf8)
     }
 
-    /// Takes what the user chose in the dialog.
+    /// Handles the user's print dialog response.
     private func chosen(_ result: Result<GTKPrintDialog.Setup?, DialogFailure>) {
         switch result {
         case let .success(setup?):
@@ -146,7 +146,7 @@ final class NativePrintDialog: PlatformPrintDialog {
         }
     }
 
-    /// Prints, once the user has chosen and the document has loaded.
+    /// Starts printing once both the user's dialog choice and the loaded document are ready.
     private func printIfReady() {
         guard completion != nil, !isPrinting, case let .chosen(setup) = choice, let isLoaded, let printer else {
             return
@@ -175,7 +175,7 @@ final class NativePrintDialog: PlatformPrintDialog {
         }
     }
 
-    /// Passes on how printing ended.
+    /// Handles completion of the print job.
     private func printed(_ outcome: GTKPrintDialog.Outcome) {
         switch outcome {
         case .printed:
@@ -188,7 +188,7 @@ final class NativePrintDialog: PlatformPrintDialog {
         }
     }
 
-    /// Dismisses the dialog, as if the user had cancelled it.
+    /// Cancels an active print dialog or print job programmatically.
     func cancel() {
         guard completion != nil else {
             return
@@ -201,8 +201,7 @@ final class NativePrintDialog: PlatformPrintDialog {
         end(with: .cancelled)
     }
 
-    /// Passes on the outcome, the first time it's called, destroys the webview, and removes a file written for
-    /// printing.
+    /// Completes the print operation on first call, tears down any hidden webview, and deletes temporary PDF files.
     private func end(with outcome: PrintOutcome) {
         let completion = completion
         self.completion = nil

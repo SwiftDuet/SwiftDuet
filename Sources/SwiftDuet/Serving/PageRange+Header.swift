@@ -1,10 +1,10 @@
 // MARK: - PageRange + Header
 
 extension PageRange {
-    /// Reads the range of a `Range` header, such as `bytes=0-499`, `bytes=500-` or `bytes=-500`.
+    /// Parses an HTTP `Range` header such as `bytes=0-499`, `bytes=500-`, or `bytes=-500`.
     ///
-    /// No header, a header that can't be read and one with several ranges give `nil`, which asks for the whole
-    /// resource, as HTTP allows. A number too large for `Int` is `Int.max`.
+    /// Returns `nil` when the header is absent, malformed, or specifies multiple ranges (requesting the entire resource
+    /// per HTTP semantics). Numbers overflowing `Int` are clamped to `Int.max`.
     init?(header: String?) {
         guard let header else {
             return nil
@@ -39,8 +39,7 @@ extension PageRange {
         }
     }
 
-    /// The number that a part of the header writes in decimal digits, `Int.max` if it's larger, or `nil` if it isn't a
-    /// number.
+    /// Parses a decimal integer from `text`, clamping overflows to `Int.max` and returning `nil` if non-numeric.
     private static func number(_ text: Substring) -> Int? {
         guard !text.isEmpty, text.allSatisfy({ ("0" ... "9").contains($0) }) else {
             return nil

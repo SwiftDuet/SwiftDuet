@@ -1,4 +1,4 @@
-// The status items: icons of the application's in the notification area of the taskbar.
+// Notification-area (system tray) status items.
 
 #include "Internal.h"
 #include <shellapi.h>
@@ -10,19 +10,19 @@
 
 #pragma comment(lib, "shcore")
 
-/// The message with which the notification area tells an item's window what the user did with its icon.
+/// Callback message posted by `Shell_NotifyIconW` when the user interacts with the icon.
 #define ICON_MESSAGE (WM_APP + 2)
 
-/// The identifier of an item's icon, which is the only one of its window's.
+/// Fixed icon identifier on the status item's hidden message window.
 #define ICON_IDENTIFIER 1
 
-/// The number of an item's images: for a taskbar of either colour, a light one and a dark one.
+/// Number of icon variants: default (0), light taskbar (1), and dark taskbar (2).
 #define IMAGE_COUNT 3
 
-/// The space between a window placed beside an icon and the taskbar or the screen's edge, in points.
+/// Gap in points between a status item's popup window and the taskbar or monitor edge.
 #define WINDOW_MARGIN 12
 
-/// A copy of an image of an icon.
+/// Owned copy of a status item icon source.
 typedef struct {
     WLIconImageKind kind;
     wchar_t *path;
@@ -31,56 +31,56 @@ typedef struct {
 } Image;
 
 struct WLStatusItem {
-    /// The hidden window to which the notification area sends what happens to the icon. It's a top-level window, so
-    /// that it receives the messages sent to all of them, such as the one that says that the taskbar was created.
+    /// Hidden top-level window receiving tray notifications and global `TaskbarCreated` broadcasts.
     HWND handle;
-    /// Receives the events.
+    /// Event callback.
     WLStatusItemHandler handler;
-    /// Goes with the events.
+    /// Caller context passed to `handler`.
     void *context;
-    /// The images: for a taskbar of either colour, a light one and a dark one.
+    /// Icon variants: default (0), light taskbar (1), and dark taskbar (2).
     Image images[IMAGE_COUNT];
-    /// The icon in the notification area, or `NULL` if the item has none. The item destroys it.
+    /// Currently active tray `HICON`, or `NULL` if none (owned by the status item).
     HICON icon;
-    /// The image that the icon was made from, as an index of `images`, or -1.
+    /// Index in `images` used to build `icon`, or `-1`.
     int iconImage;
-    /// The scale that the icon was made for.
+    /// Monitor DPI for which `icon` was loaded.
     UINT iconDPI;
-    /// The tool tip, which is empty if there's none.
+    /// Hover tooltip text (empty if none).
     wchar_t toolTip[128];
-    /// Whether the notification area has the icon.
+    /// Whether the icon is currently registered with `Shell_NotifyIconW`.
     bool isAdded;
-    /// The menu, or `NULL` if the item has none. The item destroys it.
+    /// Active context menu handle, or `NULL` (owned by the status item).
     HMENU menu;
-    /// The menu that waits for the open one to close, and whether there's one: it may be `NULL`, for none.
+    /// Pending menu replacement waiting for the currently open menu to close (valid only when `hasPendingMenu` is
+    /// `true`).
     HMENU pendingMenu;
     bool hasPendingMenu;
-    /// Whether the menu is open.
+    /// Whether `TrackPopupMenuEx` is currently open.
     bool isMenuOpen;
-    /// Whether the item ended while its menu was open, and must be freed when the menu closes.
+    /// Set if destruction occurred while `TrackPopupMenuEx` was open, deferring `free(item)` until it returns.
     bool isEnding;
-    /// Whether a click shows a window.
+    /// Whether clicking the icon emits ``WLStatusItemClicked`` to toggle a window.
     bool hasWindow;
-    /// The next of the thread's status items.
+    /// Next item in the thread's global `WLStatusItems` list.
     struct WLStatusItem *next;
 };
 
 WLStatusItem *WLStatusItems;
 
-/// The message that the taskbar sends to every top-level window when it's created, as when Explorer restarts.
+/// Registered `TaskbarCreated` message broadcast to all top-level windows when Explorer starts or restarts.
 static UINT taskbarCreatedMessage;
 
 // Events
 
-/// Passes an event to the item's handler.
+/// Dispatches an event to the status item's handler.
 static void emit(WLStatusItem *item, WLStatusItemEventKind kind, uint16_t identifier) {
     WLStatusItemEvent event = {.kind = kind, .item = identifier};
     item->handler(item->context, &event);
 }
 
-// The icon
+// Tray icon
 
-/// Whether the taskbar is light: the user chose a light colour for the system, not only for the applications.
+/// Returns `true` if Windows is configured to use a light system/taskbar theme.
 static bool isTaskbarLight(void) {
     DWORD value = 0;
     DWORD size = sizeof(value);
@@ -93,11 +93,11 @@ static bool isTaskbarLight(void) {
         &value,
         &size
     );
-    // Without the value, the taskbar is dark, as it is by default.
+    // Default to dark taskbar if the registry key is absent.
     return status == ERROR_SUCCESS && value != 0;
 }
 
-/// The scale of the main screen, whose taskbar holds the notification area.
+/// Returns the effective DPI of the primary monitor (which hosts the notification area).
 static UINT mainScreenDPI(void) {
     HMONITOR monitor = MonitorFromPoint((POINT){0, 0}, MONITOR_DEFAULTTOPRIMARY);
     UINT x = USER_DEFAULT_SCREEN_DPI;
@@ -108,9 +108,9 @@ static UINT mainScreenDPI(void) {
     return x;
 }
 
-/// The image for the taskbar's colour, as an index of the item's images, or -1 if it has none.
+/// Selects the best available image index for the current taskbar theme, or `-1` if none is set.
 static int chosenImage(const WLStatusItem *item) {
-    // The taskbar's own, the one for either colour, and the other's.
+    // Preference order: theme-specific, theme-neutral, then opposite theme.
     static const int light[IMAGE_COUNT] = {1, 0, 2};
     static const int dark[IMAGE_COUNT] = {2, 0, 1};
     const int *order = isTaskbarLight() ? light : dark;
@@ -122,8 +122,7 @@ static int chosenImage(const WLStatusItem *item) {
     return -1;
 }
 
-/// Makes the icon of an image, in the size of the notification area's icons on a screen of the given scale, or `NULL`
-/// if it can't, with the reason in `failure`.
+/// Loads or decodes an `HICON` sized for the notification area at `dpi`, writing any failure `HRESULT` to `failure`.
 static HICON makeIcon(const Image *image, UINT dpi, HRESULT *failure) {
     int side = GetSystemMetricsForDpi(SM_CXSMICON, dpi);
     *failure = S_OK;
@@ -137,8 +136,7 @@ static HICON makeIcon(const Image *image, UINT dpi, HRESULT *failure) {
     return icon;
 }
 
-/// Gives the notification area the item's icon and tool tip, adding the icon if it doesn't have it, or removes the
-/// icon if the item has none.
+/// Synchronises `item`'s icon and tooltip with the Windows notification area (adding, updating, or removing it).
 static void sync(WLStatusItem *item) {
     NOTIFYICONDATAW data = {.cbSize = sizeof(NOTIFYICONDATAW), .hWnd = item->handle, .uID = ICON_IDENTIFIER};
     if (!item->icon) {
@@ -158,19 +156,19 @@ static void sync(WLStatusItem *item) {
         }
         return;
     }
-    // Without the taskbar, as while Explorer restarts, the icon is added when the taskbar is created.
+    // If the taskbar is absent (e.g. while Explorer restarts), `TaskbarCreated` will re-add it once available.
     if (!Shell_NotifyIconW(NIM_ADD, &data)) {
         WLReport(WLProblemDebug, L"The notification area didn't take the status item's icon");
         return;
     }
-    // The version in which the notification area says what the keyboard did, and where.
+    // Enable `NOTIFYICON_VERSION_4` so keyboard selection and anchor coordinates are reported in `NIN_KEYSELECT`.
     data.uVersion = NOTIFYICON_VERSION_4;
     Shell_NotifyIconW(NIM_SETVERSION, &data);
     item->isAdded = true;
 }
 
-/// Makes the item's icon again from the image for the taskbar's colour, if that image or the scale changed, or always
-/// if `isForced`, and gives it to the notification area. An image that can't be used leaves the icon as it was.
+/// Rebuilds the tray `HICON` if the chosen variant or DPI changed (or if `isForced`), keeping the existing icon if
+/// loading fails.
 static void refreshIcon(WLStatusItem *item, bool isForced) {
     int image = chosenImage(item);
     UINT dpi = mainScreenDPI();
@@ -201,15 +199,15 @@ static void refreshIcon(WLStatusItem *item, bool isForced) {
     item->iconImage = image;
     item->iconDPI = dpi;
     sync(item);
-    // The notification area no longer shows it.
+    // Safe to destroy the old icon now that the notification area holds the new one.
     if (previous) {
         DestroyIcon(previous);
     }
 }
 
-// The menu
+// Context menu
 
-/// Gives the item a menu, which it takes, and destroys the one it had.
+/// Replaces `item`'s menu handle and destroys the previous one.
 static void applyMenu(WLStatusItem *item, HMENU menu) {
     if (item->menu) {
         DestroyMenu(item->menu);
@@ -217,7 +215,7 @@ static void applyMenu(WLStatusItem *item, HMENU menu) {
     item->menu = menu;
 }
 
-/// The screen's area that the taskbar leaves, and the whole screen, of the screen of a rectangle.
+/// Queries the work area and full bounds of the monitor containing `rectangle`.
 static void screenOf(const RECT *rectangle, RECT *work, RECT *screen) {
     MONITORINFO information = {.cbSize = sizeof(MONITORINFO)};
     GetMonitorInfoW(MonitorFromRect(rectangle, MONITOR_DEFAULTTONEAREST), &information);
@@ -225,7 +223,7 @@ static void screenOf(const RECT *rectangle, RECT *work, RECT *screen) {
     *screen = information.rcMonitor;
 }
 
-/// Opens the menu at a point of the screen, in pixels, and tells the handler which item the user chose, if any.
+/// Opens the context menu at screen coordinates `point` and emits an event if an item is chosen.
 static void openMenu(WLStatusItem *item, POINT point) {
     if (!item->menu || item->isMenuOpen) {
         return;
@@ -234,22 +232,21 @@ static void openMenu(WLStatusItem *item, POINT point) {
     RECT work;
     RECT screen;
     screenOf(&anchor, &work, &screen);
-    // Away from the taskbar: up from a point in the screen's lower half.
+    // Open upward when anchored in the lower half of the screen so the menu expands away from the taskbar.
     UINT flags = TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON
         | (GetSystemMetrics(SM_MENUDROPALIGNMENT) ? TPM_RIGHTALIGN : TPM_LEFTALIGN)
         | (point.y > (screen.top + screen.bottom) / 2 ? TPM_BOTTOMALIGN : TPM_TOPALIGN);
-    // The menu closes when the user clicks elsewhere only if its window is in the foreground.
+    // `SetForegroundWindow` is required so clicking outside the popup menu dismisses it.
     SetForegroundWindow(item->handle);
     item->isMenuOpen = true;
     UINT chosen = (UINT)TrackPopupMenuEx(item->menu, flags, point.x, point.y, item->handle, NULL);
     item->isMenuOpen = false;
     if (!item->isEnding) {
-        // The menu's window needs a message after the menu, as the documentation of TrackPopupMenu says, so that the
-        // next click elsewhere closes it the next time.
+        // Post `WM_NULL` as documented for `TrackPopupMenuEx` so subsequent menu displays switch focus cleanly.
         PostMessageW(item->handle, WM_NULL, 0, 0);
     }
     if (item->isEnding) {
-        // The item ended while the menu was open, and only its menu and its memory are left.
+        // Item was destroyed while `TrackPopupMenuEx` was running; finish freeing remaining resources now.
         DestroyMenu(item->menu);
         free(item);
         return;
@@ -264,9 +261,9 @@ static void openMenu(WLStatusItem *item, POINT point) {
     }
 }
 
-// Messages
+// Window messages
 
-/// The user did something with the icon: `event` says what, and `anchor` where, in pixels of the screen.
+/// Dispatches a `NOTIFYICON_VERSION_4` tray interaction event (`anchor` packs the screen coordinates).
 static void receiveIconEvent(WLStatusItem *item, UINT event, WPARAM anchor) {
     POINT point = {GET_X_LPARAM(anchor), GET_Y_LPARAM(anchor)};
     switch (event) {
@@ -290,26 +287,26 @@ static void receiveIconEvent(WLStatusItem *item, UINT event, WPARAM anchor) {
     }
 }
 
-/// Handles the messages of a status item's window.
+/// Window procedure for the status item's hidden message window.
 static LRESULT CALLBACK itemProcedure(HWND handle, UINT message, WPARAM wParam, LPARAM lParam) {
     WLStatusItem *item = (WLStatusItem *)GetWindowLongPtrW(handle, GWLP_USERDATA);
     if (!item) {
         return DefWindowProcW(handle, message, wParam, lParam);
     }
     if (message == ICON_MESSAGE) {
-        // With version 4, the low word of the second parameter is what happened, and the first is where.
+        // Under `NOTIFYICON_VERSION_4`, `LOWORD(lParam)` is the notification event and `wParam` is the anchor point.
         receiveIconEvent(item, LOWORD(lParam), wParam);
         return 0;
     }
     if (message == taskbarCreatedMessage && taskbarCreatedMessage != 0) {
-        // The new taskbar has none of the icons of the one before.
+        // Explorer restarted and recreated the taskbar; re-register the icon.
         item->isAdded = false;
         refreshIcon(item, true);
         return 0;
     }
     switch (message) {
     case WM_SETTINGCHANGE:
-        // The colour of the system, and so of the taskbar, changed.
+        // Refresh icon when the Windows system/taskbar theme changes.
         if (lParam && wcscmp((const wchar_t *)lParam, L"ImmersiveColorSet") == 0) {
             refreshIcon(item, false);
         }
@@ -324,7 +321,7 @@ static LRESULT CALLBACK itemProcedure(HWND handle, UINT message, WPARAM wParam, 
 
 // Creation and destruction
 
-/// What ``WLStatusItemCreate`` passes to the thread.
+/// Synchronous creation request executed on the windows thread.
 typedef struct {
     WLStatusItemHandler handler;
     void *context;
@@ -332,21 +329,21 @@ typedef struct {
     HRESULT result;
 } Creation;
 
-/// Creates a status item.
+/// Creates the status item and its hidden message window.
 static void create(void *payload) {
     Creation *creation = payload;
     WLRegisterClass(L"SwiftDuet.StatusItem", NULL, itemProcedure);
     if (!taskbarCreatedMessage) {
         taskbarCreatedMessage = RegisterWindowMessageW(L"TaskbarCreated");
     }
-    // A tool window has no button in the taskbar, and this one is never shown.
+    // `WS_EX_TOOLWINDOW` prevents a taskbar entry; the window itself is never shown.
     HWND handle = WLMakeWindow(L"SwiftDuet.StatusItem", L"", WS_POPUP, WS_EX_TOOLWINDOW, NULL);
     if (!handle) {
         creation->result = WLLastResult();
         return;
     }
     if (taskbarCreatedMessage) {
-        // An application with more rights than Explorer receives the taskbar's message only if it lets it through.
+        // Allow `TaskbarCreated` even if this process runs elevated while Explorer does not (UIPI).
         ChangeWindowMessageFilterEx(handle, taskbarCreatedMessage, MSGFLT_ALLOW, NULL);
     }
     WLStatusItem *item = WLNew(WLStatusItem);
@@ -356,7 +353,7 @@ static void create(void *payload) {
     item->iconImage = -1;
     item->next = WLStatusItems;
     WLStatusItems = item;
-    // From here on, the window's messages reach the item.
+    // Attach `item` before returning so subsequent messages route to `itemProcedure`.
     SetWindowLongPtrW(handle, GWLP_USERDATA, (LONG_PTR)item);
     creation->item = item;
     creation->result = S_OK;
@@ -373,7 +370,7 @@ WLResult WLStatusItemCreate(WLStatusItemHandler handler, void *context, WLStatus
     return result;
 }
 
-/// Frees the copy of an image.
+/// Frees owned icon buffers and resets `image` to ``WLIconImageNone``.
 static void freeImage(Image *image) {
     free(image->path);
     free(image->png);
@@ -403,7 +400,8 @@ void WLStatusItemEnd(WLStatusItem *item) {
         DestroyMenu(item->pendingMenu);
     }
     if (item->isMenuOpen) {
-        // The menu closes, and the call that opened it frees the item, which it still uses, when it returns.
+        // `TrackPopupMenuEx` is still on the stack; end the menu and defer freeing `item` and its `HMENU` until it
+        // returns.
         item->isEnding = true;
         EndMenu();
         DestroyWindow(item->handle);
@@ -416,7 +414,7 @@ void WLStatusItemEnd(WLStatusItem *item) {
     free(item);
 }
 
-/// Destroys a status item.
+/// Destroys a status item on the windows thread.
 static void destroy(void *payload) {
     WLStatusItemEnd(payload);
 }
@@ -425,15 +423,15 @@ void WLStatusItemDestroy(WLStatusItem *item) {
     WLRun(destroy, item);
 }
 
-// Changes
+// Updates
 
-/// What ``WLStatusItemSetIcon`` passes to the thread: copies of the images.
+/// Asynchronous icon update request carrying copied image sources.
 typedef struct {
     WLStatusItem *item;
     Image images[IMAGE_COUNT];
 } IconCall;
 
-/// Copies an image.
+/// Deep-copies a ``WLIconImage``.
 static Image copyImage(const WLIconImage *image) {
     Image copy = {.kind = image->kind};
     switch (image->kind) {
@@ -453,7 +451,7 @@ static Image copyImage(const WLIconImage *image) {
     return copy;
 }
 
-/// Gives an item its images, and makes its icon again.
+/// Replaces `item`'s stored image variants and refreshes the tray icon.
 static void setIcon(void *payload) {
     IconCall *call = payload;
     WLStatusItem *item = call->item;
@@ -479,7 +477,7 @@ void WLStatusItemSetIcon(
     WLPost(setIcon, call);
 }
 
-/// What the other functions pass to the thread.
+/// Generic asynchronous call payload for status item updates.
 typedef struct {
     WLStatusItem *item;
     wchar_t *text;
@@ -488,21 +486,21 @@ typedef struct {
     HMENU menu;
 } Call;
 
-/// Leaves a call to the thread.
+/// Heap-allocates a copy of `call` and posts `work` to the windows thread.
 static void post(WLWork work, Call call) {
     Call *copy = WLNew(Call);
     *copy = call;
     WLPost(work, copy);
 }
 
-/// Takes a call, whose memory is freed.
+/// Unpacks and frees a heap-allocated `Call`.
 static Call take(void *payload) {
     Call call = *(Call *)payload;
     free(payload);
     return call;
 }
 
-/// Sets the tool tip.
+/// Updates the tooltip text.
 static void setToolTip(void *payload) {
     Call call = take(payload);
     WLStatusItem *item = call.item;
@@ -520,14 +518,14 @@ void WLStatusItemSetToolTip(WLStatusItem *item, const uint16_t *toolTip) {
     post(setToolTip, (Call){.item = item, .text = WLCopy(toolTip)});
 }
 
-/// What ``WLStatusItemSetMenu`` passes to the thread: copies of the items and their titles.
+/// Asynchronous menu update request carrying copied item definitions and titles.
 typedef struct {
     WLStatusItem *item;
     WLMenuItem *items;
     size_t count;
 } MenuCall;
 
-/// Makes a menu and gives it to the item, or keeps it until the open one closes.
+/// Builds a popup menu from copied items and applies it (or defers it until the open menu closes).
 static void setMenu(void *payload) {
     MenuCall *call = payload;
     WLStatusItem *item = call->item;
@@ -562,7 +560,7 @@ void WLStatusItemSetMenu(WLStatusItem *item, const WLMenuItem *items, size_t cou
     WLPost(setMenu, call);
 }
 
-/// Sets whether a click shows a window.
+/// Updates whether clicking the status item toggles an associated window.
 static void setHasWindow(void *payload) {
     Call call = take(payload);
     call.item->hasWindow = call.flag;
@@ -572,9 +570,9 @@ void WLStatusItemSetHasWindow(WLStatusItem *item, bool hasWindow) {
     post(setHasWindow, (Call){.item = item, .flag = hasWindow});
 }
 
-// Placing a window
+// Window placement
 
-/// Answers where the icon is, in pixels of the screen, or `false` if the system doesn't say.
+/// Queries the tray icon's screen bounding rectangle in pixels, or returns `false` if unavailable.
 static bool iconFrame(const WLStatusItem *item, RECT *frame) {
     NOTIFYICONIDENTIFIER identifier = {
         .cbSize = sizeof(NOTIFYICONIDENTIFIER),
@@ -584,12 +582,12 @@ static bool iconFrame(const WLStatusItem *item, RECT *frame) {
     return item->isAdded && SUCCEEDED(Shell_NotifyIconGetRect(&identifier, frame));
 }
 
-/// Keeps a coordinate between two others, preferring the lower one if there's no room.
+/// Clamps `value` to `[lowest, highest]`, returning `lowest` if `highest < lowest`.
 static LONG clamp(LONG value, LONG lowest, LONG highest) {
     return value > highest ? (highest < lowest ? lowest : highest) : (value < lowest ? lowest : value);
 }
 
-/// Moves a window beside the icon.
+/// Positions `call.window` adjacent to the tray icon (or cursor if icon bounds are unavailable).
 static void placeWindow(void *payload) {
     Call call = take(payload);
     HWND handle = call.window->handle;
@@ -629,8 +627,8 @@ static void placeWindow(void *payload) {
         y = centreY;
     }
     else {
-        // The icon is in the area that the taskbar leaves, as in the window of the icons that don't fit in it: above
-        // the icon, or below it if there's no room.
+        // Icon sits inside the work area (for example, in the overflow flyout): place above it, or below if too close
+        // to the top.
         x = centreX;
         y = icon.top - height - margin;
         if (y < work.top + margin) {
@@ -646,13 +644,13 @@ void WLStatusItemPlaceWindow(WLStatusItem *item, WLWindow *window) {
     post(placeWindow, (Call){.item = item, .window = window});
 }
 
-/// What ``WLStatusItemContainsPointer`` asks the thread.
+/// Synchronous query payload for ``WLStatusItemContainsPointer``.
 typedef struct {
     WLStatusItem *item;
     bool answer;
 } PointerQuestion;
 
-/// Answers whether the pointer is over the icon.
+/// Checks on the windows thread whether the cursor is over the tray icon.
 static void containsPointer(void *payload) {
     PointerQuestion *question = payload;
     RECT icon;

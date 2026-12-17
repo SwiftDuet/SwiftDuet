@@ -3,21 +3,19 @@ import WindowsLayer
 
 // MARK: - NativeClipboard
 
-/// The clipboard on Windows, which the windows' thread opens.
+/// Windows clipboard integration via the WindowsLayer hub window.
 ///
-/// A read waits for the windows' thread, which tries again for a moment while another application holds the clipboard,
-/// outside the main actor, so that the main actor goes on meanwhile. A write is left to the thread, in order with the
-/// reads: a read made after a write sees what was written.
+/// Reads await the windows thread (which retries briefly if another process holds the clipboard) off the main actor so
+/// the UI stays responsive. Writes queue onto the windows thread in FIFO order, so a subsequent read sees prior writes.
 @MainActor
 final class NativeClipboard {
-    /// Creates the clipboard, which does nothing until it's used.
+    /// Creates a clipboard adapter.
     init() {
     }
 
-    /// Reads the clipboard's files if it has any, or else its content of a kind, if it has it.
+    /// Reads files from the clipboard if present, or otherwise content of `kind`.
     ///
-    /// An image in another format than PNG, such as a bitmap, is converted to PNG. A bitmap of 32 bits whose alpha
-    /// channel is all zero is taken as opaque.
+    /// Non-PNG bitmaps are converted to PNG, and 32-bit bitmaps with an all-zero alpha channel are treated as opaque.
     func read(_ kind: ClipboardContent.Kind) async -> ClipboardContent? {
         let layerKind: WLClipboardKind = switch kind {
         case .text: .text
@@ -33,22 +31,21 @@ final class NativeClipboard {
         }
     }
 
-    /// Replaces what the clipboard has with some content, or empties it.
+    /// Replaces the clipboard contents with `content`, or clears it when `nil`.
     ///
-    /// An image is put in the clipboard in PNG and as a bitmap, for the applications that don't read PNG. Files are put
-    /// in it as a copy, so that Explorer copies them when the user pastes. If the content can't be made, such as an
-    /// image that can't be decoded, or the clipboard can't be written, it's left as it was, with a warning.
+    /// Images are written both as PNG and as a DIB bitmap for apps that do not support PNG. Files are written with a
+    /// copy drop effect for Explorer. Invalid images or locked-clipboard errors preserve the previous clipboard
+    /// contents and log a warning.
     func write(_ content: ClipboardContent?) {
         switch content {
         case let .text(text):
             let units = Array(text.utf16) + [0]
             units.withUnsafeBytes { WLClipboardWrite(.text, $0.baseAddress!, $0.count) }
         case let .pngImage(png):
-            // The core gives a PNG image, which is never empty.
+            // Core validates that PNG payloads are non-empty.
             png.withUnsafeBytes { WLClipboardWrite(.image, $0.baseAddress!, $0.count) }
         case let .files(urls):
-            // The types are written out: without them, Swift takes the paths' units for values of another type, of 8
-            // bytes.
+            // Explicit types prevent Swift from inferring `UInt8` element arrays.
             let units: [UInt16] = urls.flatMap { url -> [UInt16] in Array(url.windowsPath.utf16) + [0] } + [0]
             units.withUnsafeBytes { WLClipboardWrite(.files, $0.baseAddress!, $0.count) }
         case nil:
@@ -56,7 +53,7 @@ final class NativeClipboard {
         }
     }
 
-    /// Reads the clipboard on a thread of the concurrent pool, which waits for the windows' thread.
+    /// Executes the synchronous `WLClipboardRead` call on the concurrent pool.
     @concurrent private nonisolated static func read(_ kind: WLClipboardKind) async throws(WindowsError)
     -> ClipboardContent? {
         var content: ClipboardContent?
@@ -66,7 +63,7 @@ final class NativeClipboard {
     }
 }
 
-/// Receives what the layer read from the clipboard, on the calling thread, into a `ClipboardContent?`.
+/// C callback converting read clipboard bytes into a `ClipboardContent?` at `context`.
 private func receiveContent(
     _ context: UnsafeMutableRawPointer,
     _ kind: WLClipboardKind,

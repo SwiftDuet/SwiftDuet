@@ -1,38 +1,37 @@
-// The overlays: windows in front of a window's webview, which the layer's user fills with the system's own controls,
-// or with what another library draws in a window.
+// Native overlay host windows layered in front of a window's webview.
 //
-// An overlay's window, its host, belongs to the windows' thread, as its parent does: a child whose parent is another
-// thread's makes the two threads wait for each other. Where the overlay isn't shown, the hub is the host's parent, so
-// that what is in it goes on existing, and can be shown again, in the same window or in another.
+// Each overlay host `HWND` lives on the windows thread alongside its parent window (cross-thread parent/child windows
+// would implicitly synchronise message queues and risk deadlocks). When detached from a window, the host is reparented
+// to the hidden hub window so its child controls stay alive and can be reattached later.
 
 #include "Internal.h"
 #include <math.h>
 #include <stdlib.h>
 
 struct WLOverlay {
-    /// The host, or `NULL` until the overlay is first shown, and once the thread has ended.
+    /// Native host `HWND`, or `NULL` before first attachment or after thread shutdown.
     HWND handle;
-    /// Fill the host and handle its messages.
+    /// Caller lifecycle and message callbacks.
     WLOverlayHandlers handlers;
-    /// Goes with the handlers.
+    /// Caller context passed to `handlers`.
     void *context;
-    /// The host's rectangle in the content area, in points.
+    /// Frame in points relative to the parent window's content area.
     WLRect frame;
     bool isHidden;
-    /// The window that shows it, or `NULL`.
+    /// Currently attached window, or `NULL` if detached.
     WLWindow *window;
-    /// The overlay in front of this one in the same window, or `NULL`.
+    /// Next overlay above this one in the same window's z-order, or `NULL`.
     struct WLOverlay *above;
-    /// The next of the overlays that have a host.
+    /// Next overlay in the global list of overlays with a live host `HWND`.
     struct WLOverlay *next;
 };
 
-/// The first of the overlays that have a host.
+/// Head of the global linked list of overlays with a live host `HWND`.
 static WLOverlay *overlays;
 
-// The host
+// Host window management
 
-/// Handles the messages of the hosts.
+/// Window procedure for overlay host windows; delegates first to the caller's optional message hook.
 static LRESULT CALLBACK overlayProcedure(HWND handle, UINT message, WPARAM wParam, LPARAM lParam) {
     WLOverlay *overlay = (WLOverlay *)GetWindowLongPtrW(handle, GWLP_USERDATA);
     intptr_t answer = 0;
@@ -43,9 +42,7 @@ static LRESULT CALLBACK overlayProcedure(HWND handle, UINT message, WPARAM wPara
     return DefWindowProcW(handle, message, wParam, lParam);
 }
 
-/// Creates an overlay's host in a window, hidden and empty.
-///
-/// - Returns: Whether it could. If not, a warning is reported.
+/// Creates the hidden host `HWND` as a child of `window` (reporting a warning on failure).
 static bool makeHost(WLOverlay *overlay, const WLWindow *window) {
     WLRegisterClass(L"SwiftDuet.Overlay", (HBRUSH)(COLOR_WINDOW + 1), overlayProcedure);
     HWND handle = WLMakeWindow(
@@ -66,7 +63,7 @@ static bool makeHost(WLOverlay *overlay, const WLWindow *window) {
     return true;
 }
 
-/// Destroys an overlay's host, with the windows in it.
+/// Destroys the overlay's host `HWND` (and its child controls) and unlinks it from the global list.
 static void destroyHost(WLOverlay *overlay) {
     for (WLOverlay **link = &overlays; *link; link = &(*link)->next) {
         if (*link == overlay) {
@@ -78,8 +75,8 @@ static void destroyHost(WLOverlay *overlay) {
     overlay->handle = NULL;
 }
 
-/// Gives an overlay's host its rectangle, in the pixels of the window's screen. The sides are rounded, rather than the
-/// size, so that overlays side by side in the page have no gap between them.
+/// Positions and sizes the overlay host in pixels for the parent window's DPI. Rounding edges rather than width/height
+/// prevents 1-pixel gaps between adjacent overlays.
 static void place(const WLOverlay *overlay) {
     double scale = (double)GetDpiForWindow(overlay->window->handle) / USER_DEFAULT_SCREEN_DPI;
     WLRect frame = overlay->frame;
@@ -98,12 +95,13 @@ static void place(const WLOverlay *overlay) {
     );
 }
 
-/// Whether a window is an overlay's host, or is in it.
+/// Returns `true` if `window` is `overlay`'s host or a descendant of it.
 static bool contains(const WLOverlay *overlay, HWND window) {
     return window && (window == overlay->handle || IsChild(overlay->handle, window));
 }
 
-/// Hides an overlay's host. If the keyboard's focus was in it, the window has it, and gives it to the page.
+/// Hides the overlay host, returning focus to the parent window (which forwards it to the webview) if a child control
+/// inside the overlay was focused.
 static void hideHost(const WLOverlay *overlay) {
     bool hadFocus = contains(overlay, GetFocus());
     ShowWindow(overlay->handle, SW_HIDE);
@@ -112,7 +110,7 @@ static void hideHost(const WLOverlay *overlay) {
     }
 }
 
-/// Takes an overlay out of the order of its window's, without changing its host.
+/// Removes `overlay` from its parent window's linked list without modifying its `HWND`.
 static void unlink(WLOverlay *overlay) {
     for (WLOverlay **link = &overlay->window->overlays; *link; link = &(*link)->above) {
         if (*link == overlay) {
@@ -124,14 +122,14 @@ static void unlink(WLOverlay *overlay) {
     overlay->window = NULL;
 }
 
-/// Takes an overlay away from its window, and keeps its host in the hub.
+/// Detaches `overlay` from its window and reparents its host `HWND` to the hidden hub window so its contents survive.
 static void park(WLOverlay *overlay) {
     hideHost(overlay);
     unlink(overlay);
     SetParent(overlay->handle, WLHub());
 }
 
-// The overlays of a window
+// Per-window overlay operations
 
 void WLWindowRaiseOverlays(const WLWindow *window) {
     for (const WLOverlay *overlay = window->overlays; overlay; overlay = overlay->above) {
@@ -166,7 +164,7 @@ void WLOverlayEndAll(void) {
     }
 }
 
-// What is asked of an overlay
+// Public overlay operations
 
 WLOverlay *WLOverlayCreate(const WLOverlayHandlers *handlers, void *context) {
     WLOverlay *overlay = WLNew(WLOverlay);
@@ -175,7 +173,7 @@ WLOverlay *WLOverlayCreate(const WLOverlayHandlers *handlers, void *context) {
     return overlay;
 }
 
-/// Destroys an overlay's host, if it has one, and frees the overlay.
+/// Detaches and destroys `overlay`'s host `HWND` (if created), releases the context, and frees `overlay`.
 static void destroy(void *payload) {
     WLOverlay *overlay = payload;
     if (overlay->window) {
@@ -194,7 +192,7 @@ void WLOverlayDestroy(WLOverlay *overlay) {
         WLPost(destroy, overlay);
     }
     else {
-        // The windows' thread doesn't know it, and may not be running.
+        // No host was ever created, so the windows thread has no references to it and may not even be running.
         destroy(overlay);
     }
 }
@@ -203,7 +201,7 @@ void *WLOverlayGetHandle(const WLOverlay *overlay) {
     return overlay->handle;
 }
 
-/// What the functions that show and change an overlay pass to the thread.
+/// Parameters for attaching or updating an overlay on the windows thread.
 typedef struct {
     WLOverlay *overlay;
     WLWindow *window;
@@ -211,7 +209,7 @@ typedef struct {
     bool isHidden;
 } Change;
 
-/// Shows an overlay in front of a window's webview and of its other overlays.
+/// Attaches `overlay` on top of `window`'s webview and existing overlays.
 static void show(void *payload) {
     const Change *change = payload;
     WLOverlay *overlay = change->overlay;
@@ -239,7 +237,7 @@ static void show(void *payload) {
     overlay->frame = change->frame;
     overlay->isHidden = change->isHidden;
     if (isNew) {
-        // Before it has its size, so that the WM_SIZE that gives it finds what fills the host.
+        // Populate the host before `place` triggers `WM_SIZE` so child controls are already present.
         overlay->handlers.fill(overlay->context, overlay->handle);
     }
     place(overlay);
@@ -254,7 +252,7 @@ void WLWindowAddOverlay(WLWindow *window, WLOverlay *overlay, WLRect frame, bool
     WLRun(show, &change);
 }
 
-/// Takes an overlay away from its window.
+/// Detaches `overlay` from its current window.
 static void removeFromWindow(void *payload) {
     WLOverlay *overlay = payload;
     if (overlay->window) {
@@ -266,7 +264,7 @@ void WLOverlayRemove(WLOverlay *overlay) {
     WLRun(removeFromWindow, overlay);
 }
 
-/// Sets the rectangle of an overlay.
+/// Updates an overlay's frame.
 static void setFrame(void *payload) {
     Change change = *(Change *)payload;
     free(payload);
@@ -282,7 +280,7 @@ void WLOverlaySetFrame(WLOverlay *overlay, WLRect frame) {
     WLPost(setFrame, change);
 }
 
-/// Hides an overlay, or shows it again.
+/// Shows or hides an overlay.
 static void setHidden(void *payload) {
     Change change = *(Change *)payload;
     free(payload);

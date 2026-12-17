@@ -3,9 +3,9 @@ import SwiftSyntax
 
 // MARK: - TypeInfo
 
-/// A type declared in the files read, as far as the generator needs to know it.
+/// Metadata for a Swift type declared across parsed source files.
 final class TypeInfo {
-    /// What kind of declaration the type is.
+    /// Swift declaration kind.
     enum Kind {
         case structure
         case classType
@@ -15,23 +15,23 @@ final class TypeInfo {
         case protocolType
     }
 
-    /// The type's name with the names of the types it's nested in, such as `["Outer", "Inner"]`.
+    /// Qualified type path components, such as `["Outer", "Inner"]`.
     let qualifiedName: [String]
     let kind: Kind
-    /// The type's declaration.
+    /// Primary syntax declaration node.
     let declaration: DeclSyntax
-    /// The file the declaration is in.
+    /// Source file containing the primary declaration.
     let file: SourceFile
-    /// The names of the type's generic parameters.
+    /// Declared generic parameter names.
     let genericParameters: [String]
-    /// The types in the declaration's inheritance clause.
+    /// Inherited type syntax nodes from the inheritance clause.
     let inheritedTypes: [TypeSyntax]
-    /// The type a `typealias` stands for.
+    /// Underlying type for `typealias` declarations.
     let aliasedType: TypeSyntax?
-    /// The member blocks of the declaration and of its extensions, with the file each is in.
+    /// Primary and extension member blocks paired with their declaring source files.
     var memberBlocks: [(block: MemberBlockSyntax, file: SourceFile)] = []
 
-    /// Creates the information about a type.
+    /// Creates type metadata.
     init(
         qualifiedName: [String],
         kind: Kind,
@@ -50,12 +50,12 @@ final class TypeInfo {
         self.aliasedType = aliasedType
     }
 
-    /// The type's name as written in Swift, such as `Outer.Inner`.
+    /// Swift dot-separated type name, such as `Outer.Inner`.
     var swiftName: String {
         qualifiedName.joined(separator: ".")
     }
 
-    /// The members of the declaration and of its extensions, with the file each is in.
+    /// All member declarations across the primary declaration and its extensions, paired with their declaring files.
     var members: [(decl: DeclSyntax, file: SourceFile)] {
         memberBlocks.flatMap { block in block.block.members.map { ($0.decl, block.file) } }
     }
@@ -63,30 +63,30 @@ final class TypeInfo {
 
 // MARK: - ExposedClass
 
-/// A class marked with `@Exposed` in the files read.
+/// Parsed `@Exposed` class and its source context.
 struct ExposedClass {
-    /// What the class exposes.
+    /// Parsed exposed declaration and members.
     let declaration: ExposedDeclaration
-    /// The class's name with the names of the types it's nested in.
+    /// Qualified type name components including enclosing types.
     let qualifiedName: [String]
-    /// The file the class is in.
+    /// Source file declaring the class.
     let file: SourceFile
 }
 
 // MARK: - SourceIndex
 
-/// Every type and `@Exposed` class declared in the files read.
+/// Index of all types and `@Exposed` classes across parsed source files.
 final class SourceIndex {
-    /// The types, by qualified name. A name with more than one declaration is ambiguous.
+    /// Indexed types keyed by qualified name (multiple entries indicate ambiguity).
     private(set) var types: [[String]: [TypeInfo]] = [:]
-    /// The `@Exposed` classes, in the order they were found.
+    /// Discovered `@Exposed` classes in encounter order.
     private(set) var exposedClasses: [ExposedClass] = []
-    /// The problems found in the `@Exposed` classes and their members.
+    /// Syntax diagnostics collected from `@Exposed` classes and their members.
     private(set) var diagnostics: [GeneratorDiagnostic] = []
-    /// The extensions, by the qualified name of the type they extend, until every type is known.
+    /// Extension member blocks staged until all primary type declarations are indexed.
     private var extensions: [[String]: [(MemberBlockSyntax, SourceFile)]] = [:]
 
-    /// Indexes `files`.
+    /// Builds a type index from `files`.
     init(files: [SourceFile]) {
         for file in files {
             for item in file.tree.statements {
@@ -103,10 +103,10 @@ final class SourceIndex {
         extensions = [:]
     }
 
-    /// The type that `name` refers to when written inside `scope`, looking outwards from the innermost type.
+    /// Resolves `name` starting from `scope` and walking outward to enclosing scopes.
     ///
-    /// - Returns: The declarations found for the first match; more than one means the name is ambiguous. Empty when
-    /// nothing matches.
+    /// - Returns: Matching type declarations at the innermost matching scope (empty if unresolved; more than one
+    /// indicates ambiguity).
     func lookup(_ name: [String], in scope: [String]) -> [TypeInfo] {
         for length in stride(from: scope.count, through: 0, by: -1) {
             if let found = types[Array(scope.prefix(length)) + name], !found.isEmpty {
@@ -116,7 +116,7 @@ final class SourceIndex {
         return []
     }
 
-    /// Records `decl`, declared inside the types named by `scope`, and the types nested in it.
+    /// Indexes `decl` within enclosing `scope` along with any nested declarations.
     private func index(_ decl: DeclSyntax, scope: [String], file: SourceFile) {
         if let classDecl = decl.as(ClassDeclSyntax.self) {
             let name = scope + [classDecl.name.bareName]
@@ -215,14 +215,14 @@ final class SourceIndex {
         }
     }
 
-    /// Records the types nested in a member block.
+    /// Indexes all declarations nested inside a member block.
     private func indexMembers(_ block: MemberBlockSyntax, scope: [String], file: SourceFile) {
         for member in block.members {
             index(member.decl, scope: scope, file: file)
         }
     }
 
-    /// Records a type, with its own member block.
+    /// Registers a type declaration and attaches its primary member block.
     private func register(_ info: TypeInfo, block: MemberBlockSyntax?) {
         if let block {
             info.memberBlocks.append((block: block, file: info.file))
@@ -230,17 +230,17 @@ final class SourceIndex {
         types[info.qualifiedName, default: []].append(info)
     }
 
-    /// The names of the parameters in a generic parameter clause.
+    /// Extracts generic parameter names from a generic parameter clause.
     private func genericParameters(_ clause: GenericParameterClauseSyntax?) -> [String] {
         clause?.parameters.map(\.name.bareName) ?? []
     }
 
-    /// The types in an inheritance clause, still part of the file's syntax tree, so that errors can point at them.
+    /// Extracts inherited type syntax nodes preserved for accurate diagnostics.
     private func inheritedTypes(_ clause: InheritanceClauseSyntax?) -> [TypeSyntax] {
         clause?.inheritedTypes.map(\.type) ?? []
     }
 
-    /// The components of a type name such as `Outer.Inner`, without generic arguments.
+    /// Splits a type syntax such as `Outer.Inner` into name components, stripping generic arguments.
     func typeNameComponents(_ type: TypeSyntax) -> [String] {
         if let identifier = type.as(IdentifierTypeSyntax.self) {
             return [identifier.name.bareName]

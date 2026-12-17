@@ -3,133 +3,132 @@ import Foundation
 
 // MARK: - GTKWindow
 
-/// A GTK window that shows a webview, on ``GTKThread``, where it's created and used only.
+/// A GTK window displaying a webview on ``GTKThread`` (where all access must occur).
 ///
-/// It turns GTK's signals into ``Event``s, which it sends to the main actor. GTK 4 doesn't let applications know or
-/// choose where their windows are, so the window has no position.
+/// Converts GTK signals into ``Event`` values dispatched to the main actor. Because GTK 4 does not expose or allow
+/// setting absolute window positions, windows have no position property.
 final class GTKWindow: @unchecked Sendable {
-    /// What happens to the window.
+    /// Window lifecycle, state, input, and menu events emitted by GTK.
     enum Event: Sendable {
-        /// The user asked to close the window, which stays open.
+        /// User requested window closure (the window remains open).
         case closeRequested
-        /// The content area has a new size.
+        /// Content area resized to the given dimensions.
         case resized(Size)
         case minimized
         case maximized
-        /// The window is neither minimised nor maximised any more.
+        /// Window returned from minimised or maximised state to normal.
         case restored
         case focused
         case unfocused
-        /// The mouse entered or left the content area.
+        /// Pointer entered the content area.
         case mouseEntered
         case mouseLeft
-        /// The user chose an item of the menu bar, or pressed its shortcut.
+        /// User activated a menu bar item or pressed its keyboard shortcut.
         case menuItemChosen(MenuItemID)
     }
 
-    /// What a window is like when it's created.
+    /// Initial configuration options for constructing a GTK window.
     struct Options: Sendable {
         var title = ""
         var contentSize = Size(width: 800, height: 600)
-        /// The smallest size of the content area, or `nil` for none.
+        /// Minimum allowed size of the content area, or `nil` for unconstrained.
         var minimumContentSize: Size?
-        /// The window that GTK keeps this one above, or `nil` for none.
+        /// Parent window above which GTK keeps this window, or `nil` if independent.
         var transientFor: GTKWindow?
-        /// Whether the window is transient for the window activated last among those that aren't, instead.
+        /// Whether this window dynamically follows whichever non-follower window was last active.
         var followsActiveWindow = false
-        /// Whether the user can resize the window.
+        /// Whether the window is user-resizable.
         var isResizable = true
         /// Whether the user can close the window.
         var isDeletable = true
-        /// Whether the window has a frame with a title bar.
+        /// Whether the window displays a frame and title bar.
         var isDecorated = true
-        /// Whether the window draws its background.
+        /// Whether the window background is opaque.
         var isOpaque = true
-        /// The bytes of a PNG image that is the window's icon, or `nil` for the system's.
+        /// PNG image data for the window icon, or `nil` to use the system default.
         var pngIcon: Data?
     }
 
-    /// Where the window is and how large, as far as GTK says.
+    /// Window geometry reported by GTK.
     struct Geometry: Sendable {
-        /// The size of the content area.
+        /// Size of the content area.
         var contentSize: Size
-        /// What the window adds to its content area: GTK's title bar, when GTK draws it.
+        /// Extra size added by window decorations (such as GTK's client-side title bar).
         var decorationSize: Size
-        /// The area of the window's monitor, or of the first one while the window isn't on a monitor.
+        /// Bounds of the monitor containing the window (or the primary monitor while unmapped).
         var screenArea: Rect
     }
 
-    /// Whether the window is minimised, maximised or neither, to report only changes.
+    /// Display state tracked to suppress duplicate transition events.
     private enum DisplayState {
         case normal
         case minimized
         case maximized
     }
 
-    /// GTK's window, a `GtkApplicationWindow`, to which the object keeps a reference until it's destroyed.
+    /// Underlying `GtkApplicationWindow` pointer, retained until destroyed.
     let window: UnsafeMutablePointer<GtkWindow>
-    /// The webview, which fills the window.
+    /// Embedded webview widget filling the content area.
     let content: UnsafeMutablePointer<GtkWidget>
-    /// Holds the menu bar, when the window shows one, above the webview.
+    /// Vertical box holding the optional menu bar above the webview.
     private let column: UnsafeMutablePointer<GtkWidget>
-    /// Holds the column, the hosts of the application's overlays above it, and a modal dialog above them while one is
-    /// shown.
+    /// Root `GtkOverlay` containing the column, application overlay hosts, and any active modal dialog backdrop.
     let overlay: UnsafeMutablePointer<GtkWidget>
-    /// The application's overlays above the page, from the bottom up.
+    /// Application overlay hosts stacked above the web page from bottom to top.
     private(set) var overlays: [GTKOverlayHost] = []
-    /// The layer of the modal dialog shown over the column, or `nil` if there's none.
+    /// Modal dialog backdrop overlay widget, or `nil` when no dialog is shown.
     private var dialogLayer: UnsafeMutablePointer<GtkWidget>?
-    /// The menu bar shown, or `nil` if there's none.
+    /// Menu bar widget currently displayed, or `nil` if none.
     private(set) var menuBar: UnsafeMutablePointer<GtkWidget>?
-    /// The actions of the menu bar's items, or `nil` if there are none.
+    /// Action group backing the active menu bar items, or `nil`.
     private var actions: UnsafeMutablePointer<GSimpleActionGroup>?
-    /// The shortcuts that reach the menu before the page, or `nil` if there are none.
+    /// Shortcut controller routing menu accelerators ahead of the web page, or `nil`.
     private var shortcuts: OpaquePointer?
-    /// The window's surface, which exists from the start, because the window is realised at once.
+    /// Realised GDK surface for the window (allocated eagerly at creation).
     private let surface: OpaquePointer
-    /// The surface's frame clock, which paints the window's frames.
+    /// Frame clock driving paint callbacks on ``surface``.
     private let frameClock: OpaquePointer
-    /// Follows the mouse over the content area.
+    /// Motion controller tracking pointer entry and exit over the content area.
     private let motion: OpaquePointer
-    /// Sees the presses of the mouse's buttons on the content area, before the page.
+    /// Capture-phase event controller intercepting pointer presses before the web page.
     private let presses: OpaquePointer
-    /// The press of the primary button that hasn't been released, or `nil` if there's none.
+    /// Active primary button press gesture sequence awaiting release, or `nil`.
     private var press: OpaquePointer?
     /// Whether the user can close the window.
     private let isDeletable: Bool
-    /// Sends the window's events to the main actor.
+    /// Callback forwarding window events to the main actor.
     private let send: @Sendable (Event) -> Void
-    /// Receives GTK's signals.
+    /// GObject signal connection manager.
     private lazy var signals = SignalReceiver(self)
-    /// The last display state reported.
+    /// Most recently emitted display state.
     private var displayState = DisplayState.normal
-    /// The last size reported.
+    /// Most recently emitted content size.
     private var reportedSize: Size
-    /// The size last asked for, until GTK lays the window out with it.
+    /// Pending content size requested from Swift, cleared once GTK completes layout at that size.
     private var requestedSize: Size?
-    /// How many times the requested size was given to GTK while the window was on the screen.
+    /// Number of resize attempts applied for ``requestedSize`` while mapped.
     private var resizeAttempts = 0
-    /// Whether GTK laid the window out since it was last shown.
+    /// Whether GTK has performed a layout pass since the window was last shown.
     private var isLaidOutSinceShown = false
-    /// Whether the requested size is asked for until the window has it or the attempts run out, whatever size GTK lays
-    /// the window out with meanwhile.
+    /// Whether to keep reapplying ``requestedSize`` across intermediate GTK layout passes until it sticks or attempts
+    /// run out.
     private var insistsOnRequestedSize = false
-    /// Whether the window was active when it was last reported.
+    /// Most recently emitted active state.
     private var isActive = false
-    /// Whether the mouse was reported in the content area, and not that it left.
+    /// Whether the pointer is currently reported as inside the content area.
     private var isMouseInside = false
-    /// Whether the window was destroyed.
+    /// Whether the underlying `GtkWindow` has been destroyed.
     private var isDestroyed = false
-    /// Whether the window is transient for the window activated last among those that aren't.
+    /// Whether this window automatically becomes transient for whichever non-follower window was last active.
     private let followsActiveWindow: Bool
 
-    /// The windows that are transient for the window activated last, and that window, if it's still there.
+    /// Windows tracking the active window and the most recently active non-follower window, if still alive.
     private nonisolated(unsafe) static var followers: [ObjectIdentifier: GTKWindow] = [:]
     private nonisolated(unsafe) weak static var lastActive: GTKWindow?
-    /// The application's window that has the focus, or `nil` if none has.
+    /// Currently focused window owned by this application, or `nil`.
     private nonisolated(unsafe) weak static var activeWindow: GTKWindow?
 
-    /// Whether GDK's display is Wayland's, whose desktops give the focus only with a token from the user's action.
+    /// Whether the GDK display uses Wayland (where window activation requires a user-interaction token).
     static let isWayland: Bool = {
         let type = g_type_from_name("GdkWaylandDisplay")
         guard type != 0, let display = gdk_display_get_default() else {
@@ -138,7 +137,7 @@ final class GTKWindow: @unchecked Sendable {
         return g_type_check_instance_is_a(gObject(UnsafeMutableRawPointer(display)), type) != 0
     }()
 
-    /// Creates the hidden window, which shows `content`, and sends its events with `send`.
+    /// Creates the hidden window containing `content` and forwards window events via `send`.
     init(_ options: Options, content: UnsafeMutablePointer<GtkWidget>, send: @escaping @Sendable (Event) -> Void) {
         precondition(GTKThread.isCurrent, "SwiftDuet: a GTK window must be created on GTK's thread")
         self.content = content
@@ -177,7 +176,7 @@ final class GTKWindow: @unchecked Sendable {
         else if followsActiveWindow, let parent = Self.lastActive {
             gtk_window_set_transient_for(window, parent.window)
         }
-        // So that the surface, its frame clock and the title bar exist before the window is shown.
+        // Realise the widget upfront so the GDK surface, frame clock, and title bar exist before showing.
         gtk_widget_realize(widget)
         guard let surface = gtk_native_get_surface(gOpaque(widget)),
               let frameClock = gdk_surface_get_frame_clock(surface),
@@ -239,14 +238,14 @@ final class GTKWindow: @unchecked Sendable {
         )
     }
 
-    /// GTK's window, as a widget.
+    /// The underlying `GtkWindow` cast to `GtkWidget`.
     private var widget: UnsafeMutablePointer<GtkWidget> {
         gObject(window)
     }
 
     // MARK: Geometry
 
-    /// Where the window is and how large.
+    /// Current content, decoration, and monitor geometry.
     var geometry: Geometry {
         .init(
             contentSize: requestedSize ?? laidOutContentSize ?? reportedSize,
@@ -255,7 +254,7 @@ final class GTKWindow: @unchecked Sendable {
         )
     }
 
-    /// The webview's size, or `nil` before GTK has laid it out.
+    /// Current laid-out webview size, or `nil` before GTK's first layout pass.
     private var laidOutContentSize: Size? {
         let width = gtk_widget_get_width(content)
         let height = gtk_widget_get_height(content)
@@ -265,14 +264,14 @@ final class GTKWindow: @unchecked Sendable {
         return Size(width: Double(width), height: Double(height))
     }
 
-    /// What the window adds to its content area: GTK's title bar, when GTK draws it.
+    /// Extra dimensions added around the content area by client-side GTK decorations (such as the title bar).
     private var decorationSize: Size {
         let width = gtk_widget_get_width(widget)
         let height = gtk_widget_get_height(widget)
         if width > 0, height > 0, let content = laidOutContentSize {
             return Size(width: max(0, Double(width) - content.width), height: max(0, Double(height) - content.height))
         }
-        // Not laid out yet: the window's smallest height is its title bar's and its content's.
+        // Before layout completes, approximate decoration height from minimum window vs content height.
         var windowHeight: Int32 = 0
         var contentHeight: Int32 = 0
         gtk_widget_measure(widget, GTK_ORIENTATION_VERTICAL, -1, &windowHeight, nil, nil, nil)
@@ -280,8 +279,8 @@ final class GTKWindow: @unchecked Sendable {
         return Size(width: 0, height: Double(max(0, windowHeight - contentHeight)))
     }
 
-    /// The area of the window's monitor, or of the first monitor while the window isn't on one. GTK 4 doesn't say which
-    /// part of it panels and docks take.
+    /// Full bounds of the window's monitor (or the primary monitor before mapping); GTK 4 does not report panel/dock
+    /// insets.
     private var screenArea: Rect {
         var area = GdkRectangle()
         if let monitor {
@@ -293,7 +292,7 @@ final class GTKWindow: @unchecked Sendable {
         )
     }
 
-    /// The monitor that the window is on, or else the display's first, or `nil` if the display has none.
+    /// The monitor containing the window, or the display's first monitor if unmapped (`nil` if no monitors exist).
     private var monitor: OpaquePointer? {
         guard let display = gtk_widget_get_display(widget) else {
             return nil
@@ -305,33 +304,31 @@ final class GTKWindow: @unchecked Sendable {
               let first = g_list_model_get_item(monitors, 0) else {
             return nil
         }
-        // The display keeps its monitors.
+        // Display retains the monitor list; drop our extra reference from g_list_model_get_item.
         g_object_unref(first)
         return OpaquePointer(first)
     }
 
     // MARK: Changes
 
-    /// Sets the title bar's text.
+    /// Sets the window title bar text.
     func setTitle(_ title: String) {
         gtk_window_set_title(window, title)
     }
 
-    /// Resizes the window's content area. GTK 4 resizes a window through its default size, which includes the title
-    /// bar.
+    /// Resizes the content area via GTK 4's default window size (which includes client-side decorations).
     ///
-    /// GTK applies a new default size to a window on the screen only when it lays out its surface again, so the surface
-    /// is presented again with the window's layout, as GTK does when the window's decorations change, which doesn't
-    /// activate it. A size that the compositor sends meanwhile replaces the default size, so the size is asked for
-    /// again until the window has it, every tenth of a second for two seconds at most: a maximised window, for one,
-    /// keeps its size.
+    /// GTK only applies default-size changes to a mapped window when its surface is re-presented with the updated
+    /// layout, without altering activation. Because compositor configure events in flight can override the new size,
+    /// this method retries every 100 ms (up to 2 seconds) until the size takes effect or gives up (for example on
+    /// maximised windows).
     func setContentSize(_ size: Size) {
         requestedSize = size
         resizeAttempts = 0
         applyRequestedSize()
     }
 
-    /// Gives GTK the requested size, and checks a moment later that a window on the screen has it.
+    /// Applies the requested size to GTK and schedules a verification timer if the window is mapped.
     private func applyRequestedSize() {
         guard let size = requestedSize, !isDestroyed else {
             return
@@ -360,7 +357,7 @@ final class GTKWindow: @unchecked Sendable {
         g_timeout_add_once(100, handleResizeCheck, box.retainedData())
     }
 
-    /// Asks for the requested size again if GTK hasn't laid the window out with it, or gives up after a few attempts.
+    /// Retries applying the requested size if GTK has not laid out with it yet, or stops after 20 attempts.
     private func checkRequestedSize() {
         guard let requestedSize, laidOutContentSize != requestedSize else {
             return
@@ -371,18 +368,17 @@ final class GTKWindow: @unchecked Sendable {
         else {
             self.requestedSize = nil
             insistsOnRequestedSize = false
-            // Reports the size that the window kept, which no frame may paint again.
+            // Report the size that remained, since no new frame paint may follow.
             framePainted()
         }
     }
 
-    /// Shows the window and makes it the active one, if the system allows it, even if it's minimised.
+    /// Displays the window and attempts to activate it (unminimising if needed).
     func present() {
         gtk_window_present(window)
     }
 
-    /// Shows a status item's window, with the activation token that the panel gave for the click on the icon, if it
-    /// gave one, with which a desktop on Wayland gives the window the focus.
+    /// Displays a status item window using any XDG activation token provided by the panel for focus on Wayland.
     func presentForStatusItem() {
         if let token = GTKStatusItem.takeActivationToken() {
             gtk_window_set_startup_id(window, token)
@@ -390,16 +386,15 @@ final class GTKWindow: @unchecked Sendable {
         gtk_window_present(window)
     }
 
-    /// Shows the window, even if it's minimised, and makes it the active one, if the system allows it.
+    /// Displays and unminimises the window and attempts to focus it when permitted by the display server.
     ///
-    /// A desktop on Wayland gives the focus only with a token from a click or a key that the user pressed in the window
-    /// that has it, and GNOME answers any other request, even between the application's own windows, by telling the
-    /// user that the window is ready. So on Wayland a window on the screen isn't presented again; on X11, one that is
-    /// already active, or on the screen while none of the application's windows has the focus, isn't either. The
-    /// request would change nothing, or be refused, noisily, as macOS refuses it quietly.
+    /// On Wayland, focus requires a valid activation token from user input in a currently focused window; GNOME treats
+    /// unprompted focus requests (even between windows of the same app) as an attention-demanding notification. To
+    /// avoid noisy notifications or redundant requests, visible windows are not re-presented on Wayland, or on X11 when
+    /// already active or when no window of the app holds focus.
     ///
-    /// The exception is a window activated after a later instance of the application gave its token of activation, as
-    /// it does when it's launched to open a URL: the window is presented with that token, which the desktop honours.
+    /// An exception is activation triggered by a secondary instance passing an XDG activation token (e.g. when launched
+    /// to open a URL), which is applied before presenting so the compositor grants focus.
     func activate() {
         if let token = GTKInstanceChannel.takeActivationToken() {
             gtk_window_set_startup_id(window, token)
@@ -415,12 +410,12 @@ final class GTKWindow: @unchecked Sendable {
         gtk_window_present(window)
     }
 
-    /// Whether the window's surface is minimised.
+    /// Whether the window surface is currently minimised.
     private var isMinimized: Bool {
         gdk_toplevel_get_state(surface).rawValue & GDK_TOPLEVEL_STATE_MINIMIZED.rawValue != 0
     }
 
-    /// Minimises the window. The desktop may refuse, and on Wayland GTK doesn't learn that it did.
+    /// Requests minimisation (compositors may ignore it, and Wayland does not report refusal).
     func minimize() {
         guard !isDestroyed else {
             return
@@ -428,7 +423,7 @@ final class GTKWindow: @unchecked Sendable {
         gtk_window_minimize(window)
     }
 
-    /// Maximises the window, bringing it back first if it's minimised, unless the user can't resize it.
+    /// Unminimises if needed and maximises the window when resizable.
     func maximize() {
         guard !isDestroyed, gtk_window_get_resizable(window) != 0 else {
             return
@@ -439,8 +434,7 @@ final class GTKWindow: @unchecked Sendable {
         gtk_window_maximize(window)
     }
 
-    /// Brings back a minimised window as it was, or takes a window out of full screen, or gives a maximised window its
-    /// earlier size.
+    /// Unminimises, exits full screen, or unmaximises the window back to its normal state.
     func restore() {
         guard !isDestroyed else {
             return
@@ -463,7 +457,7 @@ final class GTKWindow: @unchecked Sendable {
         updateMouse(isInside: false)
     }
 
-    /// Destroys the window. It does nothing afterwards.
+    /// Disconnects signals, detaches overlays, and destroys the GTK window; subsequent calls are no-ops.
     func destroy() {
         guard !isDestroyed else {
             return
@@ -495,8 +489,8 @@ final class GTKWindow: @unchecked Sendable {
 
     // MARK: Menu bar
 
-    /// Replaces the window's menu bar, its actions and its shortcuts, and shows the bar if `showsBar` is `true`. A bar
-    /// that comes or goes keeps the content area's size.
+    /// Replaces the window's menu bar, actions, and shortcuts, showing the bar when `showsBar` is `true` while
+    /// preserving content size.
     func setMenuBar(_ items: [GTKMenuItem], showsBar: Bool) {
         guard !isDestroyed else {
             return
@@ -536,11 +530,11 @@ final class GTKWindow: @unchecked Sendable {
         blockColumn(dialogLayer != nil)
     }
 
-    /// The prefix of the actions of the menu bar's items.
+    /// Action group prefix used by menu bar items.
     private static let actionPrefix = "swiftduet"
 
-    /// The menu of `items`, whose separators divide it into sections, with an action for each item and a shortcut for
-    /// each item whose shortcut reaches the menu before the page.
+    /// Builds a `GMenuModel` from `items`, grouping items between separators into sections and wiring actions and
+    /// menu-first shortcuts.
     private func menu(
         of items: [GTKMenuItem],
         actions: UnsafeMutablePointer<GSimpleActionGroup>,
@@ -549,7 +543,7 @@ final class GTKWindow: @unchecked Sendable {
         let menu = g_menu_new()!
         var section = g_menu_new()!
         var isEmpty = true
-        /// Adds the section to the menu, and starts another.
+        /// Appends the current non-empty section to `menu` and begins a fresh section.
         func closeSection() {
             if !isEmpty {
                 g_menu_append_section(menu, nil, gObject(UnsafeMutableRawPointer(section)))
@@ -577,7 +571,7 @@ final class GTKWindow: @unchecked Sendable {
         return gObject(UnsafeMutableRawPointer(menu))
     }
 
-    /// Adds an item that does something to a section of a menu, with its action and its shortcut.
+    /// Adds a command item to `section` along with its `GSimpleAction` and optional shortcut.
     private func addCommand(
         _ item: GTKMenuItem,
         to section: OpaquePointer,
@@ -622,7 +616,7 @@ final class GTKWindow: @unchecked Sendable {
         g_object_unref(UnsafeMutableRawPointer(menuItem))
     }
 
-    /// The user chose an item, or pressed its shortcut.
+    /// Handles activation of a menu bar item or its shortcut.
     fileprivate func menuActionActivated(_ action: OpaquePointer?) {
         guard let action, let name = g_action_get_name(action).map({ String(cString: $0) }),
               let id = MenuItemID(name.dropFirst("item".count)) else {
@@ -633,14 +627,14 @@ final class GTKWindow: @unchecked Sendable {
 
     // MARK: Modal dialogs
 
-    /// Shows a modal dialog's layer over the menu bar and the content, which receive none of the user's clicks and keys
-    /// until it's removed, after restoring the window if it's minimised. The menu bar's shortcuts don't work meanwhile.
+    /// Displays a modal dialog overlay above the menu bar and content (unminimising first if needed) and blocks input
+    /// and menu shortcuts until removed.
     ///
     /// - Parameters:
-    ///   - layer: The dialog's layer, which covers the window's content area.
-    ///   - focus: The widget of the dialog that takes the keyboard.
-    ///   - defaultWidget: The widget that the Return key activates in a field, such as the primary button.
-    /// - Returns: Whether the layer is shown: `false` if the window was destroyed or already shows a dialog.
+    ///   - layer: Backdrop overlay widget spanning the window's content area.
+    ///   - focus: Initial dialog widget to receive keyboard focus.
+    ///   - defaultWidget: Widget activated when Return is pressed in text fields (such as the primary button).
+    /// - Returns: `true` if shown, or `false` if the window is destroyed or already presenting a dialog.
     func showDialog(
         _ layer: UnsafeMutablePointer<GtkWidget>,
         focus: UnsafeMutablePointer<GtkWidget>?,
@@ -656,7 +650,7 @@ final class GTKWindow: @unchecked Sendable {
             block(host, true)
         }
         gtk_window_set_default_widget(window, defaultWidget)
-        // Unminimising presents the surface again, which a window on the screen doesn't need.
+        // Unminimising re-presents the surface, which is unnecessary when the window is already visible.
         if isMinimized {
             gtk_window_unminimize(window)
         }
@@ -666,7 +660,7 @@ final class GTKWindow: @unchecked Sendable {
         return true
     }
 
-    /// Removes a modal dialog's layer, and gives the content back the user's clicks and keys, and the keyboard.
+    /// Removes the active modal dialog layer and restores input, shortcuts, and keyboard focus to the webview.
     func removeDialog(_ layer: UnsafeMutablePointer<GtkWidget>) {
         guard !isDestroyed, dialogLayer == layer else {
             return
@@ -681,14 +675,13 @@ final class GTKWindow: @unchecked Sendable {
         gtk_widget_grab_focus(content)
     }
 
-    /// Whether the menu bar and the content receive the user's clicks and keys, as they do while no dialog is shown.
+    /// Whether the menu bar and webview currently accept pointer and keyboard input (i.e. no modal dialog is shown).
     var acceptsInput: Bool {
         gtk_widget_get_can_target(column) != 0 && gtk_widget_get_can_focus(column) != 0
             && shortcuts.map { gtk_event_controller_get_propagation_phase($0) != GTK_PHASE_NONE } ?? true
     }
 
-    /// Keeps the user's clicks and keys from the menu bar and the content, and the menu bar's shortcuts from working,
-    /// or lets them through again.
+    /// Blocks or unblocks pointer, focus, and shortcut input on the menu bar and content container.
     private func blockColumn(_ isBlocked: Bool) {
         gtk_widget_set_can_target(column, isBlocked ? 0 : 1)
         gtk_widget_set_can_focus(column, isBlocked ? 0 : 1)
@@ -703,9 +696,9 @@ final class GTKWindow: @unchecked Sendable {
 
     // MARK: Overlays
 
-    /// Shows an overlay's host above the page and the overlays added before it, but below a modal dialog, after taking
-    /// it away from the window that had it, or moves it to the top if it's one of this window's. The host is made and
-    /// filled first, if it hasn't been.
+    /// Displays an overlay host widget above the webview and existing overlays (below any modal dialog), transferring
+    /// it from any previous window or raising it to the top if already attached, and lazily creating its widget if
+    /// needed.
     func addOverlay(_ host: GTKOverlayHost) {
         guard !isDestroyed, let widget = host.makeWidget() else {
             return
@@ -721,14 +714,14 @@ final class GTKWindow: @unchecked Sendable {
             gtk_overlay_add_overlay(gOpaque(overlay), widget)
         }
         overlays.append(host)
-        // Children are drawn in order, and the dialog's layer, if there's one, stays the last.
+        // Overlay children stack in insertion order; keep any modal dialog layer on top.
         gtk_widget_insert_before(widget, overlay, dialogLayer)
         block(host, dialogLayer != nil)
         host.updateVisibility()
         gtk_widget_queue_allocate(overlay)
     }
 
-    /// Takes an overlay's host away, keeping what is in it. If it had the keyboard, the page has it.
+    /// Detaches an overlay host while preserving its widget and state, returning focus to the page if needed.
     func removeOverlay(_ host: GTKOverlayHost) {
         guard host.window === self else {
             return
@@ -745,8 +738,8 @@ final class GTKWindow: @unchecked Sendable {
         }
     }
 
-    /// Lays out an overlay's host again, after its rectangle or whether it's hidden changed. If it had the keyboard and
-    /// is no longer seen, the page has it.
+    /// Recomputes an overlay's layout and visibility after its frame or hidden state changes, returning focus to the
+    /// page if the overlay became hidden while focused.
     func overlayDidChange(_ host: GTKOverlayHost) {
         guard host.window === self, !isDestroyed else {
             return
@@ -759,7 +752,7 @@ final class GTKWindow: @unchecked Sendable {
         }
     }
 
-    /// Whether the keyboard's focus is on an overlay's host or a widget in it.
+    /// Whether keyboard focus currently resides on `host` or one of its descendant widgets.
     private func hasFocus(within host: GTKOverlayHost) -> Bool {
         guard let widget = host.widget, let focus = gtk_window_get_focus(window) else {
             return false
@@ -767,8 +760,7 @@ final class GTKWindow: @unchecked Sendable {
         return focus == widget || gtk_widget_is_ancestor(focus, widget) != 0
     }
 
-    /// Keeps the user's clicks and keys from an overlay's host while a modal dialog is shown, or lets them through
-    /// again.
+    /// Blocks or unblocks pointer and keyboard input on an overlay host while a modal dialog is displayed.
     private func block(_ host: GTKOverlayHost, _ isBlocked: Bool) {
         if let widget = host.widget {
             gtk_widget_set_can_target(widget, isBlocked ? 0 : 1)
@@ -776,12 +768,11 @@ final class GTKWindow: @unchecked Sendable {
         }
     }
 
-    /// Where an overlay's host goes in the window's `GtkOverlay`, or `nil` for a child that isn't one, such as a modal
-    /// dialog's layer, which GTK places itself.
+    /// Computes the allocation rectangle for an overlay host child within `GtkOverlay`, or returns `nil` for non-host
+    /// children (such as modal dialog layers) so GTK positions them automatically.
     ///
-    /// The host's rectangle is measured from the top-left corner of the webview, which the menu bar can push down, and
-    /// rounded to whole points, no farther than ``farthestEdge``. GTK never makes a widget smaller than it needs, so
-    /// the host is never smaller than what its widgets need.
+    /// Coordinates are relative to the top-left of the webview (below any menu bar), clamped to ``farthestEdge``, and
+    /// expanded if needed to satisfy the widget's minimum natural dimensions.
     fileprivate func position(of child: UnsafeMutablePointer<GtkWidget>) -> GdkRectangle? {
         guard let host = overlays.first(where: { $0.widget == child }) else {
             return nil
@@ -805,12 +796,11 @@ final class GTKWindow: @unchecked Sendable {
         return GdkRectangle(x: left, y: top, width: width, height: height)
     }
 
-    /// How far from the corner of the window's `GtkOverlay` an edge of an overlay's host can be, in points: far beyond
-    /// any screen, and within what GTK's whole numbers hold.
+    /// Coordinate clamp limit in points for overlay host edges, staying safely within 32-bit integer bounds.
     static let farthestEdge: Int32 = 1_000_000
 
-    /// An edge of an overlay's host in whole points, no farther than ``farthestEdge``, since the rectangle comes from
-    /// the application, which may have it from the page, and can have any number in it. One that isn't a number is 0.
+    /// Rounds and clamps a floating-point overlay edge coordinate to `[-farthestEdge, farthestEdge]`, mapping `NaN` to
+    /// `0`.
     private static func edge(_ position: Double) -> Int32 {
         guard !position.isNaN else {
             return 0
@@ -821,7 +811,7 @@ final class GTKWindow: @unchecked Sendable {
 
     // MARK: Icon
 
-    /// Gives the desktop a PNG image as the window's icon, or logs why it can't.
+    /// Sets the window icon from PNG data, logging a warning if the image cannot be decoded.
     private func setIcon(_ png: Data) {
         guard let texture = Self.texture(fromPNG: png) else {
             SDLogger.swiftDuet.warning(
@@ -835,8 +825,7 @@ final class GTKWindow: @unchecked Sendable {
         g_object_unref(UnsafeMutableRawPointer(texture))
     }
 
-    /// The texture of GDK's that the bytes of a PNG image are, with a reference that the caller releases, or `nil` if
-    /// they aren't a PNG image that can be read.
+    /// Decodes PNG bytes into a retained `GdkTexture` (caller must unref), or returns `nil` if invalid.
     static func texture(fromPNG png: Data) -> OpaquePointer? {
         guard png.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) else {
             return nil
@@ -853,15 +842,15 @@ final class GTKWindow: @unchecked Sendable {
 
     // MARK: Transparency
 
-    /// The CSS class of the windows that don't draw their background.
+    /// CSS class applied to transparent (non-opaque) windows.
     private static let transparentClass = "swiftduet-transparent"
 
-    /// Gives GTK the style of the windows that don't draw their background, the first time it's called.
+    /// Registers the transparent window CSS rule on first call.
     private static func prepareTransparency() {
         _ = isTransparencyPrepared
     }
 
-    /// Whether GTK has the style of the windows that don't draw their background.
+    /// Whether the transparent window CSS provider has been installed on the default display.
     private static let isTransparencyPrepared: Bool = {
         guard let display = gdk_display_get_default(), let provider = gtk_css_provider_new() else {
             return false
@@ -877,8 +866,8 @@ final class GTKWindow: @unchecked Sendable {
 
     // MARK: Drag regions
 
-    /// Keeps the press of the primary button on the content area until it's released, so that a drag region can start a
-    /// move from it. The page still receives the press.
+    /// Records the active primary button press on the content area so HTML drag regions can initiate a window move,
+    /// without consuming the event from the web page.
     fileprivate func pressed(_ event: OpaquePointer) {
         switch gdk_event_get_event_type(event) {
         case GDK_BUTTON_PRESS where gdk_button_event_get_button(event) == 1:
@@ -891,7 +880,7 @@ final class GTKWindow: @unchecked Sendable {
         }
     }
 
-    /// Forgets the press of the primary button.
+    /// Releases any stored primary button press event.
     private func forgetPress() {
         if let press {
             gdk_event_unref(press)
@@ -899,9 +888,9 @@ final class GTKWindow: @unchecked Sendable {
         }
     }
 
-    /// The page pressed one of its drag regions: one click starts moving the window, and two do what the user's
-    /// settings say that double-clicking a title bar does. Only a press of the primary button that hasn't been released
-    /// counts, so a script can't move the window on its own.
+    /// Performs a drag-region move (single click) or title-bar double-click action using the active button press.
+    ///
+    /// Requiring an unreleased captured primary press prevents unprompted scripts from moving the window.
     func pressTitleBar(clicks: Int) {
         guard let press, !isDestroyed else {
             return
@@ -912,7 +901,7 @@ final class GTKWindow: @unchecked Sendable {
             var y = 0.0
             gdk_event_get_position(press, &x, &y)
             gdk_toplevel_begin_move(surface, gdk_event_get_device(press), 1, x, y, gdk_event_get_time(press))
-            // The compositor moves the window, and the release doesn't reach the page.
+            // Once the compositor begins moving the window, the button release bypasses the web page.
             forgetPress()
         case 2:
             doubleClickTitleBar(press)
@@ -921,8 +910,8 @@ final class GTKWindow: @unchecked Sendable {
         }
     }
 
-    /// Maximises or restores, minimises, lowers the window, shows its menu, or does nothing, as the user's settings say
-    /// that double-clicking a title bar does.
+    /// Executes the desktop's configured `gtk-titlebar-double-click` action (toggle maximise, minimise, lower, window
+    /// menu, or nothing).
     private func doubleClickTitleBar(_ press: OpaquePointer) {
         var value = GValue()
         g_value_init(&value, GType(16 << 2))
@@ -955,15 +944,14 @@ final class GTKWindow: @unchecked Sendable {
 
     // MARK: Signals
 
-    /// The user asked to close the window, which is ignored if the user can't close it.
+    /// Forwards a window close request if the window is deletable.
     fileprivate func closeRequested() {
         if isDeletable {
             send(.closeRequested)
         }
     }
 
-    /// Whether the window's size is its own, and not the screen's or the compositor's arrangement's: it isn't
-    /// maximised, full screen or tiled.
+    /// Whether the window is free-sized (not maximised, full screen, or compositor-tiled).
     private var hasSizeOfItsOwn: Bool {
         let imposed = [
             GDK_TOPLEVEL_STATE_FULLSCREEN,
@@ -977,12 +965,11 @@ final class GTKWindow: @unchecked Sendable {
         return gdk_toplevel_get_state(surface).rawValue & imposed == 0
     }
 
-    /// A frame was painted: reports the size of the content area if it changed.
+    /// Reports content area size changes after a frame paints.
     ///
-    /// On X11, the server's answer to a size that GTK gave the window while it was hidden can arrive after a size asked
-    /// for later, once the window is shown, and GTK then keeps the earlier size. So when the first layout since the
-    /// window was shown doesn't have the requested size, it's asked for again until the window has it, as for a window
-    /// on the screen.
+    /// On X11, stale configure replies for sizes set while hidden can arrive after a new size was requested upon
+    /// showing, causing GTK to snap back to the old size. If the first post-show layout differs from `requestedSize`,
+    /// this reasserts the requested size until it sticks.
     fileprivate func framePainted() {
         guard let size = laidOutContentSize else {
             return
@@ -996,7 +983,7 @@ final class GTKWindow: @unchecked Sendable {
             }
         }
         if let requestedSize, size != requestedSize, insistsOnRequestedSize || size == reportedSize {
-            // GTK hasn't laid the window out with the requested size yet.
+            // GTK has not laid out the window at the requested size yet.
             return
         }
         requestedSize = nil
@@ -1007,7 +994,7 @@ final class GTKWindow: @unchecked Sendable {
         }
     }
 
-    /// Reports the changes of the window's state: active, minimised, maximised or full screen.
+    /// Broadcasts window active, minimised, maximised, and restored state transitions.
     fileprivate func stateChanged() {
         let isActive = gtk_window_is_active(window) != 0
         if isActive != self.isActive {
@@ -1045,7 +1032,7 @@ final class GTKWindow: @unchecked Sendable {
         }
     }
 
-    /// Reports whether the mouse is in the content area, if it changed.
+    /// Emits mouse enter/leave events when pointer presence over the content area changes.
     fileprivate func updateMouse(isInside: Bool) {
         guard isInside != isMouseInside else {
             return
@@ -1057,33 +1044,33 @@ final class GTKWindow: @unchecked Sendable {
 
 // MARK: - Signal handlers
 
-/// `GtkWindow::close-request`: the window stays open, and its owner is asked.
+/// `GtkWindow::close-request` handler; vetoes immediate close so the owner decides.
 private func handleCloseRequest(_ window: gpointer?, _ data: gpointer?) -> gboolean {
     SignalReceiver.object(from: data, as: GTKWindow.self)?.closeRequested()
     return 1
 }
 
-/// `notify` of the window's `maximized`, `fullscreened` and `is-active`, and of its surface's `state`.
+/// `GObject::notify` handler for `maximized`, `fullscreened`, `is-active`, and surface `state`.
 private func handleStateChange(_ object: gpointer?, _ property: gpointer?, _ data: gpointer?) {
     SignalReceiver.object(from: data, as: GTKWindow.self)?.stateChanged()
 }
 
-/// `GdkFrameClock::after-paint`.
+/// `GdkFrameClock::after-paint` handler.
 private func handlePaint(_ clock: gpointer?, _ data: gpointer?) {
     SignalReceiver.object(from: data, as: GTKWindow.self)?.framePainted()
 }
 
-/// `GtkEventControllerMotion::enter`.
+/// `GtkEventControllerMotion::enter` handler.
 private func handleMouseEnter(_ controller: gpointer?, _ x: Double, _ y: Double, _ data: gpointer?) {
     SignalReceiver.object(from: data, as: GTKWindow.self)?.updateMouse(isInside: true)
 }
 
-/// The `GSourceOnceFunc` that checks that a window has the size asked for.
+/// `GSourceOnceFunc` callback that checks whether a requested window resize took effect.
 private func handleResizeCheck(_ data: gpointer?) {
     CallbackBox<Void>.call(data, with: ())
 }
 
-/// `GtkEventControllerLegacy::event`, before the page; the page still receives the event.
+/// Capture-phase `GtkEventControllerLegacy::event` handler; inspects presses without blocking delivery to the page.
 private func handlePress(_ controller: gpointer?, _ event: OpaquePointer?, _ data: gpointer?) -> gboolean {
     if let event {
         SignalReceiver.object(from: data, as: GTKWindow.self)?.pressed(event)
@@ -1091,12 +1078,12 @@ private func handlePress(_ controller: gpointer?, _ event: OpaquePointer?, _ dat
     return 0
 }
 
-/// `GSimpleAction::activate`, of an item of the menu bar.
+/// `GSimpleAction::activate` handler for menu bar items.
 private func handleMenuAction(_ action: gpointer?, _ parameter: OpaquePointer?, _ data: gpointer?) {
     SignalReceiver.object(from: data, as: GTKWindow.self)?.menuActionActivated(action.map(OpaquePointer.init))
 }
 
-/// Places an overlay's host in the window's `GtkOverlay`, and leaves the other children to GTK.
+/// `GtkOverlay::get-child-position` handler positioning overlay hosts and leaving dialog layers to GTK.
 private func handleChildPosition(
     _ overlay: gpointer?,
     _ child: UnsafeMutablePointer<GtkWidget>?,
@@ -1111,7 +1098,7 @@ private func handleChildPosition(
     return 1
 }
 
-/// `GtkEventControllerMotion::leave`.
+/// `GtkEventControllerMotion::leave` handler.
 private func handleMouseLeave(_ controller: gpointer?, _ data: gpointer?) {
     SignalReceiver.object(from: data, as: GTKWindow.self)?.updateMouse(isInside: false)
 }

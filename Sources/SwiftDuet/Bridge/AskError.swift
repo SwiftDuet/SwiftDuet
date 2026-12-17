@@ -1,31 +1,31 @@
-/// An error thrown when a question asked by an ``Ask(_:arguments:timeout:)`` method gets no usable answer.
+/// An error thrown when a question sent via ``Ask(_:arguments:timeout:)`` fails to produce a usable answer.
 public enum AskError: Error {
-    /// The page has no handler registered with `be.answer` for the question's name.
+    /// No handler is registered via `be.answer` for this question name on the page.
     case noAnswer
 
-    /// The answer didn't arrive before the time limit.
+    /// The answer did not arrive before the timeout expired.
     ///
-    /// An answer that arrives later is ignored.
+    /// Late answers are ignored.
     case timeout
 
-    /// The question was abandoned before it was answered.
+    /// The question was abandoned before an answer arrived.
     ///
-    /// This happens when the page navigates to another page or reloads, when the window closes or its page changes, or
-    /// when the task that asked is cancelled.
+    /// Raised when the page navigates or reloads, the window closes or switches pages, or the calling task is
+    /// cancelled.
     case cancelled
 
-    /// The page's handler threw an error, or its `Promise` was rejected.
+    /// The page's handler threw an error or returned a rejected `Promise`.
     ///
     /// - Parameters:
     ///   - type: The JavaScript error's `name`, such as `TypeError`.
     ///   - message: The JavaScript error's `message`.
     case failed(type: String, message: String)
 
-    /// The question or its answer broke the rules of the protocol.
+    /// The question or answer violated the bridge protocol.
     ///
-    /// This is a programming error: asking a window without a page that can talk to the backend, passing arguments that
-    /// aren't an object, or getting an answer of the wrong type. In debug builds, a programming error stops the
-    /// application, so this error is only thrown in release builds, after the problem is written to the log.
+    /// Indicates a programming error: querying a window without a bridge-capable page, passing non-object arguments, or
+    /// receiving an answer of the wrong type. Halts execution in debug builds and logs an error before throwing in
+    /// release builds.
     ///
     /// - Parameter message: A description of the problem.
     case protocolError(String)

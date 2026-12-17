@@ -4,23 +4,25 @@ import Synchronization
 
 // MARK: - SchemeRequest
 
-/// A request of WebKit's to SwiftDuet's scheme, which the main actor answers, later, through GTK's thread.
+/// A WebKitGTK URI scheme request for SwiftDuet's custom scheme, answered asynchronously by the main actor and
+/// completed back on GTK's thread.
 ///
-/// It's made on GTK's thread, which reads what the answer depends on, and keeps a reference to WebKit's request until
-/// it's released. A request that is released without an answer is ended as cancelled, so WebKit doesn't wait for it.
+/// Constructed on GTK's thread while capturing request metadata and retaining the `WebKitURISchemeRequest`. If
+/// deallocated unanswered, it automatically finishes the request as cancelled so WebKit does not hang waiting for a
+/// response.
 final class SchemeRequest: @unchecked Sendable {
-    /// The request's URL, or `nil` if it can't be read.
+    /// Requested URL, or `nil` if unparseable.
     let url: URL?
-    /// The request's method, such as `GET`.
+    /// HTTP method (e.g. `GET`).
     let method: String?
-    /// The request's `Range` header, or `nil` if it has none.
+    /// `Range` header value, if present.
     let range: String?
-    /// WebKit's request.
+    /// Retained `WebKitURISchemeRequest` pointer.
     private let request: OpaquePointer
-    /// Whether the request was answered.
+    /// Ensures the scheme request is finished at most once.
     private let isAnswered = Mutex(false)
 
-    /// Reads a request of WebKit's, on GTK's thread, and keeps a reference to it.
+    /// Captures metadata from `request` and retains it on GTK's thread.
     init(_ request: OpaquePointer) {
         g_object_ref(UnsafeMutableRawPointer(request))
         self.request = request
@@ -30,7 +32,7 @@ final class SchemeRequest: @unchecked Sendable {
         range = headers.flatMap { soup_message_headers_get_one($0, "Range") }.map { String(cString: $0) }
     }
 
-    /// Ends the request as cancelled, if it wasn't answered, and releases WebKit's request, on GTK's thread.
+    /// Cancels the request if unanswered and releases the underlying WebKit reference on GTK's thread.
     deinit {
         let address = Int(bitPattern: request)
         let isAnswered = isAnswered.withLock { $0 }
@@ -45,7 +47,7 @@ final class SchemeRequest: @unchecked Sendable {
         }
     }
 
-    /// Whether this is the first answer, which marks the request answered.
+    /// Atomically marks the request as answered, returning `true` on the first call only.
     private func takeAnswer() -> Bool {
         isAnswered.withLock { isAnswered in
             defer { isAnswered = true }
@@ -53,7 +55,7 @@ final class SchemeRequest: @unchecked Sendable {
         }
     }
 
-    /// Answers the request, on GTK's thread, unless it was answered.
+    /// Completes the scheme request with `response` on GTK's thread (no-op if already answered).
     func respond(with response: SchemeResponse) {
         guard takeAnswer() else {
             return
@@ -74,39 +76,38 @@ final class SchemeRequest: @unchecked Sendable {
         for (name, value) in response.headers {
             soup_message_headers_append(headers, name, value)
         }
-        // The response takes the headers.
+        // Ownership of `headers` transfers to `answer`.
         webkit_uri_scheme_response_set_http_headers(answer, headers)
         webkit_uri_scheme_request_finish_with_response(request, answer)
         g_object_unref(UnsafeMutableRawPointer(answer))
     }
 
-    /// Ends the request as cancelled, on GTK's thread, unless it was answered.
+    /// Cancels the scheme request on GTK's thread (no-op if already answered).
     func cancel() {
         if takeAnswer() {
             Self.cancel(request)
         }
     }
 
-    /// Ends one of WebKit's requests with an error, as a cancelled one.
+    /// Finishes `request` with a `G_IO_ERROR_CANCELLED` error.
     private static func cancel(_ request: OpaquePointer) {
         let error = g_error_new_literal(g_io_error_quark(), Int32(G_IO_ERROR_CANCELLED.rawValue), "cancelled")
         webkit_uri_scheme_request_finish_error(request, error)
         g_error_free(error)
     }
 
-    // MARK: The scheme
+    // MARK: Scheme registration
 
-    /// Serves SwiftDuet's scheme in WebKit's default context, on GTK's thread, the first time it's called, before any
-    /// page loads.
+    /// Registers SwiftDuet's custom scheme on WebKit's default web context once on GTK's thread before any page loads.
     ///
-    /// The scheme is secure, as `https` is, so that pages have what the web keeps for secure origins, and allows
-    /// cross-origin requests, so that `fetch()` and ES modules work on it. WebKitGTK serves a scheme for every webview
-    /// of a context, with one function, so each request goes to the ``WebKitView`` that made it.
+    /// The scheme is marked secure and CORS-enabled so `fetch()` and ES modules behave as on an `https` origin. Because
+    /// WebKitGTK registers a single handler per context, ``handleSchemeRequest(_:_:)`` routes each incoming request to
+    /// its originating ``WebKitView``.
     static func registerScheme() {
         _ = isRegistered
     }
 
-    /// Whether the scheme is served.
+    /// One-time scheme registration guard.
     private static let isRegistered: Bool = {
         guard let context = webkit_web_context_get_default() else {
             preconditionFailure("SwiftDuet: WebKit has no default context")
@@ -120,7 +121,7 @@ final class SchemeRequest: @unchecked Sendable {
     }()
 }
 
-/// The `WebKitURISchemeRequestCallback` of SwiftDuet's scheme, on GTK's thread.
+/// C `WebKitURISchemeRequestCallback` dispatching custom-scheme requests on GTK's thread.
 private func handleSchemeRequest(_ request: OpaquePointer?, _ data: gpointer?) {
     guard let request else {
         return

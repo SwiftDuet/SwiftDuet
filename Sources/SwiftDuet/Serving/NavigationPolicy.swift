@@ -1,6 +1,6 @@
 import Foundation
 
-/// What happens to a navigation in the webview (section 4.1 of the design).
+/// Decides how a navigation inside a webview is handled (section 4.1 of the design).
 enum NavigationPolicy {
     enum Target {
         case mainFrame
@@ -10,25 +10,25 @@ enum NavigationPolicy {
 
     enum Decision: Equatable {
         case allow
-        /// Cancel the navigation and open the URL in the system's browser or mail client.
+        /// Cancel the navigation and open the URL in the system browser or mail client.
         case openExternally
-        /// Cancel the navigation and write the reason to the log.
+        /// Cancel the navigation and log the reason.
         case ignore(String)
-        /// Cancel the navigation, which reached the page's callback, and give its URL to the window.
+        /// Cancel the navigation because it matched the page callback, and forward its URL to the window.
         case intercept
     }
 
-    /// What the page that the webview shows allows: the navigations of a ``WebSitePage`` aren't those of the
-    /// application's own pages.
+    /// Navigation rules for the active page: a ``WebSitePage`` permits broader navigation than application-owned pages.
     struct Rules: Sendable, Hashable {
-        /// The page's origin: SwiftDuet's own, or that of an ``ExternalPage`` or a ``WebSitePage``.
+        /// The page's origin: SwiftDuet's own origin, or that of an ``ExternalPage`` or ``WebSitePage``.
         let origin: Origin
-        /// Whether the main frame may go to any `http` or `https` origin, as a ``WebSitePage``'s may.
+        /// Whether main-frame navigations may load arbitrary `http` or `https` origins, as in ``WebSitePage``.
         let allowsWebOrigins: Bool
-        /// The URL whose navigations are given to the window instead of loaded, as a ``WebSitePage`` says, or `nil`.
+        /// Optional callback URL prefix intercepted and delivered to the window instead of loaded, as used by
+        /// ``WebSitePage``.
         let callback: URL?
 
-        /// Creates the rules of a page of `origin`, which may go to any web origin or not, and has a callback or not.
+        /// Creates navigation rules for `origin`, optionally permitting web origins and a callback URL prefix.
         init(origin: Origin, allowsWebOrigins: Bool = false, callback: URL? = nil) {
             self.origin = origin
             self.allowsWebOrigins = allowsWebOrigins
@@ -36,23 +36,23 @@ enum NavigationPolicy {
         }
     }
 
-    /// Schemes whose URLs are opened in the system's browser or mail client.
+    /// URL schemes opened in the system browser or mail client.
     static let externalSchemes: Set<String> = ["http", "https", "mailto"]
 
-    /// The schemes of the web, to which a ``WebSitePage``'s main frame may go.
+    /// Web URL schemes permitted for a ``WebSitePage``'s main frame.
     static let webSchemes: Set<String> = ["http", "https"]
 
-    /// Decides what happens to a navigation to `url` from a page of SwiftDuet's or of an ``ExternalPage``, whose origin
-    /// is `appOrigin`.
+    /// Determines how a navigation to `url` from a SwiftDuet-served page or ``ExternalPage`` (whose origin is
+    /// `appOrigin`) should be handled.
     static func decide(_ url: URL, target: Target, appOrigin: Origin) -> Decision {
         decide(url, target: target, rules: Rules(origin: appOrigin))
     }
 
-    /// Decides what happens to a navigation to `url` from a page that follows `rules`.
+    /// Determines how a navigation to `url` should be handled under `rules`.
     ///
-    /// A navigation that reaches the callback is intercepted, unless it's a frame's. Frames go where they like. The
-    /// main frame stays in the page's origin, or, for a ``WebSitePage``, on the web. Anything else opens in the system
-    /// if it's `http`, `https` or `mailto`, and is ignored otherwise.
+    /// Navigations matching the callback URL are intercepted unless targeting a subframe (subframes navigate freely).
+    /// Main-frame navigations remain within the page's origin (or any `http`/`https` origin for a ``WebSitePage``);
+    /// other `http`, `https`, and `mailto` URLs open externally, and anything else is ignored.
     static func decide(_ url: URL, target: Target, rules: Rules) -> Decision {
         if target != .subframe, let callback = rules.callback, reaches(url, callback: callback) {
             return .intercept
@@ -75,10 +75,10 @@ enum NavigationPolicy {
         return .ignore("navigation to \(url) was ignored, because only http, https and mailto URLs are opened")
     }
 
-    /// Whether `url` reaches `callback`: it has the same scheme and origin, and its path is the callback's or goes on
-    /// from it, whatever its query and fragment.
+    /// Returns whether `url` matches `callback` by sharing its scheme and origin and having `callback`'s path (or a
+    /// sub-path beneath it), ignoring query items and fragments.
     ///
-    /// A callback without a host, such as `com.example.app:/oauth`, matches the URLs of its scheme without one.
+    /// A hostless callback such as `com.example.app:/oauth` matches hostless URLs of the same scheme.
     static func reaches(_ url: URL, callback: URL) -> Bool {
         guard let scheme = url.scheme?.lowercased(), scheme == callback.scheme?.lowercased() else {
             return false

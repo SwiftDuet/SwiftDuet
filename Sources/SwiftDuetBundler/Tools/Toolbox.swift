@@ -3,53 +3,53 @@ import PathWorks
 
 // MARK: - Tool
 
-/// A program that sd-cli bundle needs, which it finds on the system and never carries.
+/// External CLI executable required by `sd-cli bundle`, resolved from the host system rather than bundled.
 public enum Tool: String, CaseIterable, Sendable {
-    /// The Swift toolchain's driver, which builds the product and describes the package.
+    /// Swift toolchain driver used to build products and inspect package graphs.
     case swift
-    /// git, for the profile's macros, `#GitTag` and `#GitCommit`.
+    /// `git` CLI used to resolve `#GitTag` and `#GitCommit` macros.
     case git
-    /// macOS's image tool, which resizes the icon's PNG.
+    /// macOS image tool used to resize PNG icons.
     case sips
-    /// macOS's tool that makes an `.icns` file from an icon set.
+    /// macOS utility converting `.iconset` directories into `.icns` files.
     case iconutil
-    /// Xcode's asset catalogue compiler, through `xcrun`, which compiles Icon Composer files.
+    /// Xcode asset catalogue compiler (`xcrun actool`) used to compile Icon Composer bundles.
     case actool
-    /// macOS's signing tool.
+    /// macOS code-signing CLI.
     case codesign
-    /// macOS's keychain tool, which lists the signing identities.
+    /// macOS keychain tool used to list signing identities.
     case security
-    /// macOS's archiving tool, which zips the bundle for the notary service and for `ZipArchive`.
+    /// macOS archiving utility used to zip bundles for notarisation and `ZipArchive`.
     case ditto
-    /// The client of Apple's notary service, through `xcrun`.
+    /// Apple notarisation client (`xcrun notarytool`).
     case notarytool
-    /// The tool that staples the notary service's ticket to the bundle, through `xcrun`.
+    /// Apple ticket stapling tool (`xcrun stapler`).
     case stapler
-    /// The tool of Xcode's Command Line Tools that shows a Mach-O binary's load commands, and the libraries it links.
+    /// Xcode Command Line Tools inspector used to list Mach-O load commands and linked libraries.
     case otool
-    /// The C library's tool that lists the shared libraries an ELF binary loads, and where it finds them.
+    /// GNU/libc tool listing shared library dependencies and resolved paths for ELF binaries.
     case ldd
-    /// ImageMagick 7's tool, which resizes the icon's PNG on Windows and Linux.
+    /// ImageMagick 7 CLI used to resize PNG icons on Windows and Linux.
     case magick
-    /// The Swift toolchain's `llvm-objdump`, beside `swift`, which lists the DLLs a Windows binary imports.
+    /// Swift toolchain `llvm-objdump` (located beside `swift`) listing DLL imports of Windows binaries.
     case objdump = "llvm-objdump"
-    /// The Windows SDK's resource compiler, which compiles an executable's icon, version information and manifest.
+    /// Windows SDK resource compiler compiling icons, version metadata, and manifests.
     case rc
-    /// wrappe, which packs a folder into one executable for Windows or Linux.
+    /// `wrappe` packer turning distribution folders into self-extracting executables on Windows and Linux.
     case wrappe
-    /// GNU coreutils' tool that computes SHA-256 digests, for the directory that wrappe unpacks into on Linux.
+    /// GNU coreutils SHA-256 utility used on Linux to hash folder contents for `wrappe` version tags.
     case sha256sum
-    /// PowerShell 7, whose `Compress-Archive` zips the folder for `ZipArchive` on Windows. Windows PowerShell 5.1's
-    /// writes the paths in the archive with `\`, which other systems' tools don't take for folders.
+    /// PowerShell 7 CLI whose `Compress-Archive` zips Windows folders (`ZipArchive`). Windows PowerShell 5.1 writes `\`
+    /// path separators that other platforms fail to parse as folders.
     case pwsh
-    /// GNU tar, which packs the folder for `TapeArchive` on Linux.
+    /// GNU `tar` used for `TapeArchive` on Linux.
     case tar
-    /// XZ Utils' compressor, for `TapeArchive` with `Compressor: xz`.
+    /// XZ compressor used for `TapeArchive` with `Compressor: xz`.
     case xz
-    /// GNU gzip, for `TapeArchive` with `Compressor: gz`.
+    /// GNU `gzip` used for `TapeArchive` with `Compressor: gz`.
     case gzip
 
-    /// The program's name on the `PATH`.
+    /// Executable file name searched on `PATH`.
     var programName: String {
         #if os(Windows)
             rawValue + ".exe"
@@ -58,7 +58,7 @@ public enum Tool: String, CaseIterable, Sendable {
         #endif
     }
 
-    /// How to get the tool, for the message when it's missing.
+    /// Installation guidance included in missing-tool error messages.
     var hint: String {
         switch self {
         case .swift: "install Swift from swift.org, and put it on the PATH"
@@ -91,15 +91,15 @@ public enum Tool: String, CaseIterable, Sendable {
 
 // MARK: - Toolbox
 
-/// The tools found on the system.
+/// Discovered executable paths for required external CLI tools.
 public struct Toolbox: Sendable {
-    /// The tools found, by tool.
+    /// Resolved executable paths keyed by tool.
     private var locations: [Tool: String] = [:]
 
-    /// Finds tools, all at once so that the error names every missing one.
+    /// Locates all requested tools up front so every missing dependency can be reported together.
     ///
-    /// - Parameter tools: The tools the profile needs.
-    /// - Throws: ``BundlerError`` listing the missing tools, and how to get each.
+    /// - Parameter tools: Required CLI tools.
+    /// - Throws: ``BundlerError`` listing all missing tools and installation instructions.
     public init(finding tools: some Sequence<Tool>) throws(BundlerError) {
         var missing: [Tool] = []
         for tool in Set(tools).sorted(by: { $0.rawValue < $1.rawValue }) {
@@ -116,10 +116,10 @@ public struct Toolbox: Sendable {
         }
     }
 
-    /// The location of a tool found by ``init(finding:)``.
+    /// Returns the resolved executable path for a tool located by ``init(finding:)``.
     ///
-    /// - Parameter tool: The tool, which must have been found.
-    /// - Returns: The absolute path of its executable.
+    /// - Parameter tool: Requested tool (must have been included in `tools`).
+    /// - Returns: Absolute path to the executable.
     public func path(of tool: Tool) -> String {
         guard let path = locations[tool] else {
             preconditionFailure("\(tool.rawValue) wasn't asked for when the tools were found")
@@ -127,7 +127,7 @@ public struct Toolbox: Sendable {
         return path
     }
 
-    /// Where a tool is, or `nil`.
+    /// Resolves the path of `tool`, or returns `nil` if unavailable.
     private static func locate(_ tool: Tool) -> String? {
         if tool == .objdump {
             // The toolchain's, which can read what its linker makes, and not another LLVM's on the PATH.
@@ -150,13 +150,13 @@ public struct Toolbox: Sendable {
         return onPath(tool.programName)
     }
 
-    /// An environment variable's value, or `nil`: on Windows, whose names ignore case, whatever case it has, as the
-    /// `Path` that PowerShell and Explorer give processes.
+    /// Reads an environment variable, matching names case-insensitively on Windows (where e.g. `Path` may replace
+    /// `PATH`).
     ///
     /// - Parameters:
-    ///   - name: The variable's name.
-    ///   - environment: The environment; by default, sd-cli bundle's.
-    /// - Returns: The value.
+    ///   - name: Environment variable name.
+    ///   - environment: Environment dictionary (defaults to the current process environment).
+    /// - Returns: Variable value, or `nil` if unset.
     static func environmentVariable(
         _ name: String,
         in environment: [String: String] = ProcessInfo.processInfo.environment
@@ -168,7 +168,7 @@ public struct Toolbox: Sendable {
         #endif
     }
 
-    /// The absolute path of the first executable called `name` in the `PATH`'s directories, or `nil`.
+    /// Returns the absolute path of the first executable named `name` on `PATH`, or `nil`.
     static func onPath(_ name: String) -> String? {
         #if os(Windows)
             let separator: Character = ";"

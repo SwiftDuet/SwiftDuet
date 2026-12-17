@@ -1,24 +1,24 @@
 import SwiftDuet
 
-/// Attaches the lab's first window when the application starts.
+/// Attaches the lab's launcher window once the application finishes launching.
 @MainActor
 final class LabDelegate: DesktopDelegate {
-    /// The window with a button for each of the others.
+    /// Launcher window containing buttons to open each feature demo window.
     let start = StartWindow()
 
-    /// Attaches the first window, which shows itself when its page loads.
+    /// Attaches the launcher window, which reveals itself once its page finishes loading.
     func didFinishLaunching() {
         Desktop.shared.attach(start)
     }
 }
 
-/// An application in which to try SwiftDuet's features by hand.
+/// Interactive demo application for manually exercising SwiftDuet features.
 @main
 struct SwiftDuetLab {
-    /// Runs the application.
+    /// Application entry point.
     @MainActor
     static func main() {
-        // The lab's identifier names its secrets, which the secrets' window keeps.
+        // The application ID also namespaces the keychain/credential entries used by SecretsWindow.
         Desktop.shared.applicationID = "org.swiftduet.SwiftDuetLab"
         Desktop.shared.delegate = LabDelegate()
         Desktop.shared.run()

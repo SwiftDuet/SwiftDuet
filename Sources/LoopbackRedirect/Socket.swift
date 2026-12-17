@@ -8,27 +8,26 @@
 
 // MARK: - Socket
 
-/// A TCP socket of the system's, with only the calls that ``LoopbackRedirectListener`` needs: BSD sockets on macOS and
-/// Linux, Winsock on Windows.
+/// A minimal platform TCP socket wrapper providing only the operations needed by ``LoopbackRedirectListener`` (BSD
+/// sockets on macOS and Linux, Winsock on Windows).
 ///
-/// A socket can't be copied, so it has a single owner, and it closes when that owner is done with it: at the end of the
-/// scope of a local, or with the listener that holds it.
+/// Sockets are non-copyable so ownership remains unique and the underlying handle closes automatically when dropped.
 ///
-/// Every call but ``sendAll(_:)`` returns at once: the listener waits by asking ``isReadable`` again after a short
-/// sleep, so it never blocks a thread of Swift's concurrency.
+/// Every operation except ``sendAll(_:)`` is non-blocking; the listener polls ``isReadable`` between short sleeps so it
+/// never blocks Swift's cooperative threads.
 struct Socket: ~Copyable, Sendable {
     #if os(Windows)
-        /// The system's handle of a socket.
+        /// Native OS socket handle.
         typealias Handle = SOCKET
     #else
-        /// The system's handle of a socket: a file descriptor.
+        /// Native OS socket handle (file descriptor).
         typealias Handle = Int32
     #endif
 
-    /// The system's handle of the socket.
+    /// Underlying OS socket handle.
     let handle: Handle
 
-    /// Takes ownership of a handle, which the socket closes.
+    /// Wraps ownership of `handle`, closing it on deinitialisation.
     private init(handle: Handle) {
         self.handle = handle
     }
@@ -44,14 +43,12 @@ struct Socket: ~Copyable, Sendable {
         #endif
     }
 
-    /// Creates a TCP socket that listens on the loopback address, 127.0.0.1, at a port that the system chooses, which
-    /// ``port()`` gives.
+    /// Creates a TCP listening socket bound to `127.0.0.1` on an OS-assigned port (retrievable via ``port()``).
     ///
-    /// Only the computer itself can connect to the loopback address, so nothing else on the network can reach the
-    /// socket.
+    /// Binding to loopback ensures only connections originating on the local machine can reach the socket.
     ///
-    /// - Returns: The socket.
-    /// - Throws: ``LoopbackRedirectError/socketFailed(_:)`` if a step fails.
+    /// - Returns: The bound, listening socket.
+    /// - Throws: ``LoopbackRedirectError/socketFailed(_:)`` if any socket setup step fails.
     static func listeningOnLoopback() throws(LoopbackRedirectError) -> Socket {
         #if os(Windows)
             // Winsock needs to be started once in the process before any other call.
@@ -96,9 +93,9 @@ struct Socket: ~Copyable, Sendable {
         return socket
     }
 
-    /// The port that the socket is bound to, which the system chose.
+    /// Returns the OS-assigned local port to which the socket is bound.
     ///
-    /// - Throws: ``LoopbackRedirectError/socketFailed(_:)`` if the system doesn't say.
+    /// - Throws: ``LoopbackRedirectError/socketFailed(_:)`` if querying the socket name fails.
     func port() throws(LoopbackRedirectError) -> UInt16 {
         var address = sockaddr_in()
         var length = AddressLength(MemoryLayout<sockaddr_in>.size)
@@ -111,8 +108,7 @@ struct Socket: ~Copyable, Sendable {
         return .init(bigEndian: address.sin_port)
     }
 
-    /// Whether the socket has something to read now: a connection to accept, for a listening socket, or bytes or the
-    /// end of the stream, for a connection.
+    /// Returns `true` if the socket is immediately readable (either a pending connection or incoming data/EOF).
     var isReadable: Bool {
         #if os(Windows)
             var descriptor = WSAPOLLFD(fd: handle, events: Int16(POLLRDNORM), revents: 0)
@@ -123,9 +119,9 @@ struct Socket: ~Copyable, Sendable {
         #endif
     }
 
-    /// Accepts a connection that is waiting, which ``isReadable`` announced.
+    /// Accepts a pending client connection reported by ``isReadable``.
     ///
-    /// - Returns: The connection's socket, or `nil` if it could not be accepted.
+    /// - Returns: The accepted client socket, or `nil` if accepting failed.
     func acceptConnection() -> Socket? {
         let connection = accept(handle, nil, nil)
         guard connection != invalidHandle else {
@@ -139,9 +135,9 @@ struct Socket: ~Copyable, Sendable {
         return Socket(handle: connection)
     }
 
-    /// Reads the bytes that have arrived, up to `count`.
+    /// Reads up to `count` available bytes without blocking.
     ///
-    /// - Returns: The bytes, empty when the other side closed the connection, or `nil` after an error.
+    /// - Returns: The received bytes (empty on graceful EOF), or `nil` on error.
     func receive(upTo count: Int) -> [UInt8]? {
         var bytes = [UInt8](repeating: 0, count: count)
         let received = bytes.withUnsafeMutableBytes { buffer in
@@ -157,7 +153,7 @@ struct Socket: ~Copyable, Sendable {
         return Array(bytes.prefix(received))
     }
 
-    /// Writes all the bytes, or as many as the connection takes before it fails.
+    /// Sends all bytes, stopping early if the peer closes the connection or writing fails.
     func sendAll(_ bytes: [UInt8]) {
         var offset = 0
         while offset < bytes.count {
@@ -182,28 +178,28 @@ struct Socket: ~Copyable, Sendable {
 // MARK: - Platform constants
 
 #if os(Windows)
-    /// The handle that `socket` and `accept` return when they fail.
+    /// Sentinel handle returned by `socket` and `accept` on failure.
     private let invalidHandle = INVALID_SOCKET
-    /// The type of a TCP socket.
+    /// Socket type constant for TCP streams.
     private let streamType = SOCK_STREAM
-    /// The type of the length of a socket address.
+    /// Type representing a socket address length.
     private typealias AddressLength = Int32
 
-    /// Whether Winsock, version 2.2, started, which it does the first time this is read.
+    /// Initialises Winsock 2.2 once on first access and returns whether startup succeeded.
     private let isWinsockStarted: Bool = {
         var data = WSADATA()
         return WSAStartup(0x0202, &data) == 0
     }()
 #else
-    /// The handle that `socket` and `accept` return when they fail.
+    /// Sentinel descriptor returned by `socket` and `accept` on failure.
     private let invalidHandle: Int32 = -1
     #if canImport(Glibc)
-        /// The type of a TCP socket, an enumeration in Glibc.
+        /// Socket type constant for TCP streams (`SOCK_STREAM` is an enum in Glibc).
         private let streamType = Int32(SOCK_STREAM.rawValue)
     #else
-        /// The type of a TCP socket.
+        /// Socket type constant for TCP streams.
         private let streamType = SOCK_STREAM
     #endif
-    /// The type of the length of a socket address.
+    /// Type representing a socket address length.
     private typealias AddressLength = socklen_t
 #endif

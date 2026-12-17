@@ -1,38 +1,38 @@
 import SwiftSyntax
 
-/// A method marked with `@Ask`, as read from its syntax: a question that Swift asks the page.
+/// Parsed syntax representation of an `@Ask` method asking the web page a question.
 package struct AskDeclaration {
     /// The `@Ask` attribute.
     package let attribute: AttributeSyntax
-    /// The method's declaration.
+    /// Underlying method declaration.
     package let function: FunctionDeclSyntax
-    /// The method's name, as written in code (with backticks, if any).
+    /// Method name as written in Swift (preserving backticks if present).
     package let name: String
-    /// The question's name in JavaScript.
+    /// Question name in JavaScript.
     package let javaScriptName: String
-    /// The question's arguments: the method's parameters, in order.
+    /// Question arguments (method parameters in order).
     package let parameters: [ParameterDeclaration]
-    /// How the arguments look to the page's handler.
+    /// Argument style presented to the page's handler.
     package let style: JavaScriptArgumentsStyle
-    /// The type of the answer: the method's return type, still part of the file's syntax tree, so that errors can point
-    /// at it.
+    /// Expected answer type (method return type syntax preserved for accurate diagnostics).
     package let answerType: TypeSyntax
-    /// The time limit written in the attribute, or `nil` when it's left out.
+    /// Timeout expression written in the attribute, or `nil` if omitted.
     package let timeout: ExprSyntax?
 
-    /// The method's name with its labels, such as `confirm(title:)`.
+    /// Method signature with parameter labels, such as `confirm(title:)`.
     package var signature: String {
         MethodRules.signature(name: name, parameters: parameters)
     }
 
-    /// Reads an `@Ask` method.
+    /// Parses an `@Ask` method declaration.
     ///
     /// - Parameters:
-    ///   - declaration: The declaration the attribute is attached to.
-    ///   - attribute: The `@Ask` attribute.
-    ///   - isInExposedClass: Whether the declaration is in the body of an `@Exposed` class, or `nil` not to check.
-    ///   - problems: Where to add the problems found.
-    /// - Returns: `nil` if the method isn't valid, in which case at least one problem was added.
+    ///   - declaration: Declaration annotated with `@Ask`.
+    ///   - attribute: The `@Ask` attribute syntax.
+    ///   - isInExposedClass: Whether the enclosing declaration is an `@Exposed` class body, or `nil` to skip that
+    /// check.
+    ///   - problems: Diagnostics array populated with any syntax errors.
+    /// - Returns: `nil` if validation fails (at least one diagnostic added to `problems`).
     package init?(
         _ declaration: some DeclSyntaxProtocol,
         attribute: AttributeSyntax,

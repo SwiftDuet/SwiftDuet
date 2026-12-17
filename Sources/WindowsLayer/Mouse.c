@@ -1,11 +1,11 @@
-// Where the mouse is over the windows, whether they're active or not.
+// Tracks cursor entry/exit across windows regardless of active focus.
 //
-// The webviews' windows belong to another process, so the mouse's messages don't reach the windows around them. The
-// system reports every movement of the mouse as raw input instead, even while another application is active.
+// Because WebView2 renders in out-of-process child windows that swallow normal `WM_MOUSEMOVE` messages, this module
+// registers for global raw mouse input so pointer movements are observed even when another process or window is active.
 
 #include "Internal.h"
 
-/// The last position of the mouse, in pixels.
+/// Most recently observed cursor position in screen pixels.
 static POINT lastPosition;
 
 void WLMouseStart(void) {

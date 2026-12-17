@@ -2,18 +2,19 @@ import Foundation
 
 // MARK: - LaunchArguments
 
-/// The files and URLs that the command line gives the application on Windows and Linux, where the system opens them by
-/// launching the executable with them as arguments.
+/// Parses command-line files and URLs on Windows and Linux, where the OS launches the executable with arguments when
+/// opening items.
 enum LaunchArguments {
-    /// The files and URLs that the arguments of the command line name, as a desktop's launcher or Windows's shell
-    /// passes them: each argument that starts with a scheme and `://`, such as `https://`, `file://` or the
-    /// application's own, `myapp://`, is a URL, and each other is the path of a file, relative to the current
-    /// directory. Arguments that start with `-` are options, and are left out, except after `--`.
+    /// Extracts URLs and resolved file paths from command-line `arguments` (excluding executable path).
+    ///
+    /// Arguments starting with `<scheme>://` (such as `https://`, `file://`, or `myapp://`) are treated as URLs; other
+    /// arguments are resolved as file paths relative to `currentDirectory`. Leading option flags starting with `-` are
+    /// skipped until `--`.
     ///
     /// - Parameters:
-    ///   - arguments: The arguments, without the executable's path.
-    ///   - currentDirectory: The directory that relative paths start from.
-    /// - Returns: The files and URLs, in order.
+    ///   - arguments: Command-line arguments excluding the executable path.
+    ///   - currentDirectory: Working directory used to resolve relative file paths.
+    /// - Returns: Parsed URLs and file URLs in argument order.
     static func urls(fromArguments arguments: [String], currentDirectory: URL) -> [URL] {
         var urls: [URL] = []
         var areOptionsOver = false
@@ -39,11 +40,10 @@ enum LaunchArguments {
 
 // MARK: - ApplicationIdentifier
 
-/// The rules of ``Desktop/applicationID``.
+/// Validation rules for ``Desktop/applicationID``.
 enum ApplicationIdentifier {
-    /// Whether an identifier is in reverse DNS, as D-Bus's bus names are, which the instances of an application use on
-    /// Linux to find each other: two elements or more, separated by dots, each of ASCII letters, digits, `_` and `-`,
-    /// not starting with a digit, and 255 characters at most.
+    /// Returns whether `identifier` is a valid reverse-DNS D-Bus-compatible name (at least two dot-separated non-empty
+    /// components of ASCII letters, digits, `_`, or `-`, not starting with a digit, and at most 255 bytes).
     static func isValid(_ identifier: String) -> Bool {
         guard identifier.utf8.count <= 255 else {
             return false
@@ -60,7 +60,7 @@ enum ApplicationIdentifier {
 
 // MARK: - URLScheme
 
-/// The rules of ``Desktop/urlSchemes``.
+/// Validation rules for ``Desktop/urlSchemes``.
 enum URLScheme {
     /// Whether a scheme is one that RFC 3986 allows: an ASCII letter, followed by ASCII letters, digits, `+`, `-` and
     /// `.`.
@@ -74,16 +74,16 @@ enum URLScheme {
 
 // MARK: - InstanceMessage
 
-/// What a later instance of an application sends its first instance on Windows: the files and URLs that it was
-/// launched to open, none if it was launched to reopen the application, as a JSON array of strings.
+/// Encodes and decodes the JSON URL-list payload forwarded by a secondary instance to the primary instance on Windows
+/// (or an empty array when launched simply to reopen the application).
 enum InstanceMessage {
-    /// The message that sends files and URLs.
+    /// Encodes `urls` into the JSON payload sent to the primary instance.
     static func encode(_ urls: [URL]) -> String {
         let data = (try? JSONEncoder().encode(urls.map(\.absoluteString))) ?? Data("[]".utf8)
         return .init(decoding: data, as: UTF8.self)
     }
 
-    /// The files and URLs of a message, or `nil` if it isn't one. A string that isn't a URL is left out.
+    /// Decodes a JSON array of URL strings, discarding malformed entries or returning `nil` if invalid JSON.
     static func decode(_ message: String) -> [URL]? {
         guard let strings = try? JSONDecoder().decode([String].self, from: Data(message.utf8)) else {
             return nil
@@ -95,7 +95,7 @@ enum InstanceMessage {
 // MARK: - Character + ASCII
 
 private extension Character {
-    /// Whether the character is an ASCII digit, `0` to `9`.
+    /// Whether the character is an ASCII digit (`0`–`9`).
     var isASCIIDigit: Bool {
         isASCII && isNumber
     }

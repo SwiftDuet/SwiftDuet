@@ -2,8 +2,7 @@ import Foundation
 
 // MARK: - ProgrammingErrors
 
-/// Collects programming errors instead of stopping the application, so that tests can check what happens in release
-/// builds.
+/// Captures programming errors instead of trapping so tests can verify release-build fallback behaviour.
 package final class ProgrammingErrorRecorder: @unchecked Sendable {
     private let lock = NSLock()
     private var recorded: [String] = []
@@ -23,14 +22,14 @@ package final class ProgrammingErrorRecorder: @unchecked Sendable {
 }
 
 package enum ProgrammingErrors {
-    /// When set, programming errors are recorded here and handled as in release builds.
+    /// When set, programming errors are captured into this recorder and handled using release-build fallback behaviour.
     @TaskLocal package static var recorder: ProgrammingErrorRecorder?
 }
 
-/// Reports a programming error: in debug builds, a fatal error; in release builds, an error in the log.
+/// Reports a programming error: traps with `fatalError` in debug builds and logs an error in release builds.
 ///
-/// In release builds, the caller then carries on in the documented way (for example, by replying with a
-/// `ProtocolError`).
+/// In release builds, execution continues along the caller's documented fallback path (such as returning a
+/// `ProtocolError` reply).
 package func programmingError(_ message: String) {
     if let recorder = ProgrammingErrors.recorder {
         recorder.record(message)

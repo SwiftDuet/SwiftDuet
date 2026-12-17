@@ -2,41 +2,40 @@ import AppKit
 
 // MARK: - PlatformApplication
 
-/// The AppKit side of ``Desktop``: the application object, its event loop, the menu bar and termination.
+/// AppKit implementation of ``Desktop`` managing `NSApplication`, the event loop, the menu bar, and termination.
 ///
-/// Each platform provides a `PlatformApplication` with the same interface; ``Desktop`` holds the platform-neutral state
-/// and rules.
+/// Each platform backend provides the same interface so ``Desktop`` can hold platform-neutral state and rules.
 @MainActor
 final class PlatformApplication {
-    /// The application's name, as the menus show it: its bundle's, or else its process's.
+    /// Application display name used in menus (from `CFBundleName`, falling back to process name).
     nonisolated static var name: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? ProcessInfo.processInfo.processName
     }
 
-    /// AppKit's application object, created with this object so windows can be created before ``run()``.
+    /// Shared AppKit application instance, created upfront so windows can exist before ``run()``.
     private let application = NSApplication.shared
-    /// Receives AppKit's application events.
+    /// AppKit application delegate adapter forwarding lifecycle events to ``Desktop``.
     private let adapter = ApplicationAdapter()
-    /// Set when ``terminate()`` was called with an approved answer, so AppKit terminates without asking again.
+    /// Set by ``terminate()`` after windows and the delegate approve quitting, so AppKit proceeds without re-prompting.
     private var isTerminationApproved = false
-    /// The application's menu bar, shown when the main window has none of its own.
+    /// Application-wide menu bar displayed when the main window has no window-specific menu bar.
     let menuBar = MenuBarRenderer()
-    /// The menu bar that is `NSApp.mainMenu`, the application's or a window's.
+    /// Renderer whose menu is currently installed on `NSApp.mainMenu`.
     private(set) var shownMenuBar: MenuBarRenderer?
 
-    /// Creates the AppKit application object.
+    /// Creates the platform application wrapper and binds its AppKit delegate adapter.
     init() {
         adapter.platform = self
     }
 
-    /// Installs the delegate, and runs AppKit's event loop until the process exits.
+    /// Installs the AppKit delegate and starts the main event loop.
     func run() -> Never {
         application.delegate = adapter
         application.run()
         exit(EXIT_SUCCESS)
     }
 
-    /// Gives the application an icon in the Dock, with the `.regular` activation policy, or none, with `.accessory`.
+    /// Switches between a regular Dock-icon app (`.regular`) and a background/menu-bar accessory app (`.accessory`).
     func setShowsDockIcon(_ showsDockIcon: Bool) {
         let policy: NSApplication.ActivationPolicy = showsDockIcon ? .regular : .accessory
         if !application.setActivationPolicy(policy) {
@@ -44,29 +43,28 @@ final class PlatformApplication {
         }
     }
 
-    /// Opens a URL in the application that the user chose for it, through `NSWorkspace`.
+    /// Opens `url` in the user's preferred external application via `NSWorkspace`.
     func openExternally(_ url: URL) {
         if !NSWorkspace.shared.open(url) {
             SDLogger.swiftDuet.warning("\(url) could not be opened")
         }
     }
 
-    /// Changes the application's menu bar, or empties it for `nil`.
+    /// Updates (or clears when `nil`) the application-wide menu bar and refreshes the active menu.
     func setMenuBar(_ bar: ResolvedMenuBar?) {
         menuBar.update(bar)
         showMenuBar(of: application.mainWindow)
     }
 
-    /// Makes the menu bar at the top of the screen that of the given main window, if it has one, or else the
-    /// application's.
+    /// Activates the menu bar of `mainWindow` if it defines one, otherwise falling back to the application menu bar.
     ///
-    /// - Parameter mainWindow: The main window, or `nil` if there's none.
+    /// - Parameter mainWindow: The current main window, or `nil` if none exists.
     func showMenuBar(of mainWindow: NSWindow?) {
         let renderer = (mainWindow?.delegate as? NativeWindow)?.menuBar ?? menuBar
         if application.mainMenu !== renderer.menu {
             application.mainMenu = renderer.menu
         }
-        // AppKit adds the windows to its Window menu, so it's only given another.
+        // Only update windowsMenu when it changes so AppKit preserves its managed window list.
         if application.windowsMenu !== renderer.windowsMenu {
             application.windowsMenu = renderer.windowsMenu
         }
@@ -79,25 +77,24 @@ final class PlatformApplication {
         shownMenuBar = renderer
     }
 
-    /// Chooses the item of the menu bar shown whose shortcut a key event is, before the page receives it, if it's an
-    /// item whose shortcut reaches the menu first.
+    /// Attempts to invoke a menu-first shortcut from the currently displayed menu bar before the web page handles
+    /// `event`.
     ///
-    /// - Returns: Whether an item was chosen.
+    /// - Returns: `true` if a menu item handled the shortcut.
     func performShortcutFirst(_ event: NSEvent) -> Bool {
         shownMenuBar?.performShortcutFirst(event) ?? false
     }
 
-    /// Terminates the application, whose windows and delegate have already agreed.
+    /// Terminates the application immediately after windows and the delegate have approved quitting.
     func terminate() {
         isTerminationApproved = true
         application.terminate(nil)
     }
 
-    /// Answers AppKit's termination requests.
+    /// Handles AppKit termination requests.
     ///
-    /// A request from ``terminate()`` is already approved. Other requests (⌘Q, the Dock, logging out) come from the
-    /// event loop, where `.terminateLater` works: ``Desktop`` asks the windows and the delegate, and the answer is sent
-    /// back to AppKit later.
+    /// Programmatic calls via ``terminate()`` terminate immediately; user- or system-initiated requests (⌘Q, Dock,
+    /// logout) return `.terminateLater` so ``Desktop`` can query windows and the delegate asynchronously.
     fileprivate func shouldTerminate() -> NSApplication.TerminateReply {
         if isTerminationApproved {
             return .terminateNow
@@ -111,47 +108,47 @@ final class PlatformApplication {
 
 // MARK: - ApplicationAdapter
 
-/// Receives AppKit's application events and passes them on to ``Desktop``'s delegate.
+/// Bridges `NSApplicationDelegate` callbacks to ``Desktop`` and its delegate.
 @MainActor
 private final class ApplicationAdapter: NSObject, NSApplicationDelegate {
-    /// The platform application that answers termination requests.
+    /// Owning platform application handling termination approval.
     weak var platform: PlatformApplication?
 
-    /// Activates the application, unless it has no icon in the Dock, and tells the delegate that launching finished.
+    /// Activates the application on launch (when a Dock icon is shown) and notifies the delegate.
     func applicationDidFinishLaunching(_ notification: Notification) {
         if Desktop.shared.showsDockIcon {
-            // The user has just launched the application.
+            // Bring the newly launched app to the front.
             NSApplication.shared.requestActivation(overOtherApplications: true)
         }
         Desktop.shared.delegate?.didFinishLaunching()
     }
 
-    /// Answers AppKit's termination request.
+    /// Delegates termination approval to ``PlatformApplication/shouldTerminate()``.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         platform?.shouldTerminate() ?? .terminateNow
     }
 
-    /// Tells the delegate that the application is about to terminate.
+    /// Notifies the delegate immediately prior to process termination.
     func applicationWillTerminate(_ notification: Notification) {
         Desktop.shared.delegate?.willTerminate()
     }
 
-    /// Asks the delegate what to do when the user clicks the Dock icon.
+    /// Queries the delegate when the user clicks the Dock icon.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         Desktop.shared.delegate?.shouldReopen(hasVisibleWindows: hasVisibleWindows) ?? true
     }
 
-    /// Passes files or URLs to open to the delegate.
+    /// Forwards files or URLs opened via Launch Services to the delegate.
     func application(_ application: NSApplication, open urls: [URL]) {
         Desktop.shared.delegate?.open(urls: urls)
     }
 
-    /// Leaves the decision to ``Desktop/terminatesAfterLastWindowClosed``.
+    /// Defers last-window termination decisions to ``Desktop/terminatesAfterLastWindowClosed``.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
     }
 
-    /// Opts in to secure state restoration, as AppKit expects.
+    /// Opts into AppKit secure state restoration.
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool {
         true
     }
@@ -160,16 +157,14 @@ private final class ApplicationAdapter: NSObject, NSApplicationDelegate {
 // MARK: - Activation
 
 extension NSApplication {
-    /// Asks the system to activate the application, which it may refuse while another application is active.
+    /// Requests application activation, which macOS may deny if another application is active.
     ///
-    /// On macOS 14 and later, the system decides, with `activate()`, and usually agrees only when the user has just
-    /// interacted with the application. On macOS 12 and 13, the application decides, with
-    /// `activate(ignoringOtherApps:)`: it is activated over another application only when `overOtherApplications` says
-    /// so, which should be only just after the user launched it, or interacted with it in a way that doesn't activate
-    /// it, such as clicking its status item; otherwise, only while no other application is active.
+    /// On macOS 14+, the system governs `activate()` cooperatively and typically grants focus only in response to
+    /// direct user interaction. On macOS 12–13, `activate(ignoringOtherApps:)` overrides other active apps when
+    /// `overOtherApplications` is `true` (appropriate only at launch or upon status-item interaction).
     ///
-    /// - Parameter overOtherApplications: Whether, before macOS 14, to activate the application even if another one is
-    /// active.
+    /// - Parameter overOtherApplications: On macOS 12–13, whether to activate even if another application is currently
+    /// frontmost.
     func requestActivation(overOtherApplications: Bool) {
         if #available(macOS 14, *) {
             activate()

@@ -4,33 +4,33 @@ import SwiftSyntax
 
 // MARK: - WindowModel
 
-/// What the generated code for one `@Exposed` window holds, including what it inherits.
+/// Resolved exposure model for an `@Exposed` window class, including inherited members.
 struct WindowModel {
-    /// A `@Tell` property.
+    /// An exposed `@Tell` property.
     struct Tell {
         let name: String
         let type: ScriptType
         let documentation: String?
     }
 
-    /// A parameter of an `@Invocable` method or of an `@Ask` question.
+    /// Parameter of an `@Invocable` method or `@Ask` question.
     struct Parameter {
-        /// The argument's name in JSON.
+        /// JSON object argument key.
         let key: String
         let type: ScriptType
     }
 
-    /// An `@Invocable` method.
+    /// An exposed `@Invocable` method.
     struct Invocable {
         let name: String
         let parameters: [Parameter]
         let style: JavaScriptArgumentsStyle
-        /// The type of the result, or `nil` when the method returns nothing.
+        /// Return type, or `nil` for `Void` methods.
         let result: ScriptType?
         let documentation: String?
     }
 
-    /// An `@Ask` question.
+    /// An exposed `@Ask` question.
     struct Question {
         let name: String
         let parameters: [Parameter]
@@ -39,20 +39,20 @@ struct WindowModel {
         let documentation: String?
     }
 
-    /// The class's name, which is the name of the generated object.
+    /// Class name, reused as the generated JavaScript object name.
     let name: String
     let documentation: String?
-    /// The file that declares the class.
+    /// Source file declaring the class.
     let file: SourceFile
-    /// The class's name in its declaration, for errors about the class.
+    /// Class identifier syntax node for class-level diagnostics.
     let node: Syntax
-    /// The file the generated code goes to.
+    /// Destination file URL for generated bindings.
     let output: URL
     let tells: [Tell]
     let invocables: [Invocable]
     let questions: [Question]
 
-    /// The names of the generated declarations the window's types refer to, in order.
+    /// Names of all generated type declarations referenced by this window model, in encounter order.
     var references: [String] {
         tells.flatMap(\.type.references)
             + invocables.flatMap { $0.parameters.flatMap(\.type.references) + ($0.result?.references ?? []) }
@@ -62,16 +62,16 @@ struct WindowModel {
 
 // MARK: - WindowModelBuilder
 
-/// Builds the models of the `@Exposed` classes that name a file, with what they inherit.
+/// Builds ``WindowModel`` values (including inherited members) for `@Exposed` classes that specify an output path.
 struct WindowModelBuilder {
     let index: SourceIndex
     let resolver: TypeResolver
     let language: OutputLanguage
     let emitRoot: URL
-    /// The directory that every file goes to, ignoring the directories of the paths, or `nil`.
+    /// Optional flat output directory overriding path directory components, or `nil`.
     let outputDirectory: URL?
 
-    /// The models of the classes that name a file, and the errors found.
+    /// Builds models and collects any validation or resolution diagnostics.
     func build() -> (models: [WindowModel], diagnostics: [GeneratorDiagnostic]) {
         var models: [WindowModel] = []
         var diagnostics: [GeneratorDiagnostic] = []
@@ -105,7 +105,7 @@ struct WindowModelBuilder {
         return (models, diagnostics)
     }
 
-    /// The `@Exposed` classes from the top of `exposed`'s hierarchy down to `exposed` itself.
+    /// Collects the `@Exposed` class hierarchy from the top ancestor down to `exposed`.
     private func ancestry(
         of exposed: ExposedClass,
         exposedByName: [[String]: ExposedClass],
@@ -144,7 +144,7 @@ struct WindowModelBuilder {
         return chain
     }
 
-    /// The model of `exposed`, with the members of every class in `chain`.
+    /// Builds the combined ``WindowModel`` for `exposed` from all classes in `chain`.
     private func model(
         of exposed: ExposedClass,
         chain: [ExposedClass],
@@ -158,12 +158,12 @@ struct WindowModelBuilder {
         var invocableOwners: [String: String] = [:]
         var questionOwners: [String: String] = [:]
 
-        /// Records an error from the resolver.
+        /// Appends a type resolution diagnostic.
         func report(_ error: ResolutionError) {
             diagnostics.append(error.diagnostic)
         }
 
-        /// Notes that `owner` uses `name`, and reports a name that a superclass already uses.
+        /// Claims `name` for `owner`, reporting a collision if an ancestor already defined it.
         func claim(
             _ name: String,
             kind: String,
@@ -288,7 +288,7 @@ struct WindowModelBuilder {
         )
     }
 
-    /// The types of a method's parameters.
+    /// Resolves parameter types for a method or question.
     private func resolve(
         _ parameters: [ParameterDeclaration],
         in scope: Scope,

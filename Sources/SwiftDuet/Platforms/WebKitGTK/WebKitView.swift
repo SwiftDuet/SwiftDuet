@@ -3,108 +3,103 @@ import Foundation
 
 // MARK: - WebKitView
 
-/// A WebKitGTK webview, on ``GTKThread``, where it's created and used only.
+/// GTK-thread wrapper around `WebKitWebView`; created and accessed exclusively on ``GTKThread``.
 ///
-/// It loads its pages, injects `be.js`, carries the bridge's messages, applies the navigation policy, passes the
-/// requests to SwiftDuet's scheme on, and sends what happens as ``Event``s to the main actor. Each page that it's told
-/// to load has a number, which its events carry, so that those that arrive after another page took its place can be
-/// ignored.
+/// Loads pages, injects `be.js`, forwards bridge messages, enforces ``NavigationPolicy``, routes custom-scheme
+/// requests, and reports events to the main actor tagged with a monotonic page sequence number so stale events from
+/// superseded pages can be ignored.
 ///
-/// WebKitGTK's messages from a page don't say which frame sent them, and any frame can reach the handlers that the page
-/// can. So the handler of SwiftDuet's messages exists only in a script world of SwiftDuet's own, where a script of the
-/// main frame passes on what `be.js` sends it through an event of the document, which a frame of another origin can't
-/// reach.
+/// Because WebKitGTK script message handlers are accessible to all frames and do not identify the sending frame,
+/// SwiftDuet registers its message handler inside a dedicated isolated script world (`"SwiftDuet"`). A forwarder script
+/// injected only into the main frame relays `be.js` messages over DOM events that cross-origin frames cannot access.
 ///
-/// Its navigation decisions don't say which frame navigates either. So a link or a form that leads to another origin is
-/// taken for one of the main frame, and opened in the system, while any other navigation to another origin is allowed
-/// until its response arrives, which says whether it's the main frame's page, and then cancelled if it is. A navigation
-/// that reaches the page's callback is cancelled at once, whichever frame it's of.
+/// Likewise, `decide-policy` does not identify the target frame for navigation actions, so link clicks and form
+/// submissions to other origins are treated as main-frame navigations and opened externally; other cross-origin
+/// navigations are deferred until `WEBKIT_POLICY_DECISION_TYPE_RESPONSE`, which exposes whether the target is the main
+/// frame. Navigations matching the page's callback URL are intercepted immediately regardless of frame.
 final class WebKitView: @unchecked Sendable {
-    /// What happens in the webview.
+    /// Events emitted by the webview.
     enum Event: Sendable {
-        /// A document of the page started loading in the main frame.
+        /// Main-frame document load started.
         case started(page: Int)
-        /// A load of the main frame failed, before its document replaced the last one if `isProvisional`.
+        /// Main-frame load failed (`isProvisional` is `true` if it failed before committing a new document).
         case failed(page: Int, isProvisional: Bool)
-        /// The main frame's document finished loading.
+        /// Main-frame document finished loading.
         case finished(page: Int)
-        /// The main frame sent a message to the backend.
+        /// Main frame posted a bridge message.
         case message(page: Int, Message)
-        /// The page asked SwiftDuet's scheme for a resource.
+        /// Page requested a resource on SwiftDuet's custom scheme.
         case request(page: Int, SchemeRequest)
-        /// A URL should open in the system's browser or mail client.
+        /// Navigation should open in the system browser or mail client.
         case openExternally(URL)
-        /// Something was ignored, for the reason given.
+        /// Navigation or message was ignored, with a diagnostic reason.
         case ignored(String)
-        /// The page's process ended.
+        /// Web content process terminated unexpectedly.
         case terminated(page: Int)
-        /// The address of the main frame's page changed, to a URL or to none.
+        /// Main-frame URL changed.
         case location(page: Int, URL?)
-        /// A navigation reached the page's callback, and was cancelled.
+        /// Navigation hit the page's callback URL and was cancelled.
         case callback(page: Int, URL)
     }
 
-    /// A message from the page.
+    /// Decoded message payload from JavaScript.
     enum Message: Sendable {
-        /// JSON text, as `be.js` sends it.
+        /// Valid JSON string from `be.js`.
         case text(String)
-        /// Something else, as JSON, which isn't a valid message.
+        /// Non-string value serialised as JSON.
         case other(String)
     }
 
-    /// An argument of a function that runs in the page.
+    /// Argument passed to `call(_:arguments:completion:)`.
     enum Argument: Sendable {
         case number(Double)
         case text(String)
     }
 
-    /// The name of SwiftDuet's script world, where the handler of its messages is.
+    /// Isolated WebKit script world hosting the bridge message handler.
     private static let world = "SwiftDuet"
-    /// The name of the handler of SwiftDuet's messages.
+    /// Script message handler name registered in `world`.
     private static let handlerName = "be"
-    /// The document's events between `be.js` and the script that passes on its messages: one that carries a message,
-    /// one with which `be.js` asks whether that script is there, and one with which the script says that it is.
+    /// Internal DOM event names bridging `be.js` in the page world with the forwarder in `world`.
     private static let messageEvent = "swiftduet-message"
     private static let connectEvent = "swiftduet-connect"
     private static let readyEvent = "swiftduet-ready"
 
-    /// The views, by the address of WebKit's view, so that the requests to the scheme find theirs.
+    /// Registry mapping `WebKitWebView` pointers to their ``WebKitView`` wrappers for custom-scheme routing.
     private nonisolated(unsafe) static var views: [UnsafeMutableRawPointer: WebKitView] = [:]
 
-    /// WebKit's view, to which the object keeps a reference until it's torn down.
+    /// Retained `WebKitWebView` pointer, released on `tearDown()`.
     let view: UnsafeMutablePointer<WebKitWebView>
-    /// Holds the scripts and the handler of SwiftDuet's messages.
+    /// `WebKitUserContentManager` managing injected scripts and message handlers.
     private let contentManager: OpaquePointer
-    /// Sends the webview's events to the main actor.
+    /// Main-actor event callback.
     private let send: @Sendable (Event) -> Void
-    /// Receives WebKit's signals.
+    /// GLib signal connection manager.
     private lazy var signals = SignalReceiver(self)
-    /// What the current page's navigations may do, and its origin, the only one allowed to talk to the backend, or
-    /// `nil` before the first page.
+    /// Active page's navigation rules and allowed bridge origin, or `nil` before the first load.
     private var rules: NavigationPolicy.Rules?
-    /// The number of the current page.
+    /// Current page sequence number.
     private var page = 0
-    /// Whether the load in course failed, so that it doesn't count as the page's.
+    /// Whether the current load failed (suppresses a subsequent `WEBKIT_LOAD_FINISHED` emission).
     private var hasFailed = false
-    /// Whether the webview was torn down.
+    /// Whether `tearDown()` has already run.
     private var isTornDown = false
 
-    /// WebKit's view, as a widget.
+    /// `view` cast to `GtkWidget *`.
     var widget: UnsafeMutablePointer<GtkWidget> {
         gObject(view)
     }
 
-    /// The view whose WebKit view is at an address, if there's one.
+    /// Looks up the ``WebKitView`` owning `address`, if still active.
     static func view(at address: UnsafeMutableRawPointer) -> WebKitView? {
         views[address]
     }
 
-    /// Creates the webview, on GTK's thread, drawing a background under the page or not, sharing the web process of
-    /// `related` if it's given, and sending its events with `send`.
+    /// Creates a `WebKitWebView` on ``GTKThread``, optionally transparent and/or sharing a web process with `related`.
     init(drawsBackground: Bool, relatedTo related: WebKitView?, send: @escaping @Sendable (Event) -> Void) {
         precondition(GTKThread.isCurrent, "SwiftDuet: a webview must be created on GTK's thread")
         self.send = send
-        // Before the first webview, whose process learns the scheme's rules when it starts.
+        // Register the custom scheme before creating the first webview so the web process receives it at startup.
         SchemeRequest.registerScheme()
         let new = if let related { Self.newView(relatedTo: related.view) } else { webkit_web_view_new() }
         guard let widget = new else {
@@ -166,10 +161,10 @@ final class WebKitView: @unchecked Sendable {
         }
     }
 
-    /// A new WebKit view, with a floating reference, that shares the web process of `related`, as WebKitGTK's
-    /// `related-view` does, or `nil` if it can't be made.
+    /// Creates a floating-reference `WebKitWebView` sharing the web process of `related` via `related-view`, or `nil`
+    /// on failure.
     ///
-    /// WebKit needs the related view only while it makes the new one: the process stays as long as a page uses it.
+    /// `related` only needs to exist during creation; the shared web process remains alive while any page uses it.
     private static func newView(
         relatedTo related: UnsafeMutablePointer<WebKitWebView>
     ) -> UnsafeMutablePointer<GtkWidget>? {
@@ -185,11 +180,11 @@ final class WebKitView: @unchecked Sendable {
         return object.map { gObject(UnsafeMutableRawPointer($0)) }
     }
 
-    /// How `be.js` sends messages to the script that passes them on, and receives those of ``deliver(_:)``.
+    /// Channel script bridging `be.js` to the isolated forwarder script.
     ///
-    /// WebKit doesn't say in which order it runs the scripts of different worlds, so `be.js` keeps its messages until
-    /// that script says it's there, which it does when it starts and when `be.js` asks. The events are dispatched with
-    /// the functions that the page had when `be.js` started, before any of its scripts.
+    /// Because WebKitGTK does not guarantee execution order across script worlds, outgoing messages are buffered until
+    /// `forwarder` signals readiness. `EventTarget` methods are captured before page scripts run so page code cannot
+    /// tamper with them.
     private static let channel = #"""
     const dispatch = EventTarget.prototype.dispatchEvent;
     const listen = EventTarget.prototype.addEventListener;
@@ -212,7 +207,8 @@ final class WebKitView: @unchecked Sendable {
     };
     """#
 
-    /// The script, in SwiftDuet's world of the main frame, that passes on to its handler what `be.js` sends.
+    /// Forwarder script running in the isolated `SwiftDuet` world of the main frame to relay `be.js` messages to
+    /// WebKit's handler.
     private static let forwarder = #"""
     (() => {
       const handler = window.webkit.messageHandlers.\#(handlerName);
@@ -225,7 +221,7 @@ final class WebKitView: @unchecked Sendable {
     })();
     """#
 
-    /// Stops loading and disconnects everything, so nothing is sent afterwards.
+    /// Stops loading, removes handlers/signals, and releases the `WebKitWebView`.
     func tearDown() {
         guard !isTornDown else {
             return
@@ -242,8 +238,7 @@ final class WebKitView: @unchecked Sendable {
 
     // MARK: Page
 
-    /// Loads a page from a URL, whose navigations follow `rules`, as the page numbered `page`, with `be.js` and the
-    /// bridge or without them.
+    /// Loads `url` with `rules` and sequence number `page`, optionally injecting `be.js` and the bridge forwarder.
     func load(_ url: URL, rules: NavigationPolicy.Rules, page: Int, hasBridge: Bool) {
         guard !isTornDown else {
             return
@@ -258,7 +253,7 @@ final class WebKitView: @unchecked Sendable {
         webkit_web_view_load_uri(view, url.absoluteString)
     }
 
-    /// Injects a script at the start of the main frame's documents, in a script world or in the page's.
+    /// Injects a document-start script into the main frame in `world` (or the default page world when `nil`).
     private func addScript(_ source: String, world: String?) {
         let frames = WEBKIT_USER_CONTENT_INJECT_TOP_FRAME
         let time = WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START
@@ -272,7 +267,7 @@ final class WebKitView: @unchecked Sendable {
         webkit_user_script_unref(script)
     }
 
-    /// Does an editing command in the page, such as `Copy`.
+    /// Executes a WebKit editing command (such as `Copy`).
     func performEdit(_ command: String) {
         guard !isTornDown else {
             return
@@ -280,7 +275,7 @@ final class WebKitView: @unchecked Sendable {
         webkit_web_view_execute_editing_command(view, command)
     }
 
-    /// Sets the opacity with which GTK draws the webview, from 0 to 1.
+    /// Sets widget opacity (`0.0` to `1.0`).
     func setOpacity(_ opacity: Double) {
         guard !isTornDown else {
             return
@@ -288,18 +283,18 @@ final class WebKitView: @unchecked Sendable {
         gtk_widget_set_opacity(widget, opacity)
     }
 
-    /// Prints the backgrounds of the page, its colours and images, or leaves them out.
+    /// Controls whether CSS backgrounds and images are included when printing.
     func setPrintsBackgrounds(_ prints: Bool) {
         webkit_settings_set_print_backgrounds(webkit_web_view_get_settings(view), prints ? 1 : 0)
     }
 
-    /// Sends a message to the page's `be.js`.
+    /// Delivers a JSON bridge message to `be.js`.
     func deliver(_ message: String) {
         call("__swiftDuetReceive(message)", arguments: ["message": .text(message)]) { _ in
         }
     }
 
-    /// Runs a script in the page's world of the main frame, without its result.
+    /// Evaluates `script` in the main frame's page world without awaiting a result.
     func evaluate(_ script: String) {
         guard !isTornDown else {
             return
@@ -307,8 +302,8 @@ final class WebKitView: @unchecked Sendable {
         webkit_web_view_evaluate_javascript(view, script, -1, nil, nil, nil, nil, nil)
     }
 
-    /// Runs the body of an asynchronous JavaScript function in the page's world of the main frame, with the given
-    /// arguments, and passes on its result as JSON, or `nil` if it failed.
+    /// Calls an async JavaScript function `body` in the main frame's page world with `arguments` and passes the JSON
+    /// result (or `nil` on failure) to `completion`.
     func call(_ body: String, arguments: [String: Argument], completion: @escaping @Sendable (String?) -> Void) {
         guard !isTornDown else {
             completion(nil)
@@ -353,7 +348,7 @@ final class WebKitView: @unchecked Sendable {
         )
     }
 
-    /// Sends a message from the page, if the main frame's page is of the page's origin.
+    /// Forwards a message from JavaScript if the main frame's origin matches the page's allowed origin.
     fileprivate func receive(_ value: OpaquePointer?) {
         let current = webkit_web_view_get_uri(view).flatMap { URL(string: String(cString: $0)) }.flatMap { Origin($0) }
         guard let current, current == rules?.origin else {
@@ -371,16 +366,15 @@ final class WebKitView: @unchecked Sendable {
         g_free(json)
     }
 
-    /// Sends a request of the page to SwiftDuet's scheme.
+    /// Forwards an intercepted custom-scheme request to the main actor.
     func received(_ request: SchemeRequest) {
         send(.request(page: page, request))
     }
 
     // MARK: Navigation
 
-    /// Decides a navigation, or a new window, by ``NavigationPolicy``, or leaves it to WebKit. Returns whether it
-    /// decided. A navigation that reaches the page's callback is intercepted whatever its frame, which WebKitGTK
-    /// doesn't say.
+    /// Evaluates a `decide-policy` request against ``NavigationPolicy``; returns `true` if a decision was applied.
+    /// Callback URLs are intercepted regardless of frame because WebKitGTK does not expose the source frame.
     fileprivate func decide(
         _ decision: UnsafeMutablePointer<WebKitPolicyDecision>,
         of type: WebKitPolicyDecisionType
@@ -408,7 +402,8 @@ final class WebKitView: @unchecked Sendable {
             guard Origin(url) != origin else {
                 return false
             }
-            // Only a link or a form is taken for the main frame's at once; the others wait for their response.
+            // Only link clicks and form submissions are assumed to target the main frame immediately; other navigations
+            // wait until `WEBKIT_POLICY_DECISION_TYPE_RESPONSE` reveals whether they are main-frame requests.
             switch webkit_navigation_action_get_navigation_type(action) {
             case WEBKIT_NAVIGATION_TYPE_LINK_CLICKED, WEBKIT_NAVIGATION_TYPE_FORM_SUBMITTED,
                  WEBKIT_NAVIGATION_TYPE_FORM_RESUBMITTED:
@@ -431,8 +426,7 @@ final class WebKitView: @unchecked Sendable {
         }
     }
 
-    /// Carries out a navigation decision: allows the navigation, or cancels it and has the URL opened in the system, or
-    /// given to the window if it reached the page's callback, or says why it was ignored.
+    /// Applies a ``NavigationPolicy/Decision`` to `policy` (allowing, ignoring, opening externally, or intercepting).
     private func apply(
         _ decision: NavigationPolicy.Decision,
         to url: URL,
@@ -453,7 +447,7 @@ final class WebKitView: @unchecked Sendable {
         }
     }
 
-    /// Sends the start and the end of a load of the main frame.
+    /// Emits load start and completion events for the main frame.
     fileprivate func loadChanged(_ event: WebKitLoadEvent) {
         switch event {
         case WEBKIT_LOAD_STARTED:
@@ -468,7 +462,8 @@ final class WebKitView: @unchecked Sendable {
         }
     }
 
-    /// Sends that a load failed, and why, unless it was cancelled.
+    /// Emits a load failure event and diagnostic message unless the failure was an intentional cancellation or policy
+    /// block.
     fileprivate func loadFailed(_ event: WebKitLoadEvent, error: UnsafeMutablePointer<GError>?) {
         hasFailed = true
         send(.failed(page: page, isProvisional: event == WEBKIT_LOAD_STARTED))
@@ -487,12 +482,12 @@ final class WebKitView: @unchecked Sendable {
         }
     }
 
-    /// Sends that the page's process ended.
+    /// Emits a content process termination event.
     fileprivate func processTerminated() {
         send(.terminated(page: page))
     }
 
-    /// Sends the new address of the main frame's page.
+    /// Emits the updated main-frame URL.
     fileprivate func uriChanged() {
         guard !isTornDown else {
             return
@@ -527,7 +522,7 @@ private func handleLoadChange(_ view: gpointer?, _ event: WebKitLoadEvent, _ dat
     SignalReceiver.object(from: data, as: WebKitView.self)?.loadChanged(event)
 }
 
-/// `WebKitWebView::load-failed`. It's handled, so WebKit doesn't show its page about the error.
+/// Signal handler for `WebKitWebView::load-failed`; returns `1` to suppress WebKit's built-in error page.
 private func handleLoadFailure(
     _ view: gpointer?,
     _ event: WebKitLoadEvent,
@@ -553,7 +548,7 @@ private func handleProcessTermination(
     SignalReceiver.object(from: data, as: WebKitView.self)?.processTerminated()
 }
 
-/// The `GAsyncReadyCallback` of `webkit_web_view_call_async_javascript_function`.
+/// `GAsyncReadyCallback` completing `webkit_web_view_call_async_javascript_function`.
 private func handleScriptResult(_ source: UnsafeMutablePointer<GObject>?, _ result: OpaquePointer?, _ data: gpointer?) {
     CallbackBox<OpaquePointer?>.call(data, with: result)
 }

@@ -3,43 +3,44 @@ import Foundation
 
 // MARK: - GTKPrintDialog
 
-/// GTK's print dialog, `GtkPrintDialog`, and the printing of a document with what the user chose, on ``GTKThread``,
-/// where it's created and used only.
+/// Wraps GTK's `GtkPrintDialog` and performs page or PDF printing on ``GTKThread``, where it must be created and used
+/// exclusively.
 ///
-/// The dialog is the desktop's own, through its portal, where there is one, and answers asynchronously, so GTK's thread
-/// goes on meanwhile. A page is printed by WebKit, with `WebKitPrintOperation`, and a PDF document by GTK, with
-/// `gtk_print_dialog_print_file` after the dialog, or with a `GtkPrintJob` to the default printer without it.
+/// When available, the dialog delegates to the desktop's print portal and responds asynchronously without blocking the
+/// GTK thread. Web pages are printed via WebKit's `WebKitPrintOperation`, while PDF documents are printed via
+/// `gtk_print_dialog_print_file` (when using a user-selected setup) or via a `GtkPrintJob` targeting the default
+/// printer.
 final class GTKPrintDialog: @unchecked Sendable {
-    /// How printing ended.
+    /// Result of a print operation.
     enum Outcome: Sendable, Equatable {
         case printed
         case cancelled
-        /// Printing failed, for the reason given.
+        /// Printing failed with the given error description.
         case failed(String)
     }
 
-    /// What the dialog and the printing are like.
+    /// Configuration options for the print dialog and print job.
     struct Options: Sendable {
-        /// The orientation that the dialog starts with, or `nil` for the system's own.
+        /// Initial page orientation shown in the dialog, or `nil` to use the system default.
         var orientation: PrintOrientation?
-        /// The text of the dialog's title bar, or `nil` for the system's own.
+        /// Title shown in the dialog's title bar, or `nil` to use the system default.
         var title: String?
-        /// A file that the document is saved to as PDF, by GTK's printer that prints to files, instead of a printer and
-        /// without the dialog. Tests set it.
+        /// Destination PDF path for GTK's print-to-file virtual printer, bypassing the dialog and physical printers
+        /// (used by tests).
         var savingURL: URL?
     }
 
-    /// What the user chose in the dialog: the printer, its settings and the page's setup.
+    /// Holds the printer, print settings, and page setup chosen by the user in the print dialog.
     final class Setup: @unchecked Sendable {
-        /// GTK's setup, to which the object keeps a reference.
+        /// Retained reference to the underlying GTK print setup.
         fileprivate let setup: OpaquePointer
 
-        /// Keeps a reference to GTK's setup.
+        /// Wraps an already-retained GTK print setup.
         fileprivate init(_ setup: OpaquePointer) {
             self.setup = setup
         }
 
-        /// Releases GTK's setup, on GTK's thread.
+        /// Releases the GTK print setup on the GTK thread.
         deinit {
             let setup = Int(bitPattern: setup)
             GTKThread.post {
@@ -50,22 +51,22 @@ final class GTKPrintDialog: @unchecked Sendable {
         }
     }
 
-    /// GTK's dialog.
+    /// The underlying `GtkPrintDialog`.
     private let dialog: OpaquePointer
-    /// Dismisses the dialog, and stops printing a PDF document after it.
+    /// Cancels an active print dialog or subsequent PDF print operation.
     private let cancellable: UnsafeMutablePointer<GCancellable>
-    /// What the dialog and the printing are like.
+    /// Configuration options for the dialog and print job.
     private let options: Options
-    /// Receives WebKit's signals about printing a page.
+    /// Receives WebKit signals during page printing.
     private lazy var signals = SignalReceiver(self)
-    /// The print operation of a page, while it prints.
+    /// The active `WebKitPrintOperation` while printing a web page.
     private var operation: OpaquePointer?
-    /// Why printing the page failed, if it did.
+    /// Error message recorded if the WebKit print operation fails.
     private var operationFailure: String?
-    /// What to call when the page has printed.
+    /// Completion handler called when the WebKit print operation finishes.
     private var operationCompletion: (@Sendable (Outcome) -> Void)?
 
-    /// Creates the dialog, on GTK's thread, without showing it.
+    /// Creates a print dialog on the GTK thread without presenting it yet.
     init(_ options: Options) {
         precondition(GTKThread.isCurrent, "SwiftDuet: a print dialog must be created on GTK's thread")
         guard let dialog = gtk_print_dialog_new(), let cancellable = g_cancellable_new() else {
@@ -83,7 +84,7 @@ final class GTKPrintDialog: @unchecked Sendable {
         }
     }
 
-    /// Releases GTK's objects, on GTK's thread.
+    /// Releases the underlying GTK objects on the GTK thread.
     deinit {
         let dialog = Int(bitPattern: dialog)
         let cancellable = Int(bitPattern: cancellable)
@@ -97,7 +98,7 @@ final class GTKPrintDialog: @unchecked Sendable {
         }
     }
 
-    /// A page setup in an orientation, or `nil` for the system's own.
+    /// Returns a GTK page setup configured for `orientation`, or `nil` to use the system default.
     private static func pageSetup(_ orientation: PrintOrientation?) -> OpaquePointer? {
         guard let orientation, let pageSetup = gtk_page_setup_new() else {
             return nil
@@ -109,15 +110,15 @@ final class GTKPrintDialog: @unchecked Sendable {
         return pageSetup
     }
 
-    /// Dismisses the dialog, or stops printing a PDF document after it, which then ends as cancelled.
+    /// Dismisses the open dialog or aborts an in-flight PDF print operation, reporting cancellation.
     func cancel() {
         g_cancellable_cancel(cancellable)
     }
 
     // MARK: The dialog
 
-    /// Shows the dialog, over a window if there's one, and passes on what the user chose, `nil` if the user cancelled,
-    /// or why the dialog failed.
+    /// Presents the print dialog (optionally modal to `window`) and returns the user's chosen setup, `nil` if
+    /// cancelled, or a failure reason.
     func chooseSetup(over window: GTKWindow?, completion: @escaping @Sendable (Result<Setup?, DialogFailure>) -> Void) {
         let dialog = dialog
         let box = CallbackBox<OpaquePointer?> { result in
@@ -140,8 +141,7 @@ final class GTKPrintDialog: @unchecked Sendable {
 
     // MARK: Pages
 
-    /// Prints the page of a webview, with what the user chose, or else with the default settings, and passes on how it
-    /// ended.
+    /// Prints `view`'s page using `setup` (or default settings if `nil`) and reports the outcome.
     func printPage(of view: WebKitView, with setup: Setup?, completion: @escaping @Sendable (Outcome) -> Void) {
         guard let operation = webkit_print_operation_new(view.view) else {
             completion(.failed("WebKit could not print the page"))
@@ -173,12 +173,12 @@ final class GTKPrintDialog: @unchecked Sendable {
         webkit_print_operation_print(operation)
     }
 
-    /// WebKit couldn't print the page.
+    /// Records the failure message when WebKit fails to print the page.
     fileprivate func operationFailed(_ error: UnsafeMutablePointer<GError>?) {
         operationFailure = error?.pointee.message.map { String(cString: $0) } ?? "unknown error"
     }
 
-    /// WebKit finished printing the page, or failing to.
+    /// Cleans up after WebKit finishes printing (successfully or with an error) and invokes the completion handler.
     fileprivate func operationFinished() {
         guard let operation else {
             return
@@ -193,7 +193,7 @@ final class GTKPrintDialog: @unchecked Sendable {
 
     // MARK: PDF documents
 
-    /// Prints a PDF file, with what the user chose, or else to the default printer, and passes on how it ended.
+    /// Prints a PDF file using `setup` (or directly to the default/file printer if `nil`) and reports the outcome.
     func printFile(
         _ path: String,
         title: String,
@@ -236,7 +236,8 @@ final class GTKPrintDialog: @unchecked Sendable {
         sendJob(of: path, title: title, completion: completion)
     }
 
-    /// Sends a PDF file to the default printer, or to the printer that saves to files, with a print job.
+    /// Submits a PDF file directly to the default printer (or to the print-to-file printer when saving) via a print
+    /// job.
     private func sendJob(of path: String, title: String, completion: @escaping @Sendable (Outcome) -> Void) {
         let isSaving = options.savingURL != nil
         guard let printer = Self.printer(where: { printer in
@@ -271,13 +272,13 @@ final class GTKPrintDialog: @unchecked Sendable {
                     .map { .failed($0.pointee.message.map { String(cString: $0) } ?? "unknown error") } ?? .printed
             )
         }
-        // The job keeps itself until it's sent.
+        // `GtkPrintJob` retains itself until transmission completes.
         gtk_print_job_send(job, handlePrintJob, box.retainedData(), nil)
         g_object_unref(UnsafeMutableRawPointer(job))
     }
 
-    /// The settings that save to ``Options/savingURL``, as PDF, with GTK's printer that prints to files, or `nil` if
-    /// there's no such URL or printer.
+    /// Returns GTK print settings configured to save as PDF to ``Options/savingURL``, or `nil` if no URL or file
+    /// printer is available.
     private func savingSettings() -> OpaquePointer? {
         guard let url = options.savingURL,
               let printer = Self
@@ -292,8 +293,8 @@ final class GTKPrintDialog: @unchecked Sendable {
         return settings
     }
 
-    /// The first printer, of those that GTK knows, that `matches` accepts, with a reference that the caller releases,
-    /// or `nil` if there's none. GTK's thread waits while GTK asks for them.
+    /// Synchronously searches GTK's known printers on the GTK thread and returns a retained reference to the first
+    /// matching printer, or `nil` if none matches.
     private static func printer(where matches: @escaping (OpaquePointer) -> Bool) -> OpaquePointer? {
         let search = PrinterSearch(matches)
         let data = Unmanaged.passRetained(search).toOpaque()
@@ -304,20 +305,20 @@ final class GTKPrintDialog: @unchecked Sendable {
 
 // MARK: - PrinterSearch
 
-/// What `gtk_enumerate_printers` looks for, and what it found.
+/// State passed to `gtk_enumerate_printers` to match and capture a target printer.
 private final class PrinterSearch {
-    /// Whether a printer is the one wanted.
+    /// Predicate tested against each enumerated printer.
     let matches: (OpaquePointer) -> Bool
-    /// The printer found, with a reference.
+    /// Retained reference to the first matching printer found, if any.
     var found: OpaquePointer?
 
-    /// Creates a search for the printer that `matches` accepts.
+    /// Creates a printer search using the given predicate.
     init(_ matches: @escaping (OpaquePointer) -> Bool) {
         self.matches = matches
     }
 }
 
-/// The `GtkPrinterFunc` of a search: keeps the printer that matches, and stops there.
+/// `GtkPrinterFunc` callback that retains the first matching printer and stops enumeration.
 private func handlePrinter(_ printer: OpaquePointer?, _ data: gpointer?) -> gboolean {
     guard let printer, let data else {
         return 0
@@ -331,29 +332,29 @@ private func handlePrinter(_ printer: OpaquePointer?, _ data: gpointer?) -> gboo
     return 1
 }
 
-/// Releases a search when GTK no longer needs it.
+/// Destroys the search context once GTK finishes printer enumeration.
 private func releasePrinterSearch(_ data: gpointer?) {
     if let data {
         Unmanaged<PrinterSearch>.fromOpaque(data).release()
     }
 }
 
-/// The `GAsyncReadyCallback` of the print dialog.
+/// `GAsyncReadyCallback` for async `GtkPrintDialog` operations.
 private func handlePrintDialog(_ source: UnsafeMutablePointer<GObject>?, _ result: OpaquePointer?, _ data: gpointer?) {
     CallbackBox<OpaquePointer?>.call(data, with: result)
 }
 
-/// The `GtkPrintJobCompleteFunc` of a print job.
+/// `GtkPrintJobCompleteFunc` for `GtkPrintJob` completion.
 private func handlePrintJob(_ job: OpaquePointer?, _ data: gpointer?, _ error: UnsafePointer<GError>?) {
     CallbackBox<UnsafeMutablePointer<GError>?>.call(data, with: error.map { UnsafeMutablePointer(mutating: $0) })
 }
 
-/// `WebKitPrintOperation::failed`.
+/// Handler for the `WebKitPrintOperation::failed` signal.
 private func handlePrintFailure(_ operation: gpointer?, _ error: UnsafeMutablePointer<GError>?, _ data: gpointer?) {
     SignalReceiver.object(from: data, as: GTKPrintDialog.self)?.operationFailed(error)
 }
 
-/// `WebKitPrintOperation::finished`.
+/// Handler for the `WebKitPrintOperation::finished` signal.
 private func handlePrintFinish(_ operation: gpointer?, _ data: gpointer?) {
     SignalReceiver.object(from: data, as: GTKPrintDialog.self)?.operationFinished()
 }

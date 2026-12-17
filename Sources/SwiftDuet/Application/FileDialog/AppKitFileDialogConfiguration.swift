@@ -2,93 +2,85 @@ import Foundation
 
 // MARK: - AppKitFileDialogConfiguration
 
-/// The settings of a file dialog on macOS, named after AppKit's.
+/// macOS configuration options for a file dialog, mirroring AppKit panel properties.
 ///
-/// The settings mirror the properties of AppKit's `NSOpenPanel` and `NSSavePanel` with SwiftDuet's own types, so that a
-/// dialog compiles on every platform. ``FileDialog``'s presets and modifiers change these settings for you; change them
-/// directly for what only macOS can do:
+/// ``FileDialog`` presets and cross-platform modifiers populate these properties automatically; customise them directly
+/// for macOS-only capabilities:
 ///
 /// ```swift
 /// let url = await present(.openFile.appKit { $0.showsHiddenFiles = true })
 /// ```
 ///
-/// What the dialog answers, one URL or several, is decided by the preset, so there's no setting for it.
+/// The return cardinality (single URL vs array) is fixed by the preset rather than this configuration.
 public struct AppKitFileDialogConfiguration: Sendable {
     // MARK: Every dialog
 
-    /// The text shown at the top of the dialog, like AppKit's `message`, or `nil` for none. The default is `nil`.
+    /// Explanatory prompt shown above the dialog (matching AppKit's `message`), or `nil` for none (default `nil`).
     ///
-    /// AppKit's open and save panels don't show their titles, so ``FileDialog/title(_:)`` sets the message.
+    /// Because AppKit open/save panels ignore window titles, ``FileDialog/title(_:)`` assigns this property instead.
     public var message: String?
 
-    /// The label of the button that confirms the choice, like AppKit's `prompt`, or `nil` for the system's own, such as
-    /// Open or Save. The default is `nil`.
+    /// Confirmation button label (matching AppKit's `prompt`), or `nil` for the system default (Open/Save; default
+    /// `nil`).
     public var prompt: String?
 
-    /// The file URL of the directory shown first, like AppKit's `directoryURL`, or `nil` to let the system choose,
-    /// usually the last one the user saw. The default is `nil`.
+    /// Initial directory file URL (matching AppKit's `directoryURL`), or `nil` to use the system's remembered folder
+    /// (default `nil`).
     ///
-    /// A URL that isn't a file URL is a programming error; in release builds, it's ignored.
+    /// Non-file URLs log a programming error and are ignored in release builds.
     public var directoryURL: URL?
 
-    /// A name under which the system remembers the dialog's state, such as its last directory, like AppKit's
-    /// `identifier`, or `nil` to share the application's. The default is `nil`.
-    ///
-    /// Use it to keep the last directory of one purpose, such as exporting, apart from that of another.
+    /// Persistence identifier used by AppKit to remember the dialog's last folder/frame independently across flows, or
+    /// `nil` to share the app default (default `nil`).
     public var identifier: String?
 
-    /// The types of file the user can open, or save the file as, like AppKit's `allowedContentTypes`. The default is
-    /// empty, for any type.
+    /// Allowed ``FileType`` values for opening or saving (empty by default, allowing any type).
     ///
-    /// Dialogs that choose only directories ignore it.
+    /// Ignored by directory-only dialogs.
     public var allowedContentTypes: [FileType] = []
 
-    /// A Boolean value that indicates whether the dialog has a button to create a directory. The default is `false`;
-    /// the presets that choose directories or save a file set it to `true`.
+    /// Whether the user can create new directories from the dialog (defaults to `false`; enabled automatically by
+    /// directory and save presets).
     public var canCreateDirectories = false
 
-    /// A Boolean value that indicates whether the dialog shows files that are normally hidden. The default is `false`.
+    /// Whether hidden files are displayed (defaults to `false`).
     public var showsHiddenFiles = false
 
-    /// A Boolean value that indicates whether the user can enter packages, such as applications, as if they were
-    /// directories. The default is `false`.
+    /// Whether bundles/packages such as `.app` bundles can be browsed as directories (defaults to `false`).
     public var treatsFilePackagesAsDirectories = false
 
     // MARK: Dialogs that open
 
-    /// A Boolean value that indicates whether the user can choose files. The presets set it.
+    /// Whether files may be selected (configured automatically by presets).
     ///
-    /// macOS can let the user choose files and directories in one dialog, with this setting and
-    /// ``canChooseDirectories`` both set to `true`.
+    /// On macOS, setting both this and ``canChooseDirectories`` to `true` allows choosing either files or directories.
     public var canChooseFiles = true
 
-    /// A Boolean value that indicates whether the user can choose directories. The presets set it.
+    /// Whether directories may be selected (configured automatically by presets).
     public var canChooseDirectories = false
 
-    /// A Boolean value that indicates whether choosing an alias gives the file it points to. The default is `true`.
+    /// Whether Finder aliases resolve to their target file (defaults to `true`).
     public var resolvesAliases = true
 
     // MARK: Dialogs that save
 
-    /// The name that the file field starts with, like AppKit's `nameFieldStringValue`. The default is empty, for the
-    /// system's own, such as Untitled.
+    /// Initial filename populated in the Save field (empty by default for the system default).
     public var nameFieldStringValue = ""
 
-    /// The label of the file field, like AppKit's `nameFieldLabel`, or `nil` for the system's own, such as Save As. The
-    /// default is `nil`.
+    /// Label beside the Save filename field, or `nil` for the system default (default `nil`).
     public var nameFieldLabel: String?
 
-    /// A Boolean value that indicates whether the user can save the file with an extension that isn't in
-    /// ``allowedContentTypes``, after confirming it. The default is `false`.
+    /// Whether the user can save using an extension outside ``allowedContentTypes`` after confirmation (defaults to
+    /// `false`).
     public var allowsOtherFileTypes = false
 
-    /// A Boolean value that indicates whether the dialog lists ``allowedContentTypes``, for the user to choose one. The
-    /// default is `false`; ``FileDialog/types(_:)`` sets it to `true` when there are several types.
+    /// Whether the save dialog displays a format dropdown listing ``allowedContentTypes`` on macOS 15+ (defaults to
+    /// `false`; ``FileDialog/types(_:)`` enables this automatically when multiple types are provided).
     ///
-    /// The list is shown on macOS 15 and later. On earlier versions, the user chooses a type by writing its extension.
+    /// On macOS 14 and earlier, users choose formats by typing the extension directly.
     public var showsContentTypes = false
 
-    /// Creates the settings of a dialog that opens a file.
+    /// Creates default macOS open-file dialog settings.
     public init() {
     }
 }

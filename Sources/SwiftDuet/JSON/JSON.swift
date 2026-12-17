@@ -2,14 +2,14 @@ import Foundation
 
 // MARK: - JSON
 
-/// The JSON exchanged with JavaScript (section 6 of the design).
+/// JSON serialisation helpers for the JavaScript bridge (section 6 of the design).
 ///
-/// Encoding and decoding use the system's `JSONEncoder` and `JSONDecoder`, configured with SwiftDuet's rules:
+/// Configures `JSONEncoder` and `JSONDecoder` with SwiftDuet's conventions:
 ///
-/// - `NaN` and infinities make `JSONEncoder` throw: a programming error, and the value is not sent;
-/// - dates are ISO 8601 strings with milliseconds.
+/// - `NaN` and non-finite floating-point values fail encoding cleanly (logged as programming errors and omitted);
+/// - dates use ISO 8601 strings with millisecond precision.
 enum JSON {
-    /// Returns an encoder for JSON sent to JavaScript, with sorted keys and dates with milliseconds.
+    /// Returns an encoder configured for outgoing bridge JSON with sorted keys and millisecond ISO 8601 dates.
     static func makeEncoder() -> JSONEncoder {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
@@ -20,7 +20,7 @@ enum JSON {
         return encoder
     }
 
-    /// Returns a decoder for JSON received from JavaScript, which accepts dates with or without fractions.
+    /// Returns a decoder configured for incoming bridge JSON accepting dates with or without fractional seconds.
     static func makeDecoder() -> JSONDecoder {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in
@@ -37,11 +37,10 @@ enum JSON {
         return decoder
     }
 
-    /// Encodes `value` as JSON text.
+    /// Encodes `value` to a JSON string, logging a programming error and returning `nil` on failure.
     ///
-    /// - Parameter subject: What is being encoded, for error messages, such as "property 'count' of Clicker".
-    /// - Returns: The JSON text, or `nil` if the value cannot be represented. The programming error has already been
-    /// reported.
+    /// - Parameter subject: Label identifying the value in error messages (such as `"property 'count' of Clicker"`).
+    /// - Returns: The encoded JSON string, or `nil` if encoding failed.
     static func encode(_ value: some Encodable, with encoder: JSONEncoder, subject: String) -> String? {
         do {
             return try String(decoding: encoder.encode(value), as: UTF8.self)
@@ -52,7 +51,7 @@ enum JSON {
         }
     }
 
-    /// A JSON string with the given contents.
+    /// Encodes `text` as a quoted JSON string literal.
     static func string(_ text: String, with encoder: JSONEncoder) -> String {
         // Encoding a `String` never fails.
         (try? String(decoding: encoder.encode(text), as: UTF8.self)) ?? "\"\""
@@ -61,19 +60,19 @@ enum JSON {
 
 // MARK: - JSONDates
 
-/// ISO 8601 dates, as produced by JavaScript's `JSON.stringify`: `2026-11-23T10:00:00.000Z`.
+/// ISO 8601 date formatting matching JavaScript's `JSON.stringify` (`2026-11-23T10:00:00.000Z`).
 ///
-/// The `.iso8601` strategy of `JSONEncoder` drops the milliseconds, so a custom strategy is used.
+/// Uses a custom format style because `JSONEncoder.DateEncodingStrategy.iso8601` omits milliseconds.
 enum JSONDates {
     private static let withFraction = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
     private static let withoutFraction = Date.ISO8601FormatStyle()
 
-    /// Formats a date with milliseconds, so no precision is lost between Swift and JavaScript.
+    /// Formats `date` with millisecond precision so no precision is lost across the Swift/JavaScript boundary.
     static func format(_ date: Date) -> String {
         date.formatted(withFraction)
     }
 
-    /// Parses a date with or without fractional seconds.
+    /// Parses an ISO 8601 date string with or without fractional seconds.
     static func parse(_ text: String) -> Date? {
         (try? withFraction.parse(text)) ?? (try? withoutFraction.parse(text))
     }
@@ -82,7 +81,7 @@ enum JSONDates {
 // MARK: - CodingPath
 
 enum CodingPath {
-    /// A readable coding path, such as `model.items[3].id`.
+    /// Formats a coding key path cleanly, such as `model.items[3].id`.
     static func describe(_ path: [any CodingKey]) -> String {
         var text = ""
         for key in path {

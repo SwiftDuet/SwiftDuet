@@ -1,42 +1,41 @@
 // MARK: - MenuItemID
 
-/// Identifies an item of a menu bar while its owner shows it, from 1 to 0xEFFF, which a Win32 `WM_COMMAND` carries.
+/// Session-scoped identifier (`1...0xEFFF`, matching Win32 `WM_COMMAND` bounds) tracking a menu item across updates.
 ///
-/// An item keeps its identifier while its title and those of the menus around it stay the same, so that a choice that
-/// arrives after the menu bar changed finds the same item, or none.
+/// Identifiers stay stable as long as an item's title and ancestor menu path remain unchanged, preventing stale delayed
+/// selections from firing the wrong item after a menu update.
 typealias MenuItemID = UInt16
 
 // MARK: - ResolvedMenuItem
 
-/// An item of a menu bar as the platform draws it: only what the platform has, with its identifier and a checked
-/// shortcut.
+/// Platform-filtered menu item with a stable ``MenuItemID`` and validated shortcut.
 struct ResolvedMenuItem: Sendable, Equatable {
-    /// What the item is.
+    /// Item variant.
     enum Kind: Sendable, Equatable {
-        /// An item of the application's, which runs its action.
+        /// Custom application action.
         case action
-        /// A standard item, which does what the system does.
+        /// Built-in system command.
         case standard(StandardMenuItem)
-        /// A menu, with its items and what the system knows it as.
+        /// Nested submenu with its resolved children and OS role.
         case submenu([ResolvedMenuItem], role: Menu.Role)
-        /// A line between items.
+        /// Horizontal divider line.
         case separator
     }
 
-    /// The identifier; 0 for a separator.
+    /// Assigned item identifier (`0` for separators).
     let id: MenuItemID
-    /// What the item is.
+    /// Item variant.
     let kind: Kind
-    /// The text shown, in which `&` marks the mnemonic.
+    /// Displayed label (`&` marks keyboard mnemonics).
     let title: String
-    /// The key that chooses the item, checked, or `nil` for none.
+    /// Validated keyboard shortcut, or `nil` if absent or rejected.
     fileprivate(set) var shortcut: KeyboardShortcut?
-    /// Whether the user can choose the item.
+    /// Whether the item is enabled.
     let isEnabled: Bool
-    /// Whether the item has a check mark.
+    /// Whether the item shows a checkmark.
     let isChecked: Bool
 
-    /// The items of a submenu; none for the other items.
+    /// Submenu children if this item is a submenu; otherwise `[]`.
     var items: [ResolvedMenuItem] {
         switch kind {
         case let .submenu(items, _):
@@ -46,7 +45,7 @@ struct ResolvedMenuItem: Sendable, Equatable {
         }
     }
 
-    /// Whether the item is a separator.
+    /// Whether this item is a separator.
     var isSeparator: Bool {
         switch kind {
         case .separator:
@@ -56,8 +55,8 @@ struct ResolvedMenuItem: Sendable, Equatable {
         }
     }
 
-    /// Whether the item's shortcut reaches the menu before the page: those of the application's items, and of the
-    /// standard items that don't edit the page.
+    /// Whether this item's shortcut is intercepted by the menu bar before reaching the web page (true for custom
+    /// actions and non-editing standard items).
     var takesShortcutFirst: Bool {
         switch kind {
         case .action: true
@@ -69,24 +68,23 @@ struct ResolvedMenuItem: Sendable, Equatable {
 
 // MARK: - ResolvedMenuBar
 
-/// A ``MenuBar`` as the platform draws it: the menus and items that the platform has, without the separators that
-/// aren't needed, with an identifier for each item, and with their shortcuts checked.
+/// Platform-resolved snapshot of a ``MenuBar`` with unavailable items/roles removed, redundant separators collapsed,
+/// identifiers assigned, and shortcuts validated.
 struct ResolvedMenuBar: Sendable {
-    /// The menus, each an item with a submenu; for a menu shown on its own, its items.
+    /// Top-level menus (or top-level items when resolving a standalone menu such as a status item menu).
     let menus: [ResolvedMenuItem]
-    /// The actions of the application's items.
+    /// Custom action closures keyed by item ID.
     private let actions: [MenuItemID: @MainActor () -> Void]
-    /// Every item that has an identifier.
+    /// Lookup map of all non-separator resolved items by ID.
     private let itemsByID: [MenuItemID: ResolvedMenuItem]
 
-    /// Resolves a menu bar, with the identifiers its owner gave its items before.
-    ///
-    /// The programming errors of its shortcuts are reported here, and those shortcuts are left out.
+    /// Resolves `bar`, reusing prior identifiers from `identities` and stripping invalid/duplicate shortcuts after
+    /// logging programming errors.
     ///
     /// - Parameters:
-    ///   - bar: The menu bar.
-    ///   - identities: The identifiers of the owner's items.
-    ///   - owner: The owner, for messages: the window's class name, or "the application".
+    ///   - bar: Source menu bar.
+    ///   - identities: Owner-scoped identifier allocator.
+    ///   - owner: Owner description used in error messages (window class name or `"the application"`).
     init(_ bar: MenuBar, identities: MenuItemIdentities, owner: String) {
         identities.beginResolution()
         var resolver = Resolver(identities: identities, owner: owner)
@@ -95,15 +93,13 @@ struct ResolvedMenuBar: Sendable {
         itemsByID = resolver.items
     }
 
-    /// Resolves a menu shown on its own, such as a status item's, whose items take the place of the menus of a menu
-    /// bar; its title isn't shown.
-    ///
-    /// The programming errors of its shortcuts are reported here, and those shortcuts are left out.
+    /// Resolves a standalone popup menu (such as a status item menu), promoting its items to top level and ignoring its
+    /// title; invalid/duplicate shortcuts log programming errors and are omitted.
     ///
     /// - Parameters:
-    ///   - menu: The menu.
-    ///   - identities: The identifiers of the owner's items.
-    ///   - owner: The owner, for messages: the status item's class name.
+    ///   - menu: Standalone popup menu.
+    ///   - identities: Owner-scoped identifier allocator.
+    ///   - owner: Owner description used in error messages (status item class name).
     init(items menu: Menu, identities: MenuItemIdentities, owner: String) {
         identities.beginResolution()
         var resolver = Resolver(identities: identities, owner: owner)
@@ -112,14 +108,14 @@ struct ResolvedMenuBar: Sendable {
         itemsByID = resolver.items
     }
 
-    /// The item with an identifier, or `nil` if the menu bar has none.
+    /// Looks up a resolved item by `id`, or returns `nil` if absent.
     func item(_ id: MenuItemID) -> ResolvedMenuItem? {
         itemsByID[id]
     }
 
-    /// Runs the action of the application's item with an identifier.
+    /// Executes the application action registered for `id`.
     ///
-    /// - Returns: Whether the menu bar has such an item.
+    /// - Returns: `true` if an action existed and ran.
     @MainActor
     @discardableResult
     func performAction(of id: MenuItemID) -> Bool {
@@ -133,21 +129,20 @@ struct ResolvedMenuBar: Sendable {
 
 // MARK: - Resolver
 
-/// Resolves the menus and items of a menu bar, keeping what the whole bar needs: the shortcuts seen, the actions and
-/// the items.
+/// Walks a menu hierarchy to filter platform-supported items, validate shortcuts, and collect action closures.
 private struct Resolver {
-    /// The identifiers of the owner's items.
+    /// Owner-scoped identifier allocator.
     let identities: MenuItemIdentities
-    /// The owner, for messages.
+    /// Owner label for diagnostic messages.
     let owner: String
-    /// The shortcuts already given to an item.
+    /// Shortcuts already claimed in this menu bar to catch duplicates.
     var shortcuts: Set<KeyboardShortcut> = []
-    /// The actions of the application's items.
+    /// Collected action closures keyed by assigned ID.
     var actions: [MenuItemID: @MainActor () -> Void] = [:]
-    /// Every item that has an identifier.
+    /// All resolved non-separator items keyed by assigned ID.
     var items: [MenuItemID: ResolvedMenuItem] = [:]
 
-    /// Resolves the menus of the bar, leaving out those that the platform doesn't show and those left empty.
+    /// Resolves top-level menus, filtering unsupported roles and empty menus.
     mutating func resolveMenus(_ menus: [Menu]) -> [ResolvedMenuItem] {
         var occurrences: [String: Int] = [:]
         return menus.compactMap { menu in
@@ -155,13 +150,13 @@ private struct Resolver {
         }
     }
 
-    /// Resolves the items of a menu shown on its own, at the top level, without its title.
+    /// Resolves a standalone menu's items directly at top level without its menu title.
     mutating func resolveItemsOnTheirOwn(of menu: Menu) -> [ResolvedMenuItem] {
         resolveItems(menu.items, isEnabled: menu.isEnabled, path: [])
     }
 
-    /// Resolves a menu as an item of its parent, or `nil` if it's left out. The items of a menu that is disabled are
-    /// disabled too, so that their shortcuts don't work either.
+    /// Resolves a menu as a submenu entry, cascading disabled state down to all descendants so disabled menus also
+    /// disable their shortcuts.
     private mutating func resolveSubmenu(
         _ menu: Menu,
         title: String,
@@ -190,8 +185,8 @@ private struct Resolver {
         return item
     }
 
-    /// Resolves the items of a menu, leaving out those that the platform doesn't have and the separators that aren't
-    /// needed. In a menu that is disabled, every item is.
+    /// Resolves a list of menu items, filtering unavailable platform items and collapsing leading, trailing, and
+    /// adjacent separators; cascades disabled parent state.
     private mutating func resolveItems(
         _ menuItems: [MenuItem],
         isEnabled isMenuEnabled: Bool,
@@ -246,7 +241,7 @@ private struct Resolver {
         return resolved
     }
 
-    /// Resolves an item that is chosen, with its identifier and its checked shortcut.
+    /// Resolves a selectable item with a stable ID and validated shortcut.
     private mutating func resolveItem(
         _ item: MenuItem,
         kind: ResolvedMenuItem.Kind,
@@ -268,10 +263,10 @@ private struct Resolver {
         return resolved
     }
 
-    /// The shortcut, if it's valid and no other item has it. Otherwise, a programming error, and `nil`.
+    /// Validates `shortcut`, logging a programming error and returning `nil` if invalid or duplicated.
     ///
-    /// A shortcut that reaches the menu before the page needs a modifier other than Shift, unless it's a function key,
-    /// so that it doesn't take from the page the keys that type and edit.
+    /// Menu-first shortcuts require a modifier key other than Shift (unless using a function key) so they never shadow
+    /// normal typing or text navigation on the web page.
     private mutating func checked(
         _ shortcut: KeyboardShortcut?,
         of path: [String],
@@ -328,7 +323,7 @@ private struct Resolver {
         return shortcut
     }
 
-    /// A separator.
+    /// Shared separator item instance.
     private static let separator = ResolvedMenuItem(
         id: 0,
         kind: .separator,
@@ -338,14 +333,14 @@ private struct Resolver {
         isChecked: false
     )
 
-    /// What identifies an item among those of its menu: its title, and how many before it have the same.
+    /// Returns a path component disambiguating repeated sibling titles.
     private static func key(of title: String, occurrences: inout [String: Int]) -> String {
         let occurrence = occurrences[title, default: 0]
         occurrences[title] = occurrence + 1
         return occurrence == 0 ? title : "\(title)\u{1E}\(occurrence)"
     }
 
-    /// The titles of a path, for messages, such as "File › Save".
+    /// Formats a menu item path for diagnostic messages (for example, `"File › Save"`).
     private static func describe(_ path: [String]) -> String {
         path.map { ($0.split(separator: "\u{1E}").first.map(String.init) ?? $0).wmm }
             .joined(separator: " › ")
@@ -354,30 +349,29 @@ private struct Resolver {
 
 // MARK: - MenuItemIdentities
 
-/// The identifiers that an owner, a window or the application, gave the items of its menu bar.
+/// Allocates stable ``MenuItemID`` values scoped to a window or the application.
 ///
-/// An item keeps its identifier while its path of titles stays the same, so that a choice that arrives late finds the
-/// same item, or none. New paths get identifiers that weren't used before; when there are none left, those of the items
-/// that are no longer shown are used again.
+/// Unchanged title paths retain their IDs across updates so delayed activations never fire stale actions. New paths
+/// claim unused IDs sequentially, recycling defunct IDs only after wrapping past ``largest``.
 final class MenuItemIdentities {
-    /// The largest identifier. Win32 keeps those from 0xF000 for its own commands.
+    /// Maximum assignable ID (`0xF000...` is reserved by Win32 for system commands).
     static let largest: MenuItemID = 0xEFFF
 
-    /// The identifier of each path.
+    /// Assigned IDs keyed by menu path.
     private var ids: [[String]: MenuItemID] = [:]
-    /// The identifiers given in the resolution in course.
+    /// IDs currently active in the in-progress resolution pass.
     private var used: Set<MenuItemID> = []
-    /// The next identifier to try.
+    /// Next candidate ID to assign.
     private var next: MenuItemID = 1
-    /// Whether every identifier was given once, so that the next ones must be checked.
+    /// Whether allocation has wrapped around ``largest``, requiring collision checks against active IDs.
     private var hasWrapped = false
 
-    /// Starts a resolution of the menu bar.
+    /// Begins a new menu bar resolution pass.
     func beginResolution() {
         used = []
     }
 
-    /// The identifier of the item with a path of titles, which is new if the path is.
+    /// Returns the existing ID for `path`, or allocates a new one.
     func id(for path: [String]) -> MenuItemID {
         if let id = ids[path] {
             used.insert(id)
@@ -389,7 +383,7 @@ final class MenuItemIdentities {
         return id
     }
 
-    /// Forgets every identifier, when the owner no longer shows its menu bar.
+    /// Clears all assigned IDs when the owner tears down its menu bar.
     func reset() {
         ids = [:]
         used = []
@@ -397,10 +391,10 @@ final class MenuItemIdentities {
         hasWrapped = false
     }
 
-    /// An identifier that no path has.
+    /// Returns the next unused ID, compacting stale paths on wraparound.
     private func allocate() -> MenuItemID {
         if next > Self.largest {
-            // Only the items of this resolution keep theirs.
+            // Keep only IDs still active in the current pass before recycling old slots.
             ids = ids.filter { used.contains($0.value) }
             next = 1
             hasWrapped = true
@@ -421,15 +415,14 @@ final class MenuItemIdentities {
 // MARK: - String + wmm
 
 extension String {
-    /// The title without its menu mnemonic, as macOS shows it: without its first `&`, which marks the mnemonic on
-    /// Windows and Linux.
+    /// Strips the first `&` mnemonic marker for display on macOS.
     ///
     /// ```swift
     /// "&Copy".wmm           // "Copy"
     /// "Select &All".wmm     // "Select All"
     /// ```
     ///
-    /// Only the first `&` is left out, so on macOS a title can't have an `&` of its own before its mnemonic.
+    /// Only the first `&` is removed, so literal ampersands must not precede the mnemonic on macOS.
     var wmm: String {
         guard let mark = firstIndex(of: "&") else {
             return self

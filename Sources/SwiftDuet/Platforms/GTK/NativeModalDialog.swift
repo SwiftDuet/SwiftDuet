@@ -2,19 +2,19 @@ import Foundation
 
 // MARK: - NativeModalDialog
 
-/// A ``ModalDialog`` on Linux: a dialog of SwiftDuet's own, drawn inside the window over its content, and modal only
-/// for it.
+/// A Linux ``ModalDialog`` rendered as a custom SwiftDuet overlay inside the parent window and modal only to that
+/// window.
 ///
-/// The dialog is a ``GTKModalDialog``, on GTK's thread, which answers asynchronously, so the main actor goes on
-/// meanwhile, as it does with a sheet on macOS.
+/// The underlying ``GTKModalDialog`` lives on the GTK thread and responds asynchronously without blocking the main
+/// actor, matching macOS sheet behaviour.
 @MainActor
 final class NativeModalDialog: PlatformModalDialog {
-    /// The dialog, on GTK's thread.
+    /// The underlying dialog managed on the GTK thread.
     let dialog: GTKModalDialog
-    /// What to call when the dialog ends; `nil` before it's shown and after it ended.
+    /// Completion callback invoked when the dialog closes; `nil` before presentation and after dismissal.
     private var completion: (@MainActor (ModalDialogAnswer) -> Void)?
 
-    /// Creates the dialog of `request`, without showing it.
+    /// Creates a modal dialog for `request` without presenting it yet.
     init(_ request: ModalDialogRequest) {
         dialog = GTKThread.sync {
             GTKModalDialog(request)
@@ -23,7 +23,7 @@ final class NativeModalDialog: PlatformModalDialog {
 
     // MARK: Showing
 
-    /// Shows the dialog over `window`'s content, after restoring the window if it's minimised.
+    /// Presents the dialog over `window`'s content after restoring the window if minimised.
     func run(on window: NativeWindow, completion: @escaping @MainActor (ModalDialogAnswer) -> Void) {
         self.completion = completion
         let dialog = dialog
@@ -37,7 +37,8 @@ final class NativeModalDialog: PlatformModalDialog {
         }
     }
 
-    /// Dismisses the dialog, without choosing a button, with the texts of its fields.
+    /// Dismisses the dialog programmatically without selecting a button and passes the current field values in the
+    /// answer.
     func cancel() {
         guard completion != nil else {
             return
@@ -49,7 +50,7 @@ final class NativeModalDialog: PlatformModalDialog {
         end(with: ModalDialogAnswer(button: nil, texts: texts))
     }
 
-    /// Passes on the answer, the first time it's called.
+    /// Invokes the completion callback on first call and clears it afterwards.
     private func end(with answer: ModalDialogAnswer) {
         let completion = completion
         self.completion = nil

@@ -1,8 +1,8 @@
 import SwiftSyntax
 
-/// A property marked with `@Tell`, as read from its syntax.
+/// Parsed syntax representation of a `@Tell` property.
 package struct TellDeclaration {
-    /// When the property sends its value to the page.
+    /// Controls when the property emits updates to the page.
     package enum Emission: String {
         case onChange
         case always
@@ -10,32 +10,33 @@ package struct TellDeclaration {
 
     /// The `@Tell` attribute.
     package let attribute: AttributeSyntax
-    /// The property's declaration.
+    /// Underlying variable declaration.
     package let variable: VariableDeclSyntax
-    /// The property's name, as written in code (with backticks, if any).
+    /// Property name as written in Swift (preserving backticks if present).
     package let property: String
-    /// The property's name, without backticks.
+    /// Unescaped property name.
     package let bareProperty: String
-    /// The name in JavaScript.
+    /// Exposed JavaScript property name.
     package let javaScriptName: String
-    /// When the property sends its value.
+    /// Update emission mode.
     package let emission: Emission
-    /// The property's binding, with its type annotation and initial value.
+    /// Pattern binding containing the property's type annotation and initialiser.
     package let binding: PatternBindingSyntax
 
-    /// The name of the private property that stores the value.
+    /// Name of the synthesised private backing storage property.
     package var storage: String {
         "_" + bareProperty
     }
 
-    /// Reads a `@Tell` property.
+    /// Parses a `@Tell` property declaration.
     ///
     /// - Parameters:
-    ///   - declaration: The declaration the attribute is attached to.
-    ///   - attribute: The `@Tell` attribute.
-    ///   - isInExposedClass: Whether the declaration is in the body of an `@Exposed` class, or `nil` not to check.
-    ///   - problems: Where to add the problems found.
-    /// - Returns: `nil` if the property isn't valid, in which case at least one problem was added.
+    ///   - declaration: Declaration annotated with `@Tell`.
+    ///   - attribute: The `@Tell` attribute syntax.
+    ///   - isInExposedClass: Whether the enclosing declaration is an `@Exposed` class body, or `nil` to skip that
+    /// check.
+    ///   - problems: Diagnostics array populated with any syntax errors.
+    /// - Returns: `nil` if validation fails (at least one diagnostic added to `problems`).
     package init?(
         _ declaration: some DeclSyntaxProtocol,
         attribute: AttributeSyntax,

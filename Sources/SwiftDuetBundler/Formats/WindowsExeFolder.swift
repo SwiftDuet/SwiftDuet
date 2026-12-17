@@ -3,47 +3,44 @@ import PathWorks
 
 // MARK: - WindowsExeFolder
 
-/// Makes the `WindowsExeFolder` format: a folder with the executable and what it needs beside it, which is the output
-/// directory itself, where other files can stay.
+/// Implements the `WindowsExeFolder` format: a flat folder containing the executable, bundled DLLs, resources, and
+/// licences (written directly into the output directory alongside unrelated existing files).
 ///
 /// ```text
 /// <output directory>/
 ///     <ExecutableName>.exe
-///     <the DLLs of the build that it imports, and Swift's own with Packaging: copy>
+///     <imported build DLLs, plus Swift runtime DLLs when Packaging is copy>
 ///     <package>_<target>.bundle…
 ///     Licenses/
 /// ```
 ///
-/// The executable gets its identity after it's built: its icon, its version information and its manifest, compiled by
-/// the Windows SDK's `rc.exe` and put into it with Windows's `UpdateResourceW`, and the graphical subsystem, so that it
-/// opens no console window. They're added afterwards because the options of `swift build` reach every binary that it
-/// links, the build's DLLs among them. Windows finds the DLLs beside the executable, the first directory it searches,
-/// and `Bundle.module` the resource bundles, beside `Bundle.main`.
+/// The executable is stamped post-build with its icon, version resource, manifest (via `rc.exe` and Win32
+/// `UpdateResourceW`), and GUI subsystem flag so no console window opens; this happens post-build because `swift build`
+/// linker flags apply to build DLLs as well. Windows finds DLLs beside the executable first, and `Bundle.module` finds
+/// resource bundles beside `Bundle.main`.
 ///
-/// With `Packaging: static`, Swift's runtime is linked into the executable and the build's DLLs, which then import only
-/// the Visual C++ runtime's DLLs; a debug build can't be, because Swift's static Foundation clashes with
-/// `SwiftOnoneSupport`, so it's packed as `Packaging: wrappe` packs it, with a warning. With `Packaging: wrappe`, the
-/// folder is packed into one executable, which unpacks it into the user's local application data the first time it
-/// runs; only `Licenses` stays beside it. The folder carries the Visual C++ runtime's DLLs, which are Microsoft's, only
-/// with `AddVisualC++Runtime: true` and a `Packaging` other than `system`; otherwise the system must have them from
+/// When `Packaging: static`, Swift runtime libraries are linked statically into binaries (which then import only Visual
+/// C++ runtime DLLs). Debug builds cannot statically link Foundation without clashing with `SwiftOnoneSupport`, so
+/// static debug builds fall back to `wrappe` with a warning. When packed with `wrappe`, the folder packs into a single
+/// self-extracting executable targeting local app data, leaving only `Licenses` beside it. Visual C++ runtime DLLs are
+/// bundled only when `AddVisualC++Runtime: true` and `Packaging` is not `system`; otherwise the host must install
 /// Microsoft's Visual C++ Redistributable.
 struct WindowsExeFolder: DistributableFormat {
-    /// The profile.
+    /// Bundler profile.
     let profile: Profile
-    /// The format's options.
+    /// Format options.
     let options: WindowsExeFolderOptions
-    /// The directory of the configuration file, which the profile's paths are relative to.
+    /// Directory containing the configuration file, used to resolve relative profile paths.
     let configurationDirectory: String
 
-    /// The sizes of the icon's images, in pixels, which Explorer and the taskbar choose from.
+    /// Standard Windows icon image sizes in pixels.
     static let iconSizes = [256, 128, 64, 48, 32, 16]
 
-    /// The language of the executable's resources, English (United States), whose code page in the version information
-    /// is Unicode's, 1200.
+    /// Resource language ID (English - United States) with Unicode code page `1200` for version strings.
     static let resourceLanguage = 0x0409
 
-    /// The tools the profile needs: the toolchain's `llvm-objdump`, `rc`, `magick` when an `.ico` is made from the
-    /// profile's `Icon`, and wrappe when the folder is packed.
+    /// External CLI tools required (`llvm-objdump`, `rc`, `magick` when converting a PNG `Icon`, and `wrappe` when
+    /// packed).
     var requiredTools: [Tool] {
         var tools: [Tool] = [.objdump, .rc]
         if options.ico == nil, profile.icon != nil {
@@ -55,18 +52,17 @@ struct WindowsExeFolder: DistributableFormat {
         return tools
     }
 
-    /// Whether the build links Swift's runtime statically: with `Packaging: static`, in a release build.
+    /// Whether Swift's runtime links statically (`Packaging: static` in release builds).
     var linksStatically: Bool {
         options.packaging == .static && profile.configuration == .release
     }
 
-    /// Whether the folder is packed into one executable with wrappe: with `Packaging: wrappe`, and with
-    /// `Packaging: static` in a debug build, which can't link Swift's runtime statically.
+    /// Whether the folder is packed with `wrappe` (`Packaging: wrappe`, or `Packaging: static` in debug builds).
     var isPacked: Bool {
         options.packaging == .wrappe || (options.packaging == .static && profile.configuration == .debug)
     }
 
-    /// The warning that `Packaging: static` is packed with wrappe instead in a debug build.
+    /// Warning emitted when `Packaging: static` falls back to `wrappe` in debug builds.
     var warnings: [String] {
         guard options.packaging == .static, profile.configuration == .debug else {
             return []
@@ -78,13 +74,13 @@ struct WindowsExeFolder: DistributableFormat {
         """]
     }
 
-    /// `--static-swift-stdlib` when the build links Swift's runtime statically. What the format adds to the
-    /// executable itself, it adds after the build, because `swift build`'s options reach the DLLs too.
+    /// Adds `--static-swift-stdlib` when linking statically (executable metadata and subsystem flags are applied
+    /// post-build so `swift build` flags do not leak into build DLLs).
     var buildArguments: [String] {
         linksStatically ? ["--static-swift-stdlib"] : []
     }
 
-    /// The files the profile names: its `.ico`, or else its icon.
+    /// Profile-referenced input files (`.ico` or PNG icon) that must exist before building.
     var namedFiles: [(key: String, path: String)] {
         if let ico = options.ico {
             return [("\(FormatKey.windowsExeFolder.rawValue).Ico", ico)]
@@ -92,42 +88,42 @@ struct WindowsExeFolder: DistributableFormat {
         return profile.icon.map { [("Icon", $0)] } ?? []
     }
 
-    /// The executable, which shows that the output directory holds a folder of the same application.
+    /// Marker `.exe` file name indicating an existing installation in `output`.
     func outputMarker(for product: PackageGraph.Product) -> String? {
         executableName(of: product) + ".exe"
     }
 
-    /// The zip archive of `ZipArchive`, made with `Compress-Archive`, or `nil`.
+    /// Optional `.zip` archive wrapper (`Compress-Archive`), or `nil` if unarchived.
     var archive: Archive? {
         options.zipArchive.map(Archive.compressArchive)
     }
 
-    /// The folder's location: the output directory itself.
+    /// Folder output path (directly in `output`).
     func destination(in output: String) -> String {
         output
     }
 
-    /// Checks that the version's numbers, and the build number, fit the version information's, which are 16 bits.
+    /// Validates that version numbers and build number fit in Windows 16-bit version fields (`<= 65535`).
     ///
     /// - Parameters:
-    ///   - toolbox: The tools, which this format doesn't check.
-    ///   - version: The version, with its macros replaced.
-    /// - Throws: ``BundlerError`` if a number is greater than 65535.
+    ///   - toolbox: Resolved CLI tools (unused by this format).
+    ///   - version: Expanded application version.
+    /// - Throws: ``BundlerError`` if any component exceeds 65535.
     func checkBeforeBuilding(toolbox _: Toolbox, version: AppVersion) throws(BundlerError) {
         _ = try Self.fileVersion(version, buildNumber: profile.buildNumber)
     }
 
-    /// The executable's name in the folder, without `.exe`.
+    /// Base executable file name inside the folder (without `.exe`).
     private func executableName(of product: PackageGraph.Product) -> String {
         options.executableName ?? product.name
     }
 
-    /// Makes the folder.
+    /// Assembles the Windows distribution folder at `destination`.
     ///
     /// - Parameters:
-    ///   - context: The build and the package.
-    ///   - destination: The folder's location, whose files of the same names are replaced.
-    /// - Throws: ``BundlerError`` if a file can't be copied or written, or a tool fails.
+    ///   - context: Build outputs and package metadata.
+    ///   - destination: Target directory (conflicting files are overwritten).
+    /// - Throws: ``BundlerError`` if copying, resource embedding, or tool invocation fails.
     func assemble(_ context: AssemblyContext, at destination: String) throws(BundlerError) {
         let folder = isPacked ? context.temporaryDirectory.appendingPathComponent("Folder") : destination
         try FileSystem.createDirectory(folder)
@@ -162,8 +158,8 @@ struct WindowsExeFolder: DistributableFormat {
 
     // MARK: The executable's identity
 
-    /// Gives the executable its icon, version information and manifest, and, unless the profile asks for a console, the
-    /// graphical subsystem.
+    /// Embeds the icon, version info, and manifest into `executable`, and switches to the Windows GUI subsystem unless
+    /// `options.console` is set.
     private func giveIdentity(to executable: String, context: AssemblyContext) throws(BundlerError) {
         let directory = context.temporaryDirectory.appendingPathComponent("Resources")
         try FileSystem.createDirectory(directory)
@@ -216,13 +212,13 @@ struct WindowsExeFolder: DistributableFormat {
         context.report(.progress("Gave \(executable.lastPathComponent ?? executable) \(list)"))
     }
 
-    /// The four numbers of the version information: the version's `X.Y.Z`, and the build number, or 0.
+    /// Returns the four 16-bit version components (`major`, `minor`, `patch`, and `buildNumber ?? 0`).
     ///
     /// - Parameters:
-    ///   - version: The version.
-    ///   - buildNumber: The profile's build number, or `nil`.
-    /// - Returns: The numbers.
-    /// - Throws: ``BundlerError`` if a number is greater than 65535, the greatest the version information holds.
+    ///   - version: Expanded application version.
+    ///   - buildNumber: Optional profile build number.
+    /// - Returns: Four numeric version components.
+    /// - Throws: ``BundlerError`` if any component exceeds `65535`.
     static func fileVersion(_ version: AppVersion, buildNumber: Int?) throws(BundlerError) -> [Int] {
         let numbers = version.numeric.split(separator: ".").compactMap { Int($0) } + [buildNumber ?? 0]
         guard numbers.allSatisfy({ $0 <= 65535 }) else {
@@ -234,21 +230,20 @@ struct WindowsExeFolder: DistributableFormat {
         return numbers
     }
 
-    /// The resource script of the executable: its icon, its manifest and its version information, in UTF-8.
+    /// Generates the UTF-8 `.rc` resource script embedding the icon, manifest, and version metadata.
     ///
-    /// The version information's numbers are ``fileVersion(_:buildNumber:)``'s; its texts are the whole version as
-    /// `ProductVersion`, the profile's `Name` as `ProductName`, and `FileDescription` unless the options give another,
-    /// `CompanyName` when they give one, `LegalCopyright` when the profile has one, and the executable's name.
+    /// Uses ``fileVersion(_:buildNumber:)`` for numeric versions and maps string metadata (`ProductVersion`,
+    /// `ProductName`, `FileDescription`, optional `CompanyName`, optional `LegalCopyright`, and `OriginalFilename`).
     ///
     /// - Parameters:
-    ///   - profile: The profile.
-    ///   - options: The format's options.
-    ///   - version: The version, with its macros replaced.
-    ///   - originalFilename: The executable's name, with `.exe`.
-    ///   - icon: The absolute path of the `.ico` file, or `nil`.
-    ///   - manifest: The absolute path of the manifest.
-    /// - Returns: The script.
-    /// - Throws: ``BundlerError`` if a number of the version is greater than 65535.
+    ///   - profile: Active profile.
+    ///   - options: Format options.
+    ///   - version: Expanded application version.
+    ///   - originalFilename: Executable file name including `.exe`.
+    ///   - icon: Absolute path to `.ico` file, or `nil`.
+    ///   - manifest: Absolute path to application manifest file.
+    /// - Returns: `.rc` script source text.
+    /// - Throws: ``BundlerError`` if any version component exceeds `65535`.
     static func resourceScript(
         profile: Profile,
         options: WindowsExeFolderOptions,
@@ -310,8 +305,8 @@ struct WindowsExeFolder: DistributableFormat {
         return lines.joined(separator: "\n") + "\n"
     }
 
-    /// A text as a string of a resource script: in double quotes, with `"` doubled, `\` escaped, and the control
-    /// characters that have escapes written with them.
+    /// Escapes `text` as a double-quoted `.rc` string literal (`""` for quotes, `\\` for backslashes, and control
+    /// escapes).
     static func quoted(_ text: String) -> String {
         var result = "\""
         for character in text {
@@ -327,12 +322,11 @@ struct WindowsExeFolder: DistributableFormat {
         return result + "\""
     }
 
-    /// The executable's manifest: its awareness of the screens' scales, Windows 10 and 11 as the systems it's made for,
-    /// version 6 of the common controls, whose look the system's message boxes take, and the rights of the user who
-    /// runs it, so that Windows never asks for an administrator's.
+    /// Generates the embedded Win32 application manifest XML (DPI awareness, Windows 10/11 compatibility, Common
+    /// Controls v6 visual styles, and `asInvoker` execution level).
     ///
-    /// - Parameter dpiAwareness: The awareness of the screens' scales.
-    /// - Returns: The manifest's XML.
+    /// - Parameter dpiAwareness: Configured DPI awareness level.
+    /// - Returns: Manifest XML string.
     static func manifest(dpiAwareness: WindowsExeFolderOptions.DPIAwareness) -> String {
         let (dpiAware, awareness) = switch dpiAwareness {
         case .unaware: ("false", "unaware")
@@ -376,30 +370,30 @@ struct WindowsExeFolder: DistributableFormat {
 
     // MARK: DLLs
 
-    /// Where a DLL that a binary imports is found.
+    /// Classification of where an imported DLL resides.
     enum DLLOrigin: Equatable {
-        /// Among the build's products.
+        /// Produced by the Swift build.
         case build
-        /// In a directory of the toolchain's Swift libraries.
+        /// Shipped in the Swift toolchain runtime directory.
         case swift
-        /// In the system's directory, or an API set, which the system resolves.
+        /// Windows system directory or virtual API set resolved by the OS.
         case system
-        /// Microsoft's Visual C++ runtime, which the system must have from Microsoft's Visual C++ Redistributable.
+        /// Microsoft Visual C++ Redistributable runtime DLL.
         case visualCPlusPlusRuntime
     }
 
-    /// A DLL that a binary imports, and where it's found.
+    /// Imported DLL resolved to an origin and optional disk path.
     struct LocatedDLL: Equatable {
-        /// Its name, such as `swiftCore.dll`.
+        /// DLL file name, such as `swiftCore.dll`.
         let name: String
-        /// Its absolute path, which is empty for an API set and for a DLL of the Visual C++ runtime that isn't found.
+        /// Absolute file path, or empty string for OS API sets or unlocated Visual C++ runtime DLLs.
         let path: String
-        /// Where it's found.
+        /// Resolved origin classification.
         let origin: DLLOrigin
     }
 
-    /// Copies the DLLs of the build that the executable imports, and Swift's own unless the profile takes them from the
-    /// system, beside it, and Microsoft's Visual C++ runtime's only if the profile asks for them too.
+    /// Copies build-produced DLLs (plus Swift runtime DLLs unless using system runtime, and Visual C++ runtime DLLs
+    /// when requested) into `folder` beside `executable`.
     private func copyDLLs(of executable: String, to folder: String, context: AssemblyContext) throws(BundlerError) {
         let objdump = context.toolbox.path(of: .objdump)
         let runtimeDirectories = try SwiftToolchain.runtimeLibraryPaths(swift: context.toolbox.path(of: .swift))
@@ -441,11 +435,10 @@ struct WindowsExeFolder: DistributableFormat {
         }
     }
 
-    /// The names of the DLLs in the output of `llvm-objdump -p`, each once, in order: those it imports, and those whose
-    /// loading it delays.
+    /// Parses deduplicated imported and delay-loaded DLL names from `llvm-objdump -p` output in encounter order.
     ///
-    /// - Parameter output: What `llvm-objdump -p` writes for a binary.
-    /// - Returns: The DLLs' names.
+    /// - Parameter output: Raw output from `llvm-objdump -p`.
+    /// - Returns: Imported DLL file names.
     static func importedDLLs(inObjdumpOutput output: String) -> [String] {
         var names: [String] = []
         for line in output.split(whereSeparator: \.isNewline) {
@@ -461,11 +454,12 @@ struct WindowsExeFolder: DistributableFormat {
         return names
     }
 
-    /// Where a DLL is found: among the build's products, in the toolchain's directories in their order, or in the
-    /// system's; an API set, whose name starts with `api-ms-` or `ext-ms-`, is the system's, and a DLL of the Visual
-    /// C++ runtime is that runtime's, wherever it's found, with an empty path if it isn't.
+    /// Searches build, toolchain runtime, and `System32` directories in order for DLL `name`.
     ///
-    /// - Returns: The DLL, or `nil` if it's in none of them.
+    /// API sets (`api-ms-*`, `ext-ms-*`) classify as `.system`; Visual C++ runtime DLLs classify as
+    /// `.visualCPlusPlusRuntime` regardless of location (with an empty path if missing from disk).
+    ///
+    /// - Returns: Located DLL info, or `nil` if unresolved.
     static func locate(
         _ name: String,
         binDirectory: String,
@@ -488,8 +482,8 @@ struct WindowsExeFolder: DistributableFormat {
         return isRuntime ? LocatedDLL(name: name, path: "", origin: .visualCPlusPlusRuntime) : nil
     }
 
-    /// Whether a DLL is one of Microsoft's Visual C++ Redistributable, such as `vcruntime140.dll`, `msvcp140_1.dll` or
-    /// `ucrtbase.dll`: a name that starts with one of its libraries' and goes on with their version's digits.
+    /// Returns whether `name` identifies a Microsoft Visual C++ Redistributable DLL (such as `vcruntime140.dll`,
+    /// `msvcp140_1.dll`, or `ucrtbase.dll`).
     static func isVisualCPlusPlusRuntime(_ name: String) -> Bool {
         let lowercased = name.lowercased()
         guard lowercased.hasSuffix(".dll") else {
@@ -508,22 +502,22 @@ struct WindowsExeFolder: DistributableFormat {
         return false
     }
 
-    /// The DLLs to copy beside the executable, those that aren't found, and the Visual C++ runtime's.
+    /// Walks the transitive DLL dependency graph starting from `executable`, partitioning DLLs into copied, missing,
+    /// and omitted Visual C++ runtime entries.
     ///
-    /// The build's DLLs are always copied, and the toolchain's unless the profile takes Swift's libraries from the
-    /// system; the DLLs that those import are followed in turn. The system's are left where they are, and so are the
-    /// Visual C++ runtime's, which are Microsoft's, unless both the toolchain's and they are copied; one that must be
-    /// copied but isn't found is missing.
+    /// Always copies build DLLs and (when `copiesSwiftLibraries` is `true`) toolchain runtime DLLs, recursing into
+    /// their imports. Leaves system DLLs in place and omits Visual C++ runtime DLLs unless both `copiesSwiftLibraries`
+    /// and
+    /// `copiesVisualCPlusPlusRuntime` are `true`.
     ///
     /// - Parameters:
-    ///   - executable: The executable.
-    ///   - copiesSwiftLibraries: Whether the toolchain's DLLs are copied.
-    ///   - copiesVisualCPlusPlusRuntime: Whether the Visual C++ runtime's DLLs are copied, when the toolchain's are.
-    ///   - imports: The DLLs that a binary imports.
-    ///   - locate: Where a DLL is found, or `nil`.
-    /// - Returns: The DLLs to copy, each once, the names of those that aren't found, and the names of the Visual C++
-    /// runtime's that are left out.
-    /// - Throws: What `imports` throws.
+    ///   - executable: Path to the executable binary.
+    ///   - copiesSwiftLibraries: Whether to copy Swift toolchain runtime DLLs.
+    ///   - copiesVisualCPlusPlusRuntime: Whether to copy Visual C++ runtime DLLs alongside Swift runtime DLLs.
+    ///   - imports: Closure returning DLLs imported by a binary.
+    ///   - locate: Closure resolving a DLL name to disk location and origin.
+    /// - Returns: Deduplicated DLLs to copy, missing required DLL names, and omitted Visual C++ runtime DLL names.
+    /// - Throws: Errors propagated from `imports`.
     static func selectDLLs(
         importedBy executable: String,
         copiesSwiftLibraries: Bool,
@@ -570,37 +564,33 @@ struct WindowsExeFolder: DistributableFormat {
 
 // MARK: - ResourceFile
 
-/// The resources of a compiled resource file, a `.res`, as `rc.exe` writes it.
+/// Parses compiled `.res` files emitted by `rc.exe`.
 enum ResourceFile {
-    /// A resource's type or name: a number, or a text.
+    /// Win32 resource type or name identifier (numeric ID or uppercase string).
     enum Identifier: Equatable {
-        /// A number, such as `3` for an icon.
+        /// Numeric ID (such as `3` for icons).
         case number(UInt16)
-        /// A text, in capitals as `rc.exe` writes it.
+        /// String name (uppercased by `rc.exe`).
         case text(String)
     }
 
-    /// A resource.
+    /// Single parsed resource entry.
     struct Entry: Equatable {
-        /// Its type, such as `24` for a manifest.
+        /// Resource type (such as `24` for a manifest).
         let type: Identifier
-        /// Its name.
+        /// Resource name.
         let name: Identifier
-        /// Its language.
+        /// Resource language ID.
         let language: UInt16
-        /// Its bytes.
+        /// Raw resource payload bytes.
         let data: [UInt8]
     }
 
-    /// The resources of a `.res` file, in order, without the empty one that starts it.
+    /// Parses resource entries from a `.res` file in order, skipping the leading empty header entry.
     ///
-    /// Each resource has a header, aligned to 4 bytes: the size of its data and of the header, its type and name, a
-    /// number or a text each, then its version of the data, flags, language, version and characteristics; its data
-    /// follows, aligned to 4 bytes too.
-    ///
-    /// - Parameter bytes: The file's bytes.
-    /// - Returns: The resources.
-    /// - Throws: ``BundlerError`` if the file is cut short.
+    /// - Parameter bytes: Raw `.res` file bytes.
+    /// - Returns: Parsed resource entries.
+    /// - Throws: ``BundlerError`` if the file is truncated.
     static func entries(in bytes: [UInt8]) throws(BundlerError) -> [Entry] {
         let reader = ByteReader(bytes: bytes, description: "the compiled resources")
         var entries: [Entry] = []
@@ -622,7 +612,8 @@ enum ResourceFile {
         return entries
     }
 
-    /// Reads a type or a name: `0xFFFF` followed by a number, or a text in UTF-16 that ends with a 0.
+    /// Reads either a numeric resource ID (`0xFFFF` followed by `UInt16`) or a null-terminated UTF-16 string
+    /// identifier.
     private static func identifier(_ reader: ByteReader, at position: inout Int) throws(BundlerError) -> Identifier {
         if try reader.uint16(at: position) == 0xFFFF {
             defer { position += 4 }
@@ -643,20 +634,17 @@ enum ResourceFile {
 
 // MARK: - PortableExecutable
 
-/// What sd-cli bundle changes in an executable's headers, in the Portable Executable format.
+/// Edits Portable Executable (PE) binary headers produced during Windows bundling.
 enum PortableExecutable {
-    /// The graphical subsystem, `IMAGE_SUBSYSTEM_WINDOWS_GUI`, whose programs Windows starts without a console.
+    /// `IMAGE_SUBSYSTEM_WINDOWS_GUI`, launching without an attached console window.
     static let graphicalSubsystem: UInt16 = 2
 
-    /// An executable with the graphical subsystem in its optional header, so that Windows starts it without a console
-    /// window; its entry point stays the C runtime's for `main`.
+    /// Patches a PE32/PE32+ optional header (offset 68) to use the Windows GUI subsystem so launching does not spawn a
+    /// console window, while leaving the C runtime `main` entry point intact.
     ///
-    /// The optional header follows the signature, `PE\0\0`, at the offset at `0x3C`, and the COFF header of 20 bytes;
-    /// its subsystem is at 68 bytes, in PE32 and PE32+ alike.
-    ///
-    /// - Parameter bytes: The executable's bytes.
-    /// - Returns: The bytes, changed.
-    /// - Throws: ``BundlerError`` if the bytes aren't an executable's.
+    /// - Parameter bytes: Input PE binary bytes.
+    /// - Returns: Patched executable bytes.
+    /// - Throws: ``BundlerError`` if `bytes` is not a valid PE32/PE32+ binary.
     static func settingGraphicalSubsystem(of bytes: [UInt8]) throws(BundlerError) -> [UInt8] {
         let reader = ByteReader(bytes: bytes, description: "the executable")
         let signature = try Int(reader.uint32(at: 0x3C))
@@ -679,14 +667,14 @@ enum PortableExecutable {
 
 // MARK: - ByteReader
 
-/// Reads little-endian numbers from bytes, with an error when they're cut short.
+/// Bounds-checked little-endian binary reader raising ``BundlerError`` on truncation.
 struct ByteReader {
-    /// The bytes.
+    /// Underlying byte buffer.
     let bytes: [UInt8]
-    /// What the bytes are, for the error.
+    /// Human-readable label included in truncation error messages.
     let description: String
 
-    /// The bytes in a range.
+    /// Returns the slice at `range`, throwing if out of bounds.
     func bytes(_ range: Range<Int>) throws(BundlerError) -> [UInt8] {
         guard range.lowerBound >= 0, range.upperBound <= bytes.count else {
             throw BundlerError("\(description) are cut short")
@@ -694,13 +682,13 @@ struct ByteReader {
         return Array(bytes[range])
     }
 
-    /// The 16-bit number at an offset.
+    /// Reads a little-endian `UInt16` at `offset`.
     func uint16(at offset: Int) throws(BundlerError) -> UInt16 {
         let pair = try bytes(offset ..< offset + 2)
         return UInt16(pair[0]) | UInt16(pair[1]) << 8
     }
 
-    /// The 32-bit number at an offset.
+    /// Reads a little-endian `UInt32` at `offset`.
     func uint32(at offset: Int) throws(BundlerError) -> UInt32 {
         let quad = try bytes(offset ..< offset + 4)
         return quad.reversed().reduce(0) { $0 << 8 | UInt32($1) }

@@ -2,23 +2,20 @@ import Foundation
 
 // MARK: - WebSitePage
 
-/// A page of another web site, such as the login page of a service that gives the application a token only through a
-/// page shown inside it.
+/// An external website page, such as a third-party sign-in flow that only returns tokens via an in-app web page.
 ///
-/// Prefer the system's browser for logins: it keeps the user's sessions and password manager, and many services refuse
-/// pages shown inside applications. Use this page for the services that need one.
+/// Prefer the system browser for authentication whenever possible: it preserves user sessions and password managers,
+/// and many providers block embedded webviews. Use `WebSitePage` only when a service requires an in-app flow.
 ///
-/// The site isn't the application's, so it never talks to the backend: the page gets neither `be.js` nor the bridge,
-/// whatever the window exposes, and asking it a question with `@Ask` is a programming error. SwiftDuet doesn't add a
-/// `Content-Security-Policy` header: the site sends its own.
+/// Because external sites are not controlled by the application, SwiftDuet never injects `be.js` or the bridge,
+/// regardless of what the window exposes, and `@Ask` calls are a programming error. SwiftDuet omits its own
+/// `Content-Security-Policy` header so the site's headers apply.
 ///
-/// The page's main frame may go to any `http` or `https` URL, as a login does from the service to the provider of the
-/// user's identity and back. A `mailto` link opens in the system, and links to other schemes are ignored, as they are
-/// in the application's own pages.
+/// Main-frame navigations may visit any `http` or `https` URL (such as redirects between an identity provider and the
+/// service), `mailto` links open externally, and unsupported schemes are ignored.
 ///
-/// The site ends a login by going to the application's `callback`, with the token or a code in the URL. A navigation
-/// whose URL starts with the callback, with its scheme, origin and path, whatever its query and fragment, is cancelled
-/// before anything is loaded, so the URL never leaves the application, and the window receives it in
+/// When the site redirects to `callback` (matching scheme, origin, and path prefix regardless of query or fragment),
+/// SwiftDuet cancels the navigation before any network request is made and passes the URL to
 /// ``Window/didReachCallback(_:)``:
 ///
 /// ```swift
@@ -40,34 +37,34 @@ import Foundation
 /// }
 /// ```
 ///
-/// A callback can be a URL of the application's own scheme, such as `myapp://oauth`, which the webview couldn't load,
-/// or a local address, such as `http://127.0.0.1:8765/callback`, where nothing needs to answer. On Linux, a frame of
-/// the page that goes to the callback is intercepted too, because WebKitGTK doesn't say which frame navigates.
+/// A callback may use a custom app scheme (such as `myapp://oauth`) or a loopback address (such as
+/// `http://127.0.0.1:8765/callback`) without needing an active server there. On Linux, subframe callback navigations
+/// are also intercepted because WebKitGTK does not distinguish frame targets.
 ///
-/// The window starts at the URL as it is, with its query, if it has one. A URL whose scheme isn't `http` or `https`, or
-/// that has no host, is a programming error; in release builds, the window shows nothing.
+/// Loads `url` verbatim, including any query string. Providing a non-`http`/`https` or hostless URL is a programming
+/// error and leaves the window blank in release builds.
 public struct WebSitePage: Page {
-    /// The URL of the site's page where the window starts.
+    /// Starting URL on the remote site.
     public let url: URL
 
-    /// The URL to which the site returns, whose navigations the window receives instead of loading them, or `nil` if it
-    /// has none.
+    /// Callback URL prefix intercepted and delivered to the window instead of loading, or `nil` for none.
     public let callback: URL?
 
-    /// Creates a page of another web site, which the webview loads from the given URL.
+    /// Creates a page backed by an external website URL.
     ///
     /// - Parameters:
-    ///   - url: The URL of the site's page where the window starts, such as a service's page to log in.
-    ///   - callback: The URL to which the site returns, such as the `redirect_uri` of an OAuth login, or `nil` if it
-    /// has none. The navigations that reach it are given to ``Window/didReachCallback(_:)``.
+    ///   - url: Starting URL on the remote site, such as a third-party sign-in page.
+    ///   - callback: Callback URL prefix (such as an OAuth `redirect_uri`) intercepted and passed to
+    ///     ``Window/didReachCallback(_:)``, or `nil` for none.
     public init(url: URL, callback: URL? = nil) {
         self.url = url
         self.callback = callback
     }
 
-    /// Returns `404 Not Found`: the page comes from its own site, and SwiftDuet's origin serves nothing for it.
+    /// Returns `404 Not Found` because this page is loaded from its remote origin rather than SwiftDuet's custom
+    /// scheme.
     ///
-    /// - Parameter request: The request, at SwiftDuet's origin.
+    /// - Parameter request: Incoming request at SwiftDuet's origin.
     /// - Returns: ``PageResponse/notFound``.
     public func response(to request: PageRequest) async throws -> PageResponse {
         .notFound

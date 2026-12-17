@@ -1,12 +1,10 @@
 // MARK: - SDLogger.Level
 
 public extension SDLogger {
-    /// How severe a message is.
+    /// Log severity levels matching swift-log (``trace`` to ``critical``), ordered by severity (`.warning > .info`).
+    /// Apple's unified log has fewer levels, so multiple levels map to the same system log type:
     ///
-    /// The levels are swift-log's, from the least severe, ``trace``, to the most, ``critical``, and they compare by
-    /// severity: `.warning > .info`. Apple's system log has fewer, so some share one of its types there:
-    ///
-    /// | Level | Apple's system log | swift-log |
+    /// | Level | Apple system log | swift-log |
     /// | --- | --- | --- |
     /// | ``trace`` | debug | trace |
     /// | ``debug`` | debug | debug |
@@ -16,27 +14,27 @@ public extension SDLogger {
     /// | ``error`` | error | error |
     /// | ``critical`` | fault | critical |
     ///
-    /// On the standard output, each message shows its level's name, which is also its ``description``.
+    /// Standard output prints the level name given by ``description``.
     enum Level: String, Sendable, Hashable, CaseIterable, Comparable, CustomStringConvertible {
-        /// Details that follow the code step by step, for tracking a problem down.
+        /// Fine-grained execution details for diagnosing issues step by step.
         case trace
 
-        /// Information for developers, while they debug.
+        /// Diagnostic information useful during development.
         case debug
 
-        /// Information about what the application does.
+        /// Routine operational messages about application behaviour.
         case info
 
-        /// Something normal that deserves attention, such as a change of configuration.
+        /// Normal but notable events, such as configuration changes.
         case notice
 
-        /// Something unexpected that the application handles.
+        /// Unexpected conditions that the application recovers from.
         case warning
 
-        /// An error that stops an operation, but not the application.
+        /// Failures that abort an operation without stopping the application.
         case error
 
-        /// An error that the application can't carry on after.
+        /// Unrecoverable errors after which the application cannot continue.
         case critical
 
         /// The level's name, such as `warning`.
@@ -44,7 +42,7 @@ public extension SDLogger {
             rawValue
         }
 
-        /// The level's place in the order of severity, from 0 for ``trace``.
+        /// Numeric rank ordered from 0 (``trace``) upwards.
         private var severity: Int {
             switch self {
             case .trace:
@@ -64,11 +62,11 @@ public extension SDLogger {
             }
         }
 
-        /// Whether a level is less severe than another.
+        /// Returns whether one severity level is lower than another.
         ///
         /// - Parameters:
-        ///   - lhs: A level.
-        ///   - rhs: Another level.
+        ///   - lhs: A level to compare.
+        ///   - rhs: Another level to compare.
         /// - Returns: `true` if `lhs` is less severe than `rhs`.
         public static func < (lhs: Self, rhs: Self) -> Bool {
             lhs.severity < rhs.severity

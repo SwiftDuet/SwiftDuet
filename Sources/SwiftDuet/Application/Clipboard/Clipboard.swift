@@ -2,11 +2,9 @@ import Foundation
 
 // MARK: - Clipboard
 
-/// The system's clipboard, where the user copies and pastes, shared with every other application.
+/// Cross-platform wrapper around the system clipboard for reading and writing text, PNG images, or file URLs.
 ///
-/// There is one clipboard, ``shared``, which holds text, an image or files, as the platforms have in common. It doesn't
-/// depend on any window: a ``Window`` or a ``StatusItem`` uses it from its own code, and the page through an
-/// `@Invocable` method.
+/// Use ``shared`` from any ``Window``, ``StatusItem``, or `@Invocable` method.
 ///
 /// ```swift
 /// @Exposed("Sources/Frontend/generated/Note.ts")
@@ -27,54 +25,44 @@ import Foundation
 /// }
 /// ```
 ///
-/// Writing replaces what the clipboard had, whatever it was, and returns at once. Reading waits for the answer, because
-/// on Linux it comes asynchronously, and on Windows another application may hold the clipboard for a moment. A read
-/// made after a write sees what was written.
+/// Writes replace existing clipboard contents synchronously; reads are asynchronous (to support Linux Wayland/GTK async
+/// reads and Windows clipboard lock contention) and observe prior writes.
 ///
-/// What a file manager copies, such as the Finder or Windows's Explorer, is files, which ``fileURLs()`` reads. The
-/// platforms add other things to them, such as the files' names as text on macOS and their icon as an image, or their
-/// paths as text on Linux, so while the clipboard has files, ``text()`` and ``pngImage()`` return `nil` on every
-/// platform, and copying a file means the same everywhere.
+/// File manager copies (such as from Finder or Windows Explorer) expose file URLs via ``fileURLs()``. Because platforms
+/// often attach fallback text or icon previews alongside copied files, ``text()`` and ``pngImage()`` intentionally
+/// return `nil` while files are present on the clipboard.
 ///
-/// Using the clipboard before ``Desktop/run()`` is a programming error: on Windows and Linux, it lives on the thread
-/// that the application starts. Use it from ``DesktopDelegate/didFinishLaunching()`` on. Afterwards, reading returns
-/// `nil` and writing does nothing.
+/// Accessing the clipboard before ``Desktop/run()`` logs a programming error (Windows and Linux require their clipboard
+/// threads to be running); use it from ``DesktopDelegate/didFinishLaunching()`` onwards.
 ///
-/// Each platform has its own rules about reading the clipboard, which apply to the application as to any other: on
-/// macOS, the system may ask the user before an application reads what another one copied, without the user pasting; on
-/// Linux with Wayland, an application that doesn't have the keyboard's focus can't read the clipboard, and reading
-/// returns `nil`. So read it when the user asks, such as after choosing Paste or clicking a button in the page.
-///
-/// On Linux, what the application copied leaves the clipboard when the application terminates, unless the desktop has a
-/// clipboard manager that keeps it. On macOS and Windows, it stays.
+/// OS restrictions still apply: macOS may prompt users before allowing background reads from other apps, and Wayland
+/// returns `nil` when reading without keyboard focus—read in response to direct user actions such as Paste or button
+/// clicks. On Linux, copied items persist after exit only if the desktop environment runs a clipboard manager.
 @MainActor
 public final class Clipboard {
-    /// The system's clipboard.
+    /// Shared system clipboard instance.
     public static let shared = Clipboard(native: NativeClipboard(), isAvailable: { Desktop.shared.isRunning })
 
-    /// The platform's clipboard.
+    /// Platform clipboard implementation.
     private let native: NativeClipboard
 
-    /// Whether the clipboard can be used: whether the application runs.
+    /// Returns whether clipboard access is permitted (i.e. application is running).
     private let isAvailable: @MainActor () -> Bool
 
-    /// Whether using the clipboard before the application runs has been reported, which is done once.
+    /// Ensures using the clipboard before launch is logged as a programming error at most once.
     private var hasReportedUse = false
 
-    /// Creates a clipboard over the platform's, which can be used while `isAvailable` says so.
+    /// Creates a clipboard instance backed by `native`, enabled when `isAvailable` returns `true`.
     ///
     /// - Parameters:
-    ///   - native: The platform's clipboard.
-    ///   - isAvailable: Whether the clipboard can be used; using it otherwise is a programming error.
+    ///   - native: Platform clipboard backend.
+    ///   - isAvailable: Availability predicate; calls when `false` trigger a programming error.
     init(native: NativeClipboard, isAvailable: @escaping @MainActor () -> Bool) {
         self.native = native
         self.isAvailable = isAvailable
     }
 
-    /// Returns the clipboard's text.
-    ///
-    /// Text that another application copied in a richer form, such as a styled document, is usually there as plain text
-    /// too, which is what this method reads.
+    /// Reads plain text from the clipboard (extracting plain-text representations of rich-text copies when present).
     ///
     /// ```swift
     /// if let pasted = await Clipboard.shared.text() {
@@ -82,7 +70,7 @@ public final class Clipboard {
     /// }
     /// ```
     ///
-    /// - Returns: The text, or `nil` if the clipboard has none, has files, or can't be read.
+    /// - Returns: Clipboard text, or `nil` if unavailable, empty, or holding files.
     public func text() async -> String? {
         guard canUse() else {
             return nil
@@ -95,7 +83,7 @@ public final class Clipboard {
         }
     }
 
-    /// Puts text in the clipboard, in place of what it had.
+    /// Writes plain text to the clipboard, replacing any previous contents.
     ///
     /// ```swift
     /// Clipboard.shared.setText(identifier.uuidString)
@@ -111,9 +99,8 @@ public final class Clipboard {
 
     /// Returns the clipboard's image, as the bytes of a PNG image.
     ///
-    /// An image that another application copied in another format, such as TIFF on macOS or a bitmap on Windows, is
-    /// converted to PNG. On Windows, a bitmap of 32 bits whose alpha channel is all zero, as many applications write
-    /// them, is taken as opaque.
+    /// Converts images copied from other formats (such as TIFF on macOS or DIB bitmaps on Windows) to PNG. On Windows,
+    /// 32-bit bitmaps whose alpha channel is entirely zero are treated as opaque.
     ///
     /// ```swift
     /// if let png = await Clipboard.shared.pngImage() {
@@ -121,7 +108,7 @@ public final class Clipboard {
     /// }
     /// ```
     ///
-    /// - Returns: The image in PNG, or `nil` if the clipboard has none, has files, or can't be read.
+    /// - Returns: PNG image data, or `nil` if unavailable, empty, or holding files.
     public func pngImage() async -> Data? {
         guard canUse() else {
             return nil
@@ -134,21 +121,18 @@ public final class Clipboard {
         }
     }
 
-    /// Puts an image in the clipboard, in place of what it had.
+    /// Writes a PNG image to the clipboard, replacing any previous contents.
     ///
-    /// The image is given in PNG, which the clipboard offers as it is and in the platform's other usual format, so that
-    /// the applications that don't read PNG can paste it too: TIFF on macOS, a bitmap with an alpha channel on Windows,
-    /// and on Linux the formats that GTK offers.
+    /// Also advertises platform-native image formats so apps that do not read PNG directly can paste it (TIFF on macOS,
+    /// BGRA bitmap on Windows, and GDK texture formats on Linux).
     ///
     /// ```swift
     /// Clipboard.shared.setPNGImage(try Data(contentsOf: chartURL))
     /// ```
     ///
-    /// Bytes that don't start as a PNG image does are a programming error, and the clipboard is left as it was. An
-    /// image that starts as one, but which the platform can't decode, leaves it as it was too, with a warning in the
-    /// log.
+    /// Non-PNG data logs a programming error and leaves the clipboard unchanged; invalid PNG payloads log a warning.
     ///
-    /// - Parameter png: The bytes of a PNG image.
+    /// - Parameter png: PNG image bytes.
     public func setPNGImage(_ png: Data) {
         guard canUse() else {
             return
@@ -160,9 +144,7 @@ public final class Clipboard {
         native.write(.pngImage(png))
     }
 
-    /// Returns the files in the clipboard, as a file manager copies them.
-    ///
-    /// A file that was cut, on the platforms where a file manager can cut, is read as if it had been copied.
+    /// Reads file URLs from the clipboard (including cut files on platforms supporting file-cut semantics).
     ///
     /// ```swift
     /// for url in await Clipboard.shared.fileURLs() ?? [] {
@@ -170,7 +152,7 @@ public final class Clipboard {
     /// }
     /// ```
     ///
-    /// - Returns: The files' URLs, in order, or `nil` if the clipboard has none or can't be read.
+    /// - Returns: File URLs in order, or `nil` if unavailable or no files are present.
     public func fileURLs() async -> [URL]? {
         guard canUse() else {
             return nil
@@ -183,16 +165,15 @@ public final class Clipboard {
         }
     }
 
-    /// Puts files in the clipboard, in place of what it had, as a file manager copies them, so that the user can paste
-    /// them in one.
+    /// Writes file URLs to the clipboard for pasting in a file manager, replacing any previous contents.
     ///
     /// ```swift
     /// Clipboard.shared.setFileURLs([exportedURL])
     /// ```
     ///
-    /// No files, or a URL that isn't a file URL, are a programming error, and the clipboard is left as it was.
+    /// Empty arrays or non-file URLs log a programming error and leave the clipboard unchanged.
     ///
-    /// - Parameter urls: The files' URLs.
+    /// - Parameter urls: File URLs to copy.
     public func setFileURLs(_ urls: [URL]) {
         guard canUse() else {
             return
@@ -208,7 +189,7 @@ public final class Clipboard {
         native.write(.files(urls))
     }
 
-    /// Empties the clipboard, whatever it has, even if another application put it there.
+    /// Clears the clipboard regardless of which application placed its current contents.
     ///
     /// ```swift
     /// Clipboard.shared.setText(password)
@@ -222,10 +203,10 @@ public final class Clipboard {
         native.write(nil)
     }
 
-    /// The first bytes of every PNG image.
+    /// Standard 8-byte PNG file header signature.
     static let pngSignature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
 
-    /// Whether the clipboard can be used; if it can't, reports the programming error the first time.
+    /// Returns whether the clipboard is usable, logging a programming error once if accessed prematurely.
     private func canUse() -> Bool {
         if isAvailable() {
             return true
@@ -242,16 +223,16 @@ public final class Clipboard {
 
 // MARK: - ClipboardContent
 
-/// What the clipboard has, of the kinds that SwiftDuet reads and writes.
+/// Normalised clipboard payload exchanged between ``Clipboard`` and platform backends.
 enum ClipboardContent: Sendable, Equatable {
-    /// Text.
+    /// Plain UTF-8 text.
     case text(String)
-    /// An image, as the bytes of a PNG image.
+    /// Encoded PNG image bytes.
     case pngImage(Data)
-    /// Files, as a file manager copies them.
+    /// File URLs copied from a file manager.
     case files([URL])
 
-    /// A kind of content to read.
+    /// Requested content type for clipboard reads.
     enum Kind: Sendable {
         case text
         case pngImage

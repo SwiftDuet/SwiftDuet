@@ -3,22 +3,21 @@ import Foundation
 
 // MARK: - CassetteCSource
 
-/// The C file that embeds a cassette in the executable, with `#embed`, and registers it under a name before `main`
-/// runs.
+/// Generates the companion C source file that embeds a cassette into an executable via `#embed` and registers it before
+/// `main`.
 ///
-/// The C compiler copies the cassette into the executable's data without reading it as code, so a cassette of hundreds
-/// of mebibytes is embedded in seconds, as Swift couldn't. The file declares the registry's structure and function
-/// itself, so the C target that holds it needs no headers; they're those of `CassetteRegistry.h`, which the version in
-/// the function's name keeps in step.
+/// Because the C compiler copies raw bytes directly without parsing them as code, multi-hundred-mebibyte archives build
+/// in seconds. The generated source forward-declares the registry struct and registration function matching
+/// `CassetteRegistry.h` (kept in sync via the function version suffix) so its C target needs no extra header imports.
 package enum CassetteCSource {
-    /// The C file for the cassette in `cassetteFileName`, beside it, registered as `name`.
+    /// Generates the C source registering `cassetteFileName` under `name`.
     ///
     /// - Parameters:
-    ///   - name: The name under which the application finds the cassette, such as `Main`.
-    ///   - cassetteFileName: The cassette's file name, such as `Main.cassette`, in the C file's directory.
-    /// - Returns: The C source.
-    /// - Throws: ``CassetteFormatError`` when the file name has a quotation mark, a backslash or a control character,
-    /// which a C `#embed` can't name.
+    ///   - name: Registration name used by the application at runtime (such as `Main`).
+    ///   - cassetteFileName: Companion `.cassette` file name in the same directory (such as `Main.cassette`).
+    /// - Returns: Generated C source code.
+    /// - Throws: ``CassetteFormatError`` if `cassetteFileName` contains quotes, backslashes, or control characters
+    /// disallowed in a C `#embed` directive.
     package static func text(name: String, cassetteFileName: String) throws -> String {
         guard !cassetteFileName.unicodeScalars.contains(where: {
             $0 == "\"" || $0 == "\\" || $0.properties.generalCategory == .control
@@ -56,8 +55,8 @@ package enum CassetteCSource {
         """
     }
 
-    /// `text` as the inside of a C string literal: printable ASCII as it is, but for `"` and `\`, and every other
-    /// byte in octal.
+    /// Encodes `text` as C string literal contents, escaping quotes, backslashes, `?` (trigraph safety), and non-ASCII
+    /// bytes in octal.
     private static func literal(_ text: String) -> String {
         text.utf8.map { byte in
             switch byte {
@@ -73,7 +72,7 @@ package enum CassetteCSource {
 }
 
 private extension String {
-    /// The string with zeros before it, up to `length` characters.
+    /// Left-pads the string with zeros to `length` characters.
     func leftPadding(to length: Int) -> String {
         String(repeating: "0", count: max(0, length - count)) + self
     }

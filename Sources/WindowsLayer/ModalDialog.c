@@ -1,16 +1,15 @@
-// The dialogs of the layer's own that ask the user something over a window, with text fields and buttons.
+// Custom modal dialogs with text fields and action buttons, modal only to their owner window.
 //
-// Neither `TaskDialogIndirect` nor `MessageBox` has text fields, so the dialog is made of the system's controls, in a
-// dialog of the system's class created from an empty template, which places them itself. It's modeless: the windows'
-// thread handles its messages with the others', and the main loop gives the keyboard's to the dialog manager, which
-// moves between the controls with Tab and chooses the buttons with Return and Escape. The owner is disabled meanwhile,
-// as a modal dialog's is, so only the owner waits for the user; the application's other windows go on.
+// Neither `TaskDialogIndirect` nor `MessageBoxW` supports text input fields, so this dialog builds standard Win32 child
+// controls inside a modeless dialog created from an empty in-memory template. Running modelessly lets the windows
+// thread keep pumping all windows' messages while `IsDialogMessageW` handles Tab navigation, Return, and Escape. The
+// owner window is disabled while the dialog is open, blocking only that window rather than the whole application.
 
 #include "Internal.h"
 #include <stdlib.h>
 
 struct WLModalDialog {
-    /// The number of references: the layer's user's, and that of the dialog while it's shown.
+    /// Reference count: 1 for the caller plus 1 while shown.
     volatile LONG references;
     wchar_t *title;
     wchar_t *message;
@@ -19,16 +18,16 @@ struct WLModalDialog {
     wchar_t **initialValues;
     bool *hidesCharacters;
     size_t buttonCount;
-    /// The buttons' titles, with each `&` doubled so that it's shown rather than taken for a mnemonic.
+    /// Button labels with `&` escaped as `&&` so Win32 renders literal ampersands instead of mnemonics.
     wchar_t **buttons;
-    /// The index of the button that Escape chooses, or -1.
+    /// Index of the button triggered by Escape/close, or `-1`.
     int cancelIndex;
-    /// Whether it was dismissed, so that it's not shown if it hasn't been.
+    /// Set if dismissed or released before being shown.
     volatile LONG isCancelled;
 
-    // While it's shown
+    // Active display state
 
-    /// The dialog's window, or `NULL` before it's shown and after it ended.
+    /// Dialog window handle while shown, or `NULL` before display and after closing.
     HWND handle;
     WLWindow *owner;
     WLModalDialogCompletion completion;
@@ -40,18 +39,18 @@ struct WLModalDialog {
     HWND *fieldLabels;
     HWND *fields;
     HWND *buttonWindows;
-    /// Where the footer, with the buttons, starts, in pixels from the top of the client area.
+    /// Y coordinate (in client pixels) where the grey button footer strip begins.
     int footerTop;
-    /// The next of the thread's dialogs that are shown.
+    /// Next dialog in the thread's `shownDialogs` list.
     struct WLModalDialog *next;
 };
 
-/// The first of the thread's dialogs that are shown.
+/// Head of the linked list of currently shown modal dialogs.
 static WLModalDialog *shownDialogs;
 
 // Creation
 
-/// A copy of a text in which each `&` is doubled.
+/// Returns a heap-allocated copy of `text` with every `&` doubled to escape Win32 mnemonic parsing.
 static wchar_t *copyLiterally(const wchar_t *text) {
     size_t length = 0;
     for (const wchar_t *character = text; *character; character += 1) {
@@ -92,7 +91,7 @@ WLModalDialog *WLModalDialogCreate(const WLModalDialogOptions *options) {
     return dialog;
 }
 
-/// Frees a dialog.
+/// Frees `dialog` and all of its stored strings and arrays.
 static void freeDialog(WLModalDialog *dialog) {
     for (size_t index = 0; index < dialog->fieldCount; index += 1) {
         free(dialog->fieldTitles[index]);
@@ -110,17 +109,16 @@ static void freeDialog(WLModalDialog *dialog) {
     free(dialog);
 }
 
-/// Removes a reference from a dialog.
+/// Decrements `dialog`'s reference count and frees it when it reaches zero.
 static void release(WLModalDialog *dialog) {
     if (InterlockedDecrement(&dialog->references) == 0) {
         freeDialog(dialog);
     }
 }
 
-// Texts
+// Field texts
 
-/// The texts of the fields, or their initial values if the dialog isn't shown, which must be freed with
-/// ``freeTexts``.
+/// Returns an array of the current field values (or initial values if not shown); free with ``freeTexts``.
 static wchar_t **currentTexts(const WLModalDialog *dialog) {
     wchar_t **texts = WLAllocate((dialog->fieldCount + 1) * sizeof(wchar_t *));
     for (size_t index = 0; index < dialog->fieldCount; index += 1) {
@@ -136,7 +134,7 @@ static wchar_t **currentTexts(const WLModalDialog *dialog) {
     return texts;
 }
 
-/// Frees texts made by ``currentTexts``.
+/// Frees an array returned by ``currentTexts``.
 static void freeTexts(wchar_t **texts, size_t count) {
     for (size_t index = 0; index < count; index += 1) {
         free(texts[index]);
@@ -146,12 +144,12 @@ static void freeTexts(wchar_t **texts, size_t count) {
 
 // Layout
 
-/// A length in points, in pixels at a number of dots per inch.
+/// Converts `points` to physical pixels at `dpi`.
 static int scaled(int points, UINT dpi) {
     return MulDiv(points, (int)dpi, USER_DEFAULT_SCREEN_DPI);
 }
 
-/// Makes the dialog's fonts for its screen: the system's font for messages, and the same in bold for the title.
+/// Creates the regular and bold message fonts for `dpi`.
 static void makeFonts(WLModalDialog *dialog, UINT dpi) {
     NONCLIENTMETRICSW metrics = {.cbSize = sizeof(NONCLIENTMETRICSW)};
     if (!SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS, sizeof(metrics), &metrics, 0, dpi)) {
@@ -169,7 +167,7 @@ static void makeFonts(WLModalDialog *dialog, UINT dpi) {
     dialog->boldFont = CreateFontIndirectW(&metrics.lfMessageFont);
 }
 
-/// The height of a text that wraps at a width, in a font.
+/// Measures the wrapped height of `text` within `width` pixels using `font`.
 static int heightOf(HDC context, HFONT font, const wchar_t *text, int width) {
     SelectObject(context, font);
     RECT rectangle = {0, 0, width, 0};
@@ -177,7 +175,7 @@ static int heightOf(HDC context, HFONT font, const wchar_t *text, int width) {
     return rectangle.bottom;
 }
 
-/// The width of a button's title, in a font, without wrapping.
+/// Measures the single-line width of `text` using `font`.
 static int widthOf(HDC context, HFONT font, const wchar_t *text) {
     SelectObject(context, font);
     RECT rectangle = {0};
@@ -185,13 +183,13 @@ static int widthOf(HDC context, HFONT font, const wchar_t *text) {
     return rectangle.right;
 }
 
-/// Gives a control a font, and places it.
+/// Assigns `font` and positions `control` at `(x, y, width, height)`.
 static void place(HWND control, HFONT font, int x, int y, int width, int height) {
     SendMessageW(control, WM_SETFONT, (WPARAM)font, FALSE);
     SetWindowPos(control, NULL, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
 }
 
-/// Places the controls for the dialog's screen, and returns the size of the client area that they need.
+/// Arranges all dialog controls for the current DPI and returns the required client size.
 static SIZE layOut(WLModalDialog *dialog) {
     UINT dpi = GetDpiForWindow(dialog->handle);
     int margin = scaled(20, dpi);
@@ -206,7 +204,7 @@ static SIZE layOut(WLModalDialog *dialog) {
     TEXTMETRICW metrics = {0};
     GetTextMetricsW(context, &metrics);
 
-    // The buttons make the dialog wider when they don't fit.
+    // Expand dialog width if the button row exceeds the default width.
     int *buttonWidths = WLAllocate((dialog->buttonCount + 1) * sizeof(int));
     int row = 0;
     for (size_t index = 0; index < dialog->buttonCount; index += 1) {
@@ -232,7 +230,7 @@ static SIZE layOut(WLModalDialog *dialog) {
     else {
         place(dialog->messageLabel, dialog->font, margin, y, width, 0);
     }
-    // A line of text, with the border and a pixel or two around it, as the edit controls of the system's dialogs.
+    // Single-line edit height matching standard system dialog fields.
     int fieldHeight = metrics.tmHeight + scaled(5, dpi);
     for (size_t index = 0; index < dialog->fieldCount; index += 1) {
         y += scaled(index == 0 ? 14 : 10, dpi);
@@ -250,7 +248,7 @@ static SIZE layOut(WLModalDialog *dialog) {
     y += top;
     dialog->footerTop = y;
 
-    // At the trailing end, in the actions' order, the primary button last.
+    // Lay out buttons right-to-left in display order, placing the primary button at the trailing edge.
     int x = margin + width;
     int buttonTop = y + footerPadding;
     for (size_t index = dialog->buttonCount; index > 0; index -= 1) {
@@ -264,7 +262,7 @@ static SIZE layOut(WLModalDialog *dialog) {
     return (SIZE){.cx = width + 2 * margin, .cy = buttonTop + buttonHeight + footerPadding};
 }
 
-/// The frame of a dialog whose client area has a size, centred over its owner, on the owner's screen.
+/// Computes the window frame rectangle for `client` centred over `dialog->owner` and clamped to its monitor's work area.
 static RECT frameFor(const WLModalDialog *dialog, SIZE client) {
     UINT dpi = GetDpiForWindow(dialog->handle);
     RECT frame = {0, 0, client.cx, client.cy};
@@ -279,7 +277,7 @@ static RECT frameFor(const WLModalDialog *dialog, SIZE client) {
     GetMonitorInfoW(MonitorFromWindow(dialog->owner->handle, MONITOR_DEFAULTTONEAREST), &screen);
     int x = owner.left + (owner.right - owner.left - width) / 2;
     int y = owner.top + (owner.bottom - owner.top - height) / 2;
-    // On the screen, if it fits.
+    // Clamp to the monitor's work area when the dialog fits.
     RECT area = screen.rcWork;
     x = x + width > area.right ? area.right - width : x;
     y = y + height > area.bottom ? area.bottom - height : y;
@@ -288,7 +286,7 @@ static RECT frameFor(const WLModalDialog *dialog, SIZE client) {
     return (RECT){x, y, x + width, y + height};
 }
 
-/// Creates a control of the dialog.
+/// Creates a visible child control inside `dialog`.
 static HWND makeControl(HWND dialog, const wchar_t *className, const wchar_t *text, DWORD style, DWORD extended, int id) {
     HWND control = CreateWindowExW(
         extended,
@@ -310,7 +308,7 @@ static HWND makeControl(HWND dialog, const wchar_t *className, const wchar_t *te
     return control;
 }
 
-/// Creates the controls, in the order in which Tab goes through them.
+/// Creates all child controls in Tab-order.
 static void makeControls(WLModalDialog *dialog) {
     HWND handle = dialog->handle;
     DWORD label = SS_LEFT | SS_NOPREFIX | SS_EDITCONTROL;
@@ -337,7 +335,7 @@ static void makeControls(WLModalDialog *dialog) {
             WLModalDialogFieldID + (int)index
         );
     }
-    // In the actions' order, as they're shown.
+    // Create buttons in display order (left to right, primary button last).
     dialog->buttonWindows = WLAllocate((dialog->buttonCount + 1) * sizeof(HWND));
     for (size_t index = 0; index < dialog->buttonCount; index += 1) {
         bool isPrimary = index == dialog->buttonCount - 1;
@@ -352,9 +350,9 @@ static void makeControls(WLModalDialog *dialog) {
     }
 }
 
-// Ending
+// Closing
 
-/// Removes a dialog from those that are shown.
+/// Removes `dialog` from `shownDialogs`.
 static void forget(WLModalDialog *dialog) {
     for (WLModalDialog **link = &shownDialogs; *link; link = &(*link)->next) {
         if (*link == dialog) {
@@ -364,8 +362,7 @@ static void forget(WLModalDialog *dialog) {
     }
 }
 
-/// Closes a dialog that is shown, gives its owner back the user's input, and passes on the chosen button, or -1, with
-/// the texts of the fields.
+/// Closes a shown dialog, re-enables its owner, and invokes the completion with `button` (or `-1`) and the field texts.
 static void end(WLModalDialog *dialog, int button) {
     if (!dialog->handle) {
         return;
@@ -375,7 +372,7 @@ static void end(WLModalDialog *dialog, int button) {
     WLWindow *owner = dialog->owner;
     dialog->handle = NULL;
     forget(dialog);
-    // Before the dialog is destroyed, so that the owner becomes the active window again.
+    // Re-enable the owner before destroying the dialog so focus returns to the owner cleanly.
     EnableWindow(owner->handle, TRUE);
     DestroyWindow(handle);
     free(dialog->fieldLabels);
@@ -389,22 +386,22 @@ static void end(WLModalDialog *dialog, int button) {
     dialog->font = NULL;
     dialog->boldFont = NULL;
     dialog->owner = NULL;
-    // The owner may no longer exist afterwards.
+    // `owner` may be destroyed inside `WLWindowDialogEnded` if destruction was deferred.
     WLWindowDialogEnded(owner);
     dialog->completion(dialog->context, button, (const uint16_t *const *)texts, dialog->fieldCount);
     freeTexts(texts, dialog->fieldCount);
     release(dialog);
 }
 
-// The dialog's messages
+// Dialog procedure
 
-/// Handles the messages of a dialog.
+/// Win32 dialog procedure for modal dialogs.
 static INT_PTR CALLBACK dialogProcedure(HWND handle, UINT message, WPARAM wParam, LPARAM lParam) {
     if (message == WM_INITDIALOG) {
         WLModalDialog *dialog = (WLModalDialog *)lParam;
         SetWindowLongPtrW(handle, DWLP_USER, (LONG_PTR)dialog);
         dialog->handle = handle;
-        // Over its owner first, so that it has the scale of the owner's screen.
+        // Move over the owner first so `GetDpiForWindow` reflects the owner's monitor DPI.
         RECT owner = {0};
         GetWindowRect(dialog->owner->handle, &owner);
         int centreX = owner.left + (owner.right - owner.left) / 2;
@@ -427,7 +424,7 @@ static INT_PTR CALLBACK dialogProcedure(HWND handle, UINT message, WPARAM wParam
         if (dialog->cancelIndex < 0) {
             EnableMenuItem(GetSystemMenu(handle, FALSE), SC_CLOSE, MF_BYCOMMAND | MF_GRAYED);
         }
-        // The keyboard is given when it's shown.
+        // Return `FALSE` here because focus is explicitly set with `WM_NEXTDLGCTL` once shown.
         return FALSE;
     }
     WLModalDialog *dialog = (WLModalDialog *)GetWindowLongPtrW(handle, DWLP_USER);
@@ -442,7 +439,7 @@ static INT_PTR CALLBACK dialogProcedure(HWND handle, UINT message, WPARAM wParam
         }
         int button = -1;
         if (identifier == IDCANCEL) {
-            // Escape, the close button and Alt+F4.
+            // Sent by Escape, the title-bar close button, or Alt+F4.
             button = dialog->cancelIndex;
         }
         else if (identifier == IDOK) {
@@ -458,7 +455,7 @@ static INT_PTR CALLBACK dialogProcedure(HWND handle, UINT message, WPARAM wParam
         return TRUE;
     }
     case WM_ERASEBKGND: {
-        // The content on the window's colour, and the buttons on a band of the dialogs' own, as a message box has.
+        // Paint the body with the window background colour and the button footer with the standard dialog bar colour.
         HDC context = (HDC)wParam;
         RECT client = {0};
         GetClientRect(handle, &client);
@@ -482,7 +479,7 @@ static INT_PTR CALLBACK dialogProcedure(HWND handle, UINT message, WPARAM wParam
     case WM_CTLCOLORBTN:
         return (INT_PTR)GetSysColorBrush(COLOR_BTNFACE);
     case WM_DPICHANGED: {
-        // The fonts and the places of the controls follow the new screen's scale.
+        // Rebuild fonts and re-lay out controls for the new monitor DPI.
         makeFonts(dialog, HIWORD(wParam));
         SIZE client = layOut(dialog);
         const RECT *suggested = (const RECT *)lParam;
@@ -519,9 +516,9 @@ bool WLHandleDialogMessage(MSG *message) {
     return false;
 }
 
-// Showing
+// Display
 
-/// A dialog's template without controls, font or caption, which the dialog manager needs.
+/// Empty `DLGTEMPLATE` required by `CreateDialogIndirectParamW` (controls are created dynamically in `WM_INITDIALOG`).
 typedef struct {
     DLGTEMPLATE header;
     WORD menu;
@@ -529,12 +526,12 @@ typedef struct {
     WORD title;
 } EmptyTemplate;
 
-/// The template of every dialog, aligned on a `DWORD`, as a template must be.
+/// `DWORD`-aligned empty dialog template shared by all modal dialogs.
 static _Alignas(4) const EmptyTemplate emptyTemplate = {
     .header = {.style = WS_POPUP | WS_CAPTION | WS_SYSMENU | DS_MODALFRAME},
 };
 
-/// What ``WLModalDialogShow`` passes to the thread.
+/// Parameters passed to the windows thread to show a modal dialog.
 typedef struct {
     WLModalDialog *dialog;
     WLWindow *owner;
@@ -542,12 +539,12 @@ typedef struct {
     void *context;
 } Showing;
 
-/// Calls a completion with the initial values, for a dialog that isn't shown.
+/// Invokes `completion` with button `-1` and the dialog's initial field values when the dialog cannot be shown.
 static void answerUnshown(const WLModalDialog *dialog, WLModalDialogCompletion completion, void *context) {
     completion(context, -1, (const uint16_t *const *)dialog->initialValues, dialog->fieldCount);
 }
 
-/// Shows a dialog.
+/// Creates and displays the modeless dialog over its owner window.
 static void show(void *payload) {
     Showing showing = *(Showing *)payload;
     free(payload);
@@ -564,7 +561,7 @@ static void show(void *payload) {
     dialog->owner = showing.owner;
     dialog->completion = showing.completion;
     dialog->context = showing.context;
-    // The dialog's procedure keeps its window.
+    // `dialogProcedure` sets `dialog->handle` during `WM_INITDIALOG`.
     HWND handle = CreateDialogIndirectParamW(
         GetModuleHandleW(NULL),
         &emptyTemplate.header,
@@ -591,7 +588,7 @@ static void show(void *payload) {
     EnableWindow(owner, FALSE);
     ShowWindow(handle, SW_SHOW);
     SetForegroundWindow(handle);
-    // The first field has the keyboard, with its text selected, or else the primary button.
+    // Focus the first text field (selecting its contents), or the primary button if there are no fields.
     HWND first = dialog->fieldCount > 0 ? dialog->fields[0] : dialog->buttonWindows[dialog->buttonCount - 1];
     SendMessageW(handle, WM_NEXTDLGCTL, (WPARAM)first, TRUE);
 }
@@ -603,14 +600,14 @@ void WLModalDialogShow(WLModalDialog *dialog, WLWindow *owner, WLModalDialogComp
     WLPost(show, showing);
 }
 
-/// What ``WLModalDialogDismiss`` passes to the thread.
+/// Parameters passed to the windows thread to dismiss a modal dialog.
 typedef struct {
     WLModalDialog *dialog;
     WLModalDialogTextsReceiver receive;
     void *context;
 } Dismissal;
 
-/// Dismisses a dialog, and passes on the texts of its fields.
+/// Reads the current field texts, passes them to `dismissal->receive`, and closes the dialog.
 static void dismiss(void *payload) {
     Dismissal *dismissal = payload;
     WLModalDialog *dialog = dismissal->dialog;
@@ -621,19 +618,19 @@ static void dismiss(void *payload) {
 }
 
 void WLModalDialogDismiss(WLModalDialog *dialog, WLModalDialogTextsReceiver receive, void *context) {
-    // The call that shows it may be about to start.
+    // Mark cancelled immediately in case `show` has not run yet.
     InterlockedExchange(&dialog->isCancelled, TRUE);
     Dismissal dismissal = {.dialog = dialog, .receive = receive, .context = context};
     WLRun(dismiss, &dismissal);
 }
 
-/// What ``WLModalDialogWindow`` passes to the thread.
+/// Synchronous query payload for ``WLModalDialogWindow``.
 typedef struct {
     WLModalDialog *dialog;
     HWND handle;
 } WindowQuery;
 
-/// Finds a dialog's window.
+/// Reads the dialog's current `HWND` on the windows thread.
 static void findWindow(void *payload) {
     WindowQuery *query = payload;
     query->handle = query->dialog->handle;
@@ -645,7 +642,7 @@ void *WLModalDialogWindow(WLModalDialog *dialog) {
     return query.handle;
 }
 
-/// Dismisses a dialog, if it's shown, and removes its user's reference.
+/// Closes `dialog` if currently shown and releases the caller's reference.
 static void releaseShown(void *payload) {
     WLModalDialog *dialog = payload;
     end(dialog, -1);

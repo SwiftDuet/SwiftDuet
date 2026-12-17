@@ -5,42 +5,42 @@ import SwiftDuet
     import AVKit
 #endif
 
-/// The window in which to try native views above the page, placed by the page's layout.
+/// Demonstration window for positioning native overlay views over an HTML page according to DOM layout.
 ///
-/// The view is the system's calendar, an `NSDatePicker` on macOS, a month calendar on Windows and a `GtkCalendar` on
-/// Linux, which the page couldn't draw itself. The window tells the page the calendar's size; the page leaves an empty
-/// element of that size, which it centres, and tells the window where it is whenever the window is resized, so that the
-/// calendar covers the element and follows it. A date chosen in the calendar is shown in the page. The page's checkbox
-/// removes the calendar and adds it again.
+/// The overlay displays a native calendar (`NSDatePicker` on macOS, month calendar control on Windows, `GtkCalendar` on
+/// Linux) that cannot be rendered as a standard web element. The window reports the calendar's preferred size to the
+/// page, which reserves and centres a matching placeholder element and notifies the window whenever the element moves
+/// or resizes so the native view tracks it. Selecting a date updates the page, and a checkbox lets the user toggle
+/// attaching and detaching the calendar overlay.
 ///
-/// A video player, an `AVPlayerView` on macOS, one made with Media Foundation on Windows and a `GtkVideo` on Linux, has
-/// another element beside the calendar's, and plays the file that the user chooses.
+/// A native video player (`AVPlayerView` on macOS, Media Foundation on Windows, `GtkVideo` on Linux) occupies a second
+/// placeholder alongside the calendar and plays user-selected video files.
 @Exposed("Web/OverlayWindow.js")
 final class OverlayWindow: Window {
-    /// Whether this platform shows views of its own above the page.
+    /// Whether this platform supports native overlay views.
     @Tell var isSupported = false
-    /// The calendar's width, which the page gives the empty element.
+    /// Calendar width reported to the page for its placeholder element.
     @Tell var calendarWidth = 0.0
-    /// The calendar's height, which the page gives the empty element.
+    /// Calendar height reported to the page for its placeholder element.
     @Tell var calendarHeight = 0.0
-    /// The date chosen in the calendar, as the page shows it.
+    /// Formatted string for the date currently selected in the calendar.
     @Tell var chosenDate = ""
-    /// What the calendar is, as the page names it.
+    /// Human-readable description of the native calendar control shown on the page.
     @Tell var calendarName = ""
-    /// What is wrong with the video chosen, if anything.
+    /// Error description if loading or playing the chosen video failed, or empty otherwise.
     @Tell var videoProblem = ""
-    /// What plays the video, as the page says.
+    /// Human-readable description of the native video player shown on the page.
     @Tell var videoNote = ""
 
     #if os(macOS)
-        /// The calendar above the page.
+        /// Native calendar overlay view.
         private let calendar = NSDatePicker()
-        /// The target of the calendar's action.
+        /// Target helper bridging AppKit target-action callbacks to closures.
         private let target = ActionTarget()
-        /// The video player above the page.
+        /// Native video player overlay view.
         private let video = AVPlayerView()
     #elseif os(Windows)
-        /// The calendar above the page, which tells the window its size and the date chosen.
+        /// Native calendar overlay that reports its size and date selection changes.
         private lazy var calendar = Win32Overlay.calendar { [weak self] size in
             self?.calendarWidth = size.width
             self?.calendarHeight = size.height
@@ -48,12 +48,12 @@ final class OverlayWindow: Window {
             self?.showChosenDate(date)
         }
 
-        /// The video player above the page.
+        /// Native video player overlay view.
         private lazy var video = Win32Overlay.video { [weak self] in
             self?.videoProblem = "Windows can't play this file."
         }
     #elseif os(Linux)
-        /// The calendar above the page, which tells the window its size and the date chosen.
+        /// Native calendar overlay that reports its size and date selection changes.
         private lazy var calendar = GTKOverlay.calendar { [weak self] size in
             self?.calendarWidth = size.width
             self?.calendarHeight = size.height
@@ -61,21 +61,21 @@ final class OverlayWindow: Window {
             self?.showChosenDate(date)
         }
 
-        /// The video player above the page.
+        /// Native video player overlay view.
         private let video = GTKOverlay.video()
     #endif
 
-    /// The page with the empty element and the checkbox.
+    /// HTML page hosting the overlay placeholders and toggle control.
     override var page: any Page {
         LocalPage(index: Bundle.module.url(forResource: "overlay", withExtension: "html")!)
     }
 
-    /// Creates the window, and, on macOS, its calendar, at its own size. On Windows, the calendar is created when it's
-    /// first added, and its size is known then.
+    /// Creates the window and, on macOS, sizes the calendar immediately (on Windows, its size is determined once
+    /// added).
     init() {
         super.init(
             title: "SwiftDuet Lab: Native overlays",
-            // Room for the calendar and the video side by side.
+            // Leave room for the calendar and video player side by side.
             size: Size(width: 820, height: 520),
             configuration: .normal.minimumSize(Size(width: 640, height: 440))
         )
@@ -106,8 +106,8 @@ final class OverlayWindow: Window {
         #endif
     }
 
-    /// Adds the calendar and the video player above the page each time the window is attached, since the overlays go
-    /// when it closes, hidden until the page says where they go.
+    /// Re-attaches the calendar and video overlays (initially hidden until positioned by the page), because overlays
+    /// are removed when a window closes.
     override func didAttach() {
         #if os(macOS) || os(Windows) || os(Linux)
             calendar.isHidden = true
@@ -117,15 +117,15 @@ final class OverlayWindow: Window {
         #endif
     }
 
-    /// Pauses the video, which would go on playing without the window, since the overlay keeps what is in it.
+    /// Pauses playback when the window closes so audio does not continue playing via the retained overlay view.
     override func didClose() {
         #if os(macOS) || os(Windows) || os(Linux)
             video.pauseVideo()
         #endif
     }
 
-    /// Gives the calendar the frame of the page's empty element, measured from the top-left corner of the content area,
-    /// and shows it.
+    /// Positions and reveals the calendar overlay at the placeholder coordinates (relative to the content area's
+    /// top-left).
     @Invocable func place(x: Double, y: Double, width: Double, height: Double) {
         #if os(macOS)
             calendar.frame = NSRect(x: x, y: y, width: width, height: height)
@@ -136,7 +136,7 @@ final class OverlayWindow: Window {
         #endif
     }
 
-    /// Gives the video player the frame of the page's element for it, and shows it.
+    /// Positions and reveals the video player overlay at its placeholder frame.
     @Invocable func placeVideo(x: Double, y: Double, width: Double, height: Double) {
         #if os(macOS)
             video.frame = NSRect(x: x, y: y, width: width, height: height)
@@ -147,7 +147,7 @@ final class OverlayWindow: Window {
         #endif
     }
 
-    /// Lets the user choose a file, and plays it in the video player.
+    /// Prompts the user to select a video file and starts playing it in the overlay player.
     @Invocable func chooseVideo() {
         #if os(macOS)
             Task {
@@ -166,7 +166,7 @@ final class OverlayWindow: Window {
                 }
             }
         #elseif os(Linux)
-            // The player holds what it does when it fails, which mustn't hold the window.
+            // Avoid retaining the window from the error handler held by the GTK player.
             Task { [weak self] in
                 guard let file = await self?.present(.openFile.title("Choose a video")) else {
                     return
@@ -179,7 +179,7 @@ final class OverlayWindow: Window {
         #endif
     }
 
-    /// Adds the calendar above the page again, or removes it.
+    /// Attaches or removes the calendar overlay.
     @Invocable func setCalendarShown(_ isShown: Bool) {
         #if os(macOS) || os(Windows) || os(Linux)
             if isShown {
@@ -192,12 +192,12 @@ final class OverlayWindow: Window {
     }
 
     #if os(macOS)
-        /// Shows the calendar's date in the page.
+        /// Updates `chosenDate` from the calendar's current date.
         private func showChosenDate() {
             chosenDate = calendar.dateValue.formatted(date: .long, time: .omitted)
         }
     #elseif os(Windows) || os(Linux)
-        /// Shows a date of the calendar's in the page.
+        /// Updates `chosenDate` from the given calendar components.
         private func showChosenDate(_ components: DateComponents) {
             let date = Calendar(identifier: .gregorian).date(from: components)
             chosenDate = date?.formatted(date: .long, time: .omitted) ?? ""
@@ -206,11 +206,11 @@ final class OverlayWindow: Window {
 }
 
 #if os(macOS)
-    /// The target of a control of AppKit, which runs a closure: a window isn't an object of Objective-C, and macOS 12
-    /// has no actions made of closures.
+    /// Target-action trampoline bridging an AppKit control callback to a Swift closure, needed because `Window` is not
+    /// an `@objc` class and closure-based control actions require macOS 13+.
     @MainActor
     private final class ActionTarget: NSObject {
-        /// What the control does.
+        /// Closure invoked when the control fires.
         var action: () -> Void = {
         }
 

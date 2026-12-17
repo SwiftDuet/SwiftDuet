@@ -1,20 +1,21 @@
-// What SwiftDuet needs from Windows: its windows and their menu bars, WebView2's webviews, the overlays in front of
-// them, its dialogs, and the thread they live on.
+// C wrapper over the Windows APIs used by SwiftDuet: windows, menu bars, WebView2 instances, overlays, status
+// items, dialogs, clipboard, registry, credentials, and the dedicated UI thread they run on.
 //
-// The layer is in C, the language of Win32's and WebView2's headers, which only its own files include. SwiftDuet's
-// Platforms/Win32 and Platforms/WebView2 use it directly.
+// This layer is written in C so that only its internal files include the Win32 and WebView2 headers. SwiftDuet's
+// `Platforms/Win32` and `Platforms/WebView2` modules call these functions directly.
 //
-// Windows belong to the thread that creates them, which must handle their messages. Here they all belong to a thread of
-// the layer's, the windows' thread, and so do the webviews and the dialogs. The system's own loops, such as while the
-// user moves a window or a dialog is open, hold that thread, and no other.
+// Win32 windows belong to the thread that creates them, which must pump their messages. This layer runs a dedicated
+// windows thread that owns all windows, webviews, and dialogs. System modal loops (such as window resizing/dragging or
+// open native dialogs) only block that thread, leaving Swift's main actor responsive.
 //
-// The functions can be called from any thread. Those that answer something wait for the windows' thread. The others
-// leave the work to it and return at once; it's done in the order of the calls, so an answer takes into account what was
-// asked before. The handlers are called on the windows' thread. They mustn't wait for another thread, which may be
-// waiting for this one.
+// Public functions may be called from any thread. Functions that return a value block until the windows thread
+// completes the request; void functions queue the work and return immediately. Queued work executes in call order, so
+// synchronous queries observe the effects of all preceding calls. Event handlers run on the windows thread and must not
+// block waiting on another thread that may be waiting on the windows thread.
 //
-// Texts are in UTF-16 and end with a zero. Those that a function receives are copied, and those that a handler receives
-// last until it returns. Lengths are in points, of which each screen has its own number of pixels.
+// Strings are null-terminated UTF-16. Input strings passed to functions are copied; strings passed to handlers remain
+// valid until the handler returns. Dimensions and coordinates are in points (device-independent units scaled by each
+// monitor's DPI).
 
 #ifndef WINDOWSLAYER_H
 #define WINDOWSLAYER_H
@@ -25,154 +26,158 @@
 
 #pragma clang assume_nonnull begin
 
-/// Marks an enumeration whose cases Swift can list.
+/// Marks a C enum as closed so Swift can switch over its cases exhaustively.
 #define WL_CLOSED __attribute__((enum_extensibility(closed)))
 
-/// The result of a call to the system, like Windows's `HRESULT`: negative if it failed.
+/// System result code (equivalent to Windows `HRESULT`): negative values indicate failure.
 typedef int32_t WLResult;
 
-/// A width and a height, in points.
+/// A size in points.
 typedef struct {
     double width;
     double height;
 } WLSize;
 
-/// A point, measured from the top-left corner of the main screen.
+/// A point in points, relative to the top-left corner of the primary screen.
 typedef struct {
     double x;
     double y;
 } WLPoint;
 
-/// A rectangle.
+/// A rectangle in points.
 typedef struct {
     WLPoint origin;
     WLSize size;
 } WLRect;
 
-// The thread
+// Thread lifecycle
 
-/// Starts the windows' thread, if it isn't running. What creates something starts it too.
+/// Starts the dedicated windows thread if it is not already running. Functions that create UI objects also start it
+/// automatically.
 ///
-/// Each process starts it once at most: after ``WLStop``, nothing else is done.
+/// The thread can only be started once per process; after ``WLStop``, no further work is performed.
 WLResult WLStart(void);
 
-/// Closes everything that is open and ends the windows' thread, as the process is about to exit.
+/// Closes all open objects and stops the windows thread before process exit.
 ///
-/// It waits for the thread a few seconds at most. It mustn't be called on the windows' thread.
+/// Waits up to a few seconds for the thread to exit. Must not be called from the windows thread itself.
 void WLStop(void);
 
-/// How serious a problem is.
+/// Severity level for asynchronous diagnostic messages.
 typedef enum WL_CLOSED {
     WLProblemDebug,
     WLProblemWarning,
 } WLProblemLevel;
 
-/// Sets the function that receives the problems of what is done after a function returns. It's called on any thread.
+/// Registers a callback that receives diagnostic messages for work executed asynchronously after a function returns.
+/// The callback may be invoked on any thread.
 void WLSetProblemHandler(void (*_Nullable handler)(WLProblemLevel level, const uint16_t *message));
 
-/// Writes the system's description of a result in `buffer`.
+/// Writes the system error description for `result` into `buffer`.
 ///
-/// - Returns: The number of characters written, without the zero at the end; none if the system has no description.
+/// - Returns: The number of UTF-16 code units written (excluding the null terminator), or 0 if no description is
+///   available.
 size_t WLDescribe(WLResult result, uint16_t *buffer, size_t capacity);
 
 // Windows
 
-/// A window.
+/// An opaque handle to a native Win32 window.
 typedef struct WLWindow WLWindow;
 
-/// What a window is like. Except for its title and size, it doesn't change.
+/// Initial configuration options for creating a window. All properties except title and size are immutable after
+/// creation.
 typedef struct {
-    /// The title bar's text.
+    /// Initial title bar text.
     const uint16_t *title;
-    /// The size of the content area.
+    /// Initial size of the client (content) area.
     WLSize contentSize;
-    /// The smallest size that the user can give the content area, or zero for no minimum.
+    /// Minimum client area size the user can resize the window to, or zero for no minimum.
     WLSize minimumContentSize;
-    /// The largest size that the user can give the content area, or zero for no maximum.
+    /// Maximum client area size the user can resize the window to, or zero for no maximum.
     WLSize maximumContentSize;
-    /// The window that this one is always above, if any.
+    /// Window that owns this window and stays beneath it, or `NULL` for an unowned window.
     WLWindow *_Nullable owner;
-    /// Whether, without an owner of its own, its owner is the window activated last among the others that are shown
-    /// and aren't tool windows, and changes when another is activated. When that window ends, the one activated last
-    /// among the rest becomes the owner, preferring one that isn't minimised, or none, and it isn't destroyed with it.
-    /// It's hidden while its owner is minimised, and shown again when its owner is restored or another is activated.
+    /// Whether, when `owner` is `NULL`, this window dynamically tracks the most recently activated visible non-tool
+    /// window as its owner. When that owner closes, ownership transfers to the next most recently activated visible
+    /// non-tool window (preferring non-minimised windows), or `NULL`, without destroying this window. Hidden while its
+    /// owner is minimised, and shown again when the owner is restored or another window is activated.
     bool followsActiveWindow;
-    /// Whether it has a title bar and borders. Without them, the content area fills the window, and the user resizes it
-    /// by its edges.
+    /// Whether the window has a standard title bar and borders. When `false`, the content area fills the entire window
+    /// and invisible border windows handle resizing.
     bool hasFrame;
-    /// Whether the user can resize it.
+    /// Whether the user can resize the window.
     bool canResize;
-    /// Whether the user can minimise it.
+    /// Whether the user can minimise the window.
     bool canMinimize;
-    /// Whether the user can maximise it, which they can only if they can resize it.
+    /// Whether the user can maximise the window (only effective when `canResize` is `true`).
     bool canMaximize;
-    /// Whether the user can close it.
+    /// Whether the user can close the window.
     bool canClose;
-    /// Whether it has the small title bar of a tool window, and no button in the taskbar.
+    /// Whether the window uses a compact tool-window title bar and is omitted from the taskbar.
     bool isToolWindow;
-    /// Whether it's above the ordinary windows of every application.
+    /// Whether the window stays above all normal windows across all applications.
     bool isTopmost;
-    /// Whether it hides what is behind it even where nothing is drawn.
+    /// Whether the window is opaque (hides content behind it even in unpainted areas).
     bool isOpaque;
-    /// The path of the file of its icon, an `.ico`, or `NULL` for the system's. The icon is read again when the window
-    /// moves to a screen of another scale. A file that can't be read leaves the window with the icon it had, and a
-    /// warning is reported.
+    /// Path to an `.ico` file for the window icon, or `NULL` to use the default system icon. Reloaded when moving to a
+    /// monitor with a different DPI scale. If the file cannot be read, the previous icon is kept and a warning is
+    /// reported.
     const uint16_t *_Nullable iconPath;
-    /// The bytes of a PNG image that is its icon, which is used instead of the file's, or `NULL`. The image is drawn
-    /// again, in the size that the screen needs, when the window moves to a screen of another scale. Bytes that aren't
-    /// a PNG image leave the window with the icon it had, and a warning is reported.
+    /// Raw PNG bytes for the window icon (takes precedence over `iconPath`), or `NULL`. Re-decoded and scaled for the
+    /// monitor's DPI when moving between screens. If decoding fails, the previous icon is kept and a warning is
+    /// reported.
     const uint8_t *_Nullable iconPNG;
-    /// The number of bytes of the image.
+    /// Length of `iconPNG` in bytes.
     size_t iconPNGLength;
 } WLWindowOptions;
 
-/// What happened to a window.
+/// Kinds of events emitted by a window.
 typedef enum WL_CLOSED {
-    /// The user asked to close it. It's still open.
+    /// The user requested to close the window; the window remains open until explicitly destroyed.
     WLWindowCloseRequested,
-    /// The size of its content area changed.
+    /// The content area size changed.
     WLWindowResized,
-    /// It moved.
+    /// The window position changed.
     WLWindowMoved,
-    /// It was minimised.
+    /// The window was minimised.
     WLWindowMinimized,
-    /// It was maximised.
+    /// The window was maximised.
     WLWindowMaximized,
-    /// It's no longer minimised or maximised.
+    /// The window was restored to its normal state.
     WLWindowRestored,
-    /// It gained the keyboard's focus.
+    /// The window gained keyboard focus.
     WLWindowFocused,
-    /// It lost the keyboard's focus.
+    /// The window lost keyboard focus.
     WLWindowUnfocused,
-    /// The mouse entered its content area.
+    /// The pointer entered the content area.
     WLWindowMouseEntered,
-    /// The mouse left its content area.
+    /// The pointer left the content area.
     WLWindowMouseLeft,
-    /// The user chose an item of its menu bar, with the mouse, the keyboard or the item's shortcut.
+    /// The user activated a menu bar item via mouse, keyboard, or shortcut.
     WLWindowMenuItemChosen,
-    /// It no longer exists. It's always the last event: the context isn't used afterwards.
+    /// The window was destroyed. Always the final event; `context` is not used afterwards.
     WLWindowDestroyed,
 } WLWindowEventKind;
 
-/// An event of a window.
+/// Event data delivered by a window handler.
 typedef struct {
-    /// What happened.
+    /// Kind of event.
     WLWindowEventKind kind;
-    /// The size of the content area, if it changed.
+    /// New content area size (for ``WLWindowResized``).
     WLSize size;
-    /// The position, if the window moved.
+    /// New top-left frame position (for ``WLWindowMoved``).
     WLPoint position;
-    /// The identifier of the item of the menu bar, if one was chosen.
+    /// Chosen menu item identifier (for ``WLWindowMenuItemChosen``).
     uint16_t item;
 } WLWindowEvent;
 
-/// Receives the events of a window, with the context given with it.
+/// Callback invoked on the windows thread when a window event occurs.
 typedef void (*WLWindowHandler)(void *context, const WLWindowEvent *event);
 
-/// Creates a hidden window, whose events go to `handler`. Until ``WLWindowStartReporting``, no change of its size,
-/// position or focus is an event.
+/// Creates a hidden window and routes its events to `handler`. Size, position, and focus changes are suppressed until
+/// ``WLWindowStartReporting`` is called.
 ///
-/// - Returns: The result. If it's a failure, there's no window, and the context isn't used.
+/// - Returns: Result code. On failure, `*window` is `NULL` and `context` is not used.
 WLResult WLWindowCreate(
     const WLWindowOptions *options,
     WLWindowHandler handler,
@@ -180,148 +185,148 @@ WLResult WLWindowCreate(
     WLWindow *_Nullable *_Nonnull window
 );
 
-/// Destroys a window and its webview, and waits until they no longer exist. Neither can be used afterwards.
+/// Destroys a window and its webview, blocking until destruction completes. Neither may be used afterwards.
 void WLWindowDestroy(WLWindow *window);
 
-/// Makes every change from now on an event.
+/// Enables delivery of size, position, and focus change events for `window`.
 void WLWindowStartReporting(WLWindow *window);
 
-/// Where a window is.
+/// Current geometry metrics of a window, in points.
 typedef struct {
-    /// The size of the content area.
+    /// Size of the client (content) area.
     WLSize contentSize;
-    /// The whole window, with its title bar and borders. If it's minimised, where it goes back to.
+    /// Outer window frame including title bar and borders (or the restored frame if minimised).
     WLRect frame;
-    /// The area of its screen that the taskbar leaves.
+    /// Work area of the window's current monitor (excluding the taskbar).
     WLRect screenArea;
-    /// The size of the content area with which the window would fill that area.
+    /// Largest content area size that allows the framed window to fit within `screenArea`.
     WLSize largestContentSize;
 } WLWindowGeometry;
 
-/// Answers where a window is.
+/// Returns the current geometry metrics for `window`.
 WLWindowGeometry WLWindowGetGeometry(WLWindow *window);
 
-/// Answers Win32's handle of a window.
+/// Returns the underlying Win32 `HWND` for `window`.
 void *_Nullable WLWindowGetHandle(WLWindow *window);
 
-/// Sets the title bar's text.
+/// Updates the window's title bar text.
 void WLWindowSetTitle(WLWindow *window, const uint16_t *title);
 
-/// Resizes the content area, keeping the window's top-left corner in place.
+/// Resizes the window's content area while keeping its top-left frame corner fixed.
 void WLWindowSetContentSize(WLWindow *window, WLSize size);
 
-/// Moves the top-left corner, including the frame.
+/// Moves the window so its top-left outer frame corner is at `position`.
 void WLWindowSetPosition(WLWindow *window, WLPoint position);
 
-/// Shows a window and makes it the active one.
+/// Shows the window and activates it.
 void WLWindowShow(WLWindow *window);
 
-/// Shows a window, even if it's minimised, makes it the active one, and brings the application to the front, if the
-/// system allows it.
+/// Shows the window (restoring it if minimised), activates it, and attempts to bring the application to the foreground.
 void WLWindowActivate(WLWindow *window);
 
-/// Hides a window.
+/// Hides the window.
 void WLWindowHide(WLWindow *window);
 
-/// Minimises a window, if it's shown and has a button to minimise it.
+/// Minimises the window if it is visible and has a minimise button.
 void WLWindowMinimize(WLWindow *window);
 
-/// Maximises a window, if it's shown and has a button to maximise it. A minimised window comes back maximised.
+/// Maximises the window if it is visible and has a maximise button. Restores and maximises if currently minimised.
 void WLWindowMaximize(WLWindow *window);
 
-/// Brings back a minimised window as it was before, maximised or not, or gives a maximised window its earlier size and
-/// place. A window that is shown and neither stays as it is.
+/// Restores a minimised window to its previous state (normal or maximised), or restores a maximised window to its
+/// normal size and position. Has no effect if the window is visible and neither minimised nor maximised.
 void WLWindowRestore(WLWindow *window);
 
-/// How insistently a window asks for the user's attention.
+/// Urgency level for requesting user attention on a window.
 typedef enum WL_CLOSED {
-    /// It stops asking.
+    /// Stops flashing and clears any attention highlight.
     WLAttentionNone,
-    /// The button in the taskbar that stands for it flashes, then stays highlighted.
+    /// Flashes the taskbar button, then leaves it highlighted.
     WLAttentionInformational,
-    /// Its title bar flashes too.
+    /// Flashes both the taskbar button and the title bar.
     WLAttentionCritical,
 } WLAttention;
 
-/// Asks for the user's attention, replacing the window's last request, or stops asking.
+/// Requests user attention for `window` (replacing any prior request), or cancels it with ``WLAttentionNone``.
 ///
-/// A window that is owned has no button in the taskbar: the button of the owner at the top of its owners stands for
-/// it. The request ends when the window is activated or ends, and, for each window that flashes, when that window is
-/// activated. Nothing happens while the window is the active one.
+/// Owned windows share their top-level owner's taskbar button. Flashing stops automatically when the window is
+/// activated or destroyed, and has no effect if the window is already active.
 void WLWindowRequestAttention(WLWindow *window, WLAttention attention);
 
-/// Does what pressing a window's title bar, with one or two clicks, does, if the user is pressing the window.
+/// Initiates a window drag or title-bar double-click action as if the user clicked the title bar `clicks` times. Only
+/// takes effect while the primary mouse button is pressed inside the window.
 void WLWindowPressTitleBar(WLWindow *window, int32_t clicks);
 
 // Menu bars
 
-/// What an item of a menu bar is.
+/// Kind of item in a menu or menu bar.
 typedef enum WL_CLOSED {
-    /// An item that the user chooses.
+    /// A selectable command item.
     WLMenuItemCommand,
-    /// An item that opens a menu, whose items follow it.
+    /// An item that opens a submenu whose items immediately follow it in the flat array.
     WLMenuItemSubmenu,
-    /// A line between items.
+    /// A horizontal separator line.
     WLMenuItemSeparator,
 } WLMenuItemKind;
 
-/// A key, and the modifiers held with it, that chooses an item of a menu bar.
+/// Keyboard shortcut key and modifier flags for a menu item.
 typedef struct {
-    /// The virtual key, or zero if it's the key that types `character`.
+    /// Win32 virtual-key code, or 0 to resolve the key from `character`.
     uint16_t virtualKey;
-    /// The character, in UTF-16, of the key, when there's no virtual key. The keyboard's layout says which key it is.
+    /// UTF-16 character used when `virtualKey` is 0, mapped according to the active keyboard layout.
     uint16_t character;
-    /// Whether Ctrl is held.
+    /// Whether Ctrl is required.
     bool control;
-    /// Whether Shift is held.
+    /// Whether Shift is required.
     bool shift;
-    /// Whether Alt is held.
+    /// Whether Alt is required.
     bool alt;
 } WLShortcut;
 
-/// An item of a menu bar. A menu bar is given as its items in order: the menus along it, each followed by its items,
-/// and each submenu by its own.
+/// Describes an item in a flattened menu tree. Top-level items appear in order, with each submenu immediately followed
+/// by its `count` child items (recursively).
 typedef struct {
-    /// What it is.
+    /// Item kind.
     WLMenuItemKind kind;
-    /// What identifies it in its events, from 1 to 0xEFFF. A separator has none.
+    /// Event identifier from `1` to `0xEFFF` (unused for separators).
     uint16_t identifier;
-    /// The text, in which `&` marks the mnemonic and `&&` is an `&`, or `NULL` for a separator.
+    /// Display text with `&` marking the mnemonic and `&&` for a literal `&`, or `NULL` for separators.
     const uint16_t *_Nullable title;
-    /// Whether the user can choose it.
+    /// Whether the item can be activated.
     bool isEnabled;
-    /// Whether it has a check mark.
+    /// Whether the item displays a check mark.
     bool isChecked;
-    /// Whether it has a shortcut.
+    /// Whether `shortcut` is valid.
     bool hasShortcut;
-    /// The shortcut, if it has one.
+    /// Keyboard shortcut for the item.
     WLShortcut shortcut;
-    /// Whether pressing the shortcut chooses the item, before the page receives the key. Otherwise, the shortcut is
-    /// only shown, and the key reaches the page.
+    /// If `true`, pressing the shortcut triggers the menu item before reaching the webview; if `false`, the shortcut
+    /// text is displayed only and key events still go to the page.
     bool interceptsShortcut;
-    /// The number of items of a submenu, which follow it.
+    /// Number of immediate child items following a ``WLMenuItemSubmenu``.
     size_t count;
 } WLMenuItem;
 
-/// Gives a window a menu bar, which replaces the one it had, or takes it away if there are no items.
+/// Replaces the menu bar of `window`, or removes it when `count` is 0.
 ///
-/// The menu bar is below the title bar, and the content area keeps its size. A window without a frame doesn't show it,
-/// but its shortcuts work. While one of the window's menus is open, the new menu bar waits for it to close.
+/// The menu bar sits above the content area without changing the content area's size. Frameless windows do not display
+/// the menu bar visually, though its keyboard shortcuts remain active. If a menu is currently open, the update is
+/// deferred until the menu closes.
 void WLWindowSetMenuBar(WLWindow *window, const WLMenuItem *_Nullable items, size_t count);
 
 // Overlays
 
-/// A window in front of a window's webview, its host, which the layer's user fills. It belongs to the windows' thread.
+/// A native child host window layered in front of a window's webview, populated by the caller on the windows thread.
 typedef struct WLOverlay WLOverlay;
 
-/// What an overlay's host does. They're called on the windows' thread, with the context given with them, while other
-/// threads may wait for it.
+/// Lifecycle and message callbacks for an overlay host window. Callbacks are invoked on the windows thread with the
+/// caller's `context`; other threads may be blocked waiting on the windows thread during these calls.
 typedef struct {
-    /// Fills the host, Win32's handle `host`, when the overlay is first shown. The host has its parent, and isn't
-    /// visible yet. Its size is empty: it receives the overlay's afterwards, with `WM_SIZE`.
+    /// Called once when the overlay is first attached to populate the host `HWND`. The host is already parented and
+    /// initially hidden with zero size; its actual size arrives subsequently via `WM_SIZE`.
     void (*fill)(void *context, void *host);
-    /// Handles a message of the host before the system, or `NULL` if the system handles them all. It returns whether
-    /// `answer` is the answer to the message.
+    /// Optional message hook invoked before `DefWindowProcW`, or `NULL`. Return `true` and set `*answer` if the message
+    /// was handled.
     bool (*_Nullable message)(
         void *context,
         void *host,
@@ -330,105 +335,104 @@ typedef struct {
         intptr_t lParam,
         intptr_t *answer
     );
-    /// Releases the context, which isn't used afterwards. It's called on any thread.
+    /// Releases `context` once the overlay is destroyed. May be called on any thread.
     void (*release)(void *context);
 } WLOverlayHandlers;
 
-/// Creates an overlay, which has no host until it's first shown.
+/// Creates an overlay. Its native host window is not created until the overlay is first attached to a window.
 WLOverlay *WLOverlayCreate(const WLOverlayHandlers *handlers, void *context);
 
-/// Destroys an overlay and its host, with the windows in it. It can't be used afterwards.
+/// Destroys an overlay and its host window (along with any child controls). Must not be used afterwards.
 void WLOverlayDestroy(WLOverlay *overlay);
 
-/// Answers Win32's handle of an overlay's host, or `NULL` if it was never shown.
+/// Returns the Win32 `HWND` of the overlay's host window, or `NULL` if it has never been attached.
 void *_Nullable WLOverlayGetHandle(const WLOverlay *overlay);
 
-/// Shows an overlay in front of a window's webview and of its other overlays, and waits until it's there. The overlay
-/// leaves the window that showed it. A host that can't be created leaves the overlay without one, and a warning is
-/// reported.
+/// Attaches `overlay` in front of `window`'s webview and existing overlays, blocking until it is in place. If the
+/// overlay is already attached to another window, it is detached from that window first. If the host window cannot be
+/// created, the overlay remains unattached and a warning is reported.
 ///
 /// - Parameters:
-///   - frame: Its rectangle, measured from the top-left corner of the content area.
-///   - isHidden: Whether it isn't seen, until ``WLOverlaySetHidden``.
+///   - frame: Bounds in points relative to the top-left corner of `window`'s content area.
+///   - isHidden: Whether the overlay starts hidden until ``WLOverlaySetHidden`` shows it.
 void WLWindowAddOverlay(WLWindow *window, WLOverlay *overlay, WLRect frame, bool isHidden);
 
-/// Takes an overlay away from the window that shows it, if any, and waits until it isn't there. Its host goes on
-/// existing, with what is in it, until the overlay is destroyed. A window that is destroyed does the same with its
-/// overlays.
+/// Detaches `overlay` from its current window, blocking until removed. The host window and its contents remain alive
+/// until the overlay is destroyed. Destroying a window automatically detaches its overlays in the same way.
 void WLOverlayRemove(WLOverlay *overlay);
 
-/// Sets the rectangle of an overlay that was shown, measured from the top-left corner of the content area. The host
-/// keeps it, in points, when the window moves to a screen of another scale.
+/// Updates the bounds of an attached overlay in points relative to its window's content area. The position and size are
+/// preserved in points across monitor DPI changes.
 void WLOverlaySetFrame(WLOverlay *overlay, WLRect frame);
 
-/// Hides an overlay that was shown, or shows it again.
+/// Shows or hides an attached overlay.
 void WLOverlaySetHidden(WLOverlay *overlay, bool isHidden);
 
 // Status items
 
-/// An icon of the application's in the notification area of the taskbar, with a menu, a window, or both.
+/// A notification-area (system tray) icon with an optional menu, attached window, or both.
 typedef struct WLStatusItem WLStatusItem;
 
-/// Where an image of a status item's icon comes from.
+/// Source format for a status item icon.
 typedef enum WL_CLOSED {
-    /// There's no image.
+    /// No icon image.
     WLIconImageNone,
-    /// An `.ico` file, from which the system takes the closest size.
+    /// Path to an `.ico` file, from which Windows selects the closest matching resolution.
     WLIconImageICOFile,
-    /// The bytes of a PNG image, scaled to the size with its proportions.
+    /// Raw PNG image bytes, scaled proportionally to the tray icon size.
     WLIconImagePNG,
 } WLIconImageKind;
 
-/// An image of a status item's icon.
+/// Icon image data for a status item.
 typedef struct {
-    /// Where it comes from.
+    /// Image source kind.
     WLIconImageKind kind;
-    /// The path of the `.ico` file, if it's one.
+    /// Path to an `.ico` file (when `kind` is ``WLIconImageICOFile``).
     const uint16_t *_Nullable path;
-    /// The bytes of the PNG image, if it's one.
+    /// PNG bytes (when `kind` is ``WLIconImagePNG``).
     const uint8_t *_Nullable png;
-    /// The number of bytes of the image.
+    /// Length of `png` in bytes.
     size_t pngLength;
 } WLIconImage;
 
-/// What happened to a status item.
+/// Kinds of events emitted by a status item.
 typedef enum WL_CLOSED {
-    /// The user clicked the icon, or chose it with the keyboard, to show or hide the item's window: with the primary
-    /// button, or, if the item has no menu, with the secondary.
+    /// The user clicked or keyboard-activated the icon to toggle its window (via primary click, or secondary click when
+    /// no menu is set).
     WLStatusItemClicked,
-    /// The user chose an item of its menu.
+    /// The user chose a menu item from the status item's context menu.
     WLStatusItemMenuItemChosen,
-    /// It no longer exists. It's always the last event: the context isn't used afterwards.
+    /// The status item was destroyed. Always the final event; `context` is not used afterwards.
     WLStatusItemDestroyed,
 } WLStatusItemEventKind;
 
-/// An event of a status item.
+/// Event data delivered by a status item handler.
 typedef struct {
-    /// What happened.
+    /// Kind of event.
     WLStatusItemEventKind kind;
-    /// The identifier of the item of the menu, if one was chosen.
+    /// Chosen menu item identifier (for ``WLStatusItemMenuItemChosen``).
     uint16_t item;
 } WLStatusItemEvent;
 
-/// Receives the events of a status item, with the context given with it.
+/// Callback invoked on the windows thread when a status item event occurs.
 typedef void (*WLStatusItemHandler)(void *context, const WLStatusItemEvent *event);
 
-/// Creates a status item, which isn't in the notification area until it has an icon.
+/// Creates a status item. It stays hidden from the notification area until an icon image is set.
 ///
-/// Without a window, a click with either button opens the menu, if the item has one. With one, the primary button is
-/// an event, and the secondary opens the menu, or is an event too if there's no menu. The item is added again when the
-/// taskbar is, as after Explorer restarts.
+/// Without an attached window, either primary or secondary clicks open the context menu (if present). With a window,
+/// primary clicks emit ``WLStatusItemClicked`` and secondary clicks open the menu (or emit ``WLStatusItemClicked`` if
+/// no menu is set). The icon is automatically re-added if Explorer restarts.
 ///
-/// - Returns: The result. If it's a failure, there's no item, and the context isn't used.
+/// - Returns: Result code. On failure, `*item` is `NULL` and `context` is not used.
 WLResult WLStatusItemCreate(WLStatusItemHandler handler, void *context, WLStatusItem *_Nullable *_Nonnull item);
 
-/// Removes a status item from the notification area, and waits until it no longer exists. It can't be used afterwards.
+/// Removes the status item from the notification area and destroys it, blocking until destruction completes. Must not
+/// be used afterwards.
 void WLStatusItemDestroy(WLStatusItem *item);
 
-/// Gives a status item its icon: the image shown on a taskbar of either colour, and those shown on a light and a dark
-/// one, each of which can have none. The item is removed from the notification area while it has no image, and its
-/// image changes with the taskbar's colour and the size of the notification area's icons. An image that can't be used
-/// leaves the item with the icon it had, and a warning is reported.
+/// Sets the status item's default, light-taskbar, and dark-taskbar icons. Passing no valid image removes the icon from
+/// the notification area. Icons update automatically when the taskbar theme or DPI changes. If loading a new image
+/// fails, the existing icon is kept and a warning is reported.
 void WLStatusItemSetIcon(
     WLStatusItem *item,
     const WLIconImage *image,
@@ -436,116 +440,119 @@ void WLStatusItemSetIcon(
     const WLIconImage *darkImage
 );
 
-/// Sets the text shown when the pointer rests on the icon, which is also its label for accessibility, or removes it
-/// for `NULL`. The system shows 127 characters at most.
+/// Sets the hover tooltip text (also used as the accessibility label), or clears it when `toolTip` is `NULL`. Windows
+/// truncates tooltips at 127 characters.
 void WLStatusItemSetToolTip(WLStatusItem *item, const uint16_t *_Nullable toolTip);
 
-/// Gives a status item a menu, whose items are those given, as a menu bar's, or takes it away if there are none. The
-/// shortcuts are shown, but only the mnemonics work while the menu is open. While the menu is open, the new one waits
-/// for it to close.
+/// Sets or replaces the status item's context menu, or removes it when `count` is 0. Shortcut labels are displayed, but
+/// only mnemonic keys are active while the menu is open. If the menu is currently open, the update is deferred until it
+/// closes.
 void WLStatusItemSetMenu(WLStatusItem *item, const WLMenuItem *_Nullable items, size_t count);
 
-/// Says whether a click on a status item's icon shows a window.
+/// Configures whether clicking the status item toggles an associated window (affecting click routing).
 void WLStatusItemSetHasWindow(WLStatusItem *item, bool hasWindow);
 
-/// Moves a window beside a status item's icon, between the icon and the rest of the screen, within the area that the
-/// taskbar leaves; or, if the system doesn't say where the icon is, beside the pointer.
+/// Positions `window` adjacent to the status item's icon inside the monitor's work area, or near the cursor if the
+/// icon's screen bounds are unavailable.
 void WLStatusItemPlaceWindow(WLStatusItem *item, WLWindow *window);
 
-/// Answers whether the pointer is over a status item's icon.
+/// Returns `true` if the cursor is currently over the status item's icon.
 bool WLStatusItemContainsPointer(WLStatusItem *item);
 
 // Webviews
 
-/// A webview, which fills a window's content area.
+/// An opaque handle to a WebView2 instance embedded in a window's content area.
 typedef struct WLWebView WLWebView;
 
-/// A request of a page that the layer's user answers.
+/// An intercepted HTTP-like resource request awaiting a response from the application.
 typedef struct WLResourceRequest WLResourceRequest;
 
-/// What a webview is like.
+/// Configuration options for creating a WebView2 instance.
 typedef struct {
-    /// The directory of the pages' data. That of the process's first webview is the one used.
+    /// Directory for WebView2 user data (cookies, local storage, etc.). Only the first webview's folder in the process
+    /// takes effect.
     const uint16_t *dataFolder;
-    /// The URLs whose requests are events, with `*` for any characters.
+    /// URL pattern (supporting `*` wildcards) for requests intercepted via ``WLWebViewResourceRequested``.
     const uint16_t *servedURLs;
-    /// Whether it draws a background under the page.
+    /// Whether the webview paints an opaque background behind transparent page content.
     bool drawsBackground;
 } WLWebViewOptions;
 
-/// What happened in a webview.
+/// Kinds of events emitted by a webview.
 typedef enum WL_CLOSED {
-    /// It can't be created: `result` says why.
+    /// WebView2 creation failed; `result` holds the error code.
     WLWebViewFailed,
-    /// The page is about to go to `url` from `currentURL`, unless it isn't allowed.
+    /// A navigation to `url` from `currentURL` is starting, unless blocked by `allowsNavigation`.
     WLWebViewNavigationStarting,
-    /// A new document took the page's place.
+    /// A new document has begun loading in the main frame.
     WLWebViewContentLoading,
-    /// A navigation ended.
+    /// A navigation finished.
     WLWebViewNavigationCompleted,
-    /// The page asked to open `url` in a new window, which it never does.
+    /// The page requested opening `url` in a new window (always suppressed).
     WLWebViewNewWindowRequested,
-    /// The page sent a message.
+    /// The page posted a bridge message.
     WLWebViewMessageReceived,
-    /// The page asked for `url`, and waits for the answer to `request`.
+    /// The page requested a resource at `url`; respond via ``WLResourceRequestRespond`` or
+    /// ``WLResourceRequestAbandon``.
     WLWebViewResourceRequested,
-    /// One of the browser's processes ended.
+    /// One of the browser's underlying processes exited or became unresponsive.
     WLWebViewProcessFailed,
-    /// The page's address changed, to `url`, or to none: it went to another page, or changed its own address.
+    /// The webview's current URL changed (to `url`, or `NULL`).
     WLWebViewSourceChanged,
 } WLWebViewEventKind;
 
-/// An event of a webview. Only the fields of its kind are meaningful.
+/// Event data delivered by a webview handler. Only fields relevant to `kind` are populated.
 typedef struct {
-    /// What happened.
+    /// Kind of event.
     WLWebViewEventKind kind;
-    /// The number of the page, as given to ``WLWebViewLoad``.
+    /// Page sequence number passed to ``WLWebViewLoad``.
     uint64_t page;
-    /// The identifier of the navigation.
+    /// WebView2 navigation identifier.
     uint64_t navigation;
-    /// The URL that the event is about. A message's is the sender's.
+    /// Associated URL (for messages, this is the sender's origin/URL).
     const uint16_t *_Nullable url;
-    /// The URL of the page that a navigation leaves.
+    /// URL of the current page before a navigation starts.
     const uint16_t *_Nullable currentURL;
-    /// The message, if it's text.
+    /// Message payload when sent as a plain string.
     const uint16_t *_Nullable text;
-    /// The message in JSON, if it isn't text.
+    /// Message payload when sent as JSON.
     const uint16_t *_Nullable json;
-    /// The method of a request, such as `GET`.
+    /// HTTP method for resource requests (e.g. `GET`).
     const uint16_t *_Nullable method;
-    /// The `Range` header of a request, if it has one.
+    /// `Range` header value for resource requests, if present.
     const uint16_t *_Nullable range;
-    /// The request, which must be answered with ``WLResourceRequestRespond`` or ``WLResourceRequestAbandon``.
+    /// Pending resource request handle; must be completed with ``WLResourceRequestRespond`` or
+    /// ``WLResourceRequestAbandon``.
     WLResourceRequest *_Nullable request;
-    /// Why the webview can't be created.
+    /// Error code when webview creation fails.
     WLResult result;
-    /// The browser's number for why a navigation failed, or which process ended.
+    /// Browser status or process failure code.
     int32_t code;
-    /// Whether the navigation is allowed.
+    /// Whether the navigation was permitted.
     bool isAllowed;
-    /// Whether the document is the browser's own page about an error.
+    /// Whether the loaded content is WebView2's built-in error page.
     bool isErrorPage;
     /// Whether the navigation succeeded.
     bool isSuccess;
-    /// Whether the navigation failed because it was cancelled.
+    /// Whether the navigation was cancelled.
     bool isCancelled;
-    /// Whether the process that ended was the page's.
+    /// Whether the page's render process exited (rather than the browser process).
     bool isPageLost;
 } WLWebViewEvent;
 
-/// What a webview calls, with the context given with it.
+/// Callbacks for a webview, invoked with the caller's `context`.
 typedef struct {
-    /// Receives an event.
+    /// Delivers a webview event.
     void (*receive)(void *context, const WLWebViewEvent *event);
-    /// Answers whether the page may go to a URL. The browser waits for the answer.
+    /// Synchronously decides whether navigation to `url` is allowed; WebView2 blocks until this returns.
     bool (*allowsNavigation)(void *context, const uint16_t *url);
-    /// The webview no longer exists: the context isn't used afterwards.
+    /// Called once the webview is destroyed; `context` is not used afterwards.
     void (*release)(void *context);
 } WLWebViewHandlers;
 
-/// Creates the webview of a window, which has one at most. It ends with the window.
+/// Creates a webview inside `window` (at most one per window), destroyed automatically with the window.
 ///
-/// The browser creates it later. Meanwhile, what it's asked waits.
+/// Underlying WebView2 initialisation is asynchronous; calls issued beforehand are queued until creation completes.
 WLWebView *_Nullable WLWebViewCreate(
     WLWindow *window,
     const WLWebViewOptions *options,
@@ -553,21 +560,21 @@ WLWebView *_Nullable WLWebViewCreate(
     void *context
 );
 
-/// Loads a page, and gives it a number, which the events carry from then on.
+/// Loads `url` into the webview and tags subsequent events with `page`.
 ///
-/// - Parameter script: The script that runs in every frame of the page before any of its own, or `NULL` for none.
+/// - Parameter script: JavaScript injected into every frame before the page's own scripts run, or `NULL`.
 void WLWebViewLoad(WLWebView *view, const uint16_t *url, const uint16_t *_Nullable script, uint64_t page);
 
-/// Sends the page a message, in JSON.
+/// Posts a JSON message string to the page.
 void WLWebViewPostMessage(WLWebView *view, const uint16_t *json);
 
-/// Receives the result of a script, in JSON, or `NULL` if it failed.
+/// Callback receiving the JSON result of an executed script, or `NULL` on failure.
 typedef void (*WLScriptCompletion)(void *context, const uint16_t *_Nullable json);
 
-/// Runs a script in the page. The completion is always called, once.
+/// Executes `script` in the page. `completion` is guaranteed to be called exactly once.
 void WLWebViewExecuteScript(WLWebView *view, const uint16_t *script, WLScriptCompletion completion, void *context);
 
-/// A command that edits the page.
+/// Standard editing command executed in a webview.
 typedef enum WL_CLOSED {
     WLEditUndo,
     WLEditRedo,
@@ -578,13 +585,13 @@ typedef enum WL_CLOSED {
     WLEditSelectAll,
 } WLEditCommand;
 
-/// Has the page do an edit command as if the user pressed its key, such as Ctrl+C to copy: the page receives the key,
-/// and the webview does the command, unless the page prevents it.
+/// Triggers an editing command as if the user pressed its shortcut (such as Ctrl+C for copy); the page receives the
+/// key event and may prevent the default action.
 void WLWebViewPerformEdit(WLWebView *view, WLEditCommand command);
 
-/// Answers a request of a page. The request can't be used afterwards.
+/// Sends a response for an intercepted resource request. The request handle must not be used afterwards.
 ///
-/// - Parameter headers: The headers, one in each line, the lines separated by a carriage return and a line feed.
+/// - Parameter headers: CRLF-separated HTTP header lines (`Name: Value`).
 void WLResourceRequestRespond(
     WLResourceRequest *request,
     int32_t status,
@@ -594,62 +601,63 @@ void WLResourceRequestRespond(
     size_t count
 );
 
-/// Leaves a request to the browser. The request can't be used afterwards.
+/// Abandons an intercepted resource request, letting the browser handle it. The request handle must not be used
+/// afterwards.
 void WLResourceRequestAbandon(WLResourceRequest *request);
 
 // Dialogs
 
-/// A dialog in which the user chooses files or directories.
+/// An opaque handle to a native file open or save dialog.
 typedef struct WLFileDialog WLFileDialog;
 
-/// A type of file that a dialog lists.
+/// A file-type filter entry shown in a file dialog.
 typedef struct {
-    /// What it's called.
+    /// Display name shown in the file-type dropdown.
     const uint16_t *name;
-    /// The patterns of its files' names, separated by semicolons, such as `*.png;*.jpg`.
+    /// Semicolon-separated filename patterns (e.g. `*.png;*.jpg`).
     const uint16_t *pattern;
 } WLFileType;
 
-/// What a file dialog is like.
+/// Configuration options for creating a file dialog.
 typedef struct {
-    /// Whether the user chooses where to save a file.
+    /// Whether the dialog saves a file rather than opening files or directories.
     bool isSaving;
-    /// Whether the user chooses directories.
+    /// Whether the dialog selects directories instead of files.
     bool choosesDirectories;
-    /// Whether the user can choose several.
+    /// Whether multiple items may be selected when opening.
     bool allowsMultipleSelection;
-    /// Whether hidden files are shown.
+    /// Whether hidden files are displayed.
     bool showsHidden;
-    /// Whether choosing a shortcut chooses what it's to.
+    /// Whether selecting a shortcut resolves to its target.
     bool followsLinks;
-    /// Whether what the user chooses goes to the recent documents.
+    /// Whether selected items are added to the system's recent documents list.
     bool addsToRecent;
-    /// Whether a file that is saved must have one of the extensions listed.
+    /// Whether saved filenames must match one of the listed extensions.
     bool isStrictAboutFileTypes;
-    /// The title, or `NULL` for the system's.
+    /// Custom dialog title, or `NULL` for the system default.
     const uint16_t *_Nullable title;
-    /// The text of the button that accepts, or `NULL` for the system's.
+    /// Custom confirm button label, or `NULL` for the system default.
     const uint16_t *_Nullable buttonLabel;
-    /// The path of the directory where it starts, or `NULL` for the system's choice.
+    /// Initial directory path, or `NULL` for the system default.
     const uint16_t *_Nullable folder;
-    /// The name of the file to save, or `NULL` for none.
+    /// Pre-filled filename when saving, or `NULL`.
     const uint16_t *_Nullable fileName;
-    /// The text beside the file's name, or `NULL` for the system's.
+    /// Custom label next to the filename input, or `NULL` for the system default.
     const uint16_t *_Nullable fileNameLabel;
-    /// The extension of the names without one, or `NULL` for none.
+    /// Default extension appended when saving without an extension, or `NULL`.
     const uint16_t *_Nullable defaultExtension;
-    /// The 16 bytes of the identifier with which the system remembers the dialog, or `NULL` for none.
+    /// 16-byte GUID used by Windows to persist dialog state (size, folder), or `NULL`.
     const uint8_t *_Nullable identifier;
-    /// The types of file that it lists.
+    /// Array of file-type filters.
     const WLFileType *_Nullable fileTypes;
-    /// The number of types.
+    /// Number of entries in `fileTypes`.
     size_t fileTypeCount;
 } WLFileDialogOptions;
 
-/// Creates a file dialog, without showing it. It must be released with ``WLFileDialogRelease``.
+/// Creates a hidden file dialog. Must be released with ``WLFileDialogRelease``.
 WLResult WLFileDialogCreate(const WLFileDialogOptions *options, WLFileDialog *_Nullable *_Nonnull dialog);
 
-/// Receives the paths that the user chose; none if the dialog was dismissed, or failed, as `result` says.
+/// Callback receiving selected paths (`count` is 0 if cancelled or on failure, as indicated by `result`).
 typedef void (*WLFileDialogCompletion)(
     void *context,
     WLResult result,
@@ -657,7 +665,7 @@ typedef void (*WLFileDialogCompletion)(
     size_t count
 );
 
-/// Shows a file dialog over a window, or on its own. The completion is always called, once.
+/// Displays `dialog` over `owner` (or standalone if `NULL`). `completion` is guaranteed to be called exactly once.
 void WLFileDialogShow(
     WLFileDialog *dialog,
     WLWindow *_Nullable owner,
@@ -665,101 +673,101 @@ void WLFileDialogShow(
     void *context
 );
 
-/// Dismisses a file dialog, as if the user had.
+/// Programmatically cancels a shown file dialog.
 void WLFileDialogCancel(WLFileDialog *dialog);
 
-/// Releases a file dialog, which ends when it's no longer shown.
+/// Releases a file dialog (destruction completes once it is no longer shown).
 void WLFileDialogRelease(WLFileDialog *dialog);
 
 // Printing
 
-/// The orientation of the paper.
+/// Page orientation for printing.
 typedef enum WL_CLOSED {
-    /// The printer's own.
+    /// Printer's default orientation.
     WLPrintOrientationDefault,
     WLPrintOrientationPortrait,
     WLPrintOrientationLandscape,
 } WLPrintOrientation;
 
-/// Whether both sides of the paper are printed.
+/// Duplex (double-sided) printing mode.
 typedef enum WL_CLOSED {
-    /// The printer's own.
+    /// Printer's default duplex mode.
     WLPrintDuplexDefault,
     WLPrintDuplexOneSided,
-    /// Both sides, turned on the long edge.
+    /// Double-sided, flipping along the long edge.
     WLPrintDuplexLongEdge,
-    /// Both sides, turned on the short edge.
+    /// Double-sided, flipping along the short edge.
     WLPrintDuplexShortEdge,
 } WLPrintDuplex;
 
-/// Whether the printer prints colours.
+/// Colour mode for printing.
 typedef enum WL_CLOSED {
-    /// The printer's own.
+    /// Printer's default colour mode.
     WLPrintColorDefault,
     WLPrintColorColor,
     WLPrintColorGrayscale,
 } WLPrintColor;
 
-/// How a page is printed: what the user chose in a print dialog, and what the application asks.
+/// Print configuration returned by a print dialog or passed to silent print / PDF export.
 typedef struct {
-    /// The printer's name, or `NULL` for the default printer.
+    /// Target printer name, or `NULL` for the default printer.
     const uint16_t *_Nullable printerName;
-    /// The pages, such as `1-3,5`, or `NULL` for all of them.
+    /// Page range expression (e.g. `1-3,5`), or `NULL` for all pages.
     const uint16_t *_Nullable pageRanges;
-    /// The number of copies, from 1.
+    /// Number of copies (1 or greater).
     int32_t copies;
-    /// Whether the copies are collated, each one whole before the next.
+    /// Whether multi-copy prints are collated.
     bool collates;
     WLPrintOrientation orientation;
     WLPrintDuplex duplex;
     WLPrintColor color;
-    /// The size of the paper, in inches, in portrait; zero for the printer's own.
+    /// Paper size in inches (portrait dimensions), or 0 for the printer's default.
     double paperWidth;
     double paperHeight;
-    /// How much the content is scaled, from 0.1 to 2.
+    /// Content scale factor (`0.1` to `2.0`).
     double scaleFactor;
-    /// Whether the backgrounds of the page are printed.
+    /// Whether CSS backgrounds are printed.
     bool printsBackgrounds;
-    /// Whether the browser prints a header and a footer, with the title, the URL, the date and the page's number.
+    /// Whether the browser adds headers and footers (title, URL, date, page number).
     bool printsHeaderAndFooter;
 } WLPrintSettings;
 
-/// The system's print dialog, `PrintDlgEx`, in which the user chooses the printer and how to print.
+/// An opaque handle to a native `PrintDlgEx` print dialog.
 typedef struct WLPrintDialog WLPrintDialog;
 
-/// Creates a print dialog that starts with the default printer, in the given orientation, without showing it. It must
-/// be released with ``WLPrintDialogRelease``.
+/// Creates a hidden print dialog defaulting to the system default printer and `orientation`. Must be released with
+/// ``WLPrintDialogRelease``.
 WLPrintDialog *WLPrintDialogCreate(WLPrintOrientation orientation);
 
-/// Receives what the user chose; `NULL` if the dialog was dismissed, or failed, as `result` says.
+/// Callback receiving the chosen print settings, or `NULL` if cancelled or failed (check `result`).
 typedef void (*WLPrintDialogCompletion)(void *context, WLResult result, const WLPrintSettings *_Nullable settings);
 
-/// Shows a print dialog over a window, which it needs. The completion is always called, once. The settings that it
-/// receives scale by 1, and print neither backgrounds nor a header and a footer.
+/// Displays `dialog` over `owner` (required). `completion` is guaranteed to be called exactly once; returned settings
+/// default to a scale factor of `1.0` with backgrounds and headers/footers disabled.
 void WLPrintDialogShow(WLPrintDialog *dialog, WLWindow *owner, WLPrintDialogCompletion completion, void *context);
 
-/// Dismisses a print dialog, as if the user had.
+/// Programmatically cancels a shown print dialog.
 void WLPrintDialogCancel(WLPrintDialog *dialog);
 
-/// Releases a print dialog, which ends when it's no longer shown.
+/// Releases a print dialog (destruction completes once it is no longer shown).
 void WLPrintDialogRelease(WLPrintDialog *dialog);
 
-/// How printing a page ended.
+/// Outcome of a print or PDF export operation.
 typedef enum WL_CLOSED {
     WLPrintSucceeded,
-    /// The printer wasn't found, or is offline or in an error.
+    /// The printer was not found, is offline, or is in an error state.
     WLPrintPrinterUnavailable,
     WLPrintFailed,
 } WLPrintStatus;
 
-/// Receives how printing ended, and the browser's result.
+/// Callback receiving the print outcome and underlying browser `HRESULT`.
 typedef void (*WLPrintCompletion)(void *context, WLResult result, WLPrintStatus status);
 
-/// Prints the webview's page, without a dialog. The completion is always called, once.
+/// Prints the webview's current page silently with `settings`. `completion` is guaranteed to be called exactly once.
 void WLWebViewPrint(WLWebView *view, const WLPrintSettings *settings, WLPrintCompletion completion, void *context);
 
-/// Prints the webview's page to a PDF file, without a dialog. The completion is always called, once, with
-/// ``WLPrintSucceeded`` or ``WLPrintFailed``.
+/// Exports the webview's current page to a PDF file at `path`. `completion` is guaranteed to be called exactly once
+/// with ``WLPrintSucceeded`` or ``WLPrintFailed``.
 void WLWebViewPrintToPDF(
     WLWebView *view,
     const uint16_t *path,
@@ -770,58 +778,56 @@ void WLWebViewPrintToPDF(
 
 // Modal dialogs
 
-/// A dialog of the layer's own that asks the user something over a window, with text fields and buttons, modal only
-/// for that window.
+/// A custom modal dialog with text fields and buttons that blocks only its owner window.
 ///
-/// It's a dialog of the system's class, without a template, which the windows' thread handles with the others' messages,
-/// so it holds no thread. Its owner is disabled while it's shown. Its title is in bold, with the message under it and the
-/// fields under the message, each under its title, and the buttons are in a row at the trailing end, in their order,
-/// the primary one, the last, at the end, as on the other platforms. Its caption is the owner's title, or its own if the owner has none.
+/// Implemented as a modeless Win32 system dialog (created from an empty in-memory template) handled on the windows
+/// thread so it never blocks a thread's message loop. While open, the owner window is disabled. The bold heading sits
+/// above the message and labelled input fields, with action buttons right-aligned along the bottom (primary button last,
+/// matching other platforms). The dialog's window caption uses the owner's title, falling back to `title` if the owner
+/// has none.
 ///
-/// The identifiers of its controls, with which `GetDlgItem` finds them, are ``WLModalDialogButtonID`` plus the index
-/// of a button, ``WLModalDialogFieldID`` plus the index of a field, and ``WLModalDialogFieldTitleID`` plus that of a
-/// field's title.
+/// Control IDs for `GetDlgItem` are `WLModalDialogButtonID + index`, `WLModalDialogFieldID + index`, and
+/// `WLModalDialogFieldTitleID + index`.
 typedef struct WLModalDialog WLModalDialog;
 
-/// The identifier of a modal dialog's first button.
+/// Base control ID for modal dialog buttons.
 #define WLModalDialogButtonID 100
-/// The identifier of a modal dialog's first field.
+/// Base control ID for modal dialog text fields.
 #define WLModalDialogFieldID 200
-/// The identifier of the title of a modal dialog's first field.
+/// Base control ID for modal dialog field title labels.
 #define WLModalDialogFieldTitleID 300
 
-/// A text field of a modal dialog.
+/// Configuration for a text field inside a modal dialog.
 typedef struct {
-    /// The title over it; empty for none.
+    /// Label displayed above the field, or empty for none.
     const uint16_t *title;
-    /// The text it starts with.
+    /// Initial text value.
     const uint16_t *initialValue;
-    /// Whether it shows a dot for each character, as for a password.
+    /// Whether characters are masked (e.g. for passwords).
     bool hidesCharacters;
 } WLModalDialogField;
 
-/// What a modal dialog is like.
+/// Configuration options for creating a modal dialog.
 typedef struct {
-    /// The title, in bold.
+    /// Bold heading text.
     const uint16_t *title;
-    /// The text under the title; may be empty.
+    /// Body text below the heading (may be empty).
     const uint16_t *message;
-    /// The fields, in their order.
+    /// Array of text fields in display order.
     const WLModalDialogField *_Nullable fields;
     size_t fieldCount;
-    /// The buttons' titles: the last is the primary one, which the Return key chooses. One at least.
+    /// Button labels in display order (at least one; the last is the primary Return-key button).
     const uint16_t *_Nonnull const *_Nonnull buttons;
     size_t buttonCount;
-    /// The index of the button that the Escape key and the close button choose, or -1 for none, in which case the close
-    /// button is disabled.
+    /// Index of the button triggered by Escape and the close button, or `-1` to disable both.
     int32_t cancelIndex;
 } WLModalDialogOptions;
 
-/// Creates a modal dialog, without showing it. It must be released with ``WLModalDialogRelease``.
+/// Creates a hidden modal dialog. Must be released with ``WLModalDialogRelease``.
 WLModalDialog *WLModalDialogCreate(const WLModalDialogOptions *options);
 
-/// Receives how a modal dialog ended: the index of the chosen button, or -1 if it was dismissed, and the texts of the
-/// fields, in their order.
+/// Callback invoked when a modal dialog finishes: `button` is the chosen button index (or `-1` if dismissed), followed
+/// by the field values in display order.
 typedef void (*WLModalDialogCompletion)(
     void *context,
     int32_t button,
@@ -829,29 +835,29 @@ typedef void (*WLModalDialogCompletion)(
     size_t count
 );
 
-/// Shows a modal dialog over a window, after restoring it if it's minimised, and returns at once. The completion is
-/// always called, once, on the windows' thread.
+/// Displays `dialog` over `owner` (restoring `owner` first if minimised) and returns immediately. `completion` is
+/// guaranteed to be called once on the windows thread.
 void WLModalDialogShow(WLModalDialog *dialog, WLWindow *owner, WLModalDialogCompletion completion, void *context);
 
-/// Receives the texts of a modal dialog's fields.
+/// Callback receiving a modal dialog's field texts.
 typedef void (*WLModalDialogTextsReceiver)(void *context, const uint16_t *_Nonnull const *_Nonnull texts, size_t count);
 
-/// Dismisses a modal dialog, without choosing a button, and waits for it. `receive` is called before this function
-/// returns, with the texts that the fields had, or their initial values if the dialog wasn't shown, unless the windows'
-/// thread has ended. The completion of ``WLModalDialogShow`` is called too, with no button.
+/// Programmatically dismisses `dialog` without choosing a button and blocks until dismissed. `receive` is invoked
+/// before this function returns with the current field texts (or initial values if never shown), unless the windows
+/// thread has exited. ``WLModalDialogShow``'s completion is also called with button `-1`.
 void WLModalDialogDismiss(WLModalDialog *dialog, WLModalDialogTextsReceiver receive, void *context);
 
-/// The dialog's window, an `HWND`, while it's shown, or `NULL`.
+/// Returns the dialog's Win32 `HWND` while shown, or `NULL`.
 void *_Nullable WLModalDialogWindow(WLModalDialog *dialog);
 
-/// Releases a modal dialog, which is dismissed if it's still shown.
+/// Releases a modal dialog, dismissing it if still shown.
 void WLModalDialogRelease(WLModalDialog *dialog);
 
-/// Receives whether the user answered yes.
+/// Callback receiving the user's answer (`true` for Yes/Accept).
 typedef void (*WLMessageCompletion)(void *context, bool isAccepted);
 
-/// Shows a message about an error, with a button to dismiss it, or, if it's a question, with one for each answer. The
-/// completion is always called, once.
+/// Shows an error alert with an OK button, or a Yes/No confirmation prompt when `isQuestion` is `true`. `completion` is
+/// guaranteed to be called once.
 void WLShowError(
     const uint16_t *message,
     const uint16_t *title,
@@ -860,106 +866,99 @@ void WLShowError(
     void *context
 );
 
-/// Opens a URL in the system's browser or mail client.
+/// Opens `url` in the user's default browser or mail client.
 void WLOpenURL(const uint16_t *url);
 
-// The application's instances
+// Single-instance coordination
 
-/// Receives a message of a later instance of the application, on the windows' thread. The later instance waits until it
-/// returns.
+/// Callback invoked on the windows thread when a later instance sends a message. The sending instance blocks until
+/// this callback returns.
 typedef void (*WLInstanceMessageHandler)(const uint16_t *message);
 
-/// Makes this process the first instance of the application named `name`, unless another process of the user's session
-/// already is, and then passes the messages that later instances send it to `handler`.
+/// Claims the first-instance role for the application identified by `name` within the current user session, routing
+/// subsequent instances' messages to `handler`.
 ///
-/// The instances find each other by a mutex of the session's, `Local\<name>.SwiftDuet`, which the first one holds until
-/// it exits, and by a window of the windows' thread that only receives messages, whose title is `name`. Each process
-/// claims once at most.
+/// Instances coordinate via a session mutex (`Local\<name>.SwiftDuet`, held until exit) and a hidden message-only
+/// window titled `name`. May be called at most once per process.
 ///
 /// - Parameters:
-///   - name: The application's name, such as its identifier in reverse DNS.
-///   - handler: What receives the messages of later instances, if this one is the first.
-///   - isFirst: Where to write whether this process is the first instance.
-/// - Returns: The result; when it failed, this process isn't the first instance, and no other knows about it.
+///   - name: Unique application identifier (such as a reverse-DNS string).
+///   - handler: Callback receiving messages from subsequent instances if this process is the first.
+///   - isFirst: Set to `true` if this process claimed the first-instance role.
+/// - Returns: Result code. On failure, this process is not registered as the first instance.
 WLResult WLClaimInstance(const uint16_t *name, WLInstanceMessageHandler handler, bool *isFirst);
 
-/// Sends a message to the first instance of the application named `name`, which ``WLClaimInstance`` made another
-/// process, lets that process take the foreground, and waits until it has received the message. It can be called on
-/// any thread.
+/// Sends `message` to the running first instance of `name`, allows it to take the foreground, and blocks until the
+/// message is processed. Safe to call from any thread.
 ///
 /// - Parameters:
-///   - name: The application's name, as the first instance claimed it.
-///   - message: The message.
-///   - timeout: How long to wait, in milliseconds, for the first instance's window, which it may not have yet as it
-///     starts, and then for its answer.
-/// - Returns: The result; `HRESULT_FROM_WIN32(ERROR_TIMEOUT)` if the first instance's window didn't appear in time.
+///   - name: Application identifier claimed by the first instance.
+///   - message: Message string to send.
+///   - timeout: Maximum wait time in milliseconds for the first instance's window to appear and process the message.
+/// - Returns: Result code; `HRESULT_FROM_WIN32(ERROR_TIMEOUT)` if the first instance's window did not appear in time.
 WLResult WLSendToFirstInstance(const uint16_t *name, const uint16_t *message, uint32_t timeout);
 
 // Files
 
-/// Writes in `buffer` the final path of a file or directory that exists, as the system has it after following its
-/// symbolic links, junctions and mapped drives, such as `\\?\C:\Users` or `\\?\UNC\server\share`. It can be called
-/// on any thread.
+/// Resolves the canonical final path of an existing file or directory (following symlinks, junctions, and mapped
+/// drives, e.g. `\\?\C:\Users` or `\\?\UNC\server\share`) into `buffer`. Safe to call from any thread.
 ///
-/// - Returns: The number of characters written, without the zero at the end; the capacity that the path needs, with the
-///   zero, if `buffer` is too small; or zero if the file can't be opened.
+/// - Returns: Characters written (excluding null terminator), required capacity (including null terminator) if `buffer`
+///   is too small, or `0` if the path cannot be opened.
 size_t WLFinalPath(const uint16_t *path, uint16_t *buffer, size_t capacity);
 
-// The clipboard
+// Clipboard
 
-/// A kind of the clipboard's content that the layer reads and writes.
+/// Clipboard data format supported by the layer.
 typedef enum WL_CLOSED {
-    /// Text: `CF_UNICODETEXT`. Its bytes are a text, with its zero.
+    /// UTF-16 text (`CF_UNICODETEXT`), including its null terminator.
     WLClipboardText,
-    /// An image, whose bytes are a PNG image: the format registered as `PNG`, or a bitmap, `CF_DIBV5` or `CF_DIB`,
-    /// converted.
+    /// PNG image bytes (read from the `PNG` clipboard format, or converted from `CF_DIBV5` / `CF_DIB`).
     WLClipboardImage,
-    /// Files: `CF_HDROP`. Its bytes are the files' paths, each followed by a zero, with a zero after the last.
+    /// File paths (`CF_HDROP`), null-separated and terminated by an extra null.
     WLClipboardFiles,
 } WLClipboardKind;
 
-/// Receives what was read from the clipboard: its kind and its bytes, which last until it returns.
+/// Callback receiving clipboard data read by ``WLClipboardRead``. The buffer remains valid until the callback returns.
 typedef void (*WLClipboardHandler)(void *context, WLClipboardKind kind, const void *bytes, size_t length);
 
-/// Reads the clipboard's files, if it has any, or else its content of a kind, if it has it, and passes it to `handler`
-/// on the calling thread. It waits for the windows' thread, which tries again for a moment while another application
-/// holds the clipboard.
+/// Reads file paths if present on the clipboard, or otherwise data of `kind`, and delivers it to `handler` on the
+/// calling thread. Retries briefly on the windows thread if another application currently holds the clipboard lock.
 ///
-/// A bitmap of 32 bits whose alpha channel is all zero, as many applications write them, is taken as opaque.
+/// 32-bit bitmaps whose alpha channel is entirely zero are treated as opaque.
 ///
-/// - Returns: The result; `S_FALSE` if the clipboard has neither, and then `handler` isn't called.
+/// - Returns: Result code; `S_FALSE` if neither format is available (in which case `handler` is not called).
 WLResult WLClipboardRead(WLClipboardKind kind, WLClipboardHandler handler, void *context);
 
-/// Replaces the clipboard's content with content of a kind, whose bytes are as ``WLClipboardKind`` says.
+/// Replaces the clipboard contents with `bytes` encoded according to `kind`.
 ///
-/// An image is put in the clipboard as it is, in the format registered as `PNG`, and as a bitmap, `CF_DIBV5`, of 32
-/// bits with an alpha channel, which isn't premultiplied. Files are put in it with `Preferred DropEffect` as a copy, so
-/// that Explorer copies them. If the content can't be made, such as an image that can't be decoded, or the clipboard
-/// can't be written, it's left as it was, with a warning.
+/// Images are written both as raw `PNG` and as a 32-bit non-premultiplied `CF_DIBV5` bitmap. Files are written with a
+/// copy `Preferred DropEffect` for Explorer. If encoding fails or the clipboard cannot be opened, the existing contents
+/// are preserved and a warning is reported.
 void WLClipboardWrite(WLClipboardKind kind, const void *bytes, size_t length);
 
-/// Empties the clipboard. If it can't, a warning is reported.
+/// Empties the clipboard, reporting a warning on failure.
 void WLClipboardClear(void);
 
-// The registry
+// Registry
 
-/// The types of the registry's values that the layer reads and writes, numbered as the registry numbers them.
+/// Registry value types supported by the layer, matching Win32 `REG_*` constants.
 typedef enum WL_CLOSED {
-    /// `REG_SZ`: a text.
+    /// `REG_SZ`: null-terminated string.
     WLRegistryString = 1,
-    /// `REG_EXPAND_SZ`: a text with environment variables, such as `%USERPROFILE%`.
+    /// `REG_EXPAND_SZ`: string containing unexpanded environment variables (e.g. `%USERPROFILE%`).
     WLRegistryExpandableString = 2,
-    /// `REG_BINARY`: bytes.
+    /// `REG_BINARY`: arbitrary binary data.
     WLRegistryBinary = 3,
-    /// `REG_DWORD`: a 32-bit number, little-endian.
+    /// `REG_DWORD`: little-endian 32-bit unsigned integer.
     WLRegistryDword = 4,
-    /// `REG_MULTI_SZ`: texts, each followed by a zero, and a zero after the last.
+    /// `REG_MULTI_SZ`: null-separated strings terminated by an extra null.
     WLRegistryMultiString = 7,
-    /// `REG_QWORD`: a 64-bit number, little-endian.
+    /// `REG_QWORD`: little-endian 64-bit unsigned integer.
     WLRegistryQword = 11,
 } WLRegistryType;
 
-/// Receives a value of a key: its name, its type and its bytes, which last until it returns.
+/// Callback receiving a registry value. `name` and `bytes` remain valid until the callback returns.
 typedef void (*WLRegistryValueHandler)(
     void *context,
     const uint16_t *name,
@@ -968,14 +967,13 @@ typedef void (*WLRegistryValueHandler)(
     size_t length
 );
 
-/// Calls `handler` with each value of a key of `HKEY_CURRENT_USER` whose type is one of ``WLRegistryType``'s, on the
-/// calling thread. It can be called on any thread.
+/// Enumerates all values of supported ``WLRegistryType``s under `HKEY_CURRENT_USER\<path>`, invoking `handler` on the
+/// calling thread. Safe to call from any thread.
 ///
-/// - Returns: The result; `HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)` if the key doesn't exist.
+/// - Returns: Result code; `HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)` if the key does not exist.
 WLResult WLReadRegistryValues(const uint16_t *path, WLRegistryValueHandler handler, void *context);
 
-/// Sets a value of a key of `HKEY_CURRENT_USER`, and creates the key, and those above it, if they don't exist. It can
-/// be called on any thread.
+/// Writes a value under `HKEY_CURRENT_USER\<path>`, creating any missing parent keys. Safe to call from any thread.
 WLResult WLWriteRegistryValue(
     const uint16_t *path,
     const uint16_t *name,
@@ -984,39 +982,38 @@ WLResult WLWriteRegistryValue(
     size_t length
 );
 
-/// Deletes a value of a key of `HKEY_CURRENT_USER`. A value or a key that doesn't exist is no failure. It can be called
-/// on any thread.
+/// Deletes a value under `HKEY_CURRENT_USER\<path>`. Succeeds if the key or value does not exist. Safe to call from
+/// any thread.
 WLResult WLDeleteRegistryValue(const uint16_t *path, const uint16_t *name);
 
 // Credentials
 
-/// The largest secret of a credential, in bytes: `CRED_MAX_CREDENTIAL_BLOB_SIZE`.
+/// Maximum credential secret size in bytes (`CRED_MAX_CREDENTIAL_BLOB_SIZE`).
 #define WL_CREDENTIAL_MAX_SIZE 2560
 
-/// Reads the secret of the user's generic credential named `target`, `CRED_TYPE_GENERIC`, into `bytes`, which has room
-/// for ``WL_CREDENTIAL_MAX_SIZE`` bytes, and its length into `length`, on the calling thread. It can be called on any
-/// thread.
+/// Reads the secret of the generic credential (`CRED_TYPE_GENERIC`) named `target` into `bytes` (must hold at least
+/// ``WL_CREDENTIAL_MAX_SIZE`` bytes) and writes its byte length to `length`. Safe to call from any thread.
 ///
-/// - Returns: The result; `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)` if there's no such credential.
+/// - Returns: Result code; `HRESULT_FROM_WIN32(ERROR_NOT_FOUND)` if no matching credential exists.
 WLResult WLReadCredential(const uint16_t *target, void *bytes, size_t *length);
 
-/// Writes the user's generic credential named `target`, in place of the one that was there, kept on this computer for
-/// every logon session of the user, `CRED_PERSIST_LOCAL_MACHINE`. It can be called on any thread.
+/// Stores or replaces the generic credential named `target` with local-machine persistence (`CRED_PERSIST_LOCAL_MACHINE`,
+/// available across logon sessions for this user on this machine). Safe to call from any thread.
 ///
-/// - Returns: The result; `E_INVALIDARG` if the secret has more than ``WL_CREDENTIAL_MAX_SIZE`` bytes.
+/// - Returns: Result code; `E_INVALIDARG` if `length` exceeds ``WL_CREDENTIAL_MAX_SIZE``.
 WLResult WLWriteCredential(const uint16_t *target, const void *_Nullable bytes, size_t length);
 
-/// Deletes the user's generic credential named `target`. A credential that doesn't exist is no failure. It can be
-/// called on any thread.
+/// Deletes the generic credential named `target`. Succeeds if the credential does not exist. Safe to call from any
+/// thread.
 WLResult WLDeleteCredential(const uint16_t *target);
 
-/// Receives the name of a credential, which lasts until it returns.
+/// Callback receiving a credential target name, valid until the callback returns.
 typedef void (*WLCredentialNameHandler)(void *context, const uint16_t *name);
 
-/// Calls `handler` with the name of each of the user's generic credentials whose name matches `filter`, a prefix
-/// followed by `*`, on the calling thread. It can be called on any thread.
+/// Enumerates generic credentials matching `filter` (a prefix followed by `*`), invoking `handler` on the calling
+/// thread. Safe to call from any thread.
 ///
-/// - Returns: The result. No credential that matches is no failure.
+/// - Returns: Result code. Matching zero credentials is not an error.
 WLResult WLListCredentials(const uint16_t *filter, WLCredentialNameHandler handler, void *context);
 
 #pragma clang assume_nonnull end

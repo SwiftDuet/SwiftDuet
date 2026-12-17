@@ -1,11 +1,11 @@
 import Foundation
 
-// MARK: - URL's parts on macOS 12
+// MARK: - URL components backports for macOS 12
 
 package extension URL {
-    /// The URL's path, percent-encoded as the URL has it, such as `/a%2Fb`, or an empty string if it has none.
+    /// Percent-encoded URL path (such as `/a%2Fb`), or `""` if absent.
     ///
-    /// It's `path(percentEncoded: true)`, which macOS 12 lacks; there, it's read with `URLComponents`.
+    /// Polyfills `path(percentEncoded: true)` for macOS 12 via `URLComponents`.
     var encodedPath: String {
         if #available(macOS 13, *) {
             return path(percentEncoded: true)
@@ -13,10 +13,10 @@ package extension URL {
         return componentsPath(percentEncoded: true)
     }
 
-    /// The URL's path, decoded, such as `/a/b/`, with its last slash, or an empty string if it has none.
+    /// Decoded URL path preserving any trailing slash (such as `/a/b/`), or `""` if absent.
     ///
-    /// It's `path(percentEncoded: false)`, which macOS 12 lacks; there, it's read with `URLComponents`. Unlike `path`,
-    /// it keeps the last slash.
+    /// Polyfills `path(percentEncoded: false)` for macOS 12 via `URLComponents`, retaining trailing slashes unlike
+    /// `URL.path`.
     var decodedPath: String {
         if #available(macOS 13, *) {
             return path(percentEncoded: false)
@@ -24,9 +24,9 @@ package extension URL {
         return componentsPath(percentEncoded: false)
     }
 
-    /// The URL's host, decoded, such as `example.com`, or `nil` if it has none.
+    /// Decoded host name (such as `example.com`), or `nil` if absent.
     ///
-    /// It's `host(percentEncoded: false)`, which macOS 12 lacks; there, it's `host`.
+    /// Polyfills `host(percentEncoded: false)` for macOS 12 via `URL.host`.
     var decodedHost: String? {
         if #available(macOS 13, *) {
             return host(percentEncoded: false)
@@ -34,11 +34,10 @@ package extension URL {
         return host
     }
 
-    /// The URL's path as `URLComponents` reads it, percent-encoded or decoded: what ``encodedPath`` and
-    /// ``decodedPath`` are on macOS 12.
+    /// Reads the URL path via `URLComponents`, implementing ``encodedPath`` and ``decodedPath`` on macOS 12.
     ///
-    /// - Parameter percentEncoded: Whether to keep the path's percent-encoding.
-    /// - Returns: The path, or an empty string if the URL has none or `URLComponents` can't read it.
+    /// - Parameter percentEncoded: Whether to preserve percent-encoding.
+    /// - Returns: The path string, or `""` if absent or unparseable.
     internal func componentsPath(percentEncoded: Bool) -> String {
         guard let components = URLComponents(url: self, resolvingAgainstBaseURL: false) else {
             return ""

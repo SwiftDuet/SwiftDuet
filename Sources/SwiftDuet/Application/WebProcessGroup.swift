@@ -1,11 +1,10 @@
 // MARK: - WebProcessGroup
 
-/// A group of windows whose pages share one process of the system's web engine, where the platform can do it.
+/// Represents a group of windows whose pages share a single web engine process where supported by the platform.
 ///
-/// Each window's page runs in a process of the web engine, and usually each window has one of its own, which takes tens
-/// of megabytes. The windows of a group share one instead, so that each window adds little to the memory that the
-/// application takes. ``Desktop`` makes the groups, with ``Desktop/makeWebProcessGroup()``, and a window joins one when
-/// it's attached, with ``Desktop/attach(_:in:)``:
+/// Normally each window owns a separate web content process consuming tens of megabytes of RAM. Windows added to the
+/// same group share one process instead, reducing per-window memory overhead. Create groups via
+/// ``Desktop/makeWebProcessGroup()`` and attach windows using ``Desktop/attach(_:in:)``:
 ///
 /// ```swift
 /// let palettes = Desktop.shared.makeWebProcessGroup()
@@ -13,27 +12,25 @@
 /// Desktop.shared.attach(BrushesWindow(), in: palettes)
 /// ```
 ///
-/// The first window of a group that is attached starts a process, and the others share the process of a window of the
-/// group that is attached. `Desktop` keeps a group in ``Desktop/webProcessGroups`` while it has windows. When the last
-/// one closes, the group has no process left, and the next window attached in it starts another.
+/// The first attached window starts the web process, and subsequent windows join it. `Desktop` keeps the group in
+/// ``Desktop/webProcessGroups`` while at least one window remains attached; once the last closes, the process ends and
+/// future attachments spin up a new one.
 ///
-/// Pages that share a process share its thread too: a long script in one page holds up the others, and if the process
-/// ends, every page in it is gone until it loads again. Group the windows that are light and that come and go together,
-/// such as the palettes of an application, and leave each window with heavy work a process of its own. A page of
-/// another site, such as an ``ExternalPage``'s, has a process of its own all the same, because WebKit doesn't keep the
-/// pages of different sites in one process.
+/// Because grouped pages share one process and execution thread, long scripts in one window block the others and a
+/// crash terminates all pages in the group until reloaded. Reserve grouping for lightweight, related windows (such as
+/// palettes) and keep heavy windows isolated. Cross-site pages such as ``ExternalPage`` still receive separate
+/// processes from WebKit regardless of grouping.
 ///
-/// On Linux, the windows of a group share a process of WebKitGTK, as its `related-view` does: in a test, each window
-/// with a page of its own took about 47 MB, and each window of a group about 2 MB. On macOS, WebKit can share one only
-/// through a private API, so the windows of a group share a process only when the `ApplePrivateAPIs` trait of the
-/// SwiftDuet package is enabled, as with ``WindowConfiguration/transparent(_:)``: in a test, each of three palettes
-/// with a page of its own took about 15 MB, and the three in a group about 20 MB together. Without the trait, each
-/// window has a process of its own, with a warning in the log in debug builds. On Windows, WebView2 doesn't let an
-/// application choose the process of a webview, so each window has one of its own, with a warning in the log in debug
-/// builds.
+/// Platform behaviour:
+/// - **Linux**: Shares a WebKitGTK process via `related-view` (~47 MB per standalone page vs ~2 MB per grouped page).
+/// - **macOS**: Requires the `ApplePrivateAPIs` package trait (same as ``WindowConfiguration/transparent(_:)``) because
+/// public WebKit does not expose process sharing (~15 MB per standalone palette vs ~20 MB combined for three); without
+/// the trait, windows run separately and log a debug warning.
+/// - **Windows**: WebView2 does not support process sharing; each window creates its own process and logs a debug
+/// warning.
 @MainActor
 public final class WebProcessGroup {
-    /// Creates a group without windows. Only ``Desktop`` makes groups.
+    /// Creates an empty group; instantiated solely by ``Desktop``.
     init() {
     }
 }

@@ -5,23 +5,23 @@ import Foundation
 
 // MARK: - ParentProcess
 
-/// The process that started this one.
+/// Represents the parent process that spawned the current process.
 struct ParentProcess {
     #if os(Windows)
-        /// The process, or `nil` if it couldn't be found.
+        /// Parent process handle, or `nil` if it could not be opened.
         private let handle: HANDLE?
 
-        /// Finds the process that started this one, which must be running.
+        /// Opens a handle to the parent process (which must still be running).
         init() {
             handle = Self.identifier.flatMap { OpenProcess(DWORD(SYNCHRONIZE), false, $0) }
         }
 
-        /// Whether the process has ended.
+        /// Whether the parent process has terminated.
         var isGone: Bool {
             handle.map { WaitForSingleObject($0, 0) == WAIT_OBJECT_0 } ?? false
         }
 
-        /// The identifier of the process, which Windows only tells in a list of them all.
+        /// Parent PID resolved by walking the system process snapshot.
         private static var identifier: DWORD? {
             guard let snapshot = CreateToolhelp32Snapshot(DWORD(TH32CS_SNAPPROCESS), 0),
                   snapshot != INVALID_HANDLE_VALUE else {
@@ -41,10 +41,10 @@ struct ParentProcess {
             return nil
         }
     #else
-        /// The identifier of the process.
+        /// Initial parent PID captured at startup.
         private let identifier = getppid()
 
-        /// Whether the process has ended, which gives this one another parent.
+        /// Whether the original parent process has exited (causing this process to be reparented).
         var isGone: Bool {
             getppid() != identifier
         }

@@ -8,14 +8,14 @@ import PathWorks
     import WinSDK
 #endif
 
-/// The language the generator writes.
+/// Target language emitted by the code generator.
 package enum OutputLanguage: String, CaseIterable, Sendable {
-    /// TypeScript, in `.ts` files.
+    /// TypeScript source (`.ts`).
     case typeScript = "ts"
-    /// JavaScript modules with JSDoc types, in `.js` files.
+    /// JavaScript modules with JSDoc type annotations (`.js`).
     case javaScript = "js"
 
-    /// The extension of the files written in this language.
+    /// File extension for this output language.
     package var fileExtension: String {
         rawValue
     }
@@ -23,21 +23,21 @@ package enum OutputLanguage: String, CaseIterable, Sendable {
 
 // MARK: - Paths
 
-/// Path rules: real paths, output paths and the files to read.
+/// Path utilities for canonical paths, output path resolution, and input file discovery.
 ///
-/// The text of a path (its components, `.` and `..`, its extension) is handled by PathWorks; only finding a real path
-/// looks at the disk.
+/// String-level path manipulation (components, `.` / `..`, extensions) is delegated to `PathWorks`; only symlink
+/// resolution inspects the filesystem.
 ///
-/// Absolute paths are texts that start with `/`, with `/` between their components, on every platform. On Windows,
-/// whose own paths don't, the drive is the first component, as in `/C:/Users`, or the server is, as in
-/// `/\\server/share`. ``text(_:)`` and ``system(_:)`` convert between the two.
+/// Canonical internal paths use leading `/` and `/` separators on every platform. On Windows, the first component is
+/// the drive letter (e.g. `/C:/Users`) or UNC server share (e.g. `/\\server/share`). ``text(_:)`` and ``system(_:)``
+/// convert between normalised internal form and native system paths.
 enum Paths {
     // MARK: The system's paths
 
-    /// The text of a path that the system, or the user, wrote.
+    /// Normalises a platform or user-supplied path string.
     ///
-    /// Outside Windows, it's the path itself. On Windows, where `\` separates components too, a relative path stays
-    /// relative, and so does one without a drive, such as `\Users`, whose text starts with `/` all the same.
+    /// Outside Windows, returns `path` unchanged. On Windows, backslashes become `/`, relative paths remain relative,
+    /// and drive-relative paths such as `\Users` begin with `/`.
     static func text(_ path: String) -> String {
         #if os(Windows)
             let path = path.replacing("\\", with: "/")
@@ -57,12 +57,12 @@ enum Paths {
         #endif
     }
 
-    /// The text of the path of a file URL.
+    /// Normalised path string for a file URL.
     static func text(of url: URL) -> String {
         text(url.path)
     }
 
-    /// The path that the system takes for the text of an absolute path.
+    /// Converts a normalised absolute path back into a native system path.
     static func system(_ text: String) -> String {
         #if os(Windows)
             if text.hasPrefix(#"/\\"#) {
@@ -76,13 +76,13 @@ enum Paths {
         #endif
     }
 
-    /// The file URL of the text of an absolute path.
+    /// File URL corresponding to a normalised absolute path.
     static func url(_ text: String) -> URL {
         URL(fileURLWithPath: system(text))
     }
 
     #if os(Windows)
-        /// The drive or the server that the text of a path starts with, or `nil` if it has none.
+        /// Leading drive letter or UNC server share in a normalised path, or `nil` if absent.
         private static func volume(of text: String) -> String? {
             guard text.hasPrefix("/"), let first = text.split(separator: "/").first,
                   first.hasPrefix(#"\\"#) || (first.count == 2 && first.last == ":") else {
@@ -92,8 +92,8 @@ enum Paths {
         }
     #endif
 
-    /// The text of `path`, which is relative, or is taken as such if it starts with `/`, made absolute against the text
-    /// `base`. Its `..` never go beyond the root, which is the drive's, or the server's, on Windows.
+    /// Resolves `path` (treated as relative even if it begins with `/`) against normalised `base`, clamping `..` to the
+    /// filesystem or drive/UNC root.
     private static func append(_ path: String, to base: String) -> String {
         #if os(Windows)
             guard let volume = volume(of: base) else {
@@ -108,8 +108,7 @@ enum Paths {
 
     // MARK: Real paths
 
-    /// The text of the real path of an existing file or directory, with every symbolic link resolved, or `nil` if it
-    /// doesn't exist.
+    /// Resolves symlinks for an existing file or directory, returning `nil` if it does not exist.
     static func realPath(_ path: String) -> String? {
         #if os(Windows)
             finalPath(path)
@@ -123,7 +122,7 @@ enum Paths {
     }
 
     #if os(Windows)
-        /// The text of the path that Windows gives an existing file or directory, with every link resolved.
+        /// Resolves the canonical path for an existing file or directory via Win32 with symlinks expanded.
         private static func finalPath(_ text: String) -> String? {
             // This form of a path has no limit of length.
             let native = system(text).replacing("/", with: "\\")
@@ -158,9 +157,7 @@ enum Paths {
         }
     #endif
 
-    /// The text of `path`, as the user wrote it, made absolute against `directory` when it's relative, with `.` and
-    /// `..`
-    /// resolved by their text.
+    /// Resolves `path` against `directory` if relative and lexically normalises `.` and `..` segments.
     static func absolute(_ path: String, from directory: URL) -> String {
         let path = text(path)
         let directory = text(of: directory)
@@ -178,8 +175,8 @@ enum Paths {
         #endif
     }
 
-    /// `url` with the symbolic links of its longest existing part resolved, so that two spellings of the same
-    /// path, existing or not, compare equal.
+    /// Canonicalises `url` by resolving symlinks along its longest existing path prefix so equivalent paths compare
+    /// equal even before the leaf file exists.
     static func canonical(_ url: URL) -> URL {
         let path = text(of: url).pathComponents.rootPath
         for prefix in path.intermediaryPaths.reversed() {
@@ -191,19 +188,20 @@ enum Paths {
         return Self.url(path)
     }
 
-    /// The file that `@Exposed(path)` names.
+    /// Computes the output file URL for an `@Exposed(path)` declaration.
     ///
-    /// A path that starts with `/` is relative to `emitRoot`; any other is relative to the directory of the Swift file
-    /// that declares the class. With an output directory, only the path's file name counts. Either way, the extension
-    /// is replaced with the language's, or added when there is none.
+    /// Leading `/` resolves relative to `emitRoot`; other paths resolve relative to the directory containing `file`.
+    /// When
+    /// `outputDirectory` is given, only the file name component is preserved. In all cases the extension is replaced
+    /// (or appended) for `language`.
     ///
     /// - Parameters:
-    ///   - path: The path written in `@Exposed`.
-    ///   - file: The real path of the Swift file.
-    ///   - emitRoot: The directory that paths starting with `/` are relative to.
-    ///   - outputDirectory: The directory that every file goes to, ignoring the path's directories, or `nil`.
-    ///   - language: The language being written.
-    /// - Returns: The canonical path of the file to write.
+    ///   - path: Path specified in `@Exposed`.
+    ///   - file: Canonical path of the declaring Swift file.
+    ///   - emitRoot: Base directory for paths starting with `/`.
+    ///   - outputDirectory: Optional flat output directory overriding directory components, or `nil`.
+    ///   - language: Target output language.
+    /// - Returns: Canonical output file URL.
     static func output(
         for path: String,
         declaredIn file: URL,
@@ -218,14 +216,14 @@ enum Paths {
         return canonical(url(directory.appendingPathComponent(renamed)))
     }
 
-    /// The name of the file that `@Exposed(path)` names, with the language's extension.
+    /// Output file name for `@Exposed(path)` with `language`'s extension.
     static func fileName(for path: String, language: OutputLanguage) -> String {
         let name = path.lastPathComponent ?? ""
         return name.separateExtension.base + "." + language.fileExtension
     }
 
-    /// The path of `target` relative to the directory `directory`, such as `../Sources/Windows.swift`. On Windows, a
-    /// path on another drive can't be relative, and is whole.
+    /// Returns `target` relative to `directory` (such as `../Sources/Windows.swift`), or the full native path on
+    /// Windows if they live on different drives.
     static func relative(_ target: URL, from directory: URL) -> String {
         let target = text(of: target)
         let directory = text(of: directory)
@@ -240,32 +238,31 @@ enum Paths {
 
 // MARK: - SourceCollector
 
-/// Expands the generator's inputs into the Swift files to read.
+/// Discovers Swift source files from generator input paths.
 enum SourceCollector {
-    /// What the inputs lead to: the Swift files to read, and what to watch for changes.
+    /// Discovered Swift files and watched paths derived from generator inputs.
     struct Collection: Equatable {
-        /// The real paths of the Swift files, each once, in a stable order.
+        /// Canonical file URLs of discovered Swift files in deterministic order, deduplicated.
         var files: [URL] = []
-        /// The texts of the real paths of every directory visited, including those reached through symbolic links.
+        /// Normalised canonical paths of all traversed directories, including symlink targets.
         var directories: [String] = []
-        /// The texts of the real paths of the files given explicitly, rather than found in a directory.
+        /// Normalised canonical paths of files passed explicitly as inputs.
         var explicitFiles: [String] = []
-        /// The texts of the paths of the symbolic links followed in the directories, which aren't real paths: each is a
-        /// link's own path, in its real directory.
+        /// Normalised paths of traversed symlinks (each using its link path inside its canonical parent directory).
         var symbolicLinks: [String] = []
     }
 
-    /// The real paths of the Swift files in `inputs`, each once.
+    /// Collects deduplicated canonical Swift file URLs from `inputs`.
     ///
-    /// A file given explicitly is always read. A directory is read recursively, following symbolic links, and keeping
-    /// only `.swift` files; entries whose names start with `.`, such as `.build` and `.git`, are skipped. Each real
-    /// file and directory is visited once, however many links lead to it.
+    /// Explicit file inputs are included directly. Directories are traversed recursively, following symlinks and
+    /// skipping dot-prefixed entries (such as `.build` and `.git`). Each real file and directory is visited once
+    /// regardless of symlink aliases.
     ///
     /// - Parameters:
-    ///   - inputs: The files and directories given to the generator.
-    ///   - currentDirectory: The directory that relative inputs are relative to.
-    ///   - diagnostics: Where to add an error for each input that doesn't exist.
-    /// - Returns: The files, in a stable order.
+    ///   - inputs: File and directory paths passed to the generator.
+    ///   - currentDirectory: Working directory used to resolve relative inputs.
+    ///   - diagnostics: Appends an error diagnostic for each missing input path.
+    /// - Returns: Discovered Swift file URLs in stable order.
     static func collect(
         _ inputs: [String],
         currentDirectory: URL,
@@ -274,9 +271,8 @@ enum SourceCollector {
         collection(of: inputs, currentDirectory: currentDirectory, diagnostics: &diagnostics).files
     }
 
-    /// The Swift files in `inputs`, with the directories visited to find them and the files given explicitly.
-    ///
-    /// It follows the rules of ``collect(_:currentDirectory:diagnostics:)``.
+    /// Discovers Swift files in `inputs` along with traversed directories and explicit input files, following the rules
+    /// of ``collect(_:currentDirectory:diagnostics:)``.
     static func collection(
         of inputs: [String],
         currentDirectory: URL,
@@ -286,14 +282,14 @@ enum SourceCollector {
         var seenFiles: Set<String> = []
         var seenDirectories: Set<String> = []
 
-        /// Adds a file, unless it was already added.
+        /// Records a file URL if not already seen.
         func add(_ path: String) {
             if seenFiles.insert(path).inserted {
                 collection.files.append(Paths.url(path))
             }
         }
 
-        /// Adds the Swift files under a directory, given by its real path.
+        /// Recursively scans a directory by canonical path for `.swift` files.
         func walk(_ directory: String) {
             guard seenDirectories.insert(directory).inserted else {
                 return
@@ -342,7 +338,7 @@ enum SourceCollector {
         return collection
     }
 
-    /// Whether the real path `path` is a directory.
+    /// Returns whether canonical `path` refers to a directory.
     private static func isDirectory(_ path: String) -> Bool {
         var isDirectory: ObjCBool = false
         return FileManager.default.fileExists(atPath: Paths.system(path), isDirectory: &isDirectory)

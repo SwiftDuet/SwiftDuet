@@ -3,19 +3,18 @@ import WinSDK
 
 // MARK: - Win32Overlay
 
-/// A native view above the page on Windows: a window of Win32's, the host, which the application fills.
+/// A native Win32 child host window layered above a ``Window``'s webview on Windows.
 ///
-/// What Windows calls controls are windows, and what draws by itself, such as a video player or a scene of Direct3D,
-/// draws in a window that it's given, an `HWND`. SwiftDuet makes that window, places it above the page and keeps it
-/// there, and the application puts in it what it wants: controls, as children of the host, or the host's handle in the
-/// library that draws there.
+/// Windows controls are themselves `HWND`s, and custom renderers (such as a video player or Direct3D swap chain) also
+/// draw into an `HWND`. SwiftDuet creates and positions this host window above the page, and your application populates
+/// it either with child controls or by passing ``handle`` to a rendering library.
 ///
 /// ```swift
 /// import WinSDK
 ///
 /// @Exposed final class AgendaWindow: Window {
 ///     private let calendar = Win32Overlay { host in
-///         // A month calendar, the host's only child, as large as the host.
+///         // Add a month calendar control as the host's single child, matching its size.
 ///         _ = "SysMonthCal32".withCString(encodedAs: UTF16.self) { name in
 ///             CreateWindowExW(0, name, nil, DWORD(WS_CHILD | WS_VISIBLE), 0, 0, 0, 0, host, nil, nil, nil)
 ///         }
@@ -37,38 +36,39 @@ import WinSDK
 /// }
 /// ```
 ///
-/// ## The windows' thread
+/// ## The windows thread
 ///
-/// Windows of Win32's belong to the thread that creates them, and SwiftDuet's belong to a thread of its own, not to the
-/// main one. A window above the page must belong to that thread too, which is why the application fills a host instead
-/// of giving SwiftDuet a window of its own: create the windows that go in the host in `fill`, which runs there.
+/// Win32 windows belong to the thread that creates them, and SwiftDuet runs all native windows on a dedicated windows
+/// thread rather than the main thread. Any child controls placed inside an overlay must live on that same thread, which
+/// is why SwiftDuet provides the host `HWND` inside `fill` instead of adopting an externally created `HWND`.
 ///
-/// Both closures run on the windows' thread, while the main actor may be waiting for it, so they mustn't wait for the
-/// main actor: start a `Task` to tell the window something. To change what is in the host from the window's code, send
-/// the host a message of the application's, from `WM_APP` on, with `PostMessageW` and ``handle``, and handle it in
-/// `handleMessage`.
+/// Both `fill` and `handleMessage` execute on the windows thread while the main actor may be blocked waiting on it, so
+/// they must never wait on the main actor (use `Task { @MainActor in ... }` to notify your window). To update the
+/// overlay from main-actor code, post an application-defined message (`WM_APP` or above) to ``handle`` with
+/// `PostMessageW` and handle it in `handleMessage`.
 ///
-/// ## The life of the host
+/// ## Host lifetime
 ///
-/// The host is created when the overlay is first added to a window, with ``Window/addOverlay(_:)``, and destroyed, with
-/// the windows in it, some time after the overlay is released. Meanwhile it goes on existing, even if the overlay is
-/// removed or its window closes, so an overlay added again, to the same window or another, has what it had. What plays
-/// goes on playing too: pause it in ``Window/didClose()``. Handle `WM_DESTROY` to release what belongs to the windows'
-/// thread.
+/// The host `HWND` is created when the overlay is first added to a window via ``Window/addOverlay(_:)`` and destroyed
+/// (along with its child windows) after the `Win32Overlay` is deallocated. Removing an overlay or closing its window
+/// keeps the host alive so it can be re-added later with its state intact. Any active playback continues across
+/// removal, so pause or stop it in ``Window/didClose()``. Handle `WM_DESTROY` in `handleMessage` to release resources
+/// tied to the windows thread.
 ///
-/// The host is opaque, and draws the system's window colour where the application draws nothing.
+/// The host window is opaque and fills unpainted areas with the system window background colour.
 @MainActor
 public final class Win32Overlay {
-    /// The layer's overlay.
+    /// Underlying `WLOverlay` pointer.
     private let layerOverlay: OpaquePointer
-    /// The native window that shows the overlay, or `nil`.
+    /// Currently attached native window, or `nil` when detached.
     private weak var native: NativeWindow?
-    /// The host's rectangle, from the top-left corner of the content area.
+    /// Overlay bounds in points relative to the top-left corner of the window's content area.
     private var frame = Rect(origin: Point(x: 0, y: 0), size: Size(width: 0, height: 0))
 
-    /// Whether the overlay isn't seen, although a window has it; `false` by default.
+    /// Whether the overlay is hidden while attached (`false` by default).
     ///
-    /// The clicks in its place then reach the page. If the overlay had the keyboard, the page has it.
+    /// When hidden, pointer clicks pass through to the page underneath, and focus returns to the page if the overlay
+    /// held keyboard focus.
     public var isHidden = false {
         didSet {
             if isHidden != oldValue, handle != nil {
@@ -77,18 +77,18 @@ public final class Win32Overlay {
         }
     }
 
-    /// Creates an overlay, which has no host until it's first added to a window.
+    /// Creates an overlay; its native host `HWND` is not created until first added to a window.
     ///
-    /// Both closures are called on the windows' thread, and mustn't wait for the main actor.
+    /// Both closures execute on the windows thread and must never block waiting on the main actor.
     ///
     /// - Parameters:
-    ///   - fill: A closure that puts what the overlay shows in its host. It's called once, with the host, before the
-    /// host is seen, when the overlay is first added to a window. The host's size is still empty then, even if the
-    /// overlay has a frame: `WM_SIZE` gives it afterwards.
-    ///   - handleMessage: A closure that receives the messages of the host, from then on, as a window procedure does:
-    /// the host, the message and its two parameters. Return the answer to the message, or `nil` to leave it to the
-    /// system. `WM_SIZE` says that the host has another size, in pixels, and `WM_COMMAND` and `WM_NOTIFY` what happened
-    /// to the controls in it. Without a closure, the default, the system handles every message.
+    ///   - fill: Called once with the host `HWND` when the overlay is first attached, before the host becomes visible.
+    /// Its initial size is zero even if ``setFrame(x:y:width:height:)`` was already called; the frame arrives right
+    /// after via `WM_SIZE`.
+    ///   - handleMessage: Optional window procedure hook for the host `HWND`. Return an `LRESULT` to handle the
+    /// message, or `nil` to pass it to `DefWindowProcW`. Typically used for `WM_SIZE` (pixel dimensions), `WM_COMMAND`,
+    /// and
+    ///     `WM_NOTIFY`. When `nil` (the default), all messages go to the system.
     public init(
         fill: @escaping @Sendable (HWND) -> Void,
         handleMessage: (@Sendable (HWND, UINT, WPARAM, LPARAM) -> LRESULT?)? = nil
@@ -106,27 +106,25 @@ public final class Win32Overlay {
         WLOverlayDestroy(layerOverlay)
     }
 
-    /// The host, a window of Win32's, or `nil` until the overlay is first added to a window.
+    /// Win32 `HWND` of the overlay's host window, or `nil` until first added to a window.
     ///
-    /// It's the same one for the overlay's life. Use it with what can be called on any thread, such as `PostMessageW`,
-    /// or a library that draws in a window that it's given. Don't move it, show it or change its parent: use
-    /// ``setFrame(x:y:width:height:)``, ``isHidden`` and ``Window/addOverlay(_:)``.
+    /// Remains the same `HWND` for the lifetime of the overlay. Do not move, show, hide, or reparent it directly; use
+    /// ``setFrame(x:y:width:height:)``, ``isHidden``, and ``Window/addOverlay(_:)``.
     public var handle: HWND? {
         WLOverlayGetHandle(layerOverlay)?.assumingMemoryBound(to: HWND__.self)
     }
 
-    /// Moves and resizes the overlay to a rectangle of the content area, such as the one that the page's
-    /// `getBoundingClientRect()` returns for the element that leaves room for it.
+    /// Sets the overlay's bounds in points relative to the window's content area (for example, matching an HTML slot's
+    /// `getBoundingClientRect()`).
     ///
-    /// The rectangle is empty until it's set, so the overlay isn't seen. The overlay keeps it, in points, if it's
-    /// removed and added again, and if the window moves to a screen of another scale, where it has another number of
-    /// pixels.
+    /// The frame starts empty, keeping the overlay invisible until set. The bounds are remembered in points across
+    /// detach/reattach and automatically rescaled if the window moves to a monitor with a different DPI.
     ///
     /// - Parameters:
-    ///   - x: The left edge, in points from the left edge of the content area.
-    ///   - y: The top edge, in points from the top edge of the content area.
-    ///   - width: The width, in points.
-    ///   - height: The height, in points.
+    ///   - x: Left edge in points from the content area's left edge.
+    ///   - y: Top edge in points from the content area's top edge.
+    ///   - width: Width in points.
+    ///   - height: Height in points.
     public func setFrame(x: Double, y: Double, width: Double, height: Double) {
         frame = Rect(origin: Point(x: x, y: y), size: Size(width: width, height: height))
         if handle != nil {
@@ -134,8 +132,8 @@ public final class Win32Overlay {
         }
     }
 
-    /// Shows the overlay in a native window, whose layer's window is `layerWindow`, above its page and its other
-    /// overlays, after taking it away from the one that had it.
+    /// Attaches the overlay to `native` (`layerWindow`) above its webview and existing overlays, detaching it from any
+    /// previous window.
     func add(to native: NativeWindow, layerWindow: OpaquePointer) {
         if self.native !== native {
             self.native?.forgetOverlay(self)
@@ -144,7 +142,7 @@ public final class Win32Overlay {
         WLWindowAddOverlay(layerWindow, layerOverlay, WLRect(frame), isHidden)
     }
 
-    /// Takes the overlay away from the native window that has it.
+    /// Detaches the overlay from its current native window while keeping its host `HWND` alive.
     func remove() {
         native = nil
         WLOverlayRemove(layerOverlay)
@@ -153,15 +151,14 @@ public final class Win32Overlay {
 
 // MARK: - OverlayContent
 
-/// What an application does in an overlay's host, on the windows' thread, which the layer keeps until the host no
-/// longer exists.
+/// Retained callback container kept alive by WindowsLayer until the overlay is destroyed.
 private final class OverlayContent: Sendable {
-    /// Fills the host.
+    /// Host population closure.
     let fill: @Sendable (HWND) -> Void
-    /// Handles the host's messages, if the application does.
+    /// Optional host message hook.
     let handleMessage: (@Sendable (HWND, UINT, WPARAM, LPARAM) -> LRESULT?)?
 
-    /// Creates the content from the application's closures.
+    /// Stores the overlay closures.
     init(
         fill: @escaping @Sendable (HWND) -> Void,
         handleMessage: (@Sendable (HWND, UINT, WPARAM, LPARAM) -> LRESULT?)?
@@ -171,13 +168,13 @@ private final class OverlayContent: Sendable {
     }
 }
 
-/// Has the application fill an overlay's host, on the windows' thread.
+/// C callback invoking the overlay's `fill` closure on the windows thread.
 private func fillOverlay(_ context: UnsafeMutableRawPointer, _ host: UnsafeMutableRawPointer) {
     let content = Unmanaged<OverlayContent>.fromOpaque(context).takeUnretainedValue()
     content.fill(host.assumingMemoryBound(to: HWND__.self))
 }
 
-/// Gives the application a message of an overlay's host, on the windows' thread.
+/// C callback forwarding a host window message to `handleMessage` on the windows thread.
 private func handleOverlayMessage(
     _ context: UnsafeMutableRawPointer,
     _ host: UnsafeMutableRawPointer,
@@ -200,7 +197,7 @@ private func handleOverlayMessage(
     return true
 }
 
-/// Releases the content of an overlay that no longer exists.
+/// C callback releasing the retained `OverlayContent` once the overlay is destroyed.
 private func releaseOverlay(_ context: UnsafeMutableRawPointer) {
     Unmanaged<OverlayContent>.fromOpaque(context).release()
 }

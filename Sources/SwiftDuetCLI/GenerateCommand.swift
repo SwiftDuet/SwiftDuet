@@ -5,58 +5,55 @@ import SwiftDuetGenerator
     import WinSDK
 #endif
 
-/// `sd-cli generate`: generates the typed frontend code of the `@Exposed` windows in Swift files.
+/// `sd-cli generate`: generates typed TypeScript or JavaScript bindings for `@Exposed` windows in Swift sources.
 struct GenerateCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "generate",
-        abstract: "Generates TypeScript or JavaScript for the @Exposed windows in Swift files.",
+        abstract: "Generates TypeScript or JavaScript bindings for `@Exposed` windows in Swift sources.",
         discussion: """
-        Each class marked with @Exposed("path") gets a file at that path, with its state, methods and questions, \
-        typed. A path is relative to the Swift file that declares the class, or, when it starts with "/", to the \
-        emit root. Its extension is replaced with the emitted language's. Classes without a path generate nothing.
+        Each class annotated with @Exposed("path") emits a file at that path containing its typed state, methods, and \
+        questions. Paths are resolved relative to the declaring Swift file, or relative to --emit-root when starting \
+        with "/". Extensions are replaced to match the target language. Classes without a path emit nothing.
         """
     )
 
     @Argument(
-        help: "The Swift files and directories to read. Directories are read recursively, following symbolic links."
+        help: "Swift source files or directories to scan (directories are traversed recursively, following symlinks)."
     )
     var inputs: [String]
 
-    @Option(name: [.short, .long], help: "The language to emit: ts (TypeScript) or js (JavaScript with JSDoc types).")
+    @Option(name: [.short, .long], help: "Target language: ts (TypeScript) or js (JavaScript with JSDoc types).")
     var emit: OutputLanguage = .typeScript
 
     @Option(
         name: [.customShort("r"), .long],
-        help: "The directory that paths starting with \"/\" are relative to. The default is the current directory."
+        help: "Base directory for paths starting with \"/\" (defaults to the current directory)."
     )
     var emitRoot: String?
 
     @Option(
         name: [.short, .long],
-        help: "Writes every file into this directory, with only the file name of its @Exposed path."
+        help: "Write all generated files directly into this directory using only each @Exposed path's file name."
     )
     var outputDirectory: String?
 
     @Flag(
         name: [.short, .long],
-        help: """
-        Keeps running, and generates the files again whenever a Swift file or a directory among the inputs \
-        changes, until Ctrl+C or SIGTERM.
-        """
+        help: "Watch input files and directories and regenerate on change until Ctrl+C or SIGTERM."
     )
     var watch = false
 
-    @Option(help: ArgumentHelp("A file the build-tool plugin expects; repeat it for each one.", visibility: .hidden))
+    @Option(help: ArgumentHelp("Expected output file name for the build-tool plugin (repeatable).", visibility: .hidden))
     var expectedFile: [String] = []
 
-    /// Checks that there's something to read.
+    /// Validates that at least one input path was supplied.
     mutating func validate() throws {
         guard !inputs.isEmpty else {
             throw ValidationError("Give at least one Swift file or directory.")
         }
     }
 
-    /// Generates the files, or prints the errors and fails.
+    /// Generates the files, or prints errors and exits with failure.
     func run() throws {
         var generator = Generator(language: emit, emitRoot: emitRoot)
         generator.outputDirectory = outputDirectory
@@ -77,8 +74,7 @@ struct GenerateCommand: ParsableCommand {
         }
     }
 
-    /// Generates the files, then again whenever the inputs change, until the process gets SIGINT or SIGTERM, or the
-    /// process that started it ends, when it exits with status 0.
+    /// Generates bindings initially and regenerates whenever inputs change, exiting 0 on SIGINT/SIGTERM or parent exit.
     @MainActor
     private func watchForChanges(with generator: Generator) -> Never {
         // What's printed is seen at once: line by line or, on Windows, which can't do that, as it's written. On Linux,
@@ -117,10 +113,9 @@ struct GenerateCommand: ParsableCommand {
         }
     }
 
-    /// Makes the process exit with status 0 when it gets SIGINT or SIGTERM, or Ctrl+C on Windows, which has no signals,
-    /// or when the process that started it ends.
+    /// Registers termination triggers for SIGINT/SIGTERM (Ctrl+C on Windows) and parent process exit.
     ///
-    /// - Returns: The sources of those events, which stop when they're released.
+    /// - Returns: Active dispatch sources, which remain active while retained.
     @MainActor
     private func makeStopSources() -> [any DispatchSourceProtocol] {
         var sources: [any DispatchSourceProtocol] = []
@@ -152,7 +147,7 @@ struct GenerateCommand: ParsableCommand {
         return sources
     }
 
-    /// Generates and writes the files once, printing, with the time, what was written or the errors found.
+    /// Regenerates bindings once and prints timestamped write summaries or diagnostics.
     @MainActor
     private func regenerate(with generator: Generator) {
         defer { fflush(nil) }
@@ -176,7 +171,7 @@ struct GenerateCommand: ParsableCommand {
         }
     }
 
-    /// Prints `diagnostics` to standard error, each after the time when `timestamped` is true.
+    /// Prints `diagnostics` to standard error, optionally prefixed with timestamps.
     private func report(_ diagnostics: [GeneratorDiagnostic], timestamped: Bool) {
         var standardError = StandardError()
         for diagnostic in diagnostics {
@@ -184,7 +179,7 @@ struct GenerateCommand: ParsableCommand {
         }
     }
 
-    /// The current time, such as `[14:03:12]`.
+    /// Returns a timestamp prefix such as `[14:03:12]`.
     private static func timestamp() -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")

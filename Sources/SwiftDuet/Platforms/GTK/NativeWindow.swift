@@ -82,7 +82,7 @@ final class NativeWindow {
         }
     }
 
-    /// What a window with `settings` is like.
+    /// Converts `settings` into ``GTKWindow/Options``.
     private static func options(of settings: GTK4WindowConfiguration) -> GTKWindow.Options {
         var options = GTKWindow.Options()
         options.minimumContentSize = settings.minimumContentSize
@@ -96,7 +96,7 @@ final class NativeWindow {
         return options
     }
 
-    /// What a status item's window is like: without a frame, and of the size its window gives.
+    /// Window options used for status item popup windows (frameless and non-resizable).
     private static var statusItemWindowOptions: GTKWindow.Options {
         var options = GTKWindow.Options()
         options.isResizable = false
@@ -104,7 +104,7 @@ final class NativeWindow {
         return options
     }
 
-    /// Passes an event to the window it belongs to.
+    /// Dispatches an incoming GTK window event to the owning ``Window``.
     private func pass(_ event: GTKWindow.Event) {
         guard let owner, owner.native === self else {
             return
@@ -127,14 +127,14 @@ final class NativeWindow {
 
     // MARK: Menu bar
 
-    /// Changes the window's own menu bar, or takes it away for `nil`.
+    /// Replaces the window's custom menu bar, or clears it when `bar` is `nil`.
     func setMenuBar(_ bar: ResolvedMenuBar?) {
         ownMenuBar = bar
         showMenuBar()
     }
 
-    /// Shows the window's own menu bar, or the application's if the window is the one that shows it, or none. A window
-    /// without a frame has no room for it, but its shortcuts work.
+    /// Applies the window's own menu bar, the application menu bar (if this window hosts it), or none. Borderless
+    /// windows hide the menu bar visually while preserving its keyboard shortcuts.
     func showMenuBar() {
         let platform = Desktop.shared.platform
         let bar = ownMenuBar ?? owner.flatMap { platform.showsMenuBar(in: $0) ? platform.menuBar : nil }
@@ -151,7 +151,7 @@ final class NativeWindow {
         }
     }
 
-    /// Does what an item of the menu bar shown does. An item that is no longer there does nothing.
+    /// Executes the chosen menu bar item, ignoring stale IDs if the menu has changed.
     private func menuItemChosen(_ id: MenuItemID) {
         guard let bar = shownMenuBar, let item = bar.item(id), item.isEnabled else {
             return
@@ -176,7 +176,7 @@ final class NativeWindow {
 
     // MARK: Window
 
-    /// Where the window is and how large, as GTK's thread says.
+    /// Current window and monitor geometry queried synchronously from the GTK thread.
     private var geometry: GTKWindow.Geometry {
         let window = window
         return GTKThread.sync {
@@ -184,18 +184,18 @@ final class NativeWindow {
         }
     }
 
-    /// The size of the content area.
+    /// Content area size in points.
     var contentSize: Size {
         geometry.contentSize
     }
 
-    /// The window has no position on GTK 4, which doesn't let applications know where their windows are.
+    /// Always `nil` on GTK 4 because Wayland/GTK 4 does not expose global window coordinates to applications.
     var position: Point? {
         nil
     }
 
-    /// The window's frame, including its title bar. GTK 4 doesn't say where it is, so its origin is the top-left corner
-    /// of the screen's area.
+    /// Window frame including decorations; origin defaults to the monitor's top-left corner because GTK 4 does not
+    /// report global window positions.
     var frame: Rect {
         let geometry = geometry
         let content = geometry.contentSize
@@ -206,16 +206,16 @@ final class NativeWindow {
         )
     }
 
-    /// The area of the window's monitor. GTK 4 doesn't say which part of it panels and docks take.
+    /// Full monitor work area reported by GTK 4 (excluding panel/dock insets, which GTK 4 does not expose separately).
     var screenArea: Rect {
         geometry.screenArea
     }
 
-    /// Asks the window for its shape again. Windows are rectangular on this platform for now, so it does nothing.
+    /// No-op on Linux because non-rectangular window shaping is not supported on GTK 4.
     func updateShape() {
     }
 
-    /// Sets the title bar's text.
+    /// Updates the window title bar text.
     func setTitle(_ title: String) {
         let window = window
         GTKThread.post {
@@ -231,11 +231,11 @@ final class NativeWindow {
         }
     }
 
-    /// Does nothing: GTK 4 doesn't let applications choose where their windows are.
+    /// No-op on Linux because GTK 4 does not allow applications to position windows explicitly.
     func setPosition(_ position: Point) {
     }
 
-    /// Shows the window and makes it the active one, if the system allows it.
+    /// Displays the window and attempts to make it active.
     func show() {
         isShown = true
         let window = window
@@ -250,7 +250,7 @@ final class NativeWindow {
         }
     }
 
-    /// Shows the window, even if it's minimised, and makes it the active one, if the system allows it.
+    /// Shows and unminimises the window, attempting to activate it.
     func activate() {
         isShown = true
         let window = window
@@ -265,8 +265,8 @@ final class NativeWindow {
         }
     }
 
-    /// Hides a status item's window that lost the focus, as a click elsewhere does, and tells the item, in case the
-    /// click was on its icon.
+    /// Hides a status item popover window on focus loss and records the timestamp in case focus was stolen by clicking
+    /// the status icon itself.
     private func hideFromStatusItem() {
         guard let owner, let statusItem = owner.statusItem, isShown else {
             return
@@ -275,7 +275,7 @@ final class NativeWindow {
         statusItem.native?.windowDidHideOnLosingFocus()
     }
 
-    /// Hides the window without closing it.
+    /// Hides the window without closing or destroying it.
     func hide() {
         isShown = false
         let window = window
@@ -284,7 +284,7 @@ final class NativeWindow {
         }
     }
 
-    /// Minimises the window, as the desktop allows.
+    /// Requests that the desktop environment minimise the window.
     func minimize() {
         let window = window
         GTKThread.post {
@@ -292,7 +292,7 @@ final class NativeWindow {
         }
     }
 
-    /// Maximises the window, if the user can resize it, as the desktop allows.
+    /// Requests that the desktop environment maximise the window (if resizable).
     func maximize() {
         let window = window
         GTKThread.post {
@@ -300,8 +300,7 @@ final class NativeWindow {
         }
     }
 
-    /// Brings the window back from the panel, or gives a maximised or full screen window its earlier size, as the
-    /// desktop allows.
+    /// Unminimises or unmaximises the window back to its normal state.
     func restore() {
         let window = window
         GTKThread.post {
@@ -309,16 +308,16 @@ final class NativeWindow {
         }
     }
 
-    /// Does nothing yet: GTK 4 has no request for the user's attention, and the port doesn't use the desktop's own.
+    /// No-op: GTK 4 offers no cross-desktop user attention request API.
     func requestAttention(_ request: AttentionRequest) {
     }
 
-    /// Does nothing yet, as ``requestAttention(_:)``.
+    /// No-op: paired with ``requestAttention(_:)``.
     func cancelAttentionRequest() {
     }
 
-    /// Destroys the native objects, after taking the overlays away, which the application can add to another window.
-    /// The window cannot be used afterwards.
+    /// Tears down the native window and webview after detaching overlays so they can be reused in another window. The
+    /// window cannot be used afterwards.
     func tearDown() {
         isShown = false
         events.handle = nil
@@ -332,14 +331,14 @@ final class NativeWindow {
 
     // MARK: Overlays
 
-    /// Shows `overlay` above the page and the overlays added before it, or moves it to the top if it's one of them.
+    /// Attaches `overlay` above the web page and existing overlays, or moves it to the top if already attached.
     func addOverlay(_ overlay: GTKOverlay) {
         forgetOverlay(overlay)
         overlays.append(overlay)
         overlay.add(to: self)
     }
 
-    /// Removes the overlays for which `shouldBeRemoved` returns `true`, asked from the bottom up.
+    /// Removes overlays matching `shouldBeRemoved`, evaluated bottom-to-top.
     func removeOverlays(where shouldBeRemoved: (GTKOverlay) -> Bool) {
         for overlay in overlays where shouldBeRemoved(overlay) {
             forgetOverlay(overlay)
@@ -347,20 +346,19 @@ final class NativeWindow {
         }
     }
 
-    /// Takes an overlay out of ``overlays``, without changing where it's shown, because another window is about to have
-    /// it.
+    /// Drops `overlay` from ``overlays`` without detaching its widget when ownership is transferring to another window.
     func forgetOverlay(_ overlay: GTKOverlay) {
         overlays.removeAll { $0 === overlay }
     }
 
     // MARK: Page
 
-    /// Loads a page in the webview.
+    /// Loads `page` into the webview.
     func load(_ page: any Page) {
         webView.load(page)
     }
 
-    /// Sets the opacity with which the webview is drawn, from 0 to 1.
+    /// Sets the webview opacity (`0` to `1`).
     func setWebViewOpacity(_ opacity: Double) {
         let view = webView.view
         GTKThread.post {
@@ -368,8 +366,7 @@ final class NativeWindow {
         }
     }
 
-    /// Measures the size of the content area that fits the page, as a best effort, within the screen and
-    /// `largest`.
+    /// Measures a content size fitting the loaded page, clamped to the current monitor area and `largest`.
     func measurePage(minimum: Size, maximum largest: Size?, completion: @escaping @MainActor (Size?) -> Void) {
         let geometry = geometry
         let screen = geometry.screenArea.size
@@ -382,8 +379,8 @@ final class NativeWindow {
         webView.measurePage(minimum: minimum, maximum: maximum, completion: completion)
     }
 
-    /// The page pressed one of its drag regions: one click moves the window, and two do what double-clicking a title
-    /// bar does. Only a real press in this window counts, so a script can't move the window on its own.
+    /// Begins a window drag (one click) or title-bar double-click action triggered from a real pointer press in an HTML
+    /// drag region.
     func dragRegionPressed(clicks: Int) {
         let window = window
         GTKThread.post {

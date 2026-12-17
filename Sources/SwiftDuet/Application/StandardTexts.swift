@@ -1,10 +1,9 @@
 // MARK: - StandardTexts
 
-/// The texts that SwiftDuet shows by itself: the titles of the standard menu items and menus, and the title and the
-/// buttons of the modal dialogs that don't give their own.
+/// Localisable strings used by SwiftDuet for standard menus, menu items, and default modal dialog chrome.
 ///
-/// A new value has the platform's texts, in English. To translate them, change those that the application shows, and
-/// give the result to ``Desktop/standardTexts`` before ``Desktop/run()``:
+/// Initialised with platform-appropriate English defaults. Customise any strings and assign to
+/// ``Desktop/standardTexts`` before calling ``Desktop/run()``:
 ///
 /// ```swift
 /// var texts = StandardTexts()
@@ -18,123 +17,115 @@
 /// Desktop.shared.run()
 /// ```
 ///
-/// From then on, ``MenuItem/copy``, ``Menu/edit``, ``MenuBar/standard``,
-/// ``ModalDialog/binaryOption(title:message:beforeAnyAction:secondaryTitle:secondaryAction:primaryTitle:primaryAction:)``
-/// and the others have the application's texts. A text given to one item, menu or dialog, with
-/// ``MenuItem/title(_:)``, ``Menu/title`` or a dialog's parameters, takes the place of these.
+/// Updates automatically apply to ``MenuItem/copy``, ``Menu/edit``, ``MenuBar/standard``,
+/// ``ModalDialog/binaryOption(title:message:beforeAnyAction:secondaryTitle:secondaryAction:primaryTitle:primaryAction:)``,
+/// and related factory APIs. Explicit titles passed to ``MenuItem/title(_:)``, ``Menu/title``, or dialog initialisers
+/// override these defaults.
 ///
-/// Every platform has the same properties, and ignores those of the items and menus it doesn't have, such as ``hide``
-/// on Windows. Their initial values follow each platform's conventions: ``quit`` is “Quit <name>” on macOS, “E&xit” on
-/// Windows and “&Quit” on Linux. A text given once is used on every platform; to follow each one's convention, give it
-/// with `#if os(…)`.
-///
-/// In the titles of items and menus, `&` marks the mnemonic, as in ``MenuItem/title``, and macOS leaves it out.
+/// All properties exist across every platform (platform-specific ones such as ``hide`` are ignored where unused).
+/// Initial values follow OS conventions (e.g. ``quit`` is "Quit <name>" on macOS, "E&xit" on Windows, and "&Quit" on
+/// Linux); wrap assignments in `#if os(…)` if you need platform-specific translations. `&` marks keyboard mnemonics
+/// (stripped on macOS).
 public struct StandardTexts: Sendable, Hashable {
     // MARK: Application menu
 
-    /// The title of ``MenuItem/about``.
+    /// Title of ``MenuItem/about``.
     public var about: String
 
-    /// The title of the item made with ``MenuItem/settings(action:)``.
-    ///
-    /// It's “Settings…” on macOS, or “Preferences…” on macOS 12, as the system named it then; “&Settings…” on Windows;
-    /// and “Pr&eferences” on Linux, as GNOME's applications have it.
+    /// Title of ``MenuItem/settings(action:)`` (defaults to "Settings…" on macOS 13+, "Preferences…" on macOS 12,
+    /// "&Settings…" on Windows, and "Pr&eferences" on Linux).
     public var settings: String
 
-    /// The title of ``MenuItem/services``.
+    /// Title of ``MenuItem/services``.
     public var services: String
 
-    /// The title of ``MenuItem/hide``.
+    /// Title of ``MenuItem/hide``.
     public var hide: String
 
-    /// The title of ``MenuItem/hideOthers``.
+    /// Title of ``MenuItem/hideOthers``.
     public var hideOthers: String
 
-    /// The title of ``MenuItem/showAll``.
+    /// Title of ``MenuItem/showAll``.
     public var showAll: String
 
-    /// The title of ``MenuItem/quit``: “Quit <name>” on macOS, “E&xit” on Windows and “&Quit” on Linux.
+    /// Title of ``MenuItem/quit`` ("Quit <name>" on macOS, "E&xit" on Windows, "&Quit" on Linux).
     public var quit: String
 
     // MARK: Editing
 
-    /// The title of ``MenuItem/undo``.
+    /// Title of ``MenuItem/undo``.
     public var undo: String
 
-    /// The title of ``MenuItem/redo``.
+    /// Title of ``MenuItem/redo``.
     public var redo: String
 
-    /// The title of ``MenuItem/cut``.
+    /// Title of ``MenuItem/cut``.
     public var cut: String
 
-    /// The title of ``MenuItem/copy``.
+    /// Title of ``MenuItem/copy``.
     public var copy: String
 
-    /// The title of ``MenuItem/paste``.
+    /// Title of ``MenuItem/paste``.
     public var paste: String
 
-    /// The title of ``MenuItem/delete``.
+    /// Title of ``MenuItem/delete``.
     public var delete: String
 
-    /// The title of ``MenuItem/selectAll``.
+    /// Title of ``MenuItem/selectAll``.
     public var selectAll: String
 
     // MARK: Windows
 
-    /// The title of ``MenuItem/close``.
+    /// Title of ``MenuItem/close``.
     public var close: String
 
-    /// The title of ``MenuItem/minimize``.
+    /// Title of ``MenuItem/minimize``.
     public var minimize: String
 
-    /// The title of ``MenuItem/zoom``.
+    /// Title of ``MenuItem/zoom``.
     public var zoom: String
 
-    /// The title of ``MenuItem/toggleFullScreen``.
+    /// Title of ``MenuItem/toggleFullScreen``.
     public var toggleFullScreen: String
 
-    /// The title of ``MenuItem/bringAllToFront``.
+    /// Title of ``MenuItem/bringAllToFront``.
     public var bringAllToFront: String
 
     // MARK: Menus
 
-    /// The title of the File menu of ``MenuBar/standard``: “&File”.
+    /// Title of the File menu in ``MenuBar/standard`` ("&File").
     public var fileMenu: String
 
-    /// The title of ``Menu/edit``: “&Edit”.
+    /// Title of ``Menu/edit`` ("&Edit").
     public var editMenu: String
 
-    /// The title of ``Menu/window`` and of the menus made with ``Menu/window(_:)``: “&Window”.
+    /// Title of ``Menu/window`` and ``Menu/window(_:)`` ("&Window").
     public var windowMenu: String
 
-    /// The title of the menus made with ``Menu/help(_:_:)`` without one of their own: “&Help”.
+    /// Default title of ``Menu/help(_:_:)`` ("&Help").
     public var helpMenu: String
 
     // MARK: Modal dialogs
 
-    /// The title of the modal dialogs whose own title is empty: “Dialog”.
+    /// Default title for modal dialogs created with an empty title ("Dialog").
     ///
-    /// It's read when a dialog is presented, so a change reaches the next one. See ``ModalDialogMessage``.
+    /// Read whenever a dialog is presented; see ``ModalDialogMessage``.
     public var dialogTitle: String
 
-    /// The title of the button of ``ModalDialog/acknowledgement(title:message:okButtonTitle:)``, and of the primary
-    /// button of
-    /// ``ModalDialog/binaryOption(title:message:beforeAnyAction:secondaryTitle:secondaryAction:primaryTitle:primaryAction:)``,
-    /// when they don't give their own: “OK”.
+    /// Default button title for ``ModalDialog/acknowledgement(title:message:okButtonTitle:)`` and the primary button of
+    /// ``ModalDialog/binaryOption(title:message:beforeAnyAction:secondaryTitle:secondaryAction:primaryTitle:primaryAction:)``
+    /// ("OK").
     public var okButton: String
 
-    /// The title of the secondary button of
-    /// ``ModalDialog/binaryOption(title:message:beforeAnyAction:secondaryTitle:secondaryAction:primaryTitle:primaryAction:)``,
-    /// its cancel action, when it doesn't give its own: “Cancel”.
+    /// Default secondary (cancel) button title for
+    /// ``ModalDialog/binaryOption(title:message:beforeAnyAction:secondaryTitle:secondaryAction:primaryTitle:primaryAction:)``
+    /// ("Cancel").
     public var cancelButton: String
 
-    /// Creates the texts in English, with each platform's conventions.
+    /// Creates platform-appropriate English defaults.
     ///
-    /// The titles of items and menus have their mnemonics, which macOS leaves out. They're the same on every platform
-    /// but Settings and Quit: Settings… and Quit <name> on macOS, or Preferences… before macOS 13, as the system named
-    /// it then; Settings… and Exit, at the end of the File menu, on Windows; and Preferences and Quit on Linux, as
-    /// GNOME's applications have them. The titles that name the application, such as ``about``, have its name, as
-    /// ``Menu/application(_:)`` shows it.
+    /// Menu titles include `&` mnemonics (omitted on macOS). Application-named items (such as ``about``) embed
+    /// ``Menu/application(_:)``'s display name.
     public init() {
         let name = PlatformApplication.name
         about = "&About \(name)"
@@ -202,9 +193,7 @@ public struct StandardTexts: Sendable, Hashable {
         }
     }
 
-    /// The texts that SwiftDuet shows, which ``Desktop/standardTexts`` reads and sets.
-    ///
-    /// They're kept here, rather than in ``Desktop``, so that the standard items, menus and dialogs read them without
-    /// creating the shared desktop.
+    /// Active texts backing ``Desktop/standardTexts``, stored here so standard menus and dialogs can read them without
+    /// initialising ``Desktop/shared``.
     @MainActor static var inUse = StandardTexts()
 }

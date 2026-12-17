@@ -1,36 +1,35 @@
 import SwiftSyntax
 
-/// A class marked with `@Exposed`, with the members it exposes, as read from its syntax.
+/// Parsed syntax representation of an `@Exposed` class and its exposed members.
 package struct ExposedDeclaration {
     /// The `@Exposed` attribute.
     package let attribute: AttributeSyntax
-    /// The class's declaration.
+    /// Underlying class declaration.
     package let classDecl: ClassDeclSyntax
-    /// The class's name, without backticks.
+    /// Unescaped class name.
     package let name: String
-    /// The path of the file to generate, as written in `@Exposed("…")`, or `nil` when there is none.
+    /// Generated output path from `@Exposed("…")`, or `nil` if omitted.
     package let path: String?
-    /// The class's superclass, the first type of its inheritance clause, still part of the file's syntax tree, so that
-    /// errors can point at it.
+    /// Superclass type syntax (first inherited type), preserved for source-accurate diagnostics.
     package let superclass: TypeSyntax
-    /// The `@Tell` properties, in order.
+    /// `@Tell` properties in declaration order.
     package let tells: [TellDeclaration]
-    /// The `@Invocable` methods, in order.
+    /// `@Invocable` methods in declaration order.
     package let invocables: [InvocableDeclaration]
-    /// The `@Ask` methods, in order.
+    /// `@Ask` methods in declaration order.
     package let asks: [AskDeclaration]
 
-    /// Reads an `@Exposed` class and its members.
+    /// Parses an `@Exposed` class declaration and its exposed members.
     ///
-    /// Invalid members are left out. The problems of each member are only added when `includesMemberProblems` is true;
-    /// the macros leave them out, because each member's own macro reports them.
+    /// Invalid members are skipped. Member diagnostics are appended only when `includesMemberProblems` is `true`
+    /// (macros disable this because each member's macro already reports its own diagnostics).
     ///
     /// - Parameters:
-    ///   - declaration: The declaration the attribute is attached to.
-    ///   - attribute: The `@Exposed` attribute.
-    ///   - includesMemberProblems: Whether to add the problems of each member.
-    ///   - problems: Where to add the problems found.
-    /// - Returns: `nil` if the declaration can't be exposed, in which case at least one problem was added.
+    ///   - declaration: Declaration group annotated with `@Exposed`.
+    ///   - attribute: The `@Exposed` attribute syntax.
+    ///   - includesMemberProblems: Whether to collect diagnostics from individual members.
+    ///   - problems: Diagnostics array populated with any syntax errors.
+    /// - Returns: `nil` if the class cannot be exposed (at least one diagnostic added to `problems`).
     package init?(
         _ declaration: some DeclGroupSyntax,
         attribute: AttributeSyntax,

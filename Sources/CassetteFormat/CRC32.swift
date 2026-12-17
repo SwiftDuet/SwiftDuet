@@ -1,9 +1,8 @@
 // MARK: - CRC32
 
-/// The CRC-32 of a sequence of bytes, as zlib, PNG and ZIP compute it: the reflected polynomial `0xEDB88320`.
+/// CRC-32 checksum calculator using the reflected polynomial `0xEDB88320` (matching zlib, PNG, and ZIP).
 ///
-/// A cassette records the CRC-32 of each of its files, so that `sd-cli cassette pack` can tell that a cassette already
-/// holds the files of a directory, and leave it as it is.
+/// Cassettes store each file's CRC-32 so `sd-cli cassette pack` can detect unchanged directories without re-packing.
 ///
 /// ```swift
 /// var crc = CRC32()
@@ -11,7 +10,7 @@
 /// crc.value   // 0xCBF43926
 /// ```
 package struct CRC32: Sendable {
-    /// The remainder of each byte, the table of the usual algorithm.
+    /// Precomputed byte lookup table.
     private static let table: [UInt32] = (0 ... 255).map { byte in
         var remainder = UInt32(byte)
         for _ in 0 ..< 8 {
@@ -20,19 +19,19 @@ package struct CRC32: Sendable {
         return remainder
     }
 
-    /// The running remainder, inverted.
+    /// Inverted running CRC state.
     private var state: UInt32 = 0xFFFF_FFFF
 
-    /// Creates the CRC-32 of no bytes, 0.
+    /// Creates a CRC-32 accumulator initialised to zero bytes.
     package init() {
     }
 
-    /// The CRC-32 of the bytes so far.
+    /// Final CRC-32 checksum over all bytes fed so far.
     package var value: UInt32 {
         ~state
     }
 
-    /// Adds `bytes` to the bytes so far.
+    /// Feeds `bytes` into the CRC calculation.
     package mutating func update(_ bytes: some Sequence<UInt8>) {
         let table = Self.table
         var state = state
@@ -42,7 +41,7 @@ package struct CRC32: Sendable {
         self.state = state
     }
 
-    /// Adds `bytes` to the bytes so far, read in place.
+    /// Feeds a raw byte buffer directly into the CRC calculation.
     package mutating func update(_ bytes: UnsafeRawBufferPointer) {
         let table = Self.table
         var state = state

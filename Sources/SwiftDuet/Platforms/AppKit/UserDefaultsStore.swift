@@ -3,7 +3,7 @@ import Foundation
 // MARK: - UserSettings + AppKit
 
 extension UserSettings {
-    /// The store of the settings on macOS, a domain of the user defaults, or `nil` if they aren't saved on macOS.
+    /// Returns the macOS settings store backed by `UserDefaults`, or `nil` if unconfigured on macOS.
     static func platformStore(
         appKit: AppKitUserSettingsConfiguration?,
         win32: Win32UserSettingsConfiguration?,
@@ -15,20 +15,20 @@ extension UserSettings {
 
 // MARK: - UserDefaultsStore
 
-/// The user's settings in a domain of macOS's user defaults, each as a value of the property list's own type.
+/// macOS ``UserSettingsStore`` backed by a `UserDefaults` domain, storing values in native property list types.
 @MainActor
 final class UserDefaultsStore: UserSettingsStore {
-    /// The user defaults that write the domain.
+    /// Target `UserDefaults` instance.
     private let defaults: UserDefaults
 
-    /// The name of the domain, which reads only its own values, without those of the domains it falls back on.
+    /// Persistent domain name read without falling back to shared/global defaults domains.
     private let domain: String
 
-    /// Creates the store of the domain that a configuration names, or returns `nil`, with a programming error, if
-    /// `UserDefaults` refuses it.
+    /// Creates a store for the configured `UserDefaults` domain, returning `nil` (after logging a programming error) if
+    /// `UserDefaults` rejects the suite name.
     ///
-    /// The application's bundle identifier as the suite name is a programming error too, because `UserDefaults` doesn't
-    /// take it; the standard domain, which it names, is used instead.
+    /// Passing the application's bundle identifier as `suiteName` is also a programming error (falling back to
+    /// `.standard`); pass `nil` to target the standard application domain.
     init?(_ configuration: AppKitUserSettingsConfiguration) {
         let standardDomain = Bundle.main.bundleIdentifier ?? ProcessInfo.processInfo.processName
         if let suiteName = configuration.suiteName, suiteName == Bundle.main.bundleIdentifier {
@@ -51,12 +51,12 @@ final class UserDefaultsStore: UserSettingsStore {
         }
     }
 
-    /// Reads the values of the domain that are of one of ``UserSetting``'s types.
+    /// Loads all values from the persistent domain that map to ``UserSetting`` cases.
     func load() -> [String: UserSetting] {
         (defaults.persistentDomain(forName: domain) ?? [:]).compactMapValues(Self.setting)
     }
 
-    /// Writes a value to the domain.
+    /// Writes `value` for `key` into the domain.
     func write(_ value: UserSetting, for key: String) {
         switch value {
         case let .bool(value):
@@ -74,21 +74,21 @@ final class UserDefaultsStore: UserSettingsStore {
         }
     }
 
-    /// Removes a value from the domain.
+    /// Removes the setting for `key` from the domain.
     func remove(_ key: String) {
         defaults.removeObject(forKey: key)
     }
 
-    /// Removes the given values from the domain, and keeps the others.
+    /// Removes all settings matching `keys` while leaving other entries intact.
     func removeAll(_ keys: [String]) {
         for key in keys {
             defaults.removeObject(forKey: key)
         }
     }
 
-    /// The setting of a value of the domain, or `nil` if it isn't of one of ``UserSetting``'s types.
+    /// Converts a property-list value into a ``UserSetting``, or returns `nil` for unsupported types.
     ///
-    /// Booleans and numbers are all `NSNumber`s, which only Core Foundation tells apart.
+    /// Distinguishes booleans, floats, and integers within `NSNumber` using Core Foundation type IDs.
     static func setting(_ object: Any) -> UserSetting? {
         switch object {
         case let number as NSNumber:

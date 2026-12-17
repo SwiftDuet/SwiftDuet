@@ -1,10 +1,10 @@
-// What the layer's files share.
+// Shared internal declarations for WindowsLayer.
 
 #ifndef WINDOWSLAYER_INTERNAL_H
 #define WINDOWSLAYER_INTERNAL_H
 
 #define WIN32_LEAN_AND_MEAN
-// The macros with which C calls COM objects.
+// Macros enabling C vtable calls on COM interfaces.
 #define COBJMACROS
 #include <windows.h>
 #include <ole2.h>
@@ -13,86 +13,86 @@
 
 // Memory
 
-/// Allocates memory filled with zeros. Without memory, the process ends.
+/// Allocates zero-initialised memory, aborting the process on allocation failure.
 void *WLAllocate(size_t size);
 
-/// A new value of a type, filled with zeros, which must be freed.
+/// Allocates a zero-initialised instance of `Type` (caller must `free` it).
 #define WLNew(Type) ((Type *)WLAllocate(sizeof(Type)))
 
-/// A copy of a text, which must be freed, or `NULL` if there's no text.
+/// Returns a heap-allocated copy of `text` (caller must `free` it), or `NULL` if `text` is `NULL`.
 wchar_t *WLCopy(const wchar_t *text);
 
 // Problems
 
-/// Reports a problem, as `printf` would write it.
+/// Reports a formatted diagnostic message.
 void WLReport(WLProblemLevel level, const wchar_t *format, ...);
 
-/// Whether a call succeeded. If it didn't, a warning that names it is reported.
+/// Checks whether `result` succeeded, reporting a warning naming `call` if it failed.
 bool WLCheck(HRESULT result, const wchar_t *call);
 
-/// The last error of the calling thread, as a result.
+/// Returns the calling thread's last Win32 error converted to an `HRESULT`.
 HRESULT WLLastResult(void);
 
-// The thread
+// Thread
 
-/// Work for the windows' thread.
+/// Work callback scheduled on the windows thread.
 typedef void (*WLWork)(void *payload);
 
-/// Leaves work to the windows' thread. If it doesn't run, nothing is done.
+/// Queues `work` to run asynchronously on the windows thread (no-op if the thread is not running).
 void WLPost(WLWork work, void *payload);
 
-/// Has the windows' thread do work, and waits for it. If it doesn't run, nothing is done.
+/// Runs `work` synchronously on the windows thread and blocks until it finishes (no-op if the thread is not running).
 void WLRun(WLWork work, void *payload);
 
-/// The window of the thread's that receives messages and is never shown.
+/// Returns the hidden message-only hub window on the windows thread.
 HWND WLHub(void);
 
-/// Registers a class of windows, without doing anything if it was already registered.
+/// Registers a window class, ignoring the call if it is already registered.
 void WLRegisterClass(const wchar_t *name, HBRUSH background, WNDPROC procedure);
 
-/// Creates a hidden window, with the size and position that the system chooses, or `NULL` if it can't.
+/// Creates a hidden window with default position and size, or returns `NULL` on failure.
 HWND WLMakeWindow(const wchar_t *className, const wchar_t *title, DWORD style, DWORD extendedStyle, HWND parent);
 
 // Menu bars
 
-/// The message that tells a window to show the menu bar that waited for its menus to close.
+/// Message posted to a window to apply a menu bar update that was deferred while a menu was open.
 #define WL_MENU_BAR_MESSAGE (WM_APP + 1)
 
-/// A shortcut that chooses an item of a menu bar before the page receives the key.
+/// A keyboard shortcut that triggers a menu bar item before the key reaches the webview.
 typedef struct {
-    /// The virtual key.
+    /// Win32 virtual-key code.
     UINT virtualKey;
     bool control;
     bool shift;
     bool alt;
-    /// The item.
+    /// Target menu item identifier.
     uint16_t identifier;
 } WLMenuShortcut;
 
-/// A menu bar made from its items, and what its window needs to know of it.
+/// Built menu bar state passed to a window.
 typedef struct {
-    /// The menu bar, or `NULL` if it has no items.
+    /// Native menu bar handle, or `NULL` if empty.
     HMENU menu;
-    /// The shortcuts that choose its items before the page receives the key.
+    /// Shortcuts intercepted before the webview handles key events.
     WLMenuShortcut *shortcuts;
     size_t shortcutCount;
-    /// The mnemonics of its menus, in lowercase, ended by a zero.
+    /// Null-terminated lowercase string of top-level menu mnemonic characters.
     wchar_t *mnemonics;
 } WLMenuBar;
 
-/// Makes a menu bar from its items. It must be freed with ``WLMenuBarFree``.
+/// Builds a menu bar from `items`. Must be freed with ``WLMenuBarFree``.
 WLMenuBar *WLMenuBarCreate(const WLMenuItem *items, size_t count);
 
-/// Frees a menu bar, with its menu, if it still has it.
+/// Frees a ``WLMenuBar`` and its `HMENU` if still owned.
 void WLMenuBarFree(WLMenuBar *bar);
 
-/// Makes a menu that opens on its own, such as a status item's, whose items are those given, as a menu bar's, or
-/// `NULL` if there are none. It must be destroyed with `DestroyMenu`.
+/// Creates a standalone popup menu (for example, for a status item) from `items`, or `NULL` if empty. Must be
+/// destroyed with `DestroyMenu`.
 HMENU WLPopupMenuCreate(const WLMenuItem *items, size_t count);
 
 // Windows
 
-/// Whether a window is minimised, maximised or neither.
+/// Tracked display state of a window.
 typedef enum {
     WLDisplayNormal,
     WLDisplayMinimized,
@@ -100,194 +100,194 @@ typedef enum {
 } WLDisplayState;
 
 struct WLWindow {
-    /// Win32's window.
+    /// Underlying Win32 window handle.
     HWND handle;
-    /// Receives the events.
+    /// Event callback.
     WLWindowHandler handler;
-    /// Goes with the events.
+    /// Caller context passed to `handler`.
     void *context;
-    /// The limits of the content area's size; zero for none.
+    /// Client-area size bounds (zero means unconstrained).
     WLSize minimum;
     WLSize maximum;
     bool hasFrame;
     bool canClose;
     bool isOpaque;
-    /// The path of the file of the window's icon, or `NULL` if it has none.
+    /// Path to the `.ico` file, or `NULL` if none.
     wchar_t *iconPath;
-    /// A copy of the bytes of the PNG image of the window's icon, which is used instead of the file's, or `NULL`.
+    /// Copied PNG icon bytes (takes precedence over `iconPath`), or `NULL`.
     uint8_t *iconPNG;
     size_t iconPNGLength;
-    /// The icons that the window shows, in the sizes of its screen, or `NULL`. The window owns them.
+    /// Large and small icons currently loaded for the window's monitor DPI, owned by the window.
     HICON bigIcon;
     HICON smallIcon;
-    /// The last display state that was an event.
+    /// Most recently reported display state.
     WLDisplayState state;
-    /// The last size that was an event.
+    /// Most recently reported content size.
     WLSize reportedSize;
-    /// The last position that was an event.
+    /// Most recently reported frame position.
     WLPoint reportedPosition;
-    /// Whether the last event about the focus was that the window gained it.
+    /// Whether the most recent focus event reported that the window gained focus.
     bool hasFocus;
-    /// Whether the window was shown and not hidden since.
+    /// Whether the window is currently shown.
     bool isShown;
-    /// Whether the system hid the window with its owner, which was minimised, and hasn't shown it again.
+    /// Whether the window was hidden because its dynamic owner was minimised, and has not yet been shown again.
     bool isHiddenWithOwner;
-    /// Whether it's a tool window, which the windows that follow the active one don't follow.
+    /// Whether this is a tool window (excluded from active-window tracking).
     bool isToolWindow;
-    /// Whether its owner is the window activated last among those that it can follow.
+    /// Whether this window dynamically tracks the most recently activated eligible window as its owner.
     bool followsActiveWindow;
-    /// The number of activations when it was last activated, which orders the windows; zero if it never was.
+    /// Monotonic activation sequence number when last activated (used to order dynamic owners), or `0` if never
+    /// activated.
     uint64_t activation;
-    /// The window whose button in the taskbar flashes for this one's request for the user's attention, this one or an
-    /// owner, or `NULL` if it has no request.
+    /// Window whose taskbar button is flashing for this window's attention request (this window or its root owner), or
+    /// `NULL`.
     HWND attentionButton;
-    /// Whether the last event about the mouse was that it entered.
+    /// Whether the most recent pointer event reported that the cursor entered the content area.
     bool isMouseInside;
-    /// Whether every change is an event.
+    /// Whether size, position, and focus events are currently emitted.
     bool isReporting;
-    /// The edges by which the user resizes the window, or `NULL` if it has none.
+    /// Invisible resize-border window for frameless windows, or `NULL`.
     HWND edges;
-    /// The webview, or `NULL` if it has none.
+    /// Attached webview, or `NULL`.
     WLWebView *webView;
-    /// The overlays in front of the webview, from the one at the bottom, or `NULL` if it has none.
+    /// Linked list of attached overlays in bottom-to-top z-order, or `NULL`.
     WLOverlay *overlays;
-    /// The window in an overlay that had the keyboard's focus when this one was last active, or `NULL`.
+    /// Child control inside an overlay that held keyboard focus when this window was last active, or `NULL`.
     HWND overlayFocus;
-    /// The menu bar that the window shows, or `NULL`. The window destroys it.
+    /// Active menu bar handle, or `NULL` (destroyed automatically with the window).
     HMENU menu;
-    /// The shortcuts that choose items of the menu bar before the page receives the key.
+    /// Shortcuts intercepted before the webview handles key events.
     WLMenuShortcut *shortcuts;
     size_t shortcutCount;
-    /// The mnemonics of the menus of the menu bar, in lowercase, ended by a zero, or `NULL`.
+    /// Null-terminated lowercase string of top-level menu mnemonic characters, or `NULL`.
     wchar_t *mnemonics;
-    /// The menu bar that waits for the window's menus to close, or `NULL`.
+    /// Menu bar update waiting for the active menu loop to finish, or `NULL`.
     WLMenuBar *pendingMenuBar;
-    /// Whether one of the window's menus is open.
+    /// Whether a menu in this window is currently open.
     bool isInMenuLoop;
-    /// Whether Alt went down in the webview, and no other key since, so that releasing it opens the menu bar.
+    /// Whether Alt was pressed alone inside the webview without another key, so releasing it opens the menu bar.
     bool isAltAlone;
-    /// The number of dialogs open over the window.
+    /// Number of modal/file/print dialogs currently open over this window.
     int dialogs;
-    /// Whether the window must be destroyed when those dialogs end.
+    /// Whether destruction was requested while dialogs were still open and is pending their completion.
     bool isEnding;
-    /// The next of the thread's windows.
+    /// Next window in the thread's global `WLWindows` list.
     struct WLWindow *next;
 };
 
-/// The first of the thread's windows.
+/// Head of the thread's linked list of live windows.
 extern WLWindow *WLWindows;
 
-/// Destroys a window at once, or, if it has dialogs open, when they end.
+/// Destroys `window` immediately, or defers destruction until all open dialogs over it finish.
 void WLWindowEnd(WLWindow *window);
 
-/// A dialog is open over a window.
+/// Increments the active dialog count on `window`.
 void WLWindowDialogStarted(WLWindow *window);
 
-/// A dialog over a window ended. The window may no longer exist afterwards.
+/// Decrements the active dialog count on `window` and destroys it if destruction was deferred. `window` may be invalid
+/// after this call.
 void WLWindowDialogEnded(WLWindow *window);
 
-/// The mouse is at a point of the screen, in pixels.
+/// Updates pointer enter/leave tracking for `window` given the screen cursor position in pixels.
 void WLWindowMouseMoved(WLWindow *window, POINT point);
 
-/// Puts what goes in front of a window's webview there: its overlays, in their order, and its edges, in front of them.
+/// Restacks windows above the webview: overlays in z-order, with resize edges on top.
 void WLWindowRaiseFront(WLWindow *window);
 
-/// Gives a window a menu bar, which it takes, or keeps it until the window's menus close.
+/// Applies `bar` to `window` immediately, or defers it if a menu is currently open. Takes ownership of `bar`.
 void WLWindowApplyMenuBar(WLWindow *window, WLMenuBar *bar);
 
-/// Tells a window's handler that an item of its menu bar was chosen.
+/// Notifies `window`'s handler that menu item `identifier` was chosen.
 void WLWindowChooseMenuItem(WLWindow *window, uint16_t identifier);
 
-/// A key went down or up in a window, or in its webview, with the modifiers that are held now. The shortcuts of the
-/// menu bar choose their items, and in the webview, which keeps them from the window, Alt, F10 and the mnemonics open
-/// the menu bar.
+/// Processes a key-down or key-up event from `window` or its webview. Dispatches intercepted menu shortcuts and, when
+/// originating in the webview, handles Alt, F10, and menu mnemonics to open the menu bar.
 ///
-/// - Returns: Whether the key did one of those, so that no one else must receive it.
+/// - Returns: `true` if the key event was handled and must not be forwarded further.
 bool WLWindowHandleKey(WLWindow *window, UINT virtualKey, bool isDown, bool isSystemKey, bool isInWebView);
 
-/// Handles a message of the thread's loop if it's a key that went down in one of the windows and chose an item of its
-/// menu bar.
+/// Checks whether a thread-loop `MSG` is a key-down for an intercepted menu shortcut and dispatches it if so.
 ///
-/// - Returns: Whether it was, so that the message isn't dispatched.
+/// - Returns: `true` if handled (so the caller should not translate/dispatch the message).
 bool WLHandleShortcutMessage(const MSG *message);
 
-/// Frees what a window keeps of its menu bar, but the menu, which the window destroys with itself.
+/// Frees a window's menu bar metadata (the `HMENU` itself is destroyed automatically with the window).
 void WLWindowFreeMenuBar(WLWindow *window);
 
 // Modal dialogs
 
-/// Gives a message of the thread's loop to the dialog manager if it's for one of the modal dialogs that are shown, which
-/// moves between their controls with Tab and chooses their buttons with Return and Escape.
+/// Forwards a thread-loop `MSG` to the dialog manager (`IsDialogMessageW`) if it belongs to an open modal dialog,
+/// enabling Tab navigation and Return/Escape handling.
 ///
-/// - Returns: Whether it was, so that the message isn't dispatched.
+/// - Returns: `true` if handled (so the caller should not translate/dispatch the message).
 bool WLHandleDialogMessage(MSG *message);
 
-/// Dismisses the modal dialogs that are shown, as the thread ends.
+/// Dismisses all open modal dialogs during thread shutdown.
 void WLModalDialogEndAll(void);
 
 // Icons
 
-/// Makes an icon from a PNG image in memory, which fits in a square of the given side, or `NULL` if it can't, with the
-/// reason in `failure`. It must be destroyed with `DestroyIcon`.
+/// Decodes a PNG image in memory and scales it proportionally into a square `HICON` of `side` pixels, or returns `NULL`
+/// on failure (writing the `HRESULT` to `failure`). Caller must destroy the icon with `DestroyIcon`.
 HICON WLIconFromPNG(const uint8_t *png, size_t length, int side, HRESULT *failure);
 
 // Status items
 
-/// The first of the thread's status items.
+/// Head of the thread's linked list of live status items.
 extern WLStatusItem *WLStatusItems;
 
-/// Removes a status item from the notification area and destroys it, at once, or, if its menu is open, when the menu
-/// closes.
+/// Removes `item` from the notification area and destroys it immediately, or defers until its context menu closes.
 void WLStatusItemEnd(WLStatusItem *item);
 
 // Overlays
 
-/// Puts a window's overlays in front of its webview, in their order.
+/// Reorders `window`'s overlays in front of its webview according to their z-order.
 void WLWindowRaiseOverlays(const WLWindow *window);
 
-/// Gives a window's overlays their rectangles again, as its screen's scale changed.
+/// Repositions `window`'s overlays after a monitor DPI scale change.
 void WLWindowPlaceOverlays(const WLWindow *window);
 
-/// Whether one of a window's overlays is, or has in it, a window of Win32's.
+/// Returns `true` if `handle` is one of `window`'s overlay host windows or a descendant of one.
 bool WLWindowHasInOverlay(const WLWindow *window, HWND handle);
 
-/// Takes a window's overlays away from it, and keeps them, as the window is about to be destroyed.
+/// Detaches and retains `window`'s overlays just before `window` is destroyed.
 void WLWindowParkOverlays(WLWindow *window);
 
-/// Destroys the windows of every overlay, as the thread ends.
+/// Destroys all overlay host windows during thread shutdown.
 void WLOverlayEndAll(void);
 
-// The edges of windows without a frame
+// Frameless resize edges
 
-/// Creates the edges of a window, which are hidden until ``WLEdgesUpdate``.
+/// Creates the invisible resize-border window for `parent` (initially hidden until ``WLEdgesUpdate``).
 HWND WLEdgesCreate(HWND parent);
 
-/// Puts the edges around the content area, in front of the webview and the overlays. A maximised window has none.
+/// Updates the resize-border window's hollow region and places it above the webview and overlays (hidden when
+/// maximised).
 void WLEdgesUpdate(HWND edges);
 
-// The mouse
+// Mouse tracking
 
-/// Starts following the mouse over the windows, until the thread ends.
+/// Registers raw mouse input on the hub window to track cursor movement across all windows until thread exit.
 void WLMouseStart(void);
 
-/// The mouse moved, or one of its buttons changed.
+/// Polls the cursor position and updates mouse enter/leave state across all windows.
 void WLMouseMoved(void);
 
 // Webviews
 
-/// The window moved, which the webview must know to place its menus and other windows of its own.
+/// Notifies the webview that its parent window moved so WebView2 can reposition popups and dropdowns.
 void WLWebViewParentMoved(WLWebView *view);
 
-/// Makes a webview as large as its window's content area.
+/// Resizes the webview to fill its parent window's content area.
 void WLWebViewFill(WLWebView *view);
 
-/// The window can, or can't, be seen.
+/// Updates the webview's visibility when its parent window is shown or hidden.
 void WLWebViewSetVisible(WLWebView *view, bool isVisible);
 
-/// The window has the keyboard, and gives it to the page.
+/// Transfers keyboard focus to the webview when its parent window is focused.
 void WLWebViewTakeFocus(WLWebView *view);
 
-/// Closes a webview, whose window is about to be destroyed.
+/// Closes and tears down a webview before its parent window is destroyed.
 void WLWebViewClose(WLWebView *view);
 
 #endif

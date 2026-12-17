@@ -2,141 +2,132 @@ import Foundation
 
 // MARK: - Win32WindowConfiguration
 
-/// The settings of a window on Windows, named after Win32's.
+/// Window settings for Windows, named after Win32's API.
 ///
-/// The settings mirror the styles of Win32's windows with SwiftDuet's own types, so that a configuration compiles on
-/// every platform. The defaults are those of an ordinary window. ``WindowConfiguration``'s presets and modifiers change
-/// these settings for you; change them directly for what only Windows can do.
+/// These settings mirror Win32 window styles using SwiftDuet types so a configuration compiles on every platform. They
+/// default to an ordinary window. ``WindowConfiguration`` presets and modifiers update them automatically; adjust them
+/// directly for Windows-specific behaviour.
 public struct Win32WindowConfiguration: Sendable {
-    /// The elements of the window's frame, like Win32's window styles, whose names start with `WS_`.
+    /// Window frame elements corresponding to Win32 `WS_*` styles.
     public struct Style: OptionSet, Sendable, Hashable {
-        /// The window has a button to minimise it, like `WS_MINIMIZEBOX`.
+        /// Includes a minimise button, matching `WS_MINIMIZEBOX`.
         public static let minimizeBox = Style(rawValue: 1 << 0)
 
-        /// The window has a button to maximise it, like `WS_MAXIMIZEBOX`. A window that the user can't resize, without
-        /// ``thickFrame``, doesn't have it.
+        /// Includes a maximise button, matching `WS_MAXIMIZEBOX`. Requires ``thickFrame`` to be effective.
         public static let maximizeBox = Style(rawValue: 1 << 1)
 
-        /// The user can resize the window, like `WS_THICKFRAME`.
+        /// Allows the user to resize the window, matching `WS_THICKFRAME`.
         public static let thickFrame = Style(rawValue: 1 << 2)
 
-        /// The window has a title bar, like `WS_CAPTION`.
+        /// Includes a title bar, matching `WS_CAPTION`.
         ///
-        /// Without it, the window has no frame: the page fills the whole window, and the user moves the window by
-        /// dragging the page's elements marked with `data-be-drag`. With ``thickFrame``, the user resizes it by its
-        /// edges, where the page doesn't receive the mouse. It can still be minimised, maximised and closed.
+        /// Without it, the window is frameless: the page fills the entire window, the user moves the window by dragging
+        /// elements marked with `data-be-drag`, and if ``thickFrame`` is set, the window resizes by its edges (where
+        /// the page does not receive mouse events). It can still be minimised, maximised, and closed.
         public static let caption = Style(rawValue: 1 << 3)
 
-        /// The bits of the style. They are SwiftDuet's own, not Win32's.
+        /// SwiftDuet's internal bitmask value (not Win32's raw bitmask).
         public let rawValue: UInt
 
-        /// Creates a style from its bits.
+        /// Creates a style from its bitmask.
         ///
-        /// - Parameter rawValue: The bits of the style.
+        /// - Parameter rawValue: The style bitmask.
         public init(rawValue: UInt) {
             self.rawValue = rawValue
         }
     }
 
-    /// What is special about the window, like Win32's extended window styles, whose names start with `WS_EX_`.
+    /// Extended window behaviours corresponding to Win32 `WS_EX_*` styles.
     public struct ExtendedStyle: OptionSet, Sendable, Hashable {
-        /// The window has the small title bar of a tool window, and no button in the taskbar, like `WS_EX_TOOLWINDOW`.
+        /// Gives the window a compact tool title bar and omits it from the taskbar, matching `WS_EX_TOOLWINDOW`.
         public static let toolWindow = ExtendedStyle(rawValue: 1 << 0)
 
-        /// The window stays above the ordinary windows of every application, like `WS_EX_TOPMOST`.
+        /// Keeps the window above ordinary windows across all applications, matching `WS_EX_TOPMOST`.
         public static let topmost = ExtendedStyle(rawValue: 1 << 1)
 
-        /// The bits of the style. They are SwiftDuet's own, not Win32's.
+        /// SwiftDuet's internal bitmask value (not Win32's raw bitmask).
         public let rawValue: UInt
 
-        /// Creates a style from its bits.
+        /// Creates a style from its bitmask.
         ///
-        /// - Parameter rawValue: The bits of the style.
+        /// - Parameter rawValue: The style bitmask.
         public init(rawValue: UInt) {
             self.rawValue = rawValue
         }
     }
 
-    /// The elements of the window's frame. The default is all of them.
+    /// The window frame elements. Defaults to all styles enabled.
     public var style: Style = [.caption, .minimizeBox, .maximizeBox, .thickFrame]
 
-    /// What is special about the window. The default is nothing.
+    /// The extended window styles. Defaults to empty.
     public var extendedStyle: ExtendedStyle = []
 
-    /// A Boolean value that indicates whether the window is opaque. The default is `true`.
+    /// A Boolean value indicating whether the window is opaque. Defaults to `true`.
     ///
-    /// A window that isn't shows what is behind it wherever neither the page nor the webview draws, so it also needs
-    /// ``webViewDrawsBackground`` set to `false`. A window without a frame that isn't opaque has no shadow and no
-    /// rounded corners either: the page decides its shape.
+    /// A transparent window reveals whatever is behind it wherever neither the page nor the webview paints, so
+    /// ``webViewDrawsBackground`` must also be `false`. A frameless, transparent window has no system shadow or
+    /// rounded corners; the page defines its shape.
     public var isOpaque = true
 
-    /// A Boolean value that indicates whether the webview draws a background under the page, unlike a WebView2 with a
-    /// transparent `DefaultBackgroundColor`. The default is `true`.
+    /// A Boolean value indicating whether the webview draws a background behind the page, unlike WebView2 with a
+    /// transparent `DefaultBackgroundColor`. Defaults to `true`.
     ///
-    /// When it's `false`, the page shows the window's background wherever its own CSS doesn't paint. The page's `html`
-    /// and `body` elements mustn't have a background colour of their own.
+    /// When `false`, the window background shows through wherever the page's CSS does not paint; the page's `html` and
+    /// `body` elements must have transparent backgrounds.
     public var webViewDrawsBackground = true
 
-    /// A Boolean value that indicates whether the user can close the window. The default is `true`.
+    /// A Boolean value indicating whether the user can close the window. Defaults to `true`.
     ///
-    /// When it's `false`, the close button is disabled, and so is Alt+F4. A window that the user can't minimise or
-    /// maximise either has no buttons at all.
+    /// When `false`, both the close button and Alt+F4 are disabled. If minimise and maximise are also disabled, all
+    /// title bar buttons are hidden.
     public var isCloseEnabled = true
 
-    /// The smallest size the user can give the client area, where the page is, or `nil` for no minimum. The default is
-    /// `nil`.
+    /// The minimum client area size the user can resize to, or `nil` for no minimum. Defaults to `nil`.
     ///
-    /// Unlike Win32's `ptMinTrackSize`, the size excludes the title bar and the borders. A ``Window/size`` that is
-    /// smaller is clamped to it.
+    /// Unlike Win32's `ptMinTrackSize`, this excludes the title bar and borders. Smaller ``Window/size`` values are
+    /// clamped to this minimum.
     public var minimumClientSize: Size?
 
-    /// The largest size the user can give the client area, where the page is, or `nil` for no maximum. The default is
-    /// `nil`.
+    /// The maximum client area size the user can resize to, or `nil` for no maximum. Defaults to `nil`.
     ///
-    /// Unlike Win32's `ptMaxTrackSize`, the size excludes the title bar and the borders. A ``Window/size`` that is
-    /// larger is clamped to it. Where it conflicts with ``minimumClientSize``, the minimum wins.
+    /// Unlike Win32's `ptMaxTrackSize`, this excludes the title bar and borders. Larger ``Window/size`` values are
+    /// clamped to this maximum. If this conflicts with ``minimumClientSize``, the minimum takes precedence.
     public var maximumClientSize: Size?
 
-    /// The window that owns this one, or `nil` for none. The default is `nil`.
+    /// The window that owns this window, or `nil` for none. Defaults to `nil`.
     ///
-    /// A window is always above its owner, and hidden while its owner is minimised. It closes when its owner closes,
-    /// before the owner and without being asked ``Window/shouldClose()``. The owner must be attached first. The
-    /// reference is weak.
+    /// An owned window stays above its owner, hides while its owner is minimised, and closes before its owner closes
+    /// (without consulting ``Window/shouldClose()``). Attach the owner before attaching this window. Held weakly.
     public weak var owner: Window?
 
-    /// A Boolean value that indicates whether the window's owner is whichever of the application's other windows was
-    /// active last, and changes with it. The default is `false`; ``WindowConfiguration/tool`` windows have it.
+    /// A Boolean value indicating whether ownership tracks whichever non-tool window was most recently active. Defaults
+    /// to
+    /// `false`; set by ``WindowConfiguration/tool``.
     ///
-    /// The window then stays above the window the user is working in, and hides while that window is minimised, as a
-    /// tool window that every window uses should. The windows it follows are the application's attached windows that
-    /// aren't tool windows (``ExtendedStyle/toolWindow``); until one of them is active, or once none is left, it has no
-    /// owner. Unlike an ``owner``, the windows it follows don't close it when they close.
+    /// When enabled, this keeps shared tool windows above the active window and hides them while it is minimised. It
+    /// follows attached windows that lack ``ExtendedStyle/toolWindow`` and has no owner until one is active or after
+    /// all of them close. Unlike a fixed ``owner``, followed windows do not close this window when they close.
     ///
-    /// A window can't have both: setting this with an ``owner`` is a programming error, and the window keeps the owner.
+    /// Setting both this flag and ``owner`` is a programming error; ``owner`` takes precedence.
     public var isOwnedByActiveWindow = false
 
-    /// The file of the window's icon, an `.ico`, or `nil` for the system's. The default is `nil`.
+    /// An `.ico` file URL for the window's icon, or `nil` for the system default. Defaults to `nil`.
     ///
-    /// The icon is the one in the window's title bar, in the taskbar and where the user switches between windows with
-    /// Alt+Tab. Each window can have its own. The file is read when the window is attached, and again when the window
-    /// moves to a screen of another scale, so that the icon has the size that the screen needs: an icon file holds
-    /// several, and the system takes the closest. A file that can't be read leaves the window with the icon it had,
-    /// with a warning in the log.
+    /// Used in the title bar, taskbar, and Alt+Tab switcher. Loaded on attach and reloaded on DPI changes so Windows
+    /// can select the closest icon size in the file. Unreadable files log a warning and keep the current icon.
     ///
-    /// A taskbar button that groups the windows of the application may show the application's own icon instead, which
-    /// is the one in its executable.
+    /// Grouped taskbar buttons may still show the executable's application icon instead.
     public var icon: URL?
 
-    /// The bytes of a PNG image that is the window's icon, or `nil` for the system's. The default is `nil`.
+    /// Raw PNG data for the window's icon, or `nil` for the system default. Defaults to `nil`.
     ///
-    /// The image is drawn in the sizes that the window's screen needs, whenever the window is attached or moves to a
-    /// screen of another scale, so a square image of at least 256 × 256 pixels serves every screen. One that isn't
-    /// square is made to fit, centred, with a transparent margin. Where the same icon is wanted in each size, an
-    /// ``icon`` file is better, because it holds an image for each. If both are set, this one is used. Bytes that
-    /// aren't a PNG image leave the window with the icon it had, with a warning in the log.
+    /// Rendered to the display's required icon sizes on attach and DPI changes, so a square image of at least 256 × 256
+    /// pixels covers every screen cleanly. Non-square images are fitted and centred with transparent margins. Takes
+    /// precedence over ``icon`` if both are set; prefer ``icon`` when you need distinct artwork per icon size. Invalid
+    /// PNG data logs a warning and keeps the current icon.
     public var pngIcon: Data?
 
-    /// Creates the settings of an ordinary window.
+    /// Creates the default settings for an ordinary window.
     public init() {
     }
 }

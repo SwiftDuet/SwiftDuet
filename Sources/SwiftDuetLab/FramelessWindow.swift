@@ -1,22 +1,22 @@
 import Foundation
 import SwiftDuet
 
-/// The window in which to try a window without a frame that the user resizes by its edges and corners.
+/// Demonstration window for a frameless window that supports edge and corner resizing.
 ///
-/// The page fills the window, and its header is a drag region, by which the user moves the window. The page shows the
-/// size of the content area, which follows ``didResize(to:)``, so dragging an edge shows at once that the window
-/// resizes. On Linux, a window without a frame has no edges to resize it by.
+/// The page fills the entire window, using its header as a drag region for moving the window. The page displays the
+/// content area dimensions updated via ``didResize(to:)`` so interactive resizing is immediately visible. On Linux,
+/// frameless windows do not support interactive edge resizing.
 @Exposed("Web/FramelessWindow.js")
 final class FramelessWindow: Window {
-    /// The size of the content area, as the page shows it.
+    /// Formatted content area dimensions shown on the page.
     @Tell var sizeText = ""
 
-    /// The page with the drag region and the size.
+    /// HTML page containing the drag region and live size display.
     override var page: any Page {
         LocalPage(index: Bundle.module.url(forResource: "frameless", withExtension: "html")!)
     }
 
-    /// Creates the window, without a frame, in the bottom-right corner of the screen.
+    /// Creates the frameless window positioned in the bottom-right corner of the screen.
     init() {
         super.init(
             title: "SwiftDuet Lab: Frameless",
@@ -27,12 +27,12 @@ final class FramelessWindow: Window {
         sizeText = Self.text(of: size)
     }
 
-    /// Shows the new size in the page.
+    /// Updates the displayed content size after a resize.
     override func didResize(to size: Size) {
         sizeText = Self.text(of: size)
     }
 
-    /// The text of a size, in whole points.
+    /// Formats `size` as rounded integer points (for example, `"360 × 240"`).
     private static func text(of size: Size) -> String {
         "\(Int(size.width.rounded())) × \(Int(size.height.rounded()))"
     }

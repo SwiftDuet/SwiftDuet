@@ -2,13 +2,12 @@ import Foundation
 
 // MARK: - Git
 
-/// The git repository of the package, read with the `git` command, which is found on the `PATH` only when a macro of
-/// the profile asks git something.
+/// ``GitRepository`` backed by the `git` CLI, looking up `git` on `PATH` lazily when a profile uses git macros.
 struct Git: GitRepository {
-    /// A directory in the repository: the package's.
+    /// Directory inside the package's git repository.
     let directory: String
 
-    /// The latest tag reachable from `HEAD`, from `git describe --tags --abbrev=0`.
+    /// Returns the latest tag reachable from `HEAD` via `git describe --tags --abbrev=0`.
     func latestTag() throws(BundlerError) -> String {
         let git = try executable()
         do {
@@ -19,7 +18,7 @@ struct Git: GitRepository {
         }
     }
 
-    /// The 12-character hash of `HEAD`, from `git rev-parse --short=12 HEAD`.
+    /// Returns the 12-character short commit hash of `HEAD` via `git rev-parse --short=12 HEAD`.
     func shortCommitHash() throws(BundlerError) -> String {
         let git = try executable()
         do {
@@ -30,7 +29,7 @@ struct Git: GitRepository {
         }
     }
 
-    /// The path of `git`, or the error that says how to get it.
+    /// Resolves the `git` executable path via ``Toolbox``.
     private func executable() throws(BundlerError) -> String {
         try Toolbox(finding: [.git]).path(of: .git)
     }

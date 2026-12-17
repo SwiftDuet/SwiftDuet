@@ -4,18 +4,18 @@ import MIMETypes
 
 // MARK: - CassetteWriter
 
-/// Writes cassettes from the files of a directory.
+/// Packs directory contents into cassettes.
 package enum CassetteWriter {
-    /// A file to pack.
+    /// A source file to pack into a cassette.
     package struct Source: Hashable, Sendable {
-        /// The entry's path in the cassette, such as `assets/app.js`.
+        /// The entry's normalised path within the cassette, such as `assets/app.js`.
         package let path: String
         /// The entry's MIME type.
         package let mimeType: String
-        /// The file to read.
+        /// The file URL to read.
         package let file: URL
 
-        /// Creates a source with the given path, MIME type and file.
+        /// Creates a source with the given path, MIME type, and file URL.
         package init(path: String, mimeType: String, file: URL) {
             self.path = path
             self.mimeType = mimeType
@@ -23,17 +23,17 @@ package enum CassetteWriter {
         }
     }
 
-    /// How many bytes are copied at a time.
+    /// The chunk size, in bytes, used when streaming file contents.
     private static let chunkLength = 1 << 20
-    /// The longest file that's compressed, in bytes: a longer one is stored, so that it's served a part at a time
-    /// without being decompressed whole.
+    /// The maximum file size, in bytes, eligible for compression. Larger files are stored uncompressed so byte-range
+    /// requests can serve slices without decompressing the entire file.
     package static let compressionLimit = 16 << 20
-    /// The longest sample of a file that goes into the dictionary, in bytes.
+    /// The maximum number of leading bytes sampled from a file for the shared dictionary.
     private static let sampleLimit = 4 << 10
-    /// The shortest sample of a file that goes into the dictionary, in bytes.
+    /// The minimum sample size, in bytes, taken from a file for the shared dictionary.
     private static let sampleMinimum = 256
-    /// The MIME types whose content is already compressed, without their parameters, which are stored without trying.
-    /// Audio and video are too, by their type's first part.
+    /// Lowercase MIME types (without parameters) whose payloads are already compressed and stored without attempting
+    /// LZ4 compression. Audio and video types are also excluded by top-level type prefix.
     private static let compressedTypes: Set = [
         "image/png",
         "image/apng",
@@ -56,17 +56,18 @@ package enum CassetteWriter {
         "application/vnd.rar",
     ]
 
-    /// The files of `directory` and its subdirectories, sorted as a cassette's table is, each with its MIME type.
+    /// Recursively collects the files under `directory`, sorted in cassette table order and paired with their MIME
+    /// types.
     ///
-    /// Symbolic links are followed. Names that start with a dot, such as `.DS_Store`, are left out. Each path is in
-    /// normalisation form C, as a cassette's paths are.
+    /// Symbolic links are followed. Entries whose names begin with `.` (such as `.DS_Store`) are omitted. Paths are
+    /// converted to Unicode normalisation form C to match cassette requirements.
     ///
     /// - Parameters:
-    ///   - directory: The directory to pack.
-    ///   - mimeTypes: MIME types by file name extension, without the dot, that take the place of SwiftDuet's.
-    /// - Returns: The files, sorted by their paths.
-    /// - Throws: ``CassetteFormatError`` when the directory can't be read, a name can't be a cassette's path, two names
-    /// differ only in their Unicode normalisation, or a symbolic link makes a cycle.
+    ///   - directory: The root directory to pack.
+    ///   - mimeTypes: Extension-to-MIME-type overrides, keyed by extension without a leading dot.
+    /// - Returns: The discovered sources sorted by cassette path order.
+    /// - Throws: ``CassetteFormatError`` if the directory cannot be read, a file name cannot form a valid cassette
+    /// path, two files collapse to the same path after normalisation, or a symbolic link forms a cycle.
     package static func sources(in directory: URL, mimeTypes: [String: String] = [:]) throws -> [Source] {
         let overrides = Dictionary(mimeTypes.map { ($0.key.lowercased(), $0.value) }) { _, last in last }
         for (fileExtension, type) in overrides where !CassetteFormat.isValidMIMEType(type) {
@@ -87,8 +88,8 @@ package enum CassetteWriter {
         return sources
     }
 
-    /// Adds the files in `directory`, whose path in the cassette is `path`, to `sources`. `visited` holds the
-    /// directories above it, resolved, to find cycles of symbolic links.
+    /// Recursively appends files under `directory` (at cassette path segments `path`) to `sources`. `visited` tracks
+    /// resolved ancestor directories to detect symbolic link cycles.
     private static func collect(
         _ directory: URL,
         path: [String],
@@ -139,32 +140,32 @@ package enum CassetteWriter {
         }
     }
 
-    /// Writes a cassette with the given files to `destination`, unless the cassette there already holds them.
+    /// Writes a cassette containing `sources` to `destination`, unless an existing cassette there already matches them.
     ///
-    /// A cassette at `destination` that already holds the files is left as it is, so that its modification date doesn't
-    /// change and the compiler doesn't embed it again; `force` writes it anyway. It's compared with the files in this
-    /// order, and the first difference makes a new cassette: a file that it has no entry for; an entry that has no
-    /// file; a file whose length differs from its entry's, by the file system, without reading the file; a file whose
-    /// MIME type differs from its entry's; and a file whose CRC-32 differs from its entry's, read one file at a time.
-    /// Packing the same files always gives the same cassette, so one that holds them needs nothing else.
+    /// If `destination` already holds a cassette matching all sources (and `force` is `false`), it is left untouched so
+    /// its modification timestamp does not trigger unnecessary rebuilds. Differences are checked from cheapest to most
+    /// expensive: missing source entries, extra cassette entries, file size mismatches (from file-system metadata
+    /// without reading the file), MIME type mismatches, and finally CRC-32 mismatches computed one file at a time.
+    /// Packing is deterministic, so an identical cassette requires no rewrite.
     ///
-    /// Each file is compressed into an LZ4 block at LZ4's highest level, since decompression is as fast at every level,
-    /// unless it's empty, longer than ``compressionLimit``, of a type that's already compressed, such as PNG, WOFF2,
-    /// audio or video, or the block wouldn't be shorter: those are stored as they are. The blocks may refer to a
-    /// dictionary of up to 64 KiB, made of the starts of the compressed files, which helps the many small files of a
-    /// page; the cassette has it only when it saves more than its own length. The files are compressed in parallel.
+    /// Eligible files are compressed in parallel using LZ4 at its highest compression level (decompression speed does
+    /// not depend on compression level). Empty files, files exceeding ``compressionLimit``, already-compressed formats
+    /// (such as PNG, WOFF2, audio, or video), and files that do not shrink under compression are stored verbatim.
+    /// Compressed blocks may reference a shared dictionary of up to 64 KiB built from leading file samples, which
+    /// improves compression across many small web assets; the dictionary is emitted only when it yields a net size
+    /// reduction.
     ///
-    /// The stored files are copied a mebibyte at a time, so the cassette is never in memory whole: only the blocks are.
-    /// It's written beside `destination` first and then moved there, so a cassette that fails to be written leaves the
-    /// one before.
+    /// Stored files are streamed in 1 MiB chunks so the entire cassette never needs to reside in memory at once. The
+    /// cassette is written to a temporary file alongside `destination` and atomically replaced, preserving any previous
+    /// cassette on failure.
     ///
     /// - Parameters:
-    ///   - sources: The files, sorted by their paths, with no two alike, as ``sources(in:mimeTypes:)`` gives them.
-    ///   - destination: Where to write the cassette.
-    ///   - force: Whether to write the cassette even if the one at `destination` already holds the files.
-    /// - Returns: `true` if the cassette was written, or `false` if the one at `destination` already held the files.
-    /// - Throws: ``CassetteFormatError`` when a source is invalid, out of order, can't be read or changes while it's
-    /// read, or the cassette can't be written.
+    ///   - sources: Sorted, unique sources such as those returned by ``sources(in:mimeTypes:)``.
+    ///   - destination: The output cassette URL.
+    ///   - force: When `true`, writes the cassette even if `destination` already matches `sources`.
+    /// - Returns: `true` if a new cassette was written, or `false` if `destination` was already up to date.
+    /// - Throws: ``CassetteFormatError`` if any source is invalid, unsorted, unreadable, modified during packing, or if
+    /// writing fails.
     @discardableResult
     package static func write(_ sources: [Source], to destination: URL, force: Bool = false) throws -> Bool {
         for source in sources {
@@ -277,8 +278,8 @@ package enum CassetteWriter {
         }
     }
 
-    /// The dictionary, empty if there's none, and the LZ4 block of each file of `sources` that's compressed, or `nil`
-    /// for one that's stored. The files must still have `lengths` and `checksums`.
+    /// Builds an optional shared LZ4 dictionary and compresses each eligible source in `sources`, returning `nil` for
+    /// sources that should be stored verbatim. Sources must still match `lengths` and `checksums`.
     private static func compress(
         _ sources: [Source],
         lengths: [Int],
@@ -327,12 +328,12 @@ package enum CassetteWriter {
         return (Data(), plain)
     }
 
-    /// A dictionary for `files`, the files to compress with their lengths: the starts of files, taken evenly across
-    /// them, up to 64 KiB. A start is left out when the dictionary so far already holds most of it, so that alike files
-    /// don't fill it with the same bytes. Empty for fewer than two files.
+    /// Builds a shared LZ4 dictionary (up to 64 KiB) from evenly distributed leading samples of `files`.
     ///
-    /// The starts of a page's files share much, such as `<!DOCTYPE html>`, licence comments and imports, and a file's
-    /// start is the part whose matches LZ4 can't otherwise find in the file itself.
+    /// Samples that already compress well against the dictionary so far are skipped so near-identical files do not
+    /// crowd out useful patterns. Returns empty data when fewer than two files are eligible. Leading bytes of web
+    /// assets share common prologues such as `<!DOCTYPE html>`, licence headers, and imports that LZ4 cannot otherwise
+    /// match within a single file.
     private static func dictionary(of files: [(source: Source, length: Int)]) throws -> Data {
         guard files.count >= 2 else {
             return Data()
@@ -358,13 +359,15 @@ package enum CassetteWriter {
         return dictionary
     }
 
-    /// Whether a file of `mimeType` is worth compressing: it isn't of a type that's already compressed.
+    /// Returns `true` if files of `mimeType` are worth attempting to compress (that is, not already a compressed
+    /// format).
     private static func isCompressible(_ mimeType: String) -> Bool {
         let type = mimeType.prefix { $0 != ";" }.trimmingCharacters(in: .whitespaces).lowercased()
         return !type.hasPrefix("audio/") && !type.hasPrefix("video/") && !compressedTypes.contains(type)
     }
 
-    /// The length of `source`'s file, as the file system gives it, following symbolic links, without reading it.
+    /// Returns the byte length of `source`'s file from file-system metadata (following symbolic links) without reading
+    /// its contents.
     private static func length(of source: Source) throws -> Int {
         do {
             let attributes = try FileManager.default
@@ -382,7 +385,8 @@ package enum CassetteWriter {
         }
     }
 
-    /// The CRC-32 of `source`'s file, read a mebibyte at a time, which must have `length` bytes.
+    /// Computes the CRC-32 checksum of `source`'s file in 1 MiB chunks, verifying that it still contains `length`
+    /// bytes.
     private static func checksum(of source: Source, length: Int) throws -> UInt32 {
         try withHandle(source.file) { input in
             var crc = CRC32()
@@ -398,11 +402,11 @@ package enum CassetteWriter {
         }
     }
 
-    /// Whether the cassette at `destination` holds `sources`, of the given lengths. A cassette that isn't there, or
-    /// can't be read, doesn't. Otherwise, in this order, the first difference says it doesn't: a source without an
-    /// entry, an entry without a source, a length, a MIME type, and a CRC-32. The CRC-32s are read only when everything
-    /// else is the same, one file at a time, until one differs; those read are kept in `checksums`, by the sources'
-    /// indices.
+    /// Returns `true` if the cassette at `destination` already matches `sources` and `lengths`.
+    ///
+    /// Returns `false` if `destination` does not exist, cannot be parsed, or differs in missing sources, extra entries,
+    /// file lengths, MIME types, or CRC-32 checksums (checked in that order). CRC-32 checksums are computed lazily one
+    /// file at a time only if all earlier checks pass, and computed checksums are cached in `checksums`.
     private static func holds(
         _ sources: [Source],
         lengths: [Int],
@@ -441,7 +445,7 @@ package enum CassetteWriter {
         return true
     }
 
-    /// Calls `body` with `file` open for reading, from its start.
+    /// Opens `file` for reading at offset 0 and passes its `FileHandle` to `body`.
     private static func withHandle<T>(_ file: URL, _ body: (FileHandle) throws -> T) throws -> T {
         let handle: FileHandle
         do {
@@ -466,14 +470,15 @@ package enum CassetteWriter {
 // MARK: - Data + Records
 
 private extension Data {
-    /// The big-endian bytes of `value`.
+    /// Returns the big-endian byte representation of `value`.
     static func bigEndian(_ value: some FixedWidthInteger) -> Data {
         Swift.withUnsafeBytes(of: value.bigEndian) { Data($0) }
     }
 
-    /// Appends a TLV record with `tag` and `value`, whose length is a `u16` or a `u64`, as the tag says.
+    /// Appends a TLV record with `tag` and `value`, encoding the length as a 16-bit or 64-bit integer as required by
+    /// the tag.
     ///
-    /// Throws when the value is too long for a `u16` length.
+    /// Throws ``CassetteFormatError`` if `value` exceeds the maximum length for a 16-bit length field.
     mutating func appendRecord(_ tag: CassetteTag, _ value: Data) throws {
         append(.bigEndian(tag.rawValue))
         if CassetteFormat.hasLongLength(tag.rawValue) {

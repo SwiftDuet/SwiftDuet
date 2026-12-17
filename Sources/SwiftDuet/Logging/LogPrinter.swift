@@ -2,27 +2,25 @@ import Foundation
 
 // MARK: - LogPrinter
 
-/// Writes log messages as lines of text, by a queue of its own, in the order in which they were logged, so that logging
-/// never waits for the output.
+/// Writes log messages asynchronously in submission order on a dedicated serial queue so callers never block on I/O.
 ///
-/// The messages wait in a buffer until the queue writes them, all those waiting at once. The buffer holds ``capacity``
-/// messages: when it's full, further ones are dropped and counted until the queue empties it, and the count is written
-/// after the messages that were waiting. A critical message is never dropped, and waits until it's written, so it isn't
-/// lost if the process ends next.
+/// Messages are buffered up to ``capacity`` entries and flushed in batches. If the buffer fills, non-critical messages
+/// are dropped and counted until the next flush, which emits a drop-count warning. Critical messages are never dropped
+/// and flush synchronously before returning so they are not lost if the process terminates.
 final class LogPrinter: @unchecked Sendable {
-    /// A message waiting to be written.
+    /// Queued log entry awaiting formatting and output.
     struct Entry: Sendable, Equatable {
-        /// When the message was logged.
+        /// Timestamp when the entry was logged.
         let date: Date
-        /// How severe it is.
+        /// Severity level.
         let level: SDLogger.Level
-        /// The label of the logger that logged it.
+        /// Label identifying the emitting logger.
         let label: String
-        /// The message.
+        /// Log message text.
         let message: String
     }
 
-    /// The printer of the standard output, which writes the messages still waiting when the process exits.
+    /// Shared standard-output printer configured to flush buffered messages on process exit.
     static let standardOutput: LogPrinter = {
         let printer = LogPrinter { text in
             print(text, terminator: "")
@@ -35,41 +33,41 @@ final class LogPrinter: @unchecked Sendable {
         return printer
     }()
 
-    /// The label of the printer's own messages.
+    /// Logger label used for internal printer diagnostics.
     static let label = "SDLogger"
 
-    /// The most messages that wait to be written; further ones are dropped, except critical ones.
+    /// Maximum buffered non-critical messages allowed before dropping incoming entries.
     let capacity: Int
 
-    /// Writes text, made of whole lines, to the output.
+    /// Sink closure receiving newline-terminated formatted log output.
     private let write: @Sendable (String) -> Void
-    /// The queue that writes, one batch at a time.
+    /// Serial queue that drains and writes batches asynchronously.
     private let queue = DispatchQueue(label: "SwiftDuet.SDLogger", qos: .utility)
-    /// Guards the properties below.
+    /// Protects the mutable queue and drop-tracking state below.
     private let lock = NSLock()
-    /// The messages waiting to be written, in the order in which they were logged.
+    /// Buffered log entries in submission order.
     private var waiting: [Entry] = []
-    /// How many messages were dropped since the last were taken to be written.
+    /// Count of non-critical entries dropped since the last flush.
     private var dropped = 0
-    /// When the first of those was dropped.
+    /// Timestamp of the first entry dropped in the current overflow window.
     private var firstDropDate: Date?
-    /// Whether the queue is going to write what's waiting.
+    /// Whether a drain work item is currently scheduled on `queue`.
     private var isWriteScheduled = false
 
-    /// Creates a printer that writes its text with a function.
+    /// Creates a printer with the given buffer capacity and output writer.
     ///
     /// - Parameters:
-    ///   - capacity: The most messages that wait to be written.
-    ///   - write: Writes text, made of whole lines, to the output, on the printer's queue.
+    ///   - capacity: Maximum non-critical entries retained between flushes.
+    ///   - write: Closure receiving formatted line output on the printer's queue.
     init(capacity: Int = 10000, write: @escaping @Sendable (String) -> Void) {
         self.capacity = max(capacity, 0)
         self.write = write
     }
 
-    /// Adds a message to those waiting, and has the queue write them; a critical message waits until it's written.
+    /// Enqueues an entry for asynchronous output, or flushes synchronously if critical.
     ///
-    /// When the buffer is full, a message that isn't critical is dropped and counted. A critical one is added anyway,
-    /// after the count of those dropped before it.
+    /// Non-critical entries are dropped and counted when the buffer is full; critical entries are always queued (along
+    /// with any accumulated drop notice) and flushed immediately.
     func enqueue(_ entry: Entry) {
         let isCritical = entry.level == .critical
         let schedules: Bool = lock.withLock {
@@ -100,9 +98,9 @@ final class LogPrinter: @unchecked Sendable {
         }
     }
 
-    /// Waits until the messages logged so far are written.
+    /// Blocks until all entries queued so far have been written.
     ///
-    /// It must not be called from the printer's own queue, which would wait for itself.
+    /// Must not be called from the printer's own queue, as that would deadlock.
     func flush() {
         dispatchPrecondition(condition: .notOnQueue(queue))
         queue.sync {
@@ -110,7 +108,7 @@ final class LogPrinter: @unchecked Sendable {
         }
     }
 
-    /// Writes the messages waiting, followed by the count of those dropped, if any. It runs on the queue.
+    /// Drains buffered entries (plus any drop notice) and passes them to `write`. Must run on `queue`.
     private func writeWaiting() {
         let entries: [Entry] = lock.withLock {
             var taken = waiting
@@ -128,7 +126,8 @@ final class LogPrinter: @unchecked Sendable {
         write(entries.map { Self.line(for: $0, timeZone: timeZone) }.joined())
     }
 
-    /// A warning that counts the messages dropped, which it then forgets, or `nil` if none were. Call it with the lock.
+    /// Builds a warning entry summarising dropped entries and resets the drop counters, or returns `nil` if none were
+    /// dropped. Must be called with `lock` held.
     private func takeDropNotice() -> Entry? {
         guard dropped > 0 else {
             return nil
@@ -146,15 +145,15 @@ final class LogPrinter: @unchecked Sendable {
         )
     }
 
-    /// The line of a message: when it was logged, in ISO 8601 with milliseconds, the logger's label, the level and the
-    /// message, ended by a line feed.
+    /// Formats `entry` as a single newline-terminated line containing its millisecond ISO 8601 timestamp, logger label,
+    /// severity level, and message.
     ///
-    /// For example, `2026-12-02T11:15:30.500+0100 [com.example.Clicker.Counter] warning: The counter overflowed`.
+    /// Example: `2026-12-02T11:15:30.500+0100 [com.example.Clicker.Counter] warning: The counter overflowed`.
     ///
     /// - Parameters:
-    ///   - entry: The message.
-    ///   - timeZone: The time zone of the date.
-    /// - Returns: The line.
+    ///   - entry: Log entry to format.
+    ///   - timeZone: Time zone used for formatting the timestamp.
+    /// - Returns: The formatted log line.
     static func line(for entry: Entry, timeZone: TimeZone) -> String {
         let style = Date.ISO8601FormatStyle(includingFractionalSeconds: true, timeZone: timeZone)
         return "\(entry.date.formatted(style)) [\(entry.label)] \(entry.level): \(entry.message)\n"

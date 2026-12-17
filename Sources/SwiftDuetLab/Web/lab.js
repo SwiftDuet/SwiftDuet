@@ -27,7 +27,7 @@ function addField(title = "", initialValue = "", hideCharacters = false) {
   fieldList.append(row)
 }
 
-/** The fields of the list of fields. */
+/** Fields currently configured in the field list. */
 const fields = () =>
   [...fieldList.querySelectorAll("li")].map((row) => ({
     title: row.querySelector(".title").value,
@@ -53,7 +53,7 @@ function addButton(title, isCancel = false) {
   buttonList.append(row)
 }
 
-/** The rows of the list of buttons. */
+/** Button rows currently in the button list. */
 const rows = () => [...buttonList.querySelectorAll("li")]
 
 /**

@@ -1,37 +1,37 @@
 // MARK: - GTKMenuItem
 
-/// An item of a menu bar as GTK's thread makes it: a GTK action with its shortcut, a submenu, or a separator.
+/// Menu item representation consumed on ``GTKThread`` to build GTK actions, shortcuts, submenus, and separators.
 struct GTKMenuItem: Sendable, Equatable {
-    /// What an item is.
+    /// Item kind.
     enum Kind: Sendable, Equatable {
-        /// An item that does something.
+        /// Selectable command item.
         case command
-        /// An item that opens a menu of its own.
+        /// Submenu containing child items.
         case submenu([GTKMenuItem])
-        /// A line that separates groups of items.
+        /// Separator line between item groups.
         case separator
     }
 
-    /// A shortcut, as GTK has it: a key and its modifiers.
+    /// GDK keyval and modifier mask for a menu shortcut.
     struct Shortcut: Sendable, Equatable {
-        /// GDK's value of the key, such as `GDK_KEY_q`.
+        /// GDK key symbol (e.g. `GDK_KEY_q`).
         var keyval: UInt32
-        /// GDK's modifiers, a `GdkModifierType`.
+        /// GDK modifier flags (`GdkModifierType`).
         var modifiers: UInt32
     }
 
     var kind: Kind
-    /// The identifier that the item's choice is reported with.
+    /// Identifier reported when the item is activated.
     var id: MenuItemID = 0
-    /// The title, in which `_` marks the mnemonic.
+    /// Display label with `_` marking the mnemonic.
     var title = ""
     var isEnabled = true
-    /// Whether the item has a check mark, or `nil` for an item that has none to show.
+    /// Checkmark state, or `nil` for non-checkable items.
     var isChecked: Bool?
     var shortcut: Shortcut?
-    /// Whether the shortcut reaches the menu before the page.
+    /// Whether the shortcut is intercepted before key events reach the page.
     var interceptsShortcut = false
 
-    /// A separator.
+    /// Separator item.
     static let separator = GTKMenuItem(kind: .separator)
 }

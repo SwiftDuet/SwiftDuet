@@ -3,31 +3,31 @@ import WindowsLayer
 
 // MARK: - LayerWebViewOwner
 
-/// What owns a webview of the layer's, which fills the content area of a layer's window and ends with it, and receives
-/// its events: ``WebView2`` and ``PrintWebView2``.
+/// An owner of a WindowsLayer webview (`WLWebView`), such as ``WebView2`` or ``PrintWebView2``, that hosts it inside a
+/// native window and receives its events.
 ///
-/// The browser creates the webview later. Meanwhile, the page to load waits. The events arrive a moment after they
-/// happen, in order. None arrives once the owner's ``layerView`` is `nil`, nor of a page after another takes its place,
-/// except for its requests.
+/// The underlying WebView2 controller is created asynchronously; initial page loads are queued by the C layer until it
+/// is ready. Events arrive asynchronously in order on the main actor. Once ``layerView`` becomes `nil`, no further
+/// events are delivered, and stale events from superseded pages are ignored (except pending resource requests).
 @MainActor
 protocol LayerWebViewOwner: AnyObject {
-    /// The layer's webview, or `nil` once it's gone.
+    /// Underlying `WLWebView` pointer, or `nil` once torn down.
     var layerView: OpaquePointer? { get }
-    /// The number of the page loaded last, as given to `WLWebViewLoad`.
+    /// Sequence number of the most recently loaded page, matching the value passed to `WLWebViewLoad`.
     var page: UInt64 { get }
-    /// Handles an event.
+    /// Handles a webview event delivered on the main actor.
     func receive(_ event: LayerWebViewEvent)
 }
 
 extension LayerWebViewOwner {
-    /// Creates the webview of a layer's window, which has one at most, whose events go to this owner.
+    /// Creates a `WLWebView` inside `window` (at most one per window), routing its events to this owner.
     ///
     /// - Parameters:
-    ///   - window: The layer's window.
-    ///   - drawsBackground: Whether it draws a background under the page.
-    ///   - allowsNavigation: The function that answers whether the page may go to a URL. The browser calls it on the
-    /// windows' thread, and waits for it, so it mustn't wait for the main actor.
-    /// - Returns: The layer's webview, or `nil` if it can't be created.
+    ///   - window: Native `WLWindow` pointer.
+    ///   - drawsBackground: Whether WebView2 paints an opaque background behind transparent page content.
+    ///   - allowsNavigation: Synchronous predicate invoked on the windows thread; WebView2 blocks on it, so it must not
+    /// hop to or wait on the main actor.
+    /// - Returns: The `WLWebView` pointer, or `nil` if creation failed.
     func createLayerView(
         in window: OpaquePointer,
         drawsBackground: Bool,
@@ -59,36 +59,36 @@ extension LayerWebViewOwner {
 
 // MARK: - LayerWebViewEvent
 
-/// What happened in a webview of the layer's, with what the layer passed copied, so that it can go to the main actor.
+/// Event emitted by a `WLWebView` with all C strings copied into Swift values for safe delivery to the main actor.
 enum LayerWebViewEvent: Sendable {
-    /// What a message of a page has.
+    /// Payload of a message posted from JavaScript.
     enum Message: Sendable, Equatable {
-        /// Text.
+        /// Plain text message.
         case text(String)
-        /// Another value, in JSON.
+        /// Non-string value serialised as JSON.
         case json(String)
     }
 
-    /// It can't be created.
+    /// WebView2 creation failed.
     case failed(WindowsError)
-    /// The page is about to go from `current` to `url`, unless it isn't allowed.
+    /// Navigation from `current` to `url` is starting (cancelled synchronously if `isAllowed` is `false`).
     case navigationStarting(navigation: UInt64, url: String, current: String?, isAllowed: Bool)
-    /// A new document took the page's place. It may be the browser's own page about an error.
+    /// A new document started loading in the main frame.
     case contentLoading(navigation: UInt64, isErrorPage: Bool)
-    /// A navigation ended. Without success, it may have been cancelled; `code` is the browser's for why it failed.
+    /// A navigation finished (`code` holds the WebView2 `COREWEBVIEW2_WEB_ERROR_STATUS`).
     case navigationCompleted(navigation: UInt64, isSuccess: Bool, isCancelled: Bool, code: Int)
-    /// The page asked to open a URL in a new window, which it never does.
+    /// The page requested opening `url` in a new window (always suppressed).
     case newWindowRequested(url: String)
-    /// The main frame sent a message. Its sender is a URL.
+    /// The main frame posted a bridge message from `sender` URL.
     case messageReceived(Message, sender: String?)
-    /// The page asked for one of the URLs served, and waits for the answer.
+    /// The page requested an intercepted resource that is awaiting a response.
     case resourceRequested(ResourceRequest)
-    /// One of the browser's processes ended, which may be the page's; `code` is the browser's for which.
+    /// A WebView2 browser or render process exited (`code` holds `COREWEBVIEW2_PROCESS_FAILED_KIND`).
     case processFailed(code: Int, isPageLost: Bool)
-    /// The page's address changed, to `url`, or to none.
+    /// The webview's current URL changed to `url` (or `nil`).
     case sourceChanged(url: String?)
 
-    /// Creates an event from the layer's, or `nil` if it has nothing to say.
+    /// Converts a C `WLWebViewEvent`, returning `nil` if a required payload (such as a resource request) is missing.
     fileprivate init?(_ event: WLWebViewEvent) {
         let url = String(utf16: event.url)
         switch event.kind {
@@ -135,18 +135,18 @@ enum LayerWebViewEvent: Sendable {
 
 // MARK: - ResourceRequest
 
-/// A request of a page for one of the URLs served. One that isn't answered is left to the browser.
+/// An intercepted resource request awaiting a response. Abandoned automatically on deallocation if unanswered.
 final class ResourceRequest: Sendable {
-    /// The URL.
+    /// Requested URL.
     let url: String?
-    /// The method, such as `GET`.
+    /// HTTP method (e.g. `GET`).
     let method: String?
-    /// The `Range` header, such as `bytes=0-1023`, if the request has one.
+    /// `Range` header value (e.g. `bytes=0-1023`), if present.
     let range: String?
-    /// The layer's request, or `nil` once it's answered. Only the main actor uses it, until no one does.
+    /// Underlying `WLResourceRequest` pointer, cleared once answered. Accessed on the main actor until deinit.
     private nonisolated(unsafe) var layerRequest: OpaquePointer?
 
-    /// Creates a request from the layer's.
+    /// Wraps a `WLResourceRequest` pointer.
     fileprivate init(_ request: OpaquePointer, url: String?, method: String?, range: String?) {
         self.url = url
         self.method = method
@@ -160,13 +160,13 @@ final class ResourceRequest: Sendable {
         }
     }
 
-    /// Answers the request. Only the first answer counts.
+    /// Sends the HTTP response for this request. Subsequent calls are ignored.
     ///
     /// - Parameters:
-    ///   - status: The status, such as 200.
-    ///   - reason: What HTTP calls the status.
-    ///   - headers: The headers.
-    ///   - body: The content.
+    ///   - status: HTTP status code (e.g. `200`).
+    ///   - reason: HTTP status reason phrase.
+    ///   - headers: Response headers.
+    ///   - body: Response body bytes.
     @MainActor
     func respond(status: Int, reason: String, headers: [String: String], body: Data) {
         guard let request = layerRequest else {
@@ -190,23 +190,22 @@ final class ResourceRequest: Sendable {
     }
 }
 
-// MARK: - The layer's handlers
+// MARK: - WindowsLayer callbacks
 
-/// What the events of a layer's webview pass through, which lives as long as that webview.
+/// Retained bridge context shared between C callbacks and the main-actor webview owner for a `WLWebView`'s lifetime.
 private final class WebViewContext: Sendable {
-    /// What owns the webview.
+    /// Owning Swift webview wrapper.
     @MainActor weak var owner: any LayerWebViewOwner?
-    /// Answers whether the page may go to a URL.
+    /// Synchronous navigation predicate evaluated on the windows thread.
     let allowsNavigation: @Sendable (String) -> Bool
 
-    /// Creates the context of a webview that asks `allowsNavigation`.
+    /// Creates a callback context with the given navigation predicate.
     init(allowsNavigation: @escaping @Sendable (String) -> Bool) {
         self.allowsNavigation = allowsNavigation
     }
 }
 
-/// Receives the events of the layer's webviews, on the windows' thread, and passes on, to their owners, those that
-/// still matter.
+/// C callback invoked on the windows thread; forwards relevant events to the owner on the main actor.
 private func receiveWebViewEvent(_ context: UnsafeMutableRawPointer, _ event: UnsafePointer<WLWebViewEvent>) {
     guard let converted = LayerWebViewEvent(event.pointee) else {
         return
@@ -228,12 +227,12 @@ private func receiveWebViewEvent(_ context: UnsafeMutableRawPointer, _ event: Un
     }
 }
 
-/// Answers whether the page of a webview of the layer's may go to a URL, on the windows' thread.
+/// C callback invoked synchronously on the windows thread to check whether navigation to `url` is allowed.
 private func allowsWebViewNavigation(_ context: UnsafeMutableRawPointer, _ url: UnsafePointer<UInt16>) -> Bool {
     Unmanaged<WebViewContext>.fromOpaque(context).takeUnretainedValue().allowsNavigation(String(utf16: url))
 }
 
-/// Releases what a webview of the layer's holds, which no longer exists.
+/// C callback releasing the retained `WebViewContext` once the `WLWebView` is destroyed.
 private func releaseWebView(_ context: UnsafeMutableRawPointer) {
     Unmanaged<WebViewContext>.fromOpaque(context).release()
 }

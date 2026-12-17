@@ -4,38 +4,38 @@ import WindowsLayer
 
 // MARK: - WebView2
 
-/// The WebView2 webview of an attached ``Window``, on Windows.
+/// The WebView2 webview backing an attached ``Window`` on Windows.
 ///
-/// It serves the page, injects `be.js`, carries the bridge's messages, applies the navigation policy, and tells the
-/// window when its page loads and where it is. It fills the content area of the platform's window.
+/// Serves the page, injects `be.js`, forwards bridge messages, enforces the navigation policy, and notifies the owning
+/// ``Window`` of page loads and URL changes. Fills the content area of the platform window.
 @MainActor
 final class WebView2: LayerWebViewOwner {
-    /// A navigation of the main frame.
+    /// Tracks an in-progress main-frame navigation.
     private struct Navigation {
-        /// WebView2's identifier.
+        /// WebView2 navigation identifier.
         let id: UInt64
-        /// Whether it may only move within the page, as a link to one of its sections does. A reload of a page at one
-        /// of its sections looks the same until a new document replaces it.
+        /// Whether this navigation targets a fragment on the current URL (in-page anchor scroll versus a reload/new
+        /// document).
         let mayStayInPage: Bool
-        /// Whether a new document replaced the page.
+        /// Whether `ContentLoading` fired for a new document.
         var hasDocument = false
-        /// Whether that document is WebView2's own page about an error.
+        /// Whether the loaded content is WebView2's built-in error page.
         var isErrorPage = false
     }
 
-    /// The navigation rules of the page to show, which the windows' thread asks about: WebView2 waits for whether a
-    /// navigation is allowed, and that thread can't wait for the main actor. So a navigation that reaches the page's
-    /// callback is cancelled there, and the window learns of it afterwards.
+    /// Thread-safe navigation policy cache consulted synchronously on the windows thread. WebView2 blocks on
+    /// `NavigationStarting` and cannot wait for the main actor, so disallowed navigations are cancelled there and
+    /// handled asynchronously on the main actor afterwards.
     private final class Gate: Sendable {
-        /// The rules, or `nil` if there's no page.
+        /// Current page's navigation rules, or `nil` when no page is loaded.
         private let rules = Mutex<NavigationPolicy.Rules?>(nil)
 
-        /// Sets the rules.
+        /// Updates the active navigation rules.
         func set(_ rules: NavigationPolicy.Rules?) {
             self.rules.withLock { $0 = rules }
         }
 
-        /// Whether the main frame may go to a URL.
+        /// Returns whether main-frame navigation to `url` is permitted.
         func allows(_ url: String) -> Bool {
             guard let rules = rules.withLock({ $0 }), let url = URL(string: url) else {
                 return false
@@ -44,8 +44,8 @@ final class WebView2: LayerWebViewOwner {
         }
     }
 
-    /// The directory of the pages' data, such as local storage and cookies: one named after the application's
-    /// executable, in the user's local data. Tests replace it before the first webview.
+    /// User data directory for WebView2 storage (cookies, local storage), placed under the application support folder
+    /// named after the executable. Tests may override this before creating the first webview.
     static var dataFolder: URL = {
         let manager = FileManager.default
         let data = manager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -54,45 +54,44 @@ final class WebView2: LayerWebViewOwner {
         return data.appending(path: executable).appending(path: "WebView2")
     }()
 
-    /// Whether the user was told that there can be no webviews.
+    /// Whether the WebView2 runtime failure prompt has already been shown for this process.
     private static var hasFailed = false
 
-    /// WebView2's `COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED`: the page's process ended, and the browser's
-    /// goes on, so the page can load again.
+    /// `COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED`: the render process exited while the browser process
+    /// remains alive, allowing the page to reload.
     private static let renderProcessExited = 1
 
-    /// The window whose page this webview shows.
+    /// Owning window.
     private weak var owner: Window?
-    /// The layer's webview, or `nil` if it couldn't be created or is torn down.
+    /// Underlying `WLWebView` pointer, or `nil` if creation failed or torn down.
     private(set) var layerView: OpaquePointer?
-    /// The number of the page loaded last, to ignore what arrives late for a page that another replaced.
+    /// Sequence number of the most recently loaded page, used to discard stale events from earlier pages.
     private(set) var page: UInt64 = 0
-    /// What the windows' thread asks about navigations.
+    /// Synchronous navigation policy checked on the windows thread.
     private let gate = Gate()
-    /// The page to show.
+    /// Resolved page source.
     private var source: PageSource?
-    /// The navigation in course.
+    /// Currently active main-frame navigation.
     private var navigation: Navigation?
-    /// Answers the page's requests to SwiftDuet's origin.
+    /// Handles intercepted requests to SwiftDuet's origin.
     private let requests = PageRequests()
 
-    /// Opens a URL in the system's browser or mail client; set by the platform's window.
+    /// Callback to open a URL in the system browser or mail client, set by `NativeWindow`.
     var openExternally: (URL) -> Void = { _ in }
 
-    /// The owner's class name, for log messages.
+    /// Owning window class name for log messages.
     private var ownerName: String {
         owner.map { String(describing: type(of: $0)) } ?? "Window"
     }
 
-    /// Starts creating the webview of `owner`, which fills the content area of `window`, a layer's window, drawing a
-    /// background under the page or not.
+    /// Creates the WebView2 instance inside `window` (`WLWindow`), optionally painting an opaque background.
     init(owner: Window, window: OpaquePointer, drawsBackground: Bool) {
         self.owner = owner
         let gate = gate
         layerView = createLayerView(in: window, drawsBackground: drawsBackground) { gate.allows($0) }
     }
 
-    /// Handles an event.
+    /// Handles an event from the `WLWebView`.
     func receive(_ event: LayerWebViewEvent) {
         switch event {
         case let .failed(error):
@@ -116,8 +115,7 @@ final class WebView2: LayerWebViewOwner {
         }
     }
 
-    /// The webview can't be created, so the page won't be shown: writes why to the log and, if the application is
-    /// running, tells the user and terminates it, because it's the same for every window.
+    /// Logs WebView2 initialisation failure and, if the app is running, prompts the user once and terminates.
     private func fail(_ error: WindowsError) {
         let problem: String
         var help: URL?
@@ -142,8 +140,8 @@ final class WebView2: LayerWebViewOwner {
 
     // MARK: Page
 
-    /// How `be.js` sends messages to WebView2 and receives those of ``deliver(_:)``. WebView2 injects scripts in every
-    /// frame, but only the main one may have `be`.
+    /// Channel script bridging `be.js` to `window.chrome.webview`. WebView2 injects document-start scripts into every
+    /// frame, so subframes bail out immediately.
     private static let channel = #"""
     if (window.top !== window) return;
     const channel = window.chrome.webview;
@@ -153,8 +151,7 @@ final class WebView2: LayerWebViewOwner {
     };
     """#
 
-    /// Loads a page, with the bridge for its origin: SwiftDuet's own, or that of an ``ExternalPage``. A
-    /// ``WebSitePage`` has none.
+    /// Loads `page`, configuring the bridge for local/external origins (``WebSitePage`` has no bridge).
     func load(_ page: any Page) {
         requests.cancelAll()
         guard let owner else {
@@ -179,7 +176,7 @@ final class WebView2: LayerWebViewOwner {
         load(source.url, script: BeScript.source(channel: Self.channel))
     }
 
-    /// Loads a URL in the webview, with a script that runs in every frame before any of the page's own, as a new page.
+    /// Loads `url` in the webview, optionally injecting `script` at document creation across all frames.
     private func load(_ url: URL, script: String?) {
         guard let layerView else {
             return
@@ -191,16 +188,15 @@ final class WebView2: LayerWebViewOwner {
         }
     }
 
-    /// Has the page do an edit command as if the user pressed its key, such as Ctrl+C to copy: the page receives the
-    /// key, and the webview does the command, unless the page prevents it.
+    /// Triggers an editing command as if the user pressed its key shortcut; the page sees the key event first and may
+    /// prevent the default command.
     func performEdit(_ command: WLEditCommand) {
         if let layerView {
             WLWebViewPerformEdit(layerView, command)
         }
     }
 
-    /// Runs a script in the page, and passes its result, in JSON, to `completion`, or `nil` if there's none. The
-    /// completion is always called, once.
+    /// Executes `script` in the page and calls `completion` once with the JSON result, or `nil` on failure.
     func execute(_ script: String, completion: @escaping @MainActor @Sendable (String?) -> Void) {
         let answer = Completion(completion)
         guard let layerView else {
@@ -210,8 +206,7 @@ final class WebView2: LayerWebViewOwner {
         script.withUTF16Text { WLWebViewExecuteScript(layerView, $0, finishScript, answer.context) }
     }
 
-    /// Measures the size of the content area that fits the page, with ``MeasureScript``. The result is `nil` if the
-    /// page can't be measured.
+    /// Measures the content size that fits the page using ``MeasureScript``, passing `nil` if measurement fails.
     func measurePage(minimum: Size, maximum: Size, completion: @escaping @MainActor (Size?) -> Void) {
         let script = "((minimumWidth, maximumWidth) => {\n" + MeasureScript.body
             + "\n})(\(minimum.width), \(maximum.width))"
@@ -224,7 +219,7 @@ final class WebView2: LayerWebViewOwner {
         }
     }
 
-    /// Passes a message from the page to the bridge, if it comes from the page's origin.
+    /// Forwards a message from JavaScript to the bridge if its sender matches the loaded page's origin.
     private func messageReceived(_ message: LayerWebViewEvent.Message, from sender: String?) {
         let sender = sender.flatMap { URL(string: $0) }.flatMap { Origin($0) }
         guard let sender, sender == source?.origin, let bridge = owner?.bridge else {
@@ -238,8 +233,7 @@ final class WebView2: LayerWebViewOwner {
         }
     }
 
-    /// Answers a request to SwiftDuet's own origin with an error at once, or with the response of the page's provider
-    /// when it comes.
+    /// Answers a request to SwiftDuet's own origin using the loaded page's content or provider.
     private func resourceRequested(_ request: ResourceRequest) {
         requests.answer(
             request,
@@ -249,8 +243,7 @@ final class WebView2: LayerWebViewOwner {
         )
     }
 
-    /// Stops what the webview still does for its page, before the window is destroyed with it. Afterwards, the webview
-    /// does nothing.
+    /// Cancels pending requests and detaches from the `WLWebView` before its owner window is destroyed.
     func tearDown() {
         requests.cancelAll()
         layerView = nil
@@ -258,8 +251,8 @@ final class WebView2: LayerWebViewOwner {
 
     // MARK: Navigation
 
-    /// A navigation starts, if ``NavigationPolicy`` allows it. What it says of any other is done: the windows' thread
-    /// already cancelled it.
+    /// Processes `NavigationStarting`; disallowed navigations were already cancelled synchronously on the windows
+    /// thread and are routed through `apply(_:to:)` here.
     private func navigationStarting(_ id: UInt64, to text: String, from current: String?, isAllowed: Bool) {
         guard let source, let url = URL(string: text) else {
             return
@@ -268,16 +261,16 @@ final class WebView2: LayerWebViewOwner {
             apply(NavigationPolicy.decide(url, target: .mainFrame, rules: source.rules), to: url)
             return
         }
-        // A section of the current page has a fragment, and is otherwise the page's URL.
+        // Fragment navigations share the same base URL.
         let mayStayInPage = url.fragment != nil && text.prefix { $0 != "#" } == current?.prefix { $0 != "#" }
         navigation = Navigation(id: id, mayStayInPage: mayStayInPage)
         if !mayStayInPage {
-            // Changes wait for the new page's `hello`.
+            // Queue outgoing bridge updates until the new page sends `hello`.
             owner?.bridge?.navigationStarted()
         }
     }
 
-    /// A new document takes the page's place.
+    /// Handles `ContentLoading` when a new document replaces the previous page.
     private func contentLoading(_ id: UInt64, isErrorPage: Bool) {
         guard let navigation, navigation.id == id else {
             return
@@ -289,9 +282,10 @@ final class WebView2: LayerWebViewOwner {
         self.navigation?.isErrorPage = isErrorPage
     }
 
-    /// Tells the window that its page has finished loading, or restores the bridge to the page that stays.
+    /// Notifies the window when the page finishes loading, or restores the bridge if navigation failed without
+    /// replacing the document.
     private func navigationCompleted(_ id: UInt64, isExpected: Bool, code: Int) {
-        // Not the one that was cancelled, nor the one that another interrupted.
+        // Ignore stale or cancelled navigations that never became the active one.
         guard let navigation, navigation.id == id else {
             return
         }
@@ -308,7 +302,7 @@ final class WebView2: LayerWebViewOwner {
         }
     }
 
-    /// `target="_blank"` and `window.open` never create a webview: windows are created in Swift.
+    /// Handles `target="_blank"` and `window.open` requests via ``NavigationPolicy`` (new webviews are never created).
     private func newWindowRequested(_ url: String) {
         guard let source, let url = URL(string: url) else {
             return
@@ -316,8 +310,7 @@ final class WebView2: LayerWebViewOwner {
         apply(NavigationPolicy.decide(url, target: .newWindow, rules: source.rules), to: url)
     }
 
-    /// Carries out a navigation decision: opens the URL in the system, gives it to the window if it reached the page's
-    /// callback, or logs why it was ignored.
+    /// Executes a ``NavigationPolicy/Decision`` (open externally, intercept callback, or log ignore reason).
     private func apply(_ decision: NavigationPolicy.Decision, to url: URL) {
         switch decision {
         case .allow:
@@ -331,8 +324,8 @@ final class WebView2: LayerWebViewOwner {
         }
     }
 
-    /// Logs that one of the browser's processes ended. If it's the page's, the window loads its page again; if it's the
-    /// browser's, the webview is gone with it, and the window stays blank.
+    /// Handles WebView2 process failures. Reloads the page if the render process exited; otherwise leaves the window
+    /// blank if the browser process itself died.
     private func processFailed(_ code: Int, isPageLost: Bool) {
         if isPageLost {
             SDLogger.swiftDuet.error("\(ownerName): the webview's content process terminated")
@@ -349,7 +342,7 @@ final class WebView2: LayerWebViewOwner {
     }
 }
 
-/// Receives the result of a script, in JSON, or `nil` if there's none.
+/// C completion callback receiving a script's JSON result or `nil` on failure.
 private func finishScript(_ context: UnsafeMutableRawPointer, _ json: UnsafePointer<UInt16>?) {
     Completion<String?>.finish(context, with: String(utf16: json))
 }

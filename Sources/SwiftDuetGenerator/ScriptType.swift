@@ -3,23 +3,23 @@ import SwiftDuetSyntax
 
 // MARK: - ScriptType
 
-/// A type as the generated code writes it, in TypeScript's notation (which JSDoc uses too).
+/// TypeScript/JSDoc type representation used in generated bindings.
 indirect enum ScriptType: Hashable {
     case string
     case number
     case boolean
-    /// The type or `null`, such as a Swift `Optional`.
+    /// Nullable type (`T | null`), corresponding to Swift `Optional`.
     case optional(ScriptType)
-    /// A read-only array.
+    /// Read-only array (`readonly T[]`).
     case array(ScriptType)
-    /// A read-only object with string keys.
+    /// Read-only string-keyed dictionary (`{ readonly [key: string]: T }`).
     case dictionary(ScriptType)
-    /// A generated declaration, by name, with its generic arguments.
+    /// Reference to a generated type declaration with optional generic arguments.
     case reference(String, [ScriptType])
-    /// A generic parameter of the declaration being written.
+    /// Generic type parameter of the enclosing declaration.
     case parameter(String)
 
-    /// The type in TypeScript's notation, such as `readonly (number | null)[]`.
+    /// TypeScript type spelling, such as `readonly (number | null)[]`.
     var rendered: String {
         switch self {
         case .string: "string"
@@ -43,7 +43,7 @@ indirect enum ScriptType: Hashable {
         }
     }
 
-    /// The type in TypeScript's notation, in parentheses where an operator such as `[]` needs them.
+    /// TypeScript type spelling parenthesised when needed inside higher-precedence operators such as `[]`.
     var renderedAsOperand: String {
         switch self {
         case .optional, .array: "(" + rendered + ")"
@@ -51,12 +51,12 @@ indirect enum ScriptType: Hashable {
         }
     }
 
-    /// The type with `undefined` added, for a value that may be left out.
+    /// TypeScript union with `undefined` for optional properties or arguments.
     var renderedOrUndefined: String {
         rendered + " | undefined"
     }
 
-    /// The names of the generated declarations this type refers to, in order.
+    /// Names of all generated declarations referenced by this type, in traversal order.
     var references: [String] {
         switch self {
         case .string, .number, .boolean, .parameter:
@@ -68,7 +68,7 @@ indirect enum ScriptType: Hashable {
         }
     }
 
-    /// The type without its outermost `Optional`, and whether there was one.
+    /// Unwraps a single outer `optional` layer and indicates whether one was present.
     var unwrapped: (type: ScriptType, isOptional: Bool) {
         switch self {
         case let .optional(wrapped):
@@ -81,33 +81,33 @@ indirect enum ScriptType: Hashable {
 
 // MARK: - ScriptDeclaration
 
-/// A property of a generated interface.
+/// A property on a generated interface or object type.
 struct ScriptField {
-    /// The property's key in JSON.
+    /// JSON property key.
     let key: String
-    /// The property's type, without the `Optional` that `isOptional` stands for.
+    /// Property value type (with any outer optionality extracted into `isOptional`).
     let type: ScriptType
-    /// Whether the property may be left out, which is how JSON encodes a `nil` property.
+    /// Whether the property may be omitted when `nil` in Swift JSON encoding.
     let isOptional: Bool
-    /// The property's documentation.
+    /// Extracted doc comment.
     let documentation: String?
 }
 
-/// A type declared by the generated code, made from a Swift type.
+/// Type declaration emitted into generated bindings from a Swift type.
 enum ScriptDeclaration {
-    /// A union of literals, made from an enum with a raw value.
+    /// String- or integer-literal union derived from a `RawRepresentable` enum.
     case union(name: String, documentation: String?, literals: [String])
-    /// An interface, made from a `Codable` structure or class.
+    /// Interface derived from a `Codable` struct or class.
     case interface(name: String, documentation: String?, parameters: [String], fields: [ScriptField])
 
-    /// The declaration's name.
+    /// Declaration name.
     var name: String {
         switch self {
         case let .union(name, _, _), let .interface(name, _, _, _): name
         }
     }
 
-    /// The names of the other declarations this one refers to, in order.
+    /// Names of other generated declarations referenced by this declaration, in order.
     var references: [String] {
         switch self {
         case .union: []
@@ -118,9 +118,9 @@ enum ScriptDeclaration {
 
 // MARK: - Script literals
 
-/// Literals and keys in the generated code.
+/// JavaScript literal and object key formatting helpers.
 enum ScriptLiteral {
-    /// A JavaScript string literal with the given contents, such as `"up"`.
+    /// Formats `text` as a JSON-escaped JavaScript string literal (such as `"up"`).
     static func string(_ text: String) -> String {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .withoutEscapingSlashes
@@ -130,7 +130,7 @@ enum ScriptLiteral {
         return literal
     }
 
-    /// A property key: the name itself when it's an identifier, otherwise a string literal.
+    /// Returns `name` unquoted if it is a valid identifier, or quoted as a string literal otherwise.
     static func key(_ name: String) -> String {
         JavaScriptName.isIdentifier(name) ? name : string(name)
     }

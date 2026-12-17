@@ -1,20 +1,19 @@
 import Foundation
 
-/// An error found by the generator, with the place it points at.
+/// A diagnostic reported by the generator with an optional source location.
 ///
-/// Its description has the form compilers use, `path:line:column: error: message`, so that terminals and editors can
-/// link it to the file.
+/// Formats as `path:line:column: error: message` so terminals and editors can link directly to the source line.
 package struct GeneratorDiagnostic: Hashable, CustomStringConvertible {
-    /// The file the error is in, or the input that couldn't be read.
+    /// Path to the offending source file or unreadable input.
     package let path: String
-    /// The line, starting at 1, or `nil` when the error is about the whole file.
+    /// 1-based line number, or `nil` for whole-file diagnostics.
     package let line: Int?
-    /// The column, starting at 1, or `nil` when the error is about the whole file.
+    /// 1-based column number, or `nil` for whole-file diagnostics.
     package let column: Int?
-    /// What's wrong.
+    /// Diagnostic description.
     package let message: String
 
-    /// Creates an error at a place in a file.
+    /// Creates a generator diagnostic.
     package init(path: String, line: Int? = nil, column: Int? = nil, message: String) {
         self.path = path
         self.line = line
@@ -22,7 +21,7 @@ package struct GeneratorDiagnostic: Hashable, CustomStringConvertible {
         self.message = message
     }
 
-    /// The error in the form `path:line:column: error: message`.
+    /// Formatted diagnostic string (`path:line:column: error: message`).
     package var description: String {
         var location = path
         if let line {

@@ -1,13 +1,13 @@
 // MARK: - WindowConfiguration + Win32
 
-/// What the platform-neutral core reads from a configuration, taken from the settings of Windows.
+/// Platform-neutral accessors bridging Windows-specific configuration settings into the core layer.
 extension WindowConfiguration {
-    /// The smallest size of the content area on this platform, or `nil` for no minimum.
+    /// Minimum allowed content-area size on Windows, or `nil` if unconstrained.
     var platformMinimumSize: Size? {
         win32.minimumClientSize
     }
 
-    /// The largest size of the content area on this platform, or `nil` for no maximum.
+    /// Maximum allowed content-area size on Windows, or `nil` if unconstrained.
     var platformMaximumSize: Size? {
         win32.maximumClientSize
     }

@@ -3,32 +3,31 @@ import Foundation
 
 // MARK: - DBus
 
-/// What SwiftDuet's Linux port needs of GDBus, GLib's D-Bus, which comes with GTK: the session bus, the interfaces that
-/// its objects export, and the GVariant values that its messages carry.
+/// Helpers for GLib's D-Bus (`GDBus`) APIs on Linux: accessing the session bus, parsing interface XML, calling methods,
+/// emitting signals, and building or reading `GVariant` payloads.
 ///
-/// GDBus can be used from any thread, but the objects that SwiftDuet exports are registered on ``GTKThread``, so that
-/// GLib calls their methods there, where the objects are used only.
+/// Although GDBus connections are thread-safe, SwiftDuet registers exported objects on ``GTKThread`` so GLib invokes
+/// their method handlers there.
 enum DBus {
-    /// The connection to the session bus that GLib shares in the process, or `nil` if there's none, as in a session
-    /// without D-Bus.
+    /// Shared process-wide connection to the D-Bus session bus, or `nil` if D-Bus is unavailable.
     ///
-    /// GLib holds the shared connection only weakly: once nothing in the process holds a reference to it, it closes and
-    /// is freed, and a caller that kept it would use freed memory. So SwiftDuet takes a reference of its own the first
-    /// time the connection is needed, on any thread, and keeps it for the whole process; a session without D-Bus is
-    /// reported then, once.
+    /// GLib only holds a weak reference to the shared connection and frees it when the last caller releases it.
+    /// SwiftDuet retains a permanent reference on first access (reporting any connection failure once) so the
+    /// connection stays valid for the lifetime of the process.
     static var sessionBus: OpaquePointer? {
         sharedSessionBus.connection
     }
 
-    /// The connection to the session bus, with SwiftDuet's reference, taken the first time it's needed.
+    /// Lazily acquired session bus connection retained for the process lifetime.
     private static let sharedSessionBus = SessionBusConnection()
 
-    /// The description of an interface, read from D-Bus's introspection XML, which GLib keeps for the whole process.
+    /// Parses D-Bus introspection XML and returns the `GDBusInterfaceInfo` for `name` (retained in GLib's node info for
+    /// the process lifetime).
     ///
     /// - Parameters:
-    ///   - xml: A `<node>` that has the interface.
-    ///   - name: The interface's name.
-    /// - Returns: The interface's description.
+    ///   - name: D-Bus interface name.
+    ///   - xml: Introspection XML containing a `<node>` with that interface.
+    /// - Returns: Parsed interface metadata.
     static func interface(_ name: String, in xml: String) -> UnsafeMutablePointer<GDBusInterfaceInfo> {
         var error: UnsafeMutablePointer<GError>?
         guard let node = g_dbus_node_info_new_for_xml(xml, &error),
@@ -38,18 +37,17 @@ enum DBus {
         return interface
     }
 
-    /// Calls a method of another program on the session bus, and waits for its answer, for a second at most unless
-    /// `timeout` says otherwise, without starting the program if it isn't running.
+    /// Synchronously invokes a D-Bus method on an existing session bus service without auto-starting it.
     ///
     /// - Parameters:
-    ///   - connection: The connection to the bus.
-    ///   - destination: The bus name of the program.
-    ///   - path: The object's path.
-    ///   - interface: The method's interface.
-    ///   - method: The method's name.
-    ///   - parameters: The parameters, a tuple, or `nil` for none.
-    ///   - timeout: How long to wait for the answer, in milliseconds.
-    /// - Returns: The answer, a tuple, with a reference that the caller releases, or `nil` if the call failed.
+    ///   - connection: D-Bus connection.
+    ///   - destination: Target bus name.
+    ///   - path: Target object path.
+    ///   - interface: Interface defining the method.
+    ///   - method: Method name.
+    ///   - parameters: Tuple `GVariant` of arguments, or `nil` for none.
+    ///   - timeout: Timeout in milliseconds (defaults to 1000 ms).
+    /// - Returns: Reply tuple `GVariant` (caller must unref), or `nil` if the call failed.
     static func callAndWait(
         _ connection: OpaquePointer,
         destination: String,
@@ -77,14 +75,14 @@ enum DBus {
         return answer
     }
 
-    /// Emits a signal of one of the process's objects, to every program that listens.
+    /// Broadcasts a D-Bus signal from an exported object on `connection`.
     ///
     /// - Parameters:
-    ///   - connection: The connection to the bus.
-    ///   - path: The object's path.
-    ///   - interface: The signal's interface.
-    ///   - signal: The signal's name.
-    ///   - parameters: The parameters, a tuple, or `nil` for none.
+    ///   - connection: D-Bus connection.
+    ///   - path: Emitting object path.
+    ///   - interface: Signal interface name.
+    ///   - signal: Signal name.
+    ///   - parameters: Tuple `GVariant` of signal arguments, or `nil` for none.
     static func emit(
         _ connection: OpaquePointer,
         path: String,
@@ -103,13 +101,12 @@ enum DBus {
 
 // MARK: - SessionBusConnection
 
-/// The connection to the session bus that GLib shares in the process, with a reference that is never released, so that
-/// the connection lives as long as the process. GDBus's connections can be used from any thread.
+/// Retains GLib's shared session bus connection permanently so it is never torn down while the process is running.
 private struct SessionBusConnection: @unchecked Sendable {
-    /// The connection, or `nil` if there's no session bus.
+    /// Session bus connection, or `nil` if D-Bus is unavailable.
     let connection: OpaquePointer?
 
-    /// Connects to the session bus, or reports why it can't.
+    /// Connects to the D-Bus session bus, logging a warning if unavailable.
     init() {
         var error: UnsafeMutablePointer<GError>?
         connection = g_bus_get_sync(G_BUS_TYPE_SESSION, nil, &error)
@@ -121,44 +118,43 @@ private struct SessionBusConnection: @unchecked Sendable {
 
 // MARK: - DBusValue
 
-/// Makes and reads the GVariant values that D-Bus's messages carry.
+/// Helpers for building and reading `GVariant` values carried over D-Bus.
 ///
-/// The values made are floating references, which the container or the call that receives them takes; each must be
-/// given to exactly one.
+/// Constructor methods return floating references that must be consumed by exactly one parent container or D-Bus call.
 enum DBusValue {
-    /// A string.
+    /// Creates a `s` string variant.
     static func string(_ string: String) -> OpaquePointer {
         g_variant_new_string(string)
     }
 
-    /// An object's path, which must be valid.
+    /// Creates an `o` object-path variant (must be a valid D-Bus object path).
     static func objectPath(_ path: String) -> OpaquePointer {
         g_variant_new_object_path(path)
     }
 
-    /// A signed 32-bit integer.
+    /// Creates an `i` signed 32-bit integer variant.
     static func int32(_ value: Int32) -> OpaquePointer {
         g_variant_new_int32(value)
     }
 
-    /// An unsigned 32-bit integer.
+    /// Creates a `u` unsigned 32-bit integer variant.
     static func uint32(_ value: UInt32) -> OpaquePointer {
         g_variant_new_uint32(value)
     }
 
-    /// A Boolean value.
+    /// Creates a `b` Boolean variant.
     static func bool(_ value: Bool) -> OpaquePointer {
         g_variant_new_boolean(value ? 1 : 0)
     }
 
-    /// A value of any type, inside a variant.
+    /// Boxes `value` in a `v` variant container.
     static func variant(_ value: OpaquePointer) -> OpaquePointer {
         g_variant_new_variant(value)
     }
 
-    /// A bytes array, `ay`.
+    /// Creates an `ay` byte-array variant.
     static func bytes(_ data: Data) -> OpaquePointer {
-        // Empty bytes may have no address, which `g_variant_new_fixed_array` doesn't take.
+        // `g_variant_new_fixed_array` rejects a nil base pointer on empty buffers.
         guard !data.isEmpty else {
             return array(of: "y", [])
         }
@@ -169,17 +165,17 @@ enum DBusValue {
         }
     }
 
-    /// A tuple of values, in order.
+    /// Creates a tuple `GVariant` from `values`.
     static func tuple(_ values: [OpaquePointer]) -> OpaquePointer {
         let children: [OpaquePointer?] = values
         return children.withUnsafeBufferPointer { g_variant_new_tuple($0.baseAddress, gsize($0.count)) }
     }
 
-    /// An array of values of the same type.
+    /// Creates a homogeneous `GVariant` array.
     ///
     /// - Parameters:
-    ///   - type: The elements' type, such as `"s"` or `"{sv}"`, which an empty array needs.
-    ///   - values: The elements.
+    ///   - type: Element signature (such as `"s"` or `"{sv}"`), required when `values` is empty.
+    ///   - values: Element variants.
     static func array(of type: String, _ values: [OpaquePointer]) -> OpaquePointer {
         let children: [OpaquePointer?] = values
         return withType(type) { type in
@@ -187,22 +183,22 @@ enum DBusValue {
         }
     }
 
-    /// A dictionary of strings and variants, `a{sv}`.
+    /// Creates an `a{sv}` string-to-variant dictionary.
     static func dictionary(_ entries: [(String, OpaquePointer)]) -> OpaquePointer {
         array(of: "{sv}", entries.map { g_variant_new_dict_entry(string($0.0), variant($0.1)) })
     }
 
-    /// An array of strings, `as`.
+    /// Creates an `as` string array.
     static func strings(_ strings: [String]) -> OpaquePointer {
         array(of: "s", strings.map(string))
     }
 
-    /// An array of object paths, `ao`, each of which must be valid.
+    /// Creates an `ao` object-path array (each path must be valid).
     static func objectPaths(_ paths: [String]) -> OpaquePointer {
         array(of: "o", paths.map(objectPath))
     }
 
-    /// A dictionary of strings, `a{ss}`, in the order of its keys.
+    /// Creates an `a{ss}` string dictionary sorted by key.
     static func stringDictionary(_ entries: [String: String]) -> OpaquePointer {
         array(
             of: "{ss}",
@@ -210,7 +206,7 @@ enum DBusValue {
         )
     }
 
-    /// Calls `body` with a GVariant type made from its string, which lives until `body` returns.
+    /// Allocates a temporary `GVariantType` for `type`, passes it to `body`, and frees it afterwards.
     private static func withType<Result>(_ type: String, _ body: (OpaquePointer) -> Result) -> Result {
         guard let variantType = g_variant_type_new(type) else {
             preconditionFailure("SwiftDuet: \(type) isn't a GVariant type")
@@ -221,34 +217,34 @@ enum DBusValue {
 
     // MARK: Reading
 
-    /// The child of a container at `index`, with a reference that `body` doesn't keep.
+    /// Borrows the child `GVariant` at `index`, unreffing it when `body` returns.
     static func child<Result>(of value: OpaquePointer, at index: Int, _ body: (OpaquePointer) -> Result) -> Result {
         let child = g_variant_get_child_value(value, gsize(index))!
         defer { g_variant_unref(child) }
         return body(child)
     }
 
-    /// The number of children of a container.
+    /// Returns the number of children in container `value`.
     static func count(of value: OpaquePointer) -> Int {
         Int(g_variant_n_children(value))
     }
 
-    /// The signed 32-bit integer that a container has at `index`.
+    /// Reads the `Int32` child at `index`.
     static func int32(in value: OpaquePointer, at index: Int) -> Int32 {
         child(of: value, at: index) { g_variant_get_int32($0) }
     }
 
-    /// The string or object path that a container has at `index`.
+    /// Reads the string or object-path child at `index`.
     static func string(in value: OpaquePointer, at index: Int) -> String {
         child(of: value, at: index) { String(cString: g_variant_get_string($0, nil)) }
     }
 
-    /// The unsigned 32-bit integer that a container has at `index`.
+    /// Reads the `UInt32` child at `index`.
     static func uint32(in value: OpaquePointer, at index: Int) -> UInt32 {
         child(of: value, at: index) { g_variant_get_uint32($0) }
     }
 
-    /// The bytes of an array of bytes, `ay`.
+    /// Reads raw bytes from an `ay` byte-array `GVariant`.
     static func bytes(in value: OpaquePointer) -> Data {
         let size = Int(g_variant_get_size(value))
         guard size > 0, let bytes = g_variant_get_data(value) else {
@@ -257,7 +253,7 @@ enum DBusValue {
         return Data(bytes: bytes, count: size)
     }
 
-    /// The entries of a dictionary of strings, `a{ss}`.
+    /// Reads an `a{ss}` string dictionary into a Swift `[String: String]`.
     static func stringDictionary(in value: OpaquePointer) -> [String: String] {
         var entries: [String: String] = [:]
         for index in 0 ..< count(of: value) {
@@ -268,14 +264,14 @@ enum DBusValue {
         return entries
     }
 
-    /// The strings or object paths of the array that a container has at `index`.
+    /// Reads an `as` or `ao` array child at `index`.
     static func strings(in value: OpaquePointer, at index: Int) -> [String] {
         child(of: value, at: index) { array in
             (0 ..< count(of: array)).map { string(in: array, at: $0) }
         }
     }
 
-    /// The signed 32-bit integers of the array that a container has at `index`.
+    /// Reads an `ai` integer array child at `index`.
     static func int32s(in value: OpaquePointer, at index: Int) -> [Int32] {
         child(of: value, at: index) { array in
             (0 ..< count(of: array)).map { int32(in: array, at: $0) }

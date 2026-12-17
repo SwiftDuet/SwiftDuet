@@ -8,7 +8,7 @@ const shown = /** @type {HTMLInputElement} */ (element("shown"))
 
 const video = element("video")
 
-/** Tells the window where the empty elements are, so that the calendar and the video player cover them. */
+/** Reports the placeholder bounds to the host window so the native calendar and video overlays track them. */
 const place = () => {
   const rect = slot.getBoundingClientRect()
   OverlayWindow.place(rect.x, rect.y, rect.width, rect.height)
@@ -16,7 +16,7 @@ const place = () => {
   OverlayWindow.placeVideo(videoRect.x, videoRect.y, videoRect.width, videoRect.height)
 }
 
-// The elements change size when the calendar's size arrives, and can move, without changing size, when the window does.
+// Placeholder elements resize when calendar dimensions arrive and shift position when the window resizes.
 const observer = new ResizeObserver(place)
 observer.observe(slot)
 observer.observe(video)
@@ -28,7 +28,7 @@ OverlayWindow.listen("isSupported", (isSupported) => {
   element("stage").hidden = !isSupported
 })
 
-// The element has the calendar's size, which only Swift knows.
+// Match the calendar placeholder size to the native control dimensions reported by Swift.
 OverlayWindow.listen("calendarWidth", (width) => {
   slot.style.width = `${width}px`
 })

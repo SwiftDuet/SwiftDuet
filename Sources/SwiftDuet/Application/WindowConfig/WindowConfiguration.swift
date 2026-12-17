@@ -2,19 +2,14 @@ import Foundation
 
 // MARK: - WindowConfiguration
 
-/// The kind of window a ``Window`` is, described separately for each platform.
+/// Platform-specific appearance and behaviour settings for a ``Window``.
 ///
-/// A configuration says what the native window looks like and how it behaves: its frame and buttons, the limits of its
-/// size, whether it floats above other windows, and which window owns it. Windows work differently on each platform, so
-/// the configuration has no settings that claim to mean the same everywhere. It holds one set of settings per platform
-/// instead, named after that platform's own API: ``appKit`` for macOS, ``win32`` for Windows and ``gtk`` for Linux.
-/// Only the settings of the platform the application runs on are used, so one configuration describes the window
-/// everywhere and compiles everywhere.
+/// Because windowing behaves differently across platforms, `WindowConfiguration` stores one settings struct per
+/// platform—``appKit`` for macOS, ``win32`` for Windows, and ``gtk`` for Linux—named after that platform's native API.
+/// Only the current platform's settings are applied at runtime, while the single configuration compiles everywhere.
 ///
-/// You rarely fill in a configuration setting by setting. Start from a preset, such as ``normal``, ``tool`` or
-/// ``tool(owner:hud:)``, which give windows that look alike on every platform, and refine it with modifiers. Each
-/// modifier returns a changed copy, and changes the settings of every platform that can do what it asks; the others
-/// keep theirs.
+/// Start from a preset such as ``normal``, ``tool``, or ``tool(owner:hud:)`` and refine it with modifiers. Each
+/// modifier returns an updated copy affecting every platform that supports the behaviour:
 ///
 /// ```swift
 /// final class InspectorWindow: Window {
@@ -27,13 +22,13 @@ import Foundation
 /// }
 /// ```
 ///
-/// To change a setting that only one platform has, use the modifier named after that platform:
+/// Use platform modifiers such as ``appKit(_:)`` for platform-specific settings:
 ///
 /// ```swift
 /// let configuration = WindowConfiguration.normal.appKit { $0.hidesOnDeactivate = true }
 /// ```
 ///
-/// A window receives its configuration in its initializer and keeps it for its whole life.
+/// A window reads its configuration at initialisation and retains it for its lifetime.
 public struct WindowConfiguration: Sendable {
     /// The settings used on macOS.
     public var appKit: AppKitWindowConfiguration
@@ -64,27 +59,24 @@ public struct WindowConfiguration: Sendable {
 
     // MARK: Presets
 
-    /// An ordinary window, such as an application's main window or a document's.
+    /// An ordinary window, such as a main or document window.
     ///
-    /// The window has a title bar with buttons to close, minimise and maximise it, the user can resize it, and its size
-    /// has no limits. It's the configuration a ``Window`` gets when none is given.
+    /// Has a title bar with close, minimise, and maximise buttons, is user-resizable, and has no size limits. Used as
+    /// the default configuration for ``Window``.
     public static let normal = WindowConfiguration()
 
-    /// A tool window of the application, such as a palette that every document uses.
+    /// A shared application-wide tool window, such as a palette used across documents.
     ///
-    /// A tool window stays above the application's other windows and can't be minimised. This one belongs to the
-    /// application rather than to a window, so closing windows never closes it: it lives until it's closed, or until
-    /// the application terminates. Tool windows don't keep the application running: with
-    /// ``Desktop/terminatesAfterLastWindowClosed``, the application terminates when its last other window closes,
-    /// and they close with it. For a tool window that belongs to one window, such as the inspector of a document, use
-    /// ``tool(owner:hud:)``; for a HUD panel on macOS, ``tool(hud:)``.
+    /// Tool windows stay above ordinary windows and cannot be minimised. Because this preset belongs to the application
+    /// rather than a specific window, it remains open until explicitly closed or until the application terminates. Tool
+    /// windows do not keep the application alive when ``Desktop/terminatesAfterLastWindowClosed`` is `true`—they close
+    /// automatically when the last non-tool window closes. Use ``tool(owner:hud:)`` for a tool window owned by a
+    /// specific window, or ``tool(hud:)`` for a macOS HUD panel.
     ///
-    /// On macOS, the window is a utility panel (`NSPanel`) with a small title bar, at the floating level, and it hides
-    /// while the application isn't active. A click in it while it's inactive also reaches the page. On Windows, it has
-    /// a small title bar and no button in the taskbar, and its owner is whichever of the application's other windows
-    /// was active last (``Win32WindowConfiguration/isOwnedByActiveWindow``): it stays above the window the user is
-    /// working in, and hides while that window is minimised. On Linux, it's transient for that window
-    /// (``GTK4WindowConfiguration/isTransientForActiveWindow``), which GTK keeps it above.
+    /// On macOS, this creates a floating `NSPanel` utility window that hides on deactivation and accepts clicks while
+    /// inactive. On Windows, it creates a taskbar-omitted tool window tracking the most recently active non-tool window
+    /// (``Win32WindowConfiguration/isOwnedByActiveWindow``). On Linux, it sets
+    /// ``GTK4WindowConfiguration/isTransientForActiveWindow`` so GTK keeps it above the active window.
     ///
     /// ```swift
     /// let palette = PaletteWindow(configuration: .tool.closable(false))
@@ -92,24 +84,22 @@ public struct WindowConfiguration: Sendable {
     /// ```
     public static let tool = WindowConfiguration.tool(hud: false)
 
-    /// A tool window of the application that is, or isn't, a HUD panel on macOS.
+    /// An application-wide tool window, optionally styled as a HUD panel on macOS.
     ///
-    /// It's a ``tool`` window. With `hud` set to `true`, on macOS, the window is a HUD panel, with a dark, translucent
-    /// title bar and background (``AppKitWindowConfiguration/StyleMask/hudWindow``), and its page has no background of
-    /// its own (``AppKitWindowConfiguration/webViewDrawsBackground``), so the HUD's shows wherever the page's CSS
-    /// doesn't paint. The page's `html` and `body` elements mustn't have a background colour of their own. The other
-    /// platforms have no HUD windows, and their settings are those of a ``tool`` window.
+    /// Behaves like ``tool``. When `hud` is `true`, macOS renders it as a dark, translucent HUD panel
+    /// (``AppKitWindowConfiguration/StyleMask/hudWindow``) with a transparent webview background
+    /// (``AppKitWindowConfiguration/webViewDrawsBackground``), so `html` and `body` elements must have transparent
+    /// backgrounds. Other platforms use standard ``tool`` settings.
     ///
     /// ```swift
     /// let palette = PaletteWindow(configuration: .tool(hud: true).closable(false))
     /// ```
     ///
-    /// - Important: On macOS, the page only loses its background when the `ApplePrivateAPIs` trait of the SwiftDuet
-    /// package is enabled, as with ``transparent(_:)``. Without it, the HUD panel shows an opaque page, with a warning
-    /// in the log in debug builds.
+    /// - Important: On macOS, webview background transparency requires the `ApplePrivateAPIs` package trait (just like
+    ///   ``transparent(_:)``). Without it, the page remains opaque and a warning is logged in debug builds.
     ///
-    /// - Parameter hud: Whether the window is a HUD panel on macOS.
-    /// - Returns: The configuration of a tool window of the application.
+    /// - Parameter hud: Whether to style the window as a HUD panel on macOS.
+    /// - Returns: The resulting tool window configuration.
     public static func tool(hud: Bool) -> WindowConfiguration {
         normal.appKit { settings in
             settings.kind = .panel
@@ -128,15 +118,14 @@ public struct WindowConfiguration: Sendable {
         }.gtk { $0.isTransientForActiveWindow = true }
     }
 
-    /// A tool window that belongs to another window, such as the inspector of a document.
+    /// A tool window owned by a specific window, such as a document inspector.
     ///
-    /// It's a ``tool`` window that closes when its owner closes: before the owner, with ``Window/close()``, so it isn't
-    /// asked ``Window/shouldClose()``. Attach the owner first; attaching a tool window whose owner isn't attached is a
-    /// programming error.
+    /// Behaves like ``tool``, except it closes automatically via ``Window/close()`` before `owner` closes (without
+    /// consulting ``Window/shouldClose()``). Attach `owner` before attaching this window; otherwise it is a programming
+    /// error.
     ///
-    /// On macOS, the window is the same panel as a ``tool`` window, above all the application's windows, and with
-    /// `hud` set to `true`, the same HUD panel as a ``tool(hud:)`` window. On Windows, its owner is always `owner`, so
-    /// it stays above that window only, and hides while it's minimised. On Linux, `owner` is its transient parent.
+    /// On macOS, this uses the same panel style as ``tool`` (or ``tool(hud:)`` when `hud` is `true`). On Windows, it
+    /// stays above `owner` and hides while `owner` is minimised. On Linux, `owner` becomes its transient parent.
     ///
     /// ```swift
     /// let inspector = InspectorWindow(configuration: .tool(owner: documentWindow).closable(false))
@@ -144,10 +133,9 @@ public struct WindowConfiguration: Sendable {
     /// ```
     ///
     /// - Parameters:
-    ///   - owner: The window the tool window belongs to. The configuration holds it with a weak reference.
-    ///   - hud: Whether the window is a HUD panel on macOS, whose page has no background of its own. The default is
-    ///     `false`.
-    /// - Returns: The configuration of a tool window owned by `owner`.
+    ///   - owner: The owning window, held weakly.
+    ///   - hud: Whether to style the window as a HUD panel on macOS. Defaults to `false`.
+    /// - Returns: The resulting tool window configuration.
     public static func tool(owner: Window, hud: Bool = false) -> WindowConfiguration {
         tool(hud: hud).appKit { $0.owner = owner }.win32 { settings in
             settings.owner = owner
@@ -160,119 +148,114 @@ public struct WindowConfiguration: Sendable {
 
     // MARK: Modifiers
 
-    /// Returns a copy in which the window's content area can't be smaller than the given size.
+    /// Returns a copy with the minimum content area size set.
     ///
-    /// The user can't make the content area smaller, and a ``Window/size`` that is smaller is clamped to it. Where the
-    /// minimum and the maximum conflict, the minimum wins.
+    /// Smaller ``Window/size`` values are clamped to this minimum. Where minimum and maximum conflict, the minimum
+    /// takes precedence.
     ///
-    /// On macOS, this sets ``AppKitWindowConfiguration/contentMinSize``; on Windows,
-    /// ``Win32WindowConfiguration/minimumClientSize``; on Linux, ``GTK4WindowConfiguration/minimumContentSize``.
+    /// Sets ``AppKitWindowConfiguration/contentMinSize`` on macOS, ``Win32WindowConfiguration/minimumClientSize`` on
+    /// Windows, and ``GTK4WindowConfiguration/minimumContentSize`` on Linux.
     ///
-    /// - Parameter size: The smallest size of the content area, or `nil` for no minimum.
-    /// - Returns: The changed configuration.
+    /// - Parameter size: The minimum content area size, or `nil` for no minimum.
+    /// - Returns: The updated configuration.
     public func minimumSize(_ size: Size?) -> WindowConfiguration {
         appKit { $0.contentMinSize = size }.win32 { $0.minimumClientSize = size }.gtk { $0.minimumContentSize = size }
     }
 
-    /// Returns a copy in which the window's content area can't be larger than the given size.
+    /// Returns a copy with the maximum content area size set.
     ///
-    /// The user can't make the content area larger, and a ``Window/size`` that is larger is clamped to it. A window
-    /// sized to fit its page isn't made larger either.
+    /// Larger ``Window/size`` values and fit-to-content sizing are clamped to this maximum.
     ///
-    /// On macOS, this sets ``AppKitWindowConfiguration/contentMaxSize``; on Windows,
-    /// ``Win32WindowConfiguration/maximumClientSize``; on Linux, ``GTK4WindowConfiguration/maximumContentSize``, which
-    /// GTK 4 can't impose on the user.
+    /// Sets ``AppKitWindowConfiguration/contentMaxSize`` on macOS, ``Win32WindowConfiguration/maximumClientSize`` on
+    /// Windows, and ``GTK4WindowConfiguration/maximumContentSize`` on Linux (where GTK 4 does not restrict user
+    /// resizing).
     ///
-    /// - Parameter size: The largest size of the content area, or `nil` for no maximum.
-    /// - Returns: The changed configuration.
+    /// - Parameter size: The maximum content area size, or `nil` for no maximum.
+    /// - Returns: The updated configuration.
     public func maximumSize(_ size: Size?) -> WindowConfiguration {
         appKit { $0.contentMaxSize = size }.win32 { $0.maximumClientSize = size }.gtk { $0.maximumContentSize = size }
     }
 
-    /// Returns a copy in which the user can, or can't, resize the window.
+    /// Returns a copy setting whether the user can resize the window.
     ///
-    /// The window's code can always change its ``Window/size``.
+    /// Programmatic updates to ``Window/size`` are always allowed.
     ///
-    /// On macOS, this adds or removes ``AppKitWindowConfiguration/StyleMask/resizable``; on Windows,
-    /// ``Win32WindowConfiguration/Style/thickFrame``. On Linux, it sets ``GTK4WindowConfiguration/isResizable``.
+    /// Toggles ``AppKitWindowConfiguration/StyleMask/resizable`` on macOS,
+    /// ``Win32WindowConfiguration/Style/thickFrame`` on Windows, and sets ``GTK4WindowConfiguration/isResizable`` on
+    /// Linux.
     ///
     /// - Parameter isResizable: Whether the user can resize the window.
-    /// - Returns: The changed configuration.
+    /// - Returns: The updated configuration.
     public func resizable(_ isResizable: Bool) -> WindowConfiguration {
         appKit { $0.styleMask.set(.resizable, isResizable) }
             .win32 { $0.style.set(.thickFrame, isResizable) }
             .gtk { $0.isResizable = isResizable }
     }
 
-    /// Returns a copy in which the window has, or hasn't, a button to minimise it.
+    /// Returns a copy setting whether the window has a minimise button.
     ///
-    /// On macOS, this adds or removes ``AppKitWindowConfiguration/StyleMask/miniaturizable``; on Windows,
-    /// ``Win32WindowConfiguration/Style/minimizeBox``. GTK 4 has no window without a button to minimise it, so on
-    /// Linux it changes nothing.
+    /// Toggles ``AppKitWindowConfiguration/StyleMask/miniaturizable`` on macOS and
+    /// ``Win32WindowConfiguration/Style/minimizeBox`` on Windows. Has no effect on Linux because GTK 4 does not allow
+    /// omitting the minimise button.
     ///
     /// - Parameter isMinimizable: Whether the user can minimise the window.
-    /// - Returns: The changed configuration.
+    /// - Returns: The updated configuration.
     public func minimizable(_ isMinimizable: Bool) -> WindowConfiguration {
         appKit { $0.styleMask.set(.miniaturizable, isMinimizable) }.win32 { $0.style.set(.minimizeBox, isMinimizable) }
     }
 
-    /// Returns a copy in which the window has, or hasn't, a button to close it.
+    /// Returns a copy setting whether the window has a close button.
     ///
-    /// Without it, the user can't close the window, but its code still can, with ``Window/close()``.
+    /// When `false`, the user cannot close the window interactively, though code can still call ``Window/close()``.
     ///
-    /// On macOS, this adds or removes ``AppKitWindowConfiguration/StyleMask/closable``, which also turns off ⌘W for the
-    /// window. On Windows, it sets ``Win32WindowConfiguration/isCloseEnabled``; on Linux,
-    /// ``GTK4WindowConfiguration/isDeletable``.
+    /// Toggles ``AppKitWindowConfiguration/StyleMask/closable`` on macOS (also disabling ⌘W), and sets
+    /// ``Win32WindowConfiguration/isCloseEnabled`` on Windows and ``GTK4WindowConfiguration/isDeletable`` on Linux.
     ///
     /// - Parameter isClosable: Whether the user can close the window.
-    /// - Returns: The changed configuration.
+    /// - Returns: The updated configuration.
     public func closable(_ isClosable: Bool) -> WindowConfiguration {
         appKit { $0.styleMask.set(.closable, isClosable) }
             .win32 { $0.isCloseEnabled = isClosable }
             .gtk { $0.isDeletable = isClosable }
     }
 
-    /// Returns a copy in which the window floats, or doesn't, above ordinary windows.
+    /// Returns a copy setting whether the window floats above ordinary windows.
     ///
-    /// On macOS, this sets ``AppKitWindowConfiguration/level`` to ``AppKitWindowConfiguration/Level/floating`` or
-    /// ``AppKitWindowConfiguration/Level/normal``. A floating window stays above the ordinary windows of every
-    /// application, unless it hides while its application isn't active, as ``tool`` windows do. On Windows, this adds
-    /// or removes ``Win32WindowConfiguration/ExtendedStyle/topmost``. GTK 4 has no windows that float, so on Linux it
-    /// changes nothing; a ``tool`` window stays above the window the user works in instead.
+    /// Sets ``AppKitWindowConfiguration/level`` to ``AppKitWindowConfiguration/Level/floating`` or
+    /// ``AppKitWindowConfiguration/Level/normal`` on macOS, and toggles
+    /// ``Win32WindowConfiguration/ExtendedStyle/topmost`` on Windows. Has no effect on Linux (GTK 4 does not support
+    /// floating windows; ``tool`` windows stay above the active window instead).
     ///
     /// - Parameter isFloating: Whether the window floats above ordinary windows.
-    /// - Returns: The changed configuration.
+    /// - Returns: The updated configuration.
     public func floating(_ isFloating: Bool) -> WindowConfiguration {
         appKit { $0.level = isFloating ? .floating : .normal }.win32 { $0.extendedStyle.set(.topmost, isFloating) }
     }
 
-    /// Returns a copy in which the window and its page have, or haven't, a background of their own.
+    /// Returns a copy setting whether the window and its page have transparent backgrounds.
     ///
-    /// In a transparent window, what is behind the window shows wherever the page's CSS doesn't paint, so the page
-    /// decides the window's shape and colours. The page's `html` and `body` elements mustn't have a background colour
-    /// of their own. Transparency is often used with ``frameless(_:)``:
+    /// In a transparent window, whatever is behind it shows through wherever the page's CSS does not paint; `html` and
+    /// `body` must have transparent backgrounds. Often combined with ``frameless(_:)``:
     ///
     /// ```swift
     /// configuration: .normal.frameless(true).transparent(true)
     /// ```
     ///
-    /// On macOS, this sets ``AppKitWindowConfiguration/webViewDrawsBackground`` and
-    /// ``AppKitWindowConfiguration/isOpaque`` to `false`, and ``AppKitWindowConfiguration/backgroundColor`` to
-    /// ``AppKitWindowConfiguration/BackgroundColor/clear``; or back to their defaults. On Windows, it sets
-    /// ``Win32WindowConfiguration/webViewDrawsBackground`` and ``Win32WindowConfiguration/isOpaque`` likewise, and on
-    /// Linux, ``GTK4WindowConfiguration/webViewDrawsBackground`` and ``GTK4WindowConfiguration/isOpaque``.
+    /// Updates ``AppKitWindowConfiguration/webViewDrawsBackground``, ``AppKitWindowConfiguration/isOpaque``, and
+    /// ``AppKitWindowConfiguration/backgroundColor`` on macOS; ``Win32WindowConfiguration/webViewDrawsBackground`` and
+    /// ``Win32WindowConfiguration/isOpaque`` on Windows; and ``GTK4WindowConfiguration/webViewDrawsBackground`` and
+    /// ``GTK4WindowConfiguration/isOpaque`` on Linux.
     ///
-    /// - Important: On macOS, the page only becomes transparent when the `ApplePrivateAPIs` trait of the SwiftDuet
-    /// package is enabled, because WebKit has no public interface for it, and Apple may reject applications that use
-    /// private APIs from the App Store. Without the trait, which is the default, the page stays opaque, with a warning
-    /// in the log in debug builds. Enable it where your package depends on SwiftDuet:
+    /// - Important: On macOS, page transparency requires the `ApplePrivateAPIs` package trait because WebKit provides
+    /// no public API for it. Note that Apple may reject App Store builds using private APIs. Without the trait, the
+    /// page remains opaque and a warning is logged in debug builds:
     ///
     ///   ```swift
     ///   .package(url: "https://github.com/SwiftDuet/SwiftDuet.git", from: "1.0.0", traits: ["ApplePrivateAPIs"])
     ///   ```
     ///
     /// - Parameter isTransparent: Whether the window and its page are transparent.
-    /// - Returns: The changed configuration.
+    /// - Returns: The updated configuration.
     public func transparent(_ isTransparent: Bool) -> WindowConfiguration {
         appKit {
             $0.webViewDrawsBackground = !isTransparent
@@ -287,10 +270,10 @@ public struct WindowConfiguration: Sendable {
         }
     }
 
-    /// Returns a copy in which the window has, or hasn't, a frame with a title bar.
+    /// Returns a copy setting whether the window omits its frame and title bar.
     ///
-    /// A window without a frame shows only its page. The user moves it by dragging the page's elements marked with the
-    /// `data-be-drag` attribute, and double-clicking them does what double-clicking a title bar does:
+    /// A frameless window shows only the page. Users move it by dragging elements marked with `data-be-drag`, and
+    /// double-clicking those regions triggers standard title-bar double-click behaviour:
     ///
     /// ```html
     /// <header data-be-drag>
@@ -299,47 +282,41 @@ public struct WindowConfiguration: Sendable {
     /// </header>
     /// ```
     ///
-    /// On macOS, this adds or removes ``AppKitWindowConfiguration/StyleMask/titled``; on Windows,
-    /// ``Win32WindowConfiguration/Style/caption``. On Linux, it sets ``GTK4WindowConfiguration/isDecorated``, and the
-    /// window has no edges to resize it by.
+    /// Toggles ``AppKitWindowConfiguration/StyleMask/titled`` on macOS, ``Win32WindowConfiguration/Style/caption`` on
+    /// Windows, and ``GTK4WindowConfiguration/isDecorated`` on Linux (where frameless windows also lack resize edges).
     ///
     /// - Parameter isFrameless: Whether the window has no frame.
-    /// - Returns: The changed configuration.
+    /// - Returns: The updated configuration.
     public func frameless(_ isFrameless: Bool) -> WindowConfiguration {
         appKit { $0.styleMask.set(.titled, !isFrameless) }
             .win32 { $0.style.set(.caption, !isFrameless) }
             .gtk { $0.isDecorated = !isFrameless }
     }
 
-    /// Returns a copy in which the window has an icon of its own, from the bytes of a PNG image.
+    /// Returns a copy setting the window's icon from raw PNG data.
     ///
-    /// The image can come from memory, so it needs no file: it can be a resource compiled into the application, or one
-    /// drawn when the window is made. Each window can have its own icon, so a window that is different from the others,
-    /// such as a document's or a tool's, can say so. The system draws the image in the size that each screen needs, so
-    /// a square image of at least 256 × 256 pixels is enough for all of them.
+    /// Supplying in-memory PNG data lets each window use its own icon (for instance, a distinct document or tool icon)
+    /// without needing a file on disk. Providing a square image of at least 256 × 256 pixels covers all display scales.
     ///
     /// ```swift
     /// let png = try Data(contentsOf: Bundle.module.url(forResource: "Inspector", withExtension: "png")!)
     /// configuration: .tool(owner: owner).icon(png: png)
     /// ```
     ///
-    /// The PNG format is the one that Windows and Linux share. On Windows, this sets
-    /// ``Win32WindowConfiguration/pngIcon``, which takes the place of an `.ico` file given in
-    /// ``Win32WindowConfiguration/icon``; on Linux, ``GTK4WindowConfiguration/pngIcon``. On macOS, the icon
-    /// of the application is the one in the Dock and in the application switcher, and no window has another. Bytes that
-    /// aren't a PNG image are reported when the window is attached, and the window keeps the system's icon.
+    /// Sets ``Win32WindowConfiguration/pngIcon`` on Windows (overriding ``Win32WindowConfiguration/icon``) and
+    /// ``GTK4WindowConfiguration/pngIcon`` on Linux. Has no effect on macOS, which always uses the application icon.
+    /// Invalid PNG data is logged on attach and falls back to the system default.
     ///
-    /// - Parameter png: The bytes of a PNG image.
-    /// - Returns: The changed configuration.
+    /// - Parameter png: Raw PNG image data.
+    /// - Returns: The updated configuration.
     public func icon(png: Data) -> WindowConfiguration {
         win32 { $0.pngIcon = png }.gtk { $0.pngIcon = png }
     }
 
-    /// Returns a copy in which the window has an icon of its own, from a PNG file.
+    /// Returns a copy setting the window's icon from a PNG file URL.
     ///
-    /// This is a convenience for ``icon(png:)-(Data)``: it reads the file now, and the configuration keeps its bytes,
-    /// so the file may change or go away afterwards. A file that can't be read is reported in the log, and the
-    /// configuration is returned as it was.
+    /// Reads the file immediately so later changes to the file do not affect the configuration. Logs a warning and
+    /// returns `self` unchanged if the file cannot be read.
     ///
     /// ```swift
     /// let png = Bundle.module.url(forResource: "Inspector", withExtension: "png")!
@@ -347,7 +324,7 @@ public struct WindowConfiguration: Sendable {
     /// ```
     ///
     /// - Parameter png: The URL of a PNG file.
-    /// - Returns: The changed configuration.
+    /// - Returns: The updated configuration.
     public func icon(png: URL) -> WindowConfiguration {
         do {
             return try icon(png: Data(contentsOf: png))
@@ -358,36 +335,34 @@ public struct WindowConfiguration: Sendable {
         }
     }
 
-    /// Returns a copy with the settings used on macOS changed by the given closure.
-    ///
-    /// Use this modifier for settings that only macOS has:
+    /// Returns a copy with macOS settings modified by `change`.
     ///
     /// ```swift
     /// let configuration = WindowConfiguration.normal.appKit { $0.hidesOnDeactivate = true }
     /// ```
     ///
-    /// - Parameter change: A closure that changes the settings it receives.
-    /// - Returns: The changed configuration.
+    /// - Parameter change: Closure that modifies the macOS settings.
+    /// - Returns: The updated configuration.
     public func appKit(_ change: (inout AppKitWindowConfiguration) -> Void) -> WindowConfiguration {
         var configuration = self
         change(&configuration.appKit)
         return configuration
     }
 
-    /// Returns a copy with the settings used on Windows changed by the given closure.
+    /// Returns a copy with Windows settings modified by `change`.
     ///
-    /// - Parameter change: A closure that changes the settings it receives.
-    /// - Returns: The changed configuration.
+    /// - Parameter change: Closure that modifies the Windows settings.
+    /// - Returns: The updated configuration.
     public func win32(_ change: (inout Win32WindowConfiguration) -> Void) -> WindowConfiguration {
         var configuration = self
         change(&configuration.win32)
         return configuration
     }
 
-    /// Returns a copy with the settings used on Linux changed by the given closure.
+    /// Returns a copy with Linux settings modified by `change`.
     ///
-    /// - Parameter change: A closure that changes the settings it receives.
-    /// - Returns: The changed configuration.
+    /// - Parameter change: Closure that modifies the Linux settings.
+    /// - Returns: The updated configuration.
     public func gtk(_ change: (inout GTK4WindowConfiguration) -> Void) -> WindowConfiguration {
         var configuration = self
         change(&configuration.gtk)

@@ -1,4 +1,4 @@
-// The webviews, the browser that they share, and the keys that their pages receive.
+// WebView2 integration, shared browser environment management, and keyboard accelerator routing.
 
 #include "Handler.h"
 #include "WebView2/WebView2.h"
@@ -6,8 +6,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-// Microsoft's loader, which finds the browser. A package can't be told where its libraries are, except by the code
-// itself.
+// Link the static WebView2 loader directly via `#pragma comment(lib, ...)` because SwiftPM C targets cannot specify
+// architecture-specific library search paths in `Package.swift`.
 #if defined(_M_ARM64)
 #pragma comment(lib, __FILE__ "/../WebView2/Loader/arm64/WebView2LoaderStatic.lib")
 #elif defined(_M_X64)
@@ -17,30 +17,30 @@
 #endif
 
 struct WLWebView {
-    /// The number of references: the window's, and those of the handlers that WebView2 holds.
+    /// Reference count: 1 for the owner window plus 1 per active WebView2 handler.
     volatile LONG references;
-    /// The window's handle.
+    /// Parent window `HWND`.
     HWND window;
-    /// The window, or `NULL` once the webview is closed.
+    /// Parent window, or `NULL` once the webview is closed.
     WLWindow *owner;
-    /// What the webview calls until it's closed.
+    /// Caller callbacks invoked while the webview is open.
     WLWebViewHandlers handlers;
     void *context;
-    /// The URLs whose requests are events.
+    /// URL wildcard pattern whose requests emit ``WLWebViewResourceRequested``.
     wchar_t *servedURLs;
     bool drawsBackground;
     bool isVisible;
-    /// The webview as a part of its window, or `NULL` while it doesn't exist.
+    /// WebView2 controller interface, or `NULL` until created.
     ICoreWebView2Controller *controller;
-    /// The webview as a browser, or `NULL` while it doesn't exist.
+    /// WebView2 core browser interface, or `NULL` until created.
     ICoreWebView2 *core;
-    /// The page to show, or `NULL` for none.
+    /// Current target URL, or `NULL` before first load.
     wchar_t *url;
     wchar_t *script;
     uint64_t page;
-    /// WebView2's identifier of the script in the current page, or `NULL` if the page has none.
+    /// WebView2 identifier for the injected document-start script on the current page, or `NULL`.
     wchar_t *scriptID;
-    /// The next webview that waits for the browser.
+    /// Next webview queued while waiting for the shared `ICoreWebView2Environment`.
     struct WLWebView *next;
 };
 
@@ -65,12 +65,12 @@ void WLWebViewRelease(WLWebView *view) {
     }
 }
 
-/// Whether a webview is closed, so that nothing reaches its context.
+/// Returns `true` if `view` has been closed (preventing further callbacks into `view->context`).
 static bool isClosed(const WLWebView *view) {
     return !view->owner;
 }
 
-/// Passes an event to the webview's handler.
+/// Dispatches an event to `view`'s handler, tagged with the current page sequence number.
 static void emitEvent(WLWebView *view, WLWebViewEvent event) {
     if (!isClosed(view)) {
         event.page = view->page;
@@ -78,14 +78,14 @@ static void emitEvent(WLWebView *view, WLWebViewEvent event) {
     }
 }
 
-// Pages
+// Page loading
 
-/// Goes to the page's URL.
+/// Navigates the core webview to `view->url`.
 static void navigate(WLWebView *view) {
     WLCheck(ICoreWebView2_Navigate(view->core, view->url), L"ICoreWebView2.Navigate");
 }
 
-/// The page's script was injected.
+/// Completion callback after adding the document-start script; navigates to `view->url` if the page hasn't changed.
 static void didAddScript(WLHandler *handler, HRESULT status, void *argument) {
     WLWebView *view = handler->view;
     const wchar_t *identifier = argument;
@@ -93,7 +93,7 @@ static void didAddScript(WLHandler *handler, HRESULT status, void *argument) {
         return;
     }
     if (handler->page != view->page) {
-        // Another page took this one's place, and may not have this script.
+        // A newer page load superseded this one; remove the stale script.
         ICoreWebView2_RemoveScriptToExecuteOnDocumentCreated(view->core, identifier);
         return;
     }
@@ -101,7 +101,7 @@ static void didAddScript(WLHandler *handler, HRESULT status, void *argument) {
     navigate(view);
 }
 
-/// Injects the script of the page to show, if it has one, and goes to its URL. Does nothing until the webview exists.
+/// Registers `view->script` (if any) and navigates to `view->url`. No-op until the controller is ready.
 static void loadPage(WLWebView *view) {
     if (!view->core || !view->url) {
         return;
@@ -130,7 +130,7 @@ static void loadPage(WLWebView *view) {
     WLHandlerRelease(handler);
 }
 
-/// What the functions that don't wait pass to the thread. They hold the webview.
+/// Asynchronous call payload posted to the windows thread (retains `view`).
 typedef struct {
     WLWebView *view;
     wchar_t *first;
@@ -140,7 +140,7 @@ typedef struct {
     void *context;
 } Call;
 
-/// Leaves a call to the thread.
+/// Retains `call.view` and posts `work` to the windows thread.
 static void post(WLWork work, Call call) {
     Call *payload = WLNew(Call);
     *payload = call;
@@ -148,7 +148,7 @@ static void post(WLWork work, Call call) {
     WLPost(work, payload);
 }
 
-/// Frees what's left of a call.
+/// Releases the retained webview and frees a `Call` payload.
 static void freeCall(Call *call) {
     WLWebViewRelease(call->view);
     free(call->first);
@@ -156,7 +156,7 @@ static void freeCall(Call *call) {
     free(call);
 }
 
-/// Loads a page.
+/// Stores the pending URL/script/page on `view` and starts loading it.
 static void load(void *payload) {
     Call *call = payload;
     WLWebView *view = call->view;
@@ -177,7 +177,7 @@ void WLWebViewLoad(WLWebView *view, const uint16_t *url, const uint16_t *script,
     post(load, (Call){.view = view, .first = WLCopy(url), .second = WLCopy(script), .page = page});
 }
 
-/// Sends a message to the page.
+/// Posts a JSON message to the page on the windows thread.
 static void postMessage(void *payload) {
     Call *call = payload;
     if (!isClosed(call->view) && call->view->core) {
@@ -197,19 +197,19 @@ void WLWebViewPostMessage(WLWebView *view, const uint16_t *json) {
     post(postMessage, (Call){.view = view, .first = WLCopy(json)});
 }
 
-/// A script ended.
+/// Completion callback for `ExecuteScript`.
 static void didExecuteScript(WLHandler *handler, HRESULT status, void *argument) {
     handler->completion(handler->context, SUCCEEDED(status) ? argument : NULL);
 }
 
-/// A script that will never end, because its page is gone, has no result.
+/// Ensures `completion` is called with `NULL` if the handler is released before executing (e.g. webview closed).
 static void endExecuteScript(WLHandler *handler) {
     if (!handler->isDone) {
         handler->completion(handler->context, NULL);
     }
 }
 
-/// Runs a script.
+/// Executes a JavaScript snippet in the page.
 static void executeScript(void *payload) {
     Call *call = payload;
     WLWebView *view = call->view;
@@ -247,20 +247,20 @@ void WLWebViewExecuteScript(
 
 // Printing
 
-/// What ``WLWebViewPrint`` and ``WLWebViewPrintToPDF`` pass to the thread, with copies of their texts.
+/// Asynchronous print or PDF-export request carrying copied strings.
 typedef struct {
     WLWebView *view;
     WLPrintSettings settings;
-    /// The path of the PDF file, or `NULL` to print.
+    /// Output PDF path, or `NULL` to print to a physical printer.
     wchar_t *path;
     WLPrintCompletion completion;
     void *context;
 } Printing;
 
-/// The browser's settings for printing the way `settings` says, or `NULL` if they can't be made.
+/// Creates an `ICoreWebView2PrintSettings` configured from `settings`, or returns `NULL` on failure.
 static ICoreWebView2PrintSettings *makePrintSettings(const WLPrintSettings *settings, HRESULT *result);
 
-/// Printing ended.
+/// Completion callback for `ICoreWebView2_16::Print`.
 static void didPrint(WLHandler *handler, HRESULT status, void *argument) {
     int32_t printStatus = *(int32_t *)argument;
     WLPrintStatus answer = WLPrintFailed;
@@ -273,21 +273,21 @@ static void didPrint(WLHandler *handler, HRESULT status, void *argument) {
     handler->printCompletion(handler->context, status, answer);
 }
 
-/// Printing to a PDF file ended.
+/// Completion callback for `ICoreWebView2_16::PrintToPdf`.
 static void didPrintToPDF(WLHandler *handler, HRESULT status, void *argument) {
     BOOL isSuccessful = *(int32_t *)argument;
     WLPrintStatus answer = SUCCEEDED(status) && isSuccessful ? WLPrintSucceeded : WLPrintFailed;
     handler->printCompletion(handler->context, status, answer);
 }
 
-/// Printing that will never end, because the webview is gone, failed.
+/// Ensures `printCompletion` is called with failure if the webview closes before printing completes.
 static void endPrint(WLHandler *handler) {
     if (!handler->isDone) {
         handler->printCompletion(handler->context, E_ABORT, WLPrintFailed);
     }
 }
 
-/// Prints, or prints to a PDF file.
+/// Executes a print or PDF-export request on the windows thread.
 static void print(void *payload) {
     Printing *printing = payload;
     WLWebView *view = printing->view;
@@ -322,7 +322,7 @@ static void print(void *payload) {
             result = ICoreWebView2_16_Print(core, settings, (ICoreWebView2PrintCompletedHandler *)handler);
         }
         if (FAILED(result) && !handler->isDone) {
-            // The browser never calls a handler that it refused.
+            // WebView2 does not invoke the completion handler if the initiating call itself failed synchronously.
             handler->isDone = true;
             printing->completion(printing->context, result, WLPrintFailed);
         }
@@ -342,7 +342,7 @@ static void print(void *payload) {
     free(printing);
 }
 
-/// Leaves printing to the thread.
+/// Queues a print or PDF-export request on the windows thread.
 static void postPrint(
     WLWebView *view,
     const WLPrintSettings *settings,
@@ -378,13 +378,13 @@ void WLWebViewPrintToPDF(
     postPrint(view, settings, path, completion, context);
 }
 
-// Editing
+// Editing commands
 
-/// The keys of the edit commands, and the names that the DevTools protocol gives the commands.
+/// DevTools `Input.dispatchKeyEvent` parameters and Chromium editing command names for ``WLEditCommand``.
 static const struct {
-    /// The parameters of `Input.dispatchKeyEvent` that the key and its modifiers have.
+    /// JSON key-event parameters (excluding `type` and `commands`).
     const wchar_t *key;
-    /// The name of the command.
+    /// Chromium editing command name.
     const wchar_t *command;
 } editCommands[] = {
     [WLEditUndo] = {L"\"modifiers\":2,\"windowsVirtualKeyCode\":90,\"code\":\"KeyZ\",\"key\":\"z\"", L"undo"},
@@ -402,14 +402,14 @@ static const struct {
     },
 };
 
-/// A key event of an edit command was dispatched, or couldn't be.
+/// Completion callback for `Input.dispatchKeyEvent`.
 static void didDispatchEdit(WLHandler *handler, HRESULT status, void *argument) {
     (void)handler;
     (void)argument;
     WLCheck(status, L"Input.dispatchKeyEvent");
 }
 
-/// Sends the page a key event through the DevTools protocol.
+/// Sends a single synthetic key event to the page via the Chrome DevTools Protocol.
 static void dispatchKeyEvent(WLWebView *view, const wchar_t *parameters) {
     WLHandler *handler = WLCompletionHandlerCreate(
         &IID_ICoreWebView2CallDevToolsProtocolMethodCompletedHandler,
@@ -426,8 +426,8 @@ static void dispatchKeyEvent(WLWebView *view, const wchar_t *parameters) {
     WLHandlerRelease(handler);
 }
 
-/// Presses and releases the key of an edit command in the page, with the command, which Chromium does unless the page
-/// prevents it.
+/// Dispatches key-down (with editing command) and key-up events so the page sees the key and can `preventDefault()`,
+/// otherwise Chromium executes the editing command.
 static void performEdit(void *payload) {
     Call *call = payload;
     WLWebView *view = call->view;
@@ -452,9 +452,9 @@ void WLWebViewPerformEdit(WLWebView *view, WLEditCommand command) {
     post(performEdit, (Call){.view = view, .page = (uint64_t)command});
 }
 
-// Events
+// WebView2 events
 
-/// The page is about to go elsewhere, or to one of its own sections.
+/// Handles `NavigationStarting` (synchronously checking `allowsNavigation` and cancelling if disallowed).
 static void navigationStarting(WLHandler *handler, HRESULT status, void *argument) {
     (void)status;
     ICoreWebView2NavigationStartingEventArgs *arguments = argument;
@@ -483,7 +483,7 @@ static void navigationStarting(WLHandler *handler, HRESULT status, void *argumen
     CoTaskMemFree(currentURL);
 }
 
-/// A new document takes the page's place.
+/// Handles `ContentLoading` when a new document starts loading.
 static void contentLoading(WLHandler *handler, HRESULT status, void *argument) {
     (void)status;
     ICoreWebView2ContentLoadingEventArgs *arguments = argument;
@@ -498,7 +498,7 @@ static void contentLoading(WLHandler *handler, HRESULT status, void *argument) {
     });
 }
 
-/// A navigation ended.
+/// Handles `NavigationCompleted`.
 static void navigationCompleted(WLHandler *handler, HRESULT status, void *argument) {
     (void)status;
     ICoreWebView2NavigationCompletedEventArgs *arguments = argument;
@@ -517,7 +517,7 @@ static void navigationCompleted(WLHandler *handler, HRESULT status, void *argume
     });
 }
 
-/// The page's address changed: it went to another page, or changed its own address, as `history.pushState` does.
+/// Handles `SourceChanged` when the document URL changes (including via `history.pushState`).
 static void sourceChanged(WLHandler *handler, HRESULT status, void *argument) {
     (void)status;
     (void)argument;
@@ -531,7 +531,7 @@ static void sourceChanged(WLHandler *handler, HRESULT status, void *argument) {
     CoTaskMemFree(url);
 }
 
-/// The page asked for a new window, which is never created.
+/// Handles `NewWindowRequested`, suppressing popup creation and forwarding the URL to the handler.
 static void newWindowRequested(WLHandler *handler, HRESULT status, void *argument) {
     (void)status;
     ICoreWebView2NewWindowRequestedEventArgs *arguments = argument;
@@ -543,7 +543,7 @@ static void newWindowRequested(WLHandler *handler, HRESULT status, void *argumen
     CoTaskMemFree(url);
 }
 
-/// The main frame sent a message. WebView2 doesn't report those of the others.
+/// Handles `WebMessageReceived` from the main frame (WebView2 ignores messages from subframes by default).
 static void webMessageReceived(WLHandler *handler, HRESULT status, void *argument) {
     (void)status;
     ICoreWebView2WebMessageReceivedEventArgs *arguments = argument;
@@ -551,7 +551,7 @@ static void webMessageReceived(WLHandler *handler, HRESULT status, void *argumen
     wchar_t *text = NULL;
     wchar_t *json = NULL;
     ICoreWebView2WebMessageReceivedEventArgs_get_Source(arguments, &source);
-    // It fails if the message isn't text.
+    // `TryGetWebMessageAsString` fails when the posted message is not a plain string.
     if (FAILED(ICoreWebView2WebMessageReceivedEventArgs_TryGetWebMessageAsString(arguments, &text))) {
         text = NULL;
         ICoreWebView2WebMessageReceivedEventArgs_get_WebMessageAsJson(arguments, &json);
@@ -567,7 +567,7 @@ static void webMessageReceived(WLHandler *handler, HRESULT status, void *argumen
     CoTaskMemFree(json);
 }
 
-/// One of the browser's processes ended.
+/// Handles `ProcessFailed` when a WebView2 browser or render process exits unexpectedly.
 static void processFailed(WLHandler *handler, HRESULT status, void *argument) {
     (void)status;
     COREWEBVIEW2_PROCESS_FAILED_KIND kind = COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
@@ -580,7 +580,8 @@ static void processFailed(WLHandler *handler, HRESULT status, void *argument) {
     });
 }
 
-/// The page asked for a URL that the layer's user serves. The browser waits for the answer, without holding the thread.
+/// Handles `WebResourceRequested`, taking a deferral so the caller can respond asynchronously without blocking the
+/// windows thread.
 static void webResourceRequested(WLHandler *handler, HRESULT status, void *argument) {
     (void)status;
     ICoreWebView2WebResourceRequestedEventArgs *arguments = argument;
@@ -603,7 +604,7 @@ static void webResourceRequested(WLHandler *handler, HRESULT status, void *argum
         wchar_t *range = NULL;
         ICoreWebView2WebResourceRequest_get_Uri(request, &url);
         ICoreWebView2WebResourceRequest_get_Method(request, &method);
-        // Audio and video ask for parts of their content.
+        // Forward `Range` header for media byte-range requests.
         ICoreWebView2HttpRequestHeaders *headers = NULL;
         if (SUCCEEDED(ICoreWebView2WebResourceRequest_get_Headers(request, &headers))) {
             BOOL hasRange = FALSE;
@@ -630,8 +631,8 @@ static void webResourceRequested(WLHandler *handler, HRESULT status, void *argum
     ICoreWebView2WebResourceRequest_Release(request);
 }
 
-/// A key went down or up while the page has the keyboard. The window's menu bar has it first: the shortcuts choose
-/// their items, and Alt, F10 and the mnemonics open it, and then the page doesn't receive the key.
+/// Handles `AcceleratorKeyPressed`, routing menu shortcuts, Alt, F10, and mnemonics to the parent window before they
+/// reach the page.
 static void acceleratorKeyPressed(WLHandler *handler, HRESULT status, void *argument) {
     (void)status;
     ICoreWebView2AcceleratorKeyPressedEventArgs *arguments = argument;
@@ -651,7 +652,7 @@ static void acceleratorKeyPressed(WLHandler *handler, HRESULT status, void *argu
     }
 }
 
-/// Listens to the keys that the page receives, which never reach the window, until the webview is destroyed.
+/// Subscribes to key events inside WebView2 (which otherwise never reach the parent window's message loop).
 static void listenToKeys(WLWebView *view) {
     WLHandler *handler = WLEventHandlerCreate(
         &IID_ICoreWebView2AcceleratorKeyPressedEventHandler,
@@ -672,16 +673,16 @@ static void listenToKeys(WLWebView *view) {
 
 // Creation
 
-/// The browser that the webviews share, or `NULL` while it doesn't exist.
+/// Shared WebView2 browser environment, or `NULL` before initialisation completes.
 static ICoreWebView2Environment *environment;
-/// Why the browser can't be created.
+/// Failure `HRESULT` if shared environment creation failed.
 static HRESULT environmentResult = S_OK;
-/// Whether the browser is being created.
+/// Whether environment creation is currently in progress.
 static bool isEnvironmentStarting;
-/// The first of the webviews that wait for the browser, in the order they were created. They're held.
+/// Head of the FIFO queue of webviews awaiting environment creation (each element is retained).
 static WLWebView *firstWaiting;
 
-/// Listens to an event of a webview until it's destroyed.
+/// Subscribes `body` to `ICoreWebView2`'s `Event` for the lifetime of `view`.
 #define LISTEN(Event, body)                                                                                            \
     do {                                                                                                               \
         WLHandler *handler = WLEventHandlerCreate(&IID_ICoreWebView2##Event##EventHandler, body, view);                \
@@ -693,7 +694,7 @@ static WLWebView *firstWaiting;
         WLHandlerRelease(handler);                                                                                     \
     } while (0)
 
-/// Listens to the webview's events until it's destroyed.
+/// Subscribes to all `ICoreWebView2` events and installs the resource request filter.
 static void listen(WLWebView *view) {
     LISTEN(NavigationStarting, navigationStarting);
     LISTEN(ContentLoading, contentLoading);
@@ -711,7 +712,7 @@ static void listen(WLWebView *view) {
     WLCheck(result, L"ICoreWebView2.AddWebResourceRequestedFilter");
 }
 
-/// Turns off what belongs to a browser rather than to an application: the status bar and zooming.
+/// Disables browser-chrome UI features (status bar, zoom controls, pinch-zoom) inappropriate for desktop apps.
 static void applySettings(ICoreWebView2 *core) {
     ICoreWebView2Settings *settings = NULL;
     if (!WLCheck(ICoreWebView2_get_Settings(core, &settings), L"ICoreWebView2.Settings")) {
@@ -727,7 +728,7 @@ static void applySettings(ICoreWebView2 *core) {
     ICoreWebView2Settings_Release(settings);
 }
 
-/// Lets the window's background show wherever the page doesn't paint.
+/// Sets the WebView2 default background colour to transparent so the parent window shows through.
 static void stopDrawingBackground(ICoreWebView2Controller *controller) {
     ICoreWebView2Controller2 *newer = NULL;
     HRESULT result = ICoreWebView2Controller_QueryInterface(
@@ -745,17 +746,17 @@ static void stopDrawingBackground(ICoreWebView2Controller *controller) {
     }
 }
 
-/// Reports that a webview can't be created.
+/// Emits ``WLWebViewFailed`` with `result`.
 static void fail(WLWebView *view, HRESULT result) {
     emitEvent(view, (WLWebViewEvent){.kind = WLWebViewFailed, .result = result});
 }
 
-/// The webview was created: prepares it, and loads the page that waits for it.
+/// Completion callback for `CreateCoreWebView2Controller`; configures the controller and starts the pending page load.
 static void didCreateController(WLHandler *handler, HRESULT status, void *argument) {
     WLWebView *view = handler->view;
     ICoreWebView2Controller *controller = argument;
     if (isClosed(view)) {
-        // A window that closed meanwhile also makes it fail, and that's expected.
+        // The owner window closed while controller creation was pending; close the controller cleanly.
         if (controller) {
             ICoreWebView2Controller_Close(controller);
         }
@@ -785,7 +786,7 @@ static void didCreateController(WLHandler *handler, HRESULT status, void *argume
     loadPage(view);
 }
 
-/// Starts creating a webview in the browser.
+/// Starts asynchronous `ICoreWebView2Controller` creation using the shared environment.
 static void createController(WLWebView *view) {
     if (isClosed(view)) {
         return;
@@ -806,7 +807,7 @@ static void createController(WLWebView *view) {
     WLHandlerRelease(handler);
 }
 
-/// The browser was created, or can't be: goes on with the webviews that wait for it.
+/// Completes shared environment startup and flushes all queued webviews.
 static void finishEnvironment(HRESULT result, ICoreWebView2Environment *created) {
     isEnvironmentStarting = false;
     environmentResult = result;
@@ -830,13 +831,13 @@ static void finishEnvironment(HRESULT result, ICoreWebView2Environment *created)
     }
 }
 
-/// The browser was created, or can't be.
+/// Completion callback for `CreateCoreWebView2EnvironmentWithOptions`.
 static void didCreateEnvironment(WLHandler *handler, HRESULT status, void *argument) {
     (void)handler;
     finishEnvironment(FAILED(status) || argument ? status : E_FAIL, argument);
 }
 
-/// Starts creating the browser, if it isn't being created already.
+/// Initiates creation of the shared WebView2 environment if not already in progress.
 static void startEnvironment(const wchar_t *dataFolder) {
     if (isEnvironmentStarting) {
         return;
@@ -859,7 +860,7 @@ static void startEnvironment(const wchar_t *dataFolder) {
     }
 }
 
-/// What ``WLWebViewCreate`` passes to the thread.
+/// Synchronous creation request executed on the windows thread.
 typedef struct {
     WLWindow *window;
     const WLWebViewOptions *options;
@@ -868,7 +869,7 @@ typedef struct {
     WLWebView *view;
 } Creation;
 
-/// Creates a webview.
+/// Creates `WLWebView` state on the windows thread and begins controller (or shared environment) creation.
 static void create(void *payload) {
     Creation *creation = payload;
     WLWindow *window = creation->window;
@@ -883,7 +884,7 @@ static void create(void *payload) {
     view->context = creation->context;
     view->servedURLs = WLCopy(creation->options->servedURLs);
     view->drawsBackground = creation->options->drawsBackground;
-    // A page that loads in a hidden window, which is shown afterwards, isn't slowed down.
+    // Start visible so initial page loading is not throttled while the parent window is still hidden.
     view->isVisible = true;
     window->webView = view;
     creation->view = view;
@@ -963,7 +964,7 @@ static ICoreWebView2PrintSettings *makePrintSettings(const WLPrintSettings *sett
     }
     ICoreWebView2PrintSettings2 *more = NULL;
     if (FAILED(ICoreWebView2PrintSettings_QueryInterface(made, &IID_ICoreWebView2PrintSettings2, (void **)&more))) {
-        // An older browser prints with the default printer and its settings.
+        // Older WebView2 runtimes fall back to printing with the default printer and its settings.
         return made;
     }
     if (settings->paperWidth > 0 && settings->paperHeight > 0) {
@@ -997,7 +998,7 @@ static ICoreWebView2PrintSettings *makePrintSettings(const WLPrintSettings *sett
     return made;
 }
 
-// The window
+// Window geometry and visibility
 
 void WLWebViewFill(WLWebView *view) {
     if (view->controller) {
@@ -1016,7 +1017,7 @@ void WLWebViewParentMoved(WLWebView *view) {
 void WLWebViewSetVisible(WLWebView *view, bool isVisible) {
     view->isVisible = isVisible;
     if (view->controller) {
-        // A page that can't be seen does less work.
+        // Allows Chromium to throttle rendering work when the window is hidden or minimised.
         ICoreWebView2Controller_put_IsVisible(view->controller, isVisible);
     }
 }
@@ -1027,9 +1028,9 @@ void WLWebViewTakeFocus(WLWebView *view) {
     }
 }
 
-// Requests
+// Intercepted resource requests
 
-/// What the answer to a request passes to the thread.
+/// Asynchronous response payload posted to the windows thread.
 typedef struct {
     WLResourceRequest *request;
     int32_t status;
@@ -1039,7 +1040,7 @@ typedef struct {
     bool isAbandoned;
 } Answer;
 
-/// Answers a request.
+/// Completes the deferred WebView2 resource request on the windows thread.
 static void answerRequest(void *payload) {
     Answer *answer = payload;
     WLResourceRequest *request = answer->request;
@@ -1086,7 +1087,7 @@ void WLResourceRequestRespond(
     answer->status = status;
     answer->reason = WLCopy(reason);
     answer->headers = WLCopy(headers);
-    // It's copied here, while the thread does something else.
+    // Copy the response body immediately before returning to the caller.
     answer->body = SHCreateMemStream(body, (UINT)count);
     WLPost(answerRequest, answer);
 }

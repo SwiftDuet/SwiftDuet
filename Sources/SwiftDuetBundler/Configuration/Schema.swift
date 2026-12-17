@@ -1,37 +1,37 @@
 // MARK: - SchemaType
 
-/// The type a key of the configuration file takes.
+/// Expected value schema for a configuration key.
 indirect enum SchemaType: Sendable {
-    /// A scalar, read as text: `1.2` and `true` are the strings `1.2` and `true`.
+    /// Scalar converted to text (`1.2` and `true` become `"1.2"` and `"true"`).
     case string
-    /// `true` or `false`.
+    /// Boolean (`true` or `false`).
     case bool
-    /// An integer of zero or more.
+    /// Non-negative integer.
     case integer
-    /// A list of scalars, read as text.
+    /// List of scalars converted to text.
     case stringList
-    /// A list of scalars, read as text, or one of the given words.
+    /// List of scalars, or one of the specified literal keywords.
     case stringListOr([String])
-    /// One of the given words.
+    /// Single keyword from the allowed choices.
     case choice([String])
-    /// A list of the given words.
+    /// List of keywords from the allowed choices.
     case choiceList([String])
-    /// A dictionary with the given keys.
+    /// Nested mapping with fixed schema fields.
     case dictionary([SchemaField])
-    /// A dictionary of anything, which sd-cli bundle passes on without checking its keys, such as `InfoPlist`.
+    /// Arbitrary mapping passed through without key validation (such as `InfoPlist`).
     case freeform
 }
 
 // MARK: - SchemaField
 
-/// A key that the configuration file can have in a dictionary, and its type.
+/// Allowed configuration mapping key paired with its expected ``SchemaType``.
 struct SchemaField: Sendable {
-    /// The key.
+    /// Field key name.
     let name: String
-    /// Its type.
+    /// Expected field type.
     let type: SchemaType
 
-    /// Creates a field.
+    /// Creates a schema field descriptor.
     init(_ name: String, _ type: SchemaType) {
         self.name = name
         self.type = type
@@ -40,9 +40,9 @@ struct SchemaField: Sendable {
 
 // MARK: - Schema
 
-/// The keys of a profile: those common to every format, and each format's.
+/// Expected schema definitions for `Distribute.yaml` profiles and format blocks.
 enum Schema {
-    /// The keys of a format, `MacOSAppBundle`.
+    /// Schema fields for `MacOSAppBundle`.
     static let macOSAppBundle: [SchemaField] = [
         SchemaField("AppIcon", .string),
         SchemaField("Icns", .string),
@@ -72,7 +72,7 @@ enum Schema {
         ])),
     ]
 
-    /// The keys of a format, `WindowsExeFolder`.
+    /// Schema fields for `WindowsExeFolder`.
     static let windowsExeFolder: [SchemaField] = [
         SchemaField("Ico", .string),
         SchemaField("ExecutableName", .string),
@@ -90,7 +90,7 @@ enum Schema {
         ])),
     ]
 
-    /// The keys of a format, `LinuxElfFolder`.
+    /// Schema fields for `LinuxElfFolder`.
     static let linuxElfFolder: [SchemaField] = [
         SchemaField("ExecutableName", .string),
         SchemaField("Packaging", .choice(Packaging.allCases.map(\.rawValue))),
@@ -110,7 +110,7 @@ enum Schema {
         ])),
     ]
 
-    /// The keys of a profile.
+    /// Top-level profile schema fields.
     static let profile: [SchemaField] = [
         SchemaField("AppID", .string),
         SchemaField("Name", .string),
@@ -130,15 +130,14 @@ enum Schema {
         SchemaField(FormatKey.linuxElfFolder.rawValue, .dictionary(linuxElfFolder)),
     ]
 
-    /// Checks a dictionary against its fields: a key that isn't one of them gives a warning, and a value of the wrong
-    /// type an error.
+    /// Validates `mapping` against `fields`, appending warnings for unknown keys and throwing on type mismatches.
     ///
     /// - Parameters:
-    ///   - mapping: The dictionary.
-    ///   - fields: Its keys and their types.
-    ///   - path: The dictionary's path, such as `Mac.MacOSAppBundle`, for the messages.
-    ///   - warnings: Where the warnings go.
-    /// - Throws: ``BundlerError`` for the first value of the wrong type.
+    ///   - mapping: Configuration mapping to validate.
+    ///   - fields: Expected field definitions.
+    ///   - path: Dot-separated path prefix for diagnostics (such as `Mac.MacOSAppBundle`).
+    ///   - warnings: Array receiving warnings for unrecognised keys.
+    /// - Throws: ``BundlerError`` on the first type mismatch.
     static func check(
         _ mapping: ConfigMapping,
         fields: [SchemaField],
@@ -159,7 +158,7 @@ enum Schema {
         }
     }
 
-    /// Checks a value against its type.
+    /// Validates a single ``ConfigValue`` against `type`.
     private static func check(
         _ value: ConfigValue,
         type: SchemaType,
@@ -216,7 +215,7 @@ enum Schema {
         }
     }
 
-    /// The name among `names` that's closest to `key`, ignoring case, if it's close enough to be a likely typo.
+    /// Returns the closest case-insensitive match to `key` among `names` if within typo distance, or `nil`.
     static func closest(to key: String, among names: [String]) -> String? {
         let lowercased = Array(key.lowercased())
         let scored = names.map { name in
@@ -228,7 +227,7 @@ enum Schema {
         return best.1 <= max(2, key.count / 3) ? best.0 : nil
     }
 
-    /// The number of characters to insert, delete or replace to turn one text into another (Levenshtein's).
+    /// Computes the Levenshtein edit distance between `first` and `second`.
     private static func editDistance(_ first: [Character], _ second: [Character]) -> Int {
         var previous = Array(0 ... second.count)
         for (i, a) in first.enumerated() {

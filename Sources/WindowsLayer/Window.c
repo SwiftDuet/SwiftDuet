@@ -1,4 +1,4 @@
-// The windows.
+// Native Win32 windows, geometry, icons, attention requests, and dynamic active-window ownership.
 
 #include "Internal.h"
 #include <dwmapi.h>
@@ -9,32 +9,32 @@
 
 WLWindow *WLWindows;
 
-/// The number of activations of the windows that others can follow, which orders them.
+/// Monotonic counter incremented each time an eligible (non-tool) window is activated, used to order dynamic owners.
 static uint64_t activations;
 
-// Measures
+// Geometry helpers
 
-/// The number of pixels in a point, on a window's screen.
+/// Returns the DPI scale factor (pixels per point) for `handle`'s monitor.
 static double scaleOf(HWND handle) {
     return GetDpiForWindow(handle) / (double)USER_DEFAULT_SCREEN_DPI;
 }
 
-/// A length in points, in whole pixels.
+/// Converts `points` to rounded physical pixels using `window`'s monitor DPI.
 static LONG pixels(const WLWindow *window, double points) {
     return lround(points * scaleOf(window->handle));
 }
 
-/// The width of a rectangle.
+/// Returns the width of `rectangle`.
 static LONG widthOf(const RECT *rectangle) {
     return rectangle->right - rectangle->left;
 }
 
-/// The height of a rectangle.
+/// Returns the height of `rectangle`.
 static LONG heightOf(const RECT *rectangle) {
     return rectangle->bottom - rectangle->top;
 }
 
-/// A rectangle in pixels, in points.
+/// Converts `rectangle` from physical pixels to points using `scale`.
 static WLRect inPoints(const RECT *rectangle, double scale) {
     return (WLRect){
         .origin = {.x = rectangle->left / scale, .y = rectangle->top / scale},
@@ -42,14 +42,14 @@ static WLRect inPoints(const RECT *rectangle, double scale) {
     };
 }
 
-/// A window's screen, or the closest one.
+/// Returns `MONITORINFO` for `window`'s monitor (or the nearest monitor).
 static MONITORINFO screenOf(const WLWindow *window) {
     MONITORINFO screen = {.cbSize = sizeof(MONITORINFO)};
     GetMonitorInfoW(MonitorFromWindow(window->handle, MONITOR_DEFAULTTONEAREST), &screen);
     return screen;
 }
 
-/// A window's frame, in pixels, or the one it goes back to if it's minimised.
+/// Returns the outer window frame in pixels, or the restored frame if `window` is currently minimised.
 static RECT frameOf(const WLWindow *window) {
     RECT frame = {0};
     if (!IsIconic(window->handle)) {
@@ -58,18 +58,18 @@ static RECT frameOf(const WLWindow *window) {
     }
     WINDOWPLACEMENT placement = {.length = sizeof(WINDOWPLACEMENT)};
     GetWindowPlacement(window->handle, &placement);
-    // A placement is measured from the visible area, rather than from the screen.
+    // `rcNormalPosition` is in workspace coordinates; offset by the work-area origin to convert to screen coordinates.
     frame = placement.rcNormalPosition;
     MONITORINFO screen = screenOf(window);
     OffsetRect(&frame, screen.rcWork.left - screen.rcMonitor.left, screen.rcWork.top - screen.rcMonitor.top);
     return frame;
 }
 
-/// How far the frame goes beyond the content area on each side, in pixels: the left and top are negative.
+/// Returns the non-client border insets in pixels (`left` and `top` are negative).
 static RECT bordersOf(const WLWindow *window) {
     RECT borders = {0};
     if (window->hasFrame) {
-        // The menu bar, if there's one, is part of the frame. A menu bar on several lines is taken as a single one.
+        // Include the menu bar in the non-client insets (assuming a single-row menu bar).
         AdjustWindowRectExForDpi(
             &borders,
             (DWORD)GetWindowLongPtrW(window->handle, GWL_STYLE),
@@ -81,7 +81,7 @@ static RECT bordersOf(const WLWindow *window) {
     return borders;
 }
 
-/// The size of the content area, or the one it goes back to if the window is minimised.
+/// Returns the content area size in points, or the restored content size if `window` is currently minimised.
 static WLSize contentSizeOf(const WLWindow *window) {
     double scale = scaleOf(window->handle);
     if (!IsIconic(window->handle)) {
@@ -97,7 +97,7 @@ static WLSize contentSizeOf(const WLWindow *window) {
     };
 }
 
-/// The top-left corner of the frame.
+/// Returns the top-left corner of `window`'s outer frame in points.
 static WLPoint positionOf(const WLWindow *window) {
     RECT frame = frameOf(window);
     return inPoints(&frame, scaleOf(window->handle)).origin;
@@ -105,17 +105,17 @@ static WLPoint positionOf(const WLWindow *window) {
 
 // Events
 
-/// Passes an event to the window's handler.
+/// Dispatches an event to `window`'s handler.
 static void emitEvent(WLWindow *window, WLWindowEvent event) {
     window->handler(window->context, &event);
 }
 
-/// Passes an event with only a kind to the window's handler.
+/// Dispatches a kind-only event to `window`'s handler.
 static void emitKind(WLWindow *window, WLWindowEventKind kind) {
     emitEvent(window, (WLWindowEvent){.kind = kind});
 }
 
-/// The mouse entered or left the content area.
+/// Emits a pointer enter or leave event if the cursor state changed.
 static void updateMouse(WLWindow *window, bool isInside) {
     if (isInside != window->isMouseInside) {
         window->isMouseInside = isInside;
@@ -123,7 +123,7 @@ static void updateMouse(WLWindow *window, bool isInside) {
     }
 }
 
-/// Tells the webview whether the window can be seen. A window that can't doesn't have the mouse inside.
+/// Updates webview visibility; non-visible windows also clear mouse-inside state.
 static void updateVisibility(WLWindow *window) {
     bool isVisible = window->isShown && window->state != WLDisplayMinimized;
     if (window->webView) {
@@ -134,7 +134,7 @@ static void updateVisibility(WLWindow *window) {
     }
 }
 
-/// Reports a change of the display state.
+/// Emits a display state transition if `state` changed.
 static void updateState(WLWindow *window, WLDisplayState state, WLWindowEventKind kind) {
     if (window->state != state) {
         window->state = state;
@@ -143,7 +143,7 @@ static void updateState(WLWindow *window, WLDisplayState state, WLWindowEventKin
     }
 }
 
-/// Reports changes of size, and whether the window was minimised, maximised or restored.
+/// Updates layout and emits resize and display-state events following `WM_SIZE`.
 static void didResize(WLWindow *window, WPARAM kind) {
     if (kind != SIZE_MINIMIZED) {
         if (window->webView) {
@@ -174,7 +174,7 @@ static void didResize(WLWindow *window, WPARAM kind) {
     }
 }
 
-/// Reports changes of position. Minimising a window moves it off the screen, which doesn't count.
+/// Emits a move event if the window moved (ignoring off-screen moves caused by minimising).
 static void didMove(WLWindow *window) {
     if (!window->isReporting || IsIconic(window->handle)) {
         return;
@@ -186,7 +186,7 @@ static void didMove(WLWindow *window) {
     }
 }
 
-/// Reports that the window gained or lost the keyboard's focus.
+/// Emits a focus gained or lost event when reporting is enabled.
 static void didChangeFocus(WLWindow *window, bool hasFocus) {
     if (window->isReporting && hasFocus != window->hasFocus) {
         window->hasFocus = hasFocus;
@@ -196,8 +196,8 @@ static void didChangeFocus(WLWindow *window, bool hasFocus) {
 
 // Icons
 
-/// Reads the icon in a file in the size that a pair of the system's metrics gives on a screen of the given scale, or
-/// `NULL` if it can't.
+/// Loads an `.ico` file at the system icon dimensions (`widthMetric` x `heightMetric`) for `dpi`, or `NULL` on
+/// failure.
 static HICON loadIcon(const wchar_t *path, int widthMetric, int heightMetric, UINT dpi) {
     return LoadImageW(
         NULL,
@@ -209,8 +209,8 @@ static HICON loadIcon(const wchar_t *path, int widthMetric, int heightMetric, UI
     );
 }
 
-/// The image is decoded by the Windows Imaging Component and scaled with its proportions, centred, to a bitmap with
-/// premultiplied alpha, which is what `CreateIconIndirect` takes.
+/// Decodes a PNG with WIC and scales it proportionally, centred inside a `side` x `side` premultiplied-alpha bitmap
+/// suitable for `CreateIconIndirect`.
 HICON WLIconFromPNG(const uint8_t *png, size_t length, int side, HRESULT *failure) {
     IWICImagingFactory *factory = NULL;
     IWICStream *stream = NULL;
@@ -239,7 +239,7 @@ HICON WLIconFromPNG(const uint8_t *png, size_t length, int side, HRESULT *failur
     if (FAILED(result)) {
         goto finish;
     }
-    // The stream doesn't copy the bytes, and lives only as long as this function.
+    // `InitializeFromMemory` borrows `png` without copying; `png` remains valid for the duration of this call.
     result = IWICStream_InitializeFromMemory(stream, (BYTE *)png, (DWORD)length);
     if (FAILED(result)) {
         goto finish;
@@ -254,7 +254,7 @@ HICON WLIconFromPNG(const uint8_t *png, size_t length, int side, HRESULT *failur
     if (FAILED(result)) {
         goto finish;
     }
-    // The decoder recognises other formats too, but the icon is a PNG.
+    // Verify the decoded container is actually PNG.
     GUID format;
     result = IWICBitmapDecoder_GetContainerFormat(decoder, &format);
     if (FAILED(result)) {
@@ -278,7 +278,7 @@ HICON WLIconFromPNG(const uint8_t *png, size_t length, int side, HRESULT *failur
         result = WINCODEC_ERR_BADIMAGE;
         goto finish;
     }
-    // The size that fits in the square, in the image's proportions.
+    // Scale proportionally to fit within the `side` x `side` square.
     double ratio = (double)side / (width > height ? width : height);
     UINT scaledWidth = (UINT)lround(width * ratio);
     UINT scaledHeight = (UINT)lround(height * ratio);
@@ -314,7 +314,7 @@ HICON WLIconFromPNG(const uint8_t *png, size_t length, int side, HRESULT *failur
     if (FAILED(result)) {
         goto finish;
     }
-    // A bitmap whose first row is the top one, which starts transparent.
+    // Top-down 32-bit DIB, zero-initialised to transparent.
     BITMAPINFO info = {
         .bmiHeader = {
             .biSize = sizeof(BITMAPINFOHEADER),
@@ -345,7 +345,7 @@ HICON WLIconFromPNG(const uint8_t *png, size_t length, int side, HRESULT *failur
     if (FAILED(result)) {
         goto finish;
     }
-    // With an alpha channel, the system ignores the mask, but it must exist.
+    // Windows ignores the monochrome mask when an alpha channel is present, but `CreateIconIndirect` requires it.
     mask = CreateBitmap(side, side, 1, 1, NULL);
     if (!mask) {
         result = WLLastResult();
@@ -383,12 +383,11 @@ finish:
     return icon;
 }
 
-/// Makes the window's icon in the size that a pair of the system's metrics gives on a screen of the given scale, from
-/// its PNG image or else from its file, or `NULL` if it can't, with the reason in `failure`.
+/// Builds a window `HICON` from `window->iconPNG` or `window->iconPath` at the DPI-scaled system metric size.
 static HICON makeIcon(const WLWindow *window, int widthMetric, int heightMetric, UINT dpi, HRESULT *failure) {
     *failure = S_OK;
     if (window->iconPNG) {
-        // Icons are square, so the width says it.
+        // Window icons are square, so width gives the target side length.
         return WLIconFromPNG(window->iconPNG, window->iconPNGLength, GetSystemMetricsForDpi(widthMetric, dpi), failure);
     }
     HICON icon = loadIcon(window->iconPath, widthMetric, heightMetric, dpi);
@@ -398,8 +397,8 @@ static HICON makeIcon(const WLWindow *window, int widthMetric, int heightMetric,
     return icon;
 }
 
-/// Gives a window its icon, in the sizes that a screen of the given scale needs: the big one is that of the taskbar and
-/// Alt+Tab, and the small one is that of the title bar. If the icon can't be made, the window keeps the icons it has.
+/// Loads and applies both the large (taskbar / Alt+Tab) and small (title bar) icons for `dpi`. Keeps the existing
+/// icons if loading fails.
 static void applyIcons(WLWindow *window, UINT dpi) {
     if (!window->iconPath && !window->iconPNG) {
         return;
@@ -437,7 +436,7 @@ static void applyIcons(WLWindow *window, UINT dpi) {
     window->smallIcon = titleBar;
     SendMessageW(window->handle, WM_SETICON, ICON_BIG, (LPARAM)large);
     SendMessageW(window->handle, WM_SETICON, ICON_SMALL, (LPARAM)titleBar);
-    // The window no longer shows them.
+    // Safe to destroy the previous icons now that the window holds the new ones.
     if (previousBig) {
         DestroyIcon(previousBig);
     }
@@ -446,11 +445,12 @@ static void applyIcons(WLWindow *window, UINT dpi) {
     }
 }
 
-// The frame
+// Frame and sizing
 
-/// Makes the content area of a window without a frame as large as the window, whose rectangle it's given.
+/// Adjusts the client rectangle of a frameless window (clamping a maximised window's oversized bounds to the monitor's
+/// work area).
 static void fillFrame(const WLWindow *window, RECT *rectangle) {
-    // The frame of a maximised window goes beyond its screen.
+    // Maximised windows extend off-screen by the invisible resize border thickness; clamp to the monitor work area.
     if (!IsZoomed(window->handle)) {
         return;
     }
@@ -460,18 +460,18 @@ static void fillFrame(const WLWindow *window, RECT *rectangle) {
     }
 }
 
-/// Paints the background of a window that isn't opaque with the colour that the system takes for transparent.
+/// Fills a non-opaque window's background with black (interpreted by DWM as transparent).
 static void clearBackground(const WLWindow *window, HDC context) {
     RECT content = {0};
     GetClientRect(window->handle, &content);
     FillRect(context, &content, (HBRUSH)GetStockObject(BLACK_BRUSH));
 }
 
-/// Keeps the size that the user gives the window within its limits, which are those of the whole window.
+/// Enforces the window's minimum and maximum content-size constraints during user resizing (`WM_GETMINMAXINFO`).
 static void limitSize(const WLWindow *window, MINMAXINFO *information) {
     RECT borders = bordersOf(window);
     if (!window->hasFrame) {
-        // The system's own minimum leaves room for a title bar.
+        // Override Windows' default minimum track size, which reserves space for a title bar.
         information->ptMinTrackSize = (POINT){.x = 1, .y = 1};
     }
     if (window->minimum.width > 0 || window->minimum.height > 0) {
@@ -487,7 +487,7 @@ static void limitSize(const WLWindow *window, MINMAXINFO *information) {
 
 // Menu bars
 
-/// Resizes the content area, keeping the window's top-left corner in place.
+/// Resizes `window`'s content area while keeping its top-left frame corner fixed.
 static void applyContentSize(const WLWindow *window, WLSize size);
 
 void WLWindowChooseMenuItem(WLWindow *window, uint16_t identifier) {
@@ -496,7 +496,7 @@ void WLWindowChooseMenuItem(WLWindow *window, uint16_t identifier) {
 
 void WLWindowApplyMenuBar(WLWindow *window, WLMenuBar *bar) {
     if (window->isInMenuLoop) {
-        // Destroying the menu that is open would close it under the user.
+        // Replacing or destroying an open `HMENU` would dismiss it while the user is interacting with it.
         if (window->pendingMenuBar) {
             WLMenuBarFree(window->pendingMenuBar);
         }
@@ -506,7 +506,7 @@ void WLWindowApplyMenuBar(WLWindow *window, WLMenuBar *bar) {
     WLSize size = contentSizeOf(window);
     bool keepsSize = !IsIconic(window->handle) && !IsZoomed(window->handle);
     HMENU previous = window->menu;
-    // A window without a frame has no room for a menu bar, whose shortcuts it still has.
+    // Frameless windows cannot display a menu bar visually, though they still register its shortcuts.
     HMENU menu = window->hasFrame ? bar->menu : NULL;
     if (!menu && bar->menu) {
         DestroyMenu(bar->menu);
@@ -538,13 +538,13 @@ void WLWindowApplyMenuBar(WLWindow *window, WLMenuBar *bar) {
 
 // Attention
 
-/// Flashes a window's title bar or its button in the taskbar, or stops, as `FlashWindowEx`'s flags say.
+/// Calls `FlashWindowEx` with `flags` on `handle`.
 static void flash(HWND handle, DWORD flags) {
     FLASHWINFO information = {.cbSize = sizeof information, .hwnd = handle, .dwFlags = flags};
     FlashWindowEx(&information);
 }
 
-/// Stops the flashing of a window's request for the user's attention, if it has one.
+/// Stops any active attention-request flashing for `window`.
 static void stopAttention(WLWindow *window) {
     HWND button = window->attentionButton;
     if (!button) {
@@ -552,15 +552,15 @@ static void stopAttention(WLWindow *window) {
     }
     window->attentionButton = NULL;
     flash(window->handle, FLASHW_STOP);
-    // The owner may have ended since.
+    // The root owner window may have been destroyed since the request started.
     if (button != window->handle && IsWindow(button)) {
         flash(button, FLASHW_STOP);
     }
 }
 
-// Windows that follow the active one
+// Dynamic active-window ownership
 
-/// Whether a window is `owner`, or is owned by it, directly or through other windows.
+/// Returns `true` if `window` is `owner` or is owned by `owner` (directly or transitively).
 static bool isOwnedBy(HWND window, HWND owner) {
     for (HWND current = window; current; current = GetWindow(current, GW_OWNER)) {
         if (current == owner) {
@@ -570,8 +570,8 @@ static bool isOwnedBy(HWND window, HWND owner) {
     return false;
 }
 
-/// Whether a window that windows can follow is a better owner for them than another: one that isn't minimised is
-/// better than one that is, and otherwise the one activated last.
+/// Returns `true` if `window` takes priority over `other` as a dynamic owner: non-minimised windows beat minimised
+/// ones, breaking ties by most recent activation.
 static bool leadsBetter(const WLWindow *window, const WLWindow *other) {
     bool isMinimized = IsIconic(window->handle);
     bool isOtherMinimized = IsIconic(other->handle);
@@ -581,8 +581,8 @@ static bool leadsBetter(const WLWindow *window, const WLWindow *other) {
     return window->activation > other->activation;
 }
 
-/// The window that `follower` should follow among those it can, which are shown, aren't tool windows and aren't owned
-/// by it: the one activated last, unless it's minimised and another isn't; or `NULL` for none.
+/// Finds the best eligible owner for `follower` among visible, previously activated non-tool windows not owned by
+/// `follower`, or `NULL` if none qualify.
 static HWND lastActive(const WLWindow *_Nullable follower) {
     const WLWindow *leader = NULL;
     for (const WLWindow *window = WLWindows; window; window = window->next) {
@@ -595,8 +595,8 @@ static HWND lastActive(const WLWindow *_Nullable follower) {
     return leader ? leader->handle : NULL;
 }
 
-/// Hides a window that follows the active one while its owner is minimised, and shows it again when it isn't, as the
-/// system does with owned windows; it doesn't for a window that was given a minimised owner, or shown with one.
+/// Synchronises a dynamic follower's visibility with its owner's minimised state (matching Win32's native owned-window
+/// behaviour even when ownership is reassigned dynamically).
 static void matchOwner(WLWindow *follower) {
     HWND owner = GetWindow(follower->handle, GW_OWNER);
     bool isOwnerMinimized = owner && IsIconic(owner);
@@ -612,13 +612,12 @@ static void matchOwner(WLWindow *follower) {
     }
 }
 
-/// Gives a window that follows the active one another owner, unless that owner is owned by it, and hides or shows it
-/// as its owner is minimised or not.
+/// Reassigns `follower`'s Win32 owner to `owner` (preventing ownership cycles) and syncs its minimised visibility.
 ///
-/// - Parameter raises: Whether to bring it in front, because its new owner was just activated.
+/// - Parameter raises: Whether to raise `follower` in z-order because `owner` was just activated.
 static void setOwner(WLWindow *follower, HWND _Nullable owner, bool raises) {
     if (GetWindow(follower->handle, GW_OWNER) != owner && !(owner && isOwnedBy(owner, follower->handle))) {
-        // `SetWindowLongPtrW` documents this index as setting a new owner for a window that isn't a child.
+        // For top-level windows, `GWLP_HWNDPARENT` updates the Win32 owner.
         SetWindowLongPtrW(follower->handle, GWLP_HWNDPARENT, (LONG_PTR)owner);
         if (raises) {
             SetWindowPos(follower->handle, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -627,8 +626,7 @@ static void setOwner(WLWindow *follower, HWND _Nullable owner, bool raises) {
     matchOwner(follower);
 }
 
-/// A window was activated: its request for the user's attention ends, and the windows that follow the active one
-/// follow it, unless it's a tool window.
+/// Ends attention flashing on `window` and, if it is not a tool window, updates dynamic followers to track it.
 static void didActivate(WLWindow *window) {
     stopAttention(window);
     if (window->isToolWindow) {
@@ -642,8 +640,8 @@ static void didActivate(WLWindow *window) {
     }
 }
 
-/// Gives the windows that follow a window that is ending to the one they should follow next, or to none, so that the
-/// system doesn't destroy them with it. The window is no longer among the thread's.
+/// Transfers any dynamic followers owned by a closing `window` (already unlinked from `WLWindows`) to the next eligible
+/// owner, or `NULL`, so Windows does not destroy them along with `window`.
 static void passFollowers(const WLWindow *window) {
     for (WLWindow *follower = WLWindows; follower; follower = follower->next) {
         if (follower->followsActiveWindow && GetWindow(follower->handle, GW_OWNER) == window->handle) {
@@ -652,8 +650,7 @@ static void passFollowers(const WLWindow *window) {
     }
 }
 
-/// A window is no longer minimised: the windows that follow it and were hidden with it are shown again, if the system
-/// doesn't.
+/// Restores dynamic followers that were hidden while `window` was minimised.
 static void showFollowers(const WLWindow *window) {
     for (WLWindow *follower = WLWindows; follower; follower = follower->next) {
         if (follower->followsActiveWindow && GetWindow(follower->handle, GW_OWNER) == window->handle) {
@@ -662,16 +659,16 @@ static void showFollowers(const WLWindow *window) {
     }
 }
 
-// Messages
+// Message handling
 
-/// Handles a message of a window.
+/// Handles window messages for `window`.
 ///
-/// - Returns: Whether `answer` is the answer to the message. If not, the system handles it too.
+/// - Returns: `true` if handled (with `*answer` set); `false` to fall through to `DefWindowProcW`.
 static bool receive(WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam, LRESULT *answer) {
     *answer = 0;
     switch (message) {
     case WM_COMMAND:
-        // A menu's command comes from no control, and its notification, the high word, is zero.
+        // Menu commands have `lParam == 0` and notification code (`HIWORD(wParam)`) `0`.
         if (lParam != 0 || HIWORD(wParam) != 0) {
             return false;
         }
@@ -683,7 +680,7 @@ static bool receive(WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam
     case WM_EXITMENULOOP:
         window->isInMenuLoop = false;
         if (window->pendingMenuBar) {
-            // Once the menu has finished closing.
+            // Apply the deferred menu bar update once the menu loop finishes.
             PostMessageW(window->handle, WL_MENU_BAR_MESSAGE, 0, 0);
         }
         return false;
@@ -695,17 +692,17 @@ static bool receive(WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam
         }
         return true;
     case WM_CLOSE:
-        // The window is closed later, if it agrees.
+        // Defer closing to the Swift delegate via ``WLWindowCloseRequested``.
         emitKind(window, WLWindowCloseRequested);
         return true;
     case WM_SYSCOMMAND:
-        // Alt+F4 and the taskbar close a window without a button, too. The low four bits are the system's.
+        // Block Alt+F4 and taskbar close when `!window->canClose` (low 4 bits are reserved by Windows).
         return (wParam & 0xFFF0) == SC_CLOSE && !window->canClose;
     case WM_GETMINMAXINFO:
         limitSize(window, (MINMAXINFO *)lParam);
         return true;
     case WM_WINDOWPOSCHANGING:
-        // The system would leave room for a title bar. The sizes that are set are already within the limits.
+        // Skip default framing constraints on frameless windows; programmatic sizes are already clamped.
         return !window->hasFrame;
     case WM_NCCALCSIZE:
         if (!window->hasFrame) {
@@ -714,7 +711,7 @@ static bool receive(WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam
         return !window->hasFrame;
     case WM_NCACTIVATE:
         if (!window->hasFrame) {
-            // The parameter keeps the system from drawing the title bar that can't be seen.
+            // Passing `-1` prevents Windows from painting the hidden non-client frame on activation changes.
             *answer = DefWindowProcW(window->handle, message, wParam, -1);
         }
         return !window->hasFrame;
@@ -739,7 +736,7 @@ static bool receive(WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam
     case WM_SETFOCUS:
         if (window->overlayFocus && IsWindowVisible(window->overlayFocus)
             && WLWindowHasInOverlay(window, window->overlayFocus)) {
-            // The window is active again: the keyboard goes back to where it was.
+            // Restore keyboard focus to the overlay control that held it before deactivation.
             HWND focus = window->overlayFocus;
             window->overlayFocus = NULL;
             SetFocus(focus);
@@ -749,7 +746,7 @@ static bool receive(WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam
         }
         return true;
     case WM_ACTIVATE:
-        // The low word says whether the window is active; the high one, whether it's minimised.
+        // `LOWORD(wParam)` indicates activation state; `HIWORD(wParam)` indicates minimised state.
         if (LOWORD(wParam) != WA_INACTIVE) {
             didActivate(window);
         }
@@ -760,7 +757,7 @@ static bool receive(WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam
         didChangeFocus(window, LOWORD(wParam) != WA_INACTIVE);
         return false;
     case WM_SHOWWINDOW:
-        // The system hides a window with its owner when the owner is minimised, and shows it when it's restored.
+        // Track automatic hiding/showing triggered by an owner window being minimised or restored.
         if (lParam == SW_PARENTCLOSING) {
             window->isHiddenWithOwner = true;
         }
@@ -769,7 +766,7 @@ static bool receive(WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam
         }
         return false;
     case WM_DPICHANGED: {
-        // The frame that the system suggests keeps the window's size in points.
+        // Apply Windows' suggested frame rectangle to preserve size in points.
         const RECT *frame = (const RECT *)lParam;
         SetWindowPos(
             window->handle,
@@ -781,7 +778,7 @@ static bool receive(WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam
             SWP_NOZORDER | SWP_NOACTIVATE
         );
         WLWindowPlaceOverlays(window);
-        // The low word is the new scale, which the icons' sizes follow.
+        // `LOWORD(wParam)` holds the new monitor DPI.
         applyIcons(window, LOWORD(wParam));
         return true;
     }
@@ -790,7 +787,7 @@ static bool receive(WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam
     }
 }
 
-/// Handles the messages of the windows. A window may no longer exist when the system's own handling ends.
+/// Win32 window procedure; `window` may be destroyed during `DefWindowProcW`.
 static LRESULT CALLBACK windowProcedure(HWND handle, UINT message, WPARAM wParam, LPARAM lParam) {
     WLWindow *window = (WLWindow *)GetWindowLongPtrW(handle, GWLP_USERDATA);
     LRESULT answer;
@@ -802,14 +799,14 @@ static LRESULT CALLBACK windowProcedure(HWND handle, UINT message, WPARAM wParam
 
 // Creation
 
-/// Win32's style for a window's options.
+/// Computes Win32 window style flags from `options`.
 static DWORD styleOf(const WLWindowOptions *options) {
     bool canMaximize = options->canMaximize && options->canResize;
-    // A window without a frame has a title bar for the system, which animates it and arranges it as any other; the
-    // content area covers it.
+    // Keep `WS_OVERLAPPED | WS_CAPTION` even on frameless windows so Windows preserves standard animations and snap
+    // behaviour; `WM_NCCALCSIZE` lets the client area cover the entire frame.
     DWORD style = WS_OVERLAPPED | WS_CAPTION;
     if (options->isOpaque) {
-        // Another kind of window doesn't paint over the webview.
+        // Non-opaque windows skip `WS_CLIPCHILDREN` so DWM transparency composites properly over the webview.
         style |= WS_CLIPCHILDREN;
     }
     if (options->canResize) {
@@ -822,22 +819,22 @@ static DWORD styleOf(const WLWindowOptions *options) {
         style |= WS_MAXIMIZEBOX;
     }
     if (options->canClose || options->canMinimize || canMaximize) {
-        // It holds the buttons. The one to close is always among them, so without the others there are none.
+        // `WS_SYSMENU` enables title-bar buttons (including Close); omit it when none are enabled.
         style |= WS_SYSMENU;
     }
     return style;
 }
 
-/// Win32's extended style for a window's options.
+/// Computes Win32 extended style flags from `options`.
 static DWORD extendedStyleOf(const WLWindowOptions *options) {
     return (options->isToolWindow ? WS_EX_TOOLWINDOW : 0) | (options->isTopmost ? WS_EX_TOPMOST : 0);
 }
 
-/// Gives a window its shadow and its transparency, and removes its frame, if it has none.
+/// Configures window shadow, transparency, and frameless appearance via DWM.
 static void applyAppearance(const WLWindow *window) {
     HWND handle = window->handle;
     if (!window->isOpaque) {
-        // An empty region makes the whole window show what is behind it wherever nothing is drawn, without a blur.
+        // An empty blur region enables per-pixel alpha transparency without blur.
         HRGN region = CreateRectRgn(0, 0, -1, -1);
         DWM_BLURBEHIND blur = {.dwFlags = DWM_BB_ENABLE | DWM_BB_BLURREGION, .fEnable = TRUE, .hRgnBlur = region};
         WLCheck(DwmEnableBlurBehindWindow(handle, &blur), L"DwmEnableBlurBehindWindow");
@@ -847,12 +844,12 @@ static void applyAppearance(const WLWindow *window) {
         return;
     }
     if (window->isOpaque) {
-        // The system draws a shadow only around windows with some of its frame, even if it can't be seen.
+        // Extending 1px of frame into the client area enables the standard DWM drop shadow on frameless windows.
         MARGINS margins = {.cyTopHeight = 1};
         WLCheck(DwmExtendFrameIntoClientArea(handle, &margins), L"DwmExtendFrameIntoClientArea");
     }
     else {
-        // Only Windows 11 has rounded corners and coloured borders to turn off.
+        // Disable Windows 11 automatic corner rounding and border tinting on transparent windows.
         DWORD corners = DWMWCP_DONOTROUND;
         COLORREF border = DWMWA_COLOR_NONE;
         DwmSetWindowAttribute(handle, DWMWA_WINDOW_CORNER_PREFERENCE, &corners, sizeof(corners));
@@ -869,7 +866,7 @@ static void applyAppearance(const WLWindow *window) {
     );
 }
 
-/// Resizes the content area, keeping the window's top-left corner in place.
+/// Resizes `window`'s content area while keeping its top-left frame corner fixed.
 static void applyContentSize(const WLWindow *window, WLSize size) {
     RECT borders = bordersOf(window);
     SetWindowPos(
@@ -883,7 +880,7 @@ static void applyContentSize(const WLWindow *window, WLSize size) {
     );
 }
 
-/// What ``WLWindowCreate`` passes to the thread.
+/// Synchronous creation request executed on the windows thread.
 typedef struct {
     const WLWindowOptions *options;
     WLWindowHandler handler;
@@ -892,7 +889,7 @@ typedef struct {
     HRESULT result;
 } Creation;
 
-/// Creates a window.
+/// Creates the Win32 window and initialises its `WLWindow` state.
 static void create(void *payload) {
     Creation *creation = payload;
     const WLWindowOptions *options = creation->options;
@@ -907,7 +904,7 @@ static void create(void *payload) {
         options->title,
         styleOf(options),
         extendedStyleOf(options),
-        // What Win32 calls the parent of a window that isn't a child is its owner.
+        // For non-child windows, `CreateWindowExW`'s `hWndParent` parameter sets the owner window.
         owner
     );
     if (!handle) {
@@ -935,7 +932,7 @@ static void create(void *payload) {
     window->next = WLWindows;
     WLWindows = window;
 
-    // From here on, the window's messages reach it.
+    // Attach `window` before configuring appearance/size so subsequent messages reach `receive`.
     SetWindowLongPtrW(handle, GWLP_USERDATA, (LONG_PTR)window);
     applyAppearance(window);
     applyIcons(window, GetDpiForWindow(handle));
@@ -966,7 +963,7 @@ WLResult WLWindowCreate(
 
 // Destruction
 
-/// Destroys Win32's window, with its menu bar, and its icons, and frees the window's memory.
+/// Destroys the native Win32 window and frees its associated resources.
 static void finish(WLWindow *window) {
     DestroyWindow(window->handle);
     WLWindowFreeMenuBar(window);
@@ -1001,7 +998,7 @@ void WLWindowEnd(WLWindow *window) {
         finish(window);
         return;
     }
-    // The call that shows a dialog still needs its owner.
+    // Defer freeing until open dialogs finish using this window as their owner.
     window->isEnding = true;
     ShowWindow(window->handle, SW_HIDE);
 }
@@ -1017,7 +1014,7 @@ void WLWindowDialogEnded(WLWindow *window) {
     }
 }
 
-/// Destroys a window.
+/// Destroys `payload` (`WLWindow *`) on the windows thread.
 static void destroy(void *payload) {
     WLWindowEnd(payload);
 }
@@ -1026,9 +1023,9 @@ void WLWindowDestroy(WLWindow *window) {
     WLRun(destroy, window);
 }
 
-// What is asked of a window
+// Window operations
 
-/// What the functions that don't wait pass to the thread.
+/// Generic asynchronous call payload for window mutations.
 typedef struct {
     WLWindow *window;
     double first;
@@ -1036,21 +1033,21 @@ typedef struct {
     wchar_t *text;
 } Call;
 
-/// Leaves a call to the thread.
+/// Heap-allocates a `Call` and posts `work` to the windows thread.
 static void post(WLWork work, WLWindow *window, double first, double second, const wchar_t *text) {
     Call *call = WLNew(Call);
     *call = (Call){.window = window, .first = first, .second = second, .text = WLCopy(text)};
     WLPost(work, call);
 }
 
-/// Takes a call, whose memory is freed.
+/// Unpacks and frees a heap-allocated `Call`.
 static Call take(void *payload) {
     Call call = *(Call *)payload;
     free(payload);
     return call;
 }
 
-/// Starts reporting changes.
+/// Enables size, position, and focus event reporting from the current geometry baseline.
 static void startReporting(void *payload) {
     WLWindow *window = take(payload).window;
     window->reportedSize = contentSizeOf(window);
@@ -1062,7 +1059,7 @@ void WLWindowStartReporting(WLWindow *window) {
     post(startReporting, window, 0, 0, NULL);
 }
 
-/// Sets the title.
+/// Sets the window's title bar text.
 static void setTitle(void *payload) {
     Call call = take(payload);
     SetWindowTextW(call.window->handle, call.text);
@@ -1073,7 +1070,7 @@ void WLWindowSetTitle(WLWindow *window, const uint16_t *title) {
     post(setTitle, window, 0, 0, title);
 }
 
-/// Sets the size of the content area.
+/// Resizes the window's content area.
 static void setContentSize(void *payload) {
     Call call = take(payload);
     applyContentSize(call.window, (WLSize){.width = call.first, .height = call.second});
@@ -1083,7 +1080,7 @@ void WLWindowSetContentSize(WLWindow *window, WLSize size) {
     post(setContentSize, window, size.width, size.height, NULL);
 }
 
-/// Sets the position.
+/// Moves the window to the requested frame position.
 static void setPosition(void *payload) {
     Call call = take(payload);
     SetWindowPos(
@@ -1101,7 +1098,7 @@ void WLWindowSetPosition(WLWindow *window, WLPoint position) {
     post(setPosition, window, position.x, position.y, NULL);
 }
 
-/// Shows a window.
+/// Shows `window` and updates webview visibility.
 static void showWindow(WLWindow *window) {
     window->isShown = true;
     window->isHiddenWithOwner = false;
@@ -1109,7 +1106,7 @@ static void showWindow(WLWindow *window) {
     updateVisibility(window);
 }
 
-/// Shows a window.
+/// Shows a window on the windows thread.
 static void show(void *payload) {
     showWindow(take(payload).window);
 }
@@ -1118,7 +1115,7 @@ void WLWindowShow(WLWindow *window) {
     post(show, window, 0, 0, NULL);
 }
 
-/// Shows a window in front of the others.
+/// Restores (if minimised), shows, and foregrounds a window.
 static void activate(void *payload) {
     WLWindow *window = take(payload).window;
     if (IsIconic(window->handle)) {
@@ -1132,7 +1129,7 @@ void WLWindowActivate(WLWindow *window) {
     post(activate, window, 0, 0, NULL);
 }
 
-/// Hides a window.
+/// Hides a window and updates webview visibility.
 static void hide(void *payload) {
     WLWindow *window = take(payload).window;
     window->isShown = false;
@@ -1145,12 +1142,12 @@ void WLWindowHide(WLWindow *window) {
     post(hide, window, 0, 0, NULL);
 }
 
-/// Whether a window is on the screen or minimised: shown, and not hidden while its owner is minimised.
+/// Returns `true` if `window` is logically shown (even if minimised, excluding windows hidden with a minimised owner).
 static bool isShownOrMinimized(const WLWindow *window) {
     return window->isShown && !window->isHiddenWithOwner;
 }
 
-/// Minimises a window that is shown and has a button to minimise it.
+/// Minimises `window` if visible and configured with a minimise box.
 static void minimize(void *payload) {
     WLWindow *window = take(payload).window;
     bool canMinimize = GetWindowLongPtrW(window->handle, GWL_STYLE) & WS_MINIMIZEBOX;
@@ -1163,7 +1160,7 @@ void WLWindowMinimize(WLWindow *window) {
     post(minimize, window, 0, 0, NULL);
 }
 
-/// Maximises a window that is shown and has a button to maximise it, bringing it back first if it's minimised.
+/// Maximises `window` if visible and configured with a maximise box.
 static void maximize(void *payload) {
     WLWindow *window = take(payload).window;
     bool canMaximize = GetWindowLongPtrW(window->handle, GWL_STYLE) & WS_MAXIMIZEBOX;
@@ -1176,7 +1173,7 @@ void WLWindowMaximize(WLWindow *window) {
     post(maximize, window, 0, 0, NULL);
 }
 
-/// Brings back a minimised window as it was, maximised or not, or gives a maximised one its earlier size and place.
+/// Restores `window` from minimised or maximised state.
 static void restore(void *payload) {
     WLWindow *window = take(payload).window;
     if (isShownOrMinimized(window) && (IsIconic(window->handle) || IsZoomed(window->handle))) {
@@ -1188,7 +1185,7 @@ void WLWindowRestore(WLWindow *window) {
     post(restore, window, 0, 0, NULL);
 }
 
-/// Asks for the user's attention, or stops asking.
+/// Requests or cancels user attention on `window`.
 static void requestAttention(void *payload) {
     Call call = take(payload);
     WLWindow *window = call.window;
@@ -1197,12 +1194,12 @@ static void requestAttention(void *payload) {
     if (attention == WLAttentionNone || GetForegroundWindow() == window->handle) {
         return;
     }
-    // An owned window has no button in the taskbar: the owner at the top of its owners has the one that stands for it.
+    // Owned windows lack their own taskbar button; flash their root owner's button instead.
     HWND button = GetAncestor(window->handle, GA_ROOTOWNER);
     if (!button) {
         button = window->handle;
     }
-    // Each window stops flashing when it comes to the foreground.
+    // Flash until the window comes to the foreground.
     if (attention == WLAttentionCritical) {
         flash(window->handle, (button == window->handle ? FLASHW_ALL : FLASHW_CAPTION) | FLASHW_TIMERNOFG);
     }
@@ -1216,13 +1213,13 @@ void WLWindowRequestAttention(WLWindow *window, WLAttention attention) {
     post(requestAttention, window, attention, 0, NULL);
 }
 
-/// What ``WLWindowGetGeometry`` passes to the thread.
+/// Synchronous geometry query payload for ``WLWindowGetGeometry``.
 typedef struct {
     const WLWindow *window;
     WLWindowGeometry geometry;
 } Question;
 
-/// Measures a window.
+/// Populates `question->geometry` on the windows thread.
 static void measure(void *payload) {
     Question *question = payload;
     const WLWindow *window = question->window;
@@ -1248,15 +1245,16 @@ WLWindowGeometry WLWindowGetGeometry(WLWindow *window) {
 }
 
 void *WLWindowGetHandle(WLWindow *window) {
-    // It doesn't change.
+    // Immutable for the window's lifetime.
     return window->handle;
 }
 
-// The mouse
+// Mouse tracking and title-bar dragging
 
-/// Whether a point of the screen, in pixels, is in the content area, and not in another window in front of it.
+/// Returns `true` if screen-space `point` (in pixels) lies over `window`'s content area and is not occluded by another
+/// top-level window.
 static bool containsPoint(const WLWindow *window, POINT point) {
-    // The webview's own windows are children of this one.
+    // WebView2's child HWNDs share `window->handle` as their root ancestor.
     if (GetAncestor(WindowFromPoint(point), GA_ROOT) != window->handle) {
         return false;
     }
@@ -1270,12 +1268,13 @@ void WLWindowMouseMoved(WLWindow *window, POINT point) {
     updateMouse(window, containsPoint(window, point));
 }
 
-/// Whether the mouse's main button is pressed. Win32 reports the physical buttons, which the user may have swapped.
+/// Returns `true` if the physical primary mouse button is currently pressed (accounting for swapped left/right mouse
+/// buttons).
 static bool isMousePressed(void) {
     return GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) < 0;
 }
 
-/// Moves a window, or maximises or restores it. Only a real press in it counts, so a script can't do it on its own.
+/// Initiates a window drag (1 click) or toggle-maximise (2 clicks) when triggered by a genuine press inside the window.
 static void pressTitleBar(void *payload) {
     Call call = take(payload);
     HWND handle = call.window->handle;
@@ -1286,7 +1285,7 @@ static void pressTitleBar(void *payload) {
     }
     switch ((int)call.first) {
     case 1:
-        // Presses the title bar instead. The webview, in another process, has the mouse until then.
+        // Release WebView2's mouse capture and forward a caption hit-test drag to the parent window.
         ReleaseCapture();
         PostMessageW(handle, WM_NCLBUTTONDOWN, HTCAPTION, MAKELPARAM(mouse.x, mouse.y));
         break;
@@ -1302,7 +1301,7 @@ void WLWindowPressTitleBar(WLWindow *window, int32_t clicks) {
     post(pressTitleBar, window, clicks, 0, NULL);
 }
 
-// What is in front of the webview
+// Z-order above the webview
 
 void WLWindowRaiseFront(WLWindow *window) {
     WLWindowRaiseOverlays(window);

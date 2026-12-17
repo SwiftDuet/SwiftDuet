@@ -1,20 +1,20 @@
 import SwiftSyntax
 
-/// How the arguments of an `@Invocable` method, or of an `@Ask` question, look in JavaScript.
+/// Argument passing style for `@Invocable` methods and `@Ask` questions in generated JavaScript.
 ///
-/// Mirrors `JavaScriptArguments` in the SwiftDuet module, which is what developers write.
+/// Mirrors `SwiftDuet.JavaScriptArguments`.
 package enum JavaScriptArgumentsStyle: String {
-    /// One JavaScript parameter per Swift parameter, in order.
+    /// One JavaScript parameter per Swift parameter, in declaration order.
     case positional
-    /// A single object whose keys are the arguments' names.
+    /// A single object parameter keyed by argument name.
     case object
 
-    /// Reads the `arguments:` argument of `attribute`, which is `.positional` when it's absent.
+    /// Parses the `arguments:` parameter of `attribute`, defaulting to `.positional` if omitted.
     ///
     /// - Parameters:
-    ///   - attribute: The `@Invocable` or `@Ask` attribute.
-    ///   - problems: Where to add a problem when the value isn't `.positional` or `.object`.
-    /// - Returns: The style, or `nil` if the argument is invalid.
+    ///   - attribute: `@Invocable` or `@Ask` attribute syntax.
+    ///   - problems: Diagnostics array populated if the argument is not `.positional` or `.object`.
+    /// - Returns: Parsed style, or `nil` if invalid.
     package static func read(from attribute: AttributeSyntax, problems: inout [SyntaxProblem]) -> Self? {
         guard let argument = attribute.argument(labelled: "arguments") else {
             return .positional

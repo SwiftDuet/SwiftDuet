@@ -4,7 +4,7 @@ import Foundation
 // MARK: - Secrets + GTK
 
 extension Secrets {
-    /// The store of the secrets on Linux: the Secret Service.
+    /// Returns the Linux secret store backed by the freedesktop.org Secret Service API.
     static func platformStore() -> any SecretStore {
         SecretServiceStore()
     }
@@ -12,24 +12,23 @@ extension Secrets {
 
 // MARK: - SecretServiceStore
 
-/// The store of the secrets on Linux: the Secret Service, `org.freedesktop.secrets` on the session bus, which GNOME
-/// Keyring and KWallet provide, reached with GIO's D-Bus.
+/// Linux ``SecretStore`` backed by the freedesktop.org Secret Service (`org.freedesktop.secrets`) on the D-Bus session
+/// bus (provided by GNOME Keyring, KWallet, and compatible daemons) via GIO.
 ///
-/// Each secret is an item of the default collection, usually the login keyring, with the attributes `xdg:schema`,
-/// always ``schema``, `service` and `key`, and the label `<key> (<service>)`, which Seahorse shows. Each call opens a
-/// session of its own with the `plain` algorithm, whose secrets cross the session bus unencrypted: the bus is the
-/// user's, and the specification itself doesn't expect its encryption to stop an active attack. Locked items and
-/// collections are unlocked first, which may make the service ask the user, through a prompt whose answer the call
-/// waits for.
+/// Secrets are stored in the default collection (typically the login keyring) with attributes `xdg:schema`
+/// (``schema``),
+/// `service`, and `key`, and labelled `<key> (<service>)` for display in tools such as Seahorse. Each operation opens
+/// a `plain` transport session; the session bus is local to the user session and the Secret Service specification
+/// itself does not rely on transport encryption against an active attacker. Locked items or collections are unlocked
+/// before access, which may present a system unlock prompt that blocks the operation until answered.
 ///
-/// The calls are GIO's synchronous ones, made on the queue of ``Secrets``, not on GTK's thread, whose windows would
-/// stop responding while the user answers a prompt; GIO's D-Bus can be used from any thread. A prompt's signal is
-/// received in a main context of the call's own.
+/// Calls run synchronously on ``Secrets``'s serial queue (never on the GTK thread, which would freeze windows during an
+/// unlock prompt), using a dedicated per-call `GMainContext` to receive prompt completion signals.
 struct SecretServiceStore: SecretStore {
-    /// The value of the `xdg:schema` attribute of every item that SwiftDuet keeps.
+    /// `xdg:schema` attribute value identifying items managed by SwiftDuet.
     static let schema = "org.swiftduet.Secrets"
 
-    /// Returns the secret of the item of a service and a key, or `nil` if there's none.
+    /// Returns the stored secret for `service` and `key`, or `nil` if no matching item exists.
     func read(service: String, key: String) throws(SecretsError) -> Data? {
         let session = try SecretServiceSession()
         let (unlocked, locked) = try session.search(Self.attributes(service: service, key: key))
@@ -42,7 +41,7 @@ struct SecretServiceStore: SecretStore {
         return try session.secret(of: item)
     }
 
-    /// Writes the item of a service and a key in the default collection, in place of the one that was there.
+    /// Stores or replaces a secret in the default collection for `service` and `key`.
     func write(_ value: Data, contentType: String, service: String, key: String) throws(SecretsError) {
         let session = try SecretServiceSession()
         let collection = try session.defaultCollection()
@@ -56,7 +55,7 @@ struct SecretServiceStore: SecretStore {
         )
     }
 
-    /// Removes every item of a service and a key, if there's one.
+    /// Deletes all matching items for `service` and `key`, if any exist.
     func delete(service: String, key: String) throws(SecretsError) {
         let session = try SecretServiceSession()
         let (unlocked, locked) = try session.search(Self.attributes(service: service, key: key))
@@ -68,7 +67,7 @@ struct SecretServiceStore: SecretStore {
         }
     }
 
-    /// Returns the `key` attributes of the items of a service, which can be read while they're locked.
+    /// Returns the `key` attributes of all items for `service` (readable even while locked).
     func keys(service: String) throws(SecretsError) -> [String] {
         let session = try SecretServiceSession()
         let (unlocked, locked) = try session.search(["xdg:schema": Self.schema, "service": service])
@@ -81,7 +80,7 @@ struct SecretServiceStore: SecretStore {
         return keys
     }
 
-    /// The attributes of the item of a service and a key.
+    /// Lookup attribute dictionary identifying an item by `service` and `key`.
     private static func attributes(service: String, key: String) -> [String: String] {
         ["xdg:schema": schema, "service": service, "key": key]
     }
@@ -89,25 +88,25 @@ struct SecretServiceStore: SecretStore {
 
 // MARK: - SecretServiceSession
 
-/// A session with the Secret Service, open while it lives, and the calls of the service's interfaces:
-/// `org.freedesktop.Secret.Service`, `Collection`, `Item` and `Prompt`.
+/// Manages a single-operation Secret Service D-Bus session and wraps calls to `org.freedesktop.Secret.Service`,
+/// `Collection`, `Item`, and `Prompt`.
 ///
-/// It's used on one thread, the queue of ``Secrets``, for one call, and closes the session when it's released.
+/// Used exclusively on ``Secrets``'s queue for one operation, closing the session automatically on deallocation.
 private final class SecretServiceSession {
-    /// The well-known name of the Secret Service on the session bus.
+    /// Well-known D-Bus name of the Secret Service.
     private static let service = "org.freedesktop.secrets"
-    /// The path of the service's object.
+    /// Object path of the root Secret Service object.
     private static let servicePath = "/org/freedesktop/secrets"
 
-    /// The connection to the session bus.
+    /// Session D-Bus connection.
     private let bus: OpaquePointer
-    /// The path of the session, in which the secrets are read and written.
+    /// Object path of the active Secret Service session.
     private var session = "/"
 
-    /// Opens a session with the `plain` algorithm.
+    /// Opens a `plain` session with the Secret Service.
     ///
-    /// - Throws: ``SecretsError/unavailable(_:)``, ``SecretsError/UnavailableReason/noSessionBus`` or
-    ///   ``SecretsError/UnavailableReason/noSecretService``, if there's no session bus or no Secret Service on it.
+    /// - Throws: ``SecretsError/unavailable(_:)`` with ``SecretsError/UnavailableReason/noSessionBus`` or
+    ///   ``SecretsError/UnavailableReason/noSecretService`` if the session bus or Secret Service is unavailable.
     init() throws(SecretsError) {
         guard let bus = DBus.sessionBus else {
             throw .unavailable(.noSessionBus)
@@ -121,7 +120,7 @@ private final class SecretServiceSession {
         session = DBusValue.string(in: reply, at: 1)
     }
 
-    /// Closes the session.
+    /// Closes the Secret Service session.
     deinit {
         if session != "/", let reply = try? call(session, "org.freedesktop.Secret.Session", "Close", nil) {
             g_variant_unref(reply)
@@ -130,26 +129,26 @@ private final class SecretServiceSession {
 
     // MARK: Service
 
-    /// The paths of the items whose attributes include those given, unlocked and locked.
+    /// Searches for items matching `attributes`, returning separate paths for unlocked and locked items.
     func search(_ attributes: [String: String]) throws(SecretsError) -> (unlocked: [String], locked: [String]) {
         let reply = try callService("SearchItems", DBusValue.tuple([DBusValue.stringDictionary(attributes)]))
         defer { g_variant_unref(reply) }
         return (DBusValue.strings(in: reply, at: 0), DBusValue.strings(in: reply, at: 1))
     }
 
-    /// Unlocks items or collections, asking the user if the service needs to.
+    /// Unlocks the given items or collections, prompting the user if required by the keyring daemon.
     ///
-    /// - Throws: ``SecretsError/denied`` if the user dismissed the prompt.
+    /// - Throws: ``SecretsError/denied`` if the user dismissed the unlock prompt.
     func unlock(_ objects: [String]) throws(SecretsError) {
         let reply = try callService("Unlock", DBusValue.tuple([DBusValue.objectPaths(objects)]))
         defer { g_variant_unref(reply) }
         try prompt(DBusValue.string(in: reply, at: 1))
     }
 
-    /// The path of the default collection.
+    /// Returns the object path of the default collection.
     ///
-    /// - Throws: ``SecretsError/unavailable(_:)``, ``SecretsError/UnavailableReason/noDefaultCollection``, if the
-    /// service has no default collection.
+    /// - Throws: ``SecretsError/unavailable(_:)`` with ``SecretsError/UnavailableReason/noDefaultCollection`` if no
+    /// default collection is configured.
     func defaultCollection() throws(SecretsError) -> String {
         let reply = try callService("ReadAlias", DBusValue.tuple([DBusValue.string("default")]))
         defer { g_variant_unref(reply) }
@@ -162,7 +161,7 @@ private final class SecretServiceSession {
 
     // MARK: Collection and items
 
-    /// Creates an item in a collection, or replaces the one with the same attributes.
+    /// Creates an item in `collection`, replacing any existing item with the same attributes.
     func createItem(
         in collection: String,
         label: String,
@@ -184,7 +183,7 @@ private final class SecretServiceSession {
         try prompt(DBusValue.string(in: reply, at: 1))
     }
 
-    /// The secret of an unlocked item, in the session.
+    /// Reads the decrypted secret payload of an unlocked item.
     func secret(of item: String) throws(SecretsError) -> Data {
         let reply = try call(
             item,
@@ -193,13 +192,13 @@ private final class SecretServiceSession {
             DBusValue.tuple([DBusValue.objectPath(session)])
         )
         defer { g_variant_unref(reply) }
-        // ((oayays)): the secret's value is the third field of the structure.
+        // Reply structure is ((oayays)); the secret bytes live in field 2.
         return DBusValue.child(of: reply, at: 0) { secret in
             DBusValue.child(of: secret, at: 2, DBusValue.bytes(in:))
         }
     }
 
-    /// The attributes of an item, which can be read even while it's locked.
+    /// Reads an item's `Attributes` property (accessible without unlocking the item).
     func attributes(of item: String) throws(SecretsError) -> [String: String] {
         let reply = try call(
             item,
@@ -208,7 +207,7 @@ private final class SecretServiceSession {
             DBusValue.tuple([DBusValue.string("org.freedesktop.Secret.Item"), DBusValue.string("Attributes")])
         )
         defer { g_variant_unref(reply) }
-        // (v), whose variant holds an a{ss}.
+        // Unwrap the `(v)` reply whose variant contains an `a{ss}` dictionary.
         return DBusValue.child(of: reply, at: 0) { boxed in
             let dictionary = g_variant_get_variant(boxed)!
             defer { g_variant_unref(dictionary) }
@@ -216,14 +215,14 @@ private final class SecretServiceSession {
         }
     }
 
-    /// Deletes an unlocked item, asking the user if the service needs to.
+    /// Deletes an unlocked item, prompting the user if required.
     func delete(_ item: String) throws(SecretsError) {
         let reply = try call(item, "org.freedesktop.Secret.Item", "Delete", nil)
         defer { g_variant_unref(reply) }
         try prompt(DBusValue.string(in: reply, at: 0))
     }
 
-    /// The structure of a secret in the session, `(oayays)`.
+    /// Encodes a Secret Service `(oayays)` secret struct for the active session.
     private func secret(_ value: Data, contentType: String) -> OpaquePointer {
         DBusValue.tuple([
             DBusValue.objectPath(session),
@@ -235,13 +234,13 @@ private final class SecretServiceSession {
 
     // MARK: Prompts
 
-    /// Shows a prompt, if there's one, and waits for the user to complete or dismiss it.
+    /// Presents an unlock/confirmation prompt when needed and blocks until the user completes or dismisses it.
     ///
-    /// The `Completed` signal is received in a main context of the call's own, the thread's default while it waits, so
-    /// that GIO calls its handler here, on this thread, and nothing else runs meanwhile.
+    /// Runs a private thread-default `GMainContext` so the `Completed` D-Bus signal is dispatched directly on this
+    /// thread without servicing unrelated sources.
     ///
-    /// - Parameter prompt: The prompt's path, or `/` for none.
-    /// - Throws: ``SecretsError/denied`` if the user dismissed it, or the service couldn't show it.
+    /// - Parameter prompt: Prompt object path, or `"/"` when no prompt is needed.
+    /// - Throws: ``SecretsError/denied`` if the user dismissed the prompt, or ``SecretsError`` if the call failed.
     private func prompt(_ prompt: String) throws(SecretsError) {
         guard prompt != "/" else {
             return
@@ -266,7 +265,7 @@ private final class SecretServiceSession {
             nil
         )
         defer { g_dbus_connection_signal_unsubscribe(bus, subscription) }
-        // The window's identifier is empty: the application doesn't give the service one of its windows.
+        // Pass an empty window ID so the prompt is not tied to a specific window handle.
         let reply = try call(prompt, "org.freedesktop.Secret.Prompt", "Prompt", DBusValue.tuple([DBusValue.string("")]))
         g_variant_unref(reply)
         while !outcome.isCompleted {
@@ -279,22 +278,22 @@ private final class SecretServiceSession {
 
     // MARK: Calls
 
-    /// Calls a method of the service's object, and returns its answer.
+    /// Invokes a method on the root `org.freedesktop.Secret.Service` object.
     private func callService(_ method: String, _ parameters: OpaquePointer?) throws(SecretsError) -> OpaquePointer {
         try call(Self.servicePath, "org.freedesktop.Secret.Service", method, parameters)
     }
 
-    /// Calls a method of an object of the Secret Service, waiting for its answer as long as GIO's default allows, and
-    /// starting the service if it isn't running and the bus can.
+    /// Synchronously invokes a D-Bus method on the Secret Service (auto-starting it if necessary) using GIO's default
+    /// timeout.
     ///
     /// - Parameters:
-    ///   - path: The object's path.
-    ///   - interface: The method's interface.
-    ///   - method: The method's name.
-    ///   - parameters: The parameters, a tuple, or `nil` for none, which the call takes.
-    /// - Returns: The answer, a tuple, with a reference that the caller releases.
-    /// - Throws: ``SecretsError/unavailable(_:)``, ``SecretsError/UnavailableReason/noSecretService``, if there's no
-    /// Secret Service on the bus, and ``SecretsError/failed(_:)`` with the D-Bus error otherwise.
+    ///   - path: Target D-Bus object path.
+    ///   - interface: Target D-Bus interface name.
+    ///   - method: Method name to invoke.
+    ///   - parameters: Floating tuple of arguments (consumed by the call), or `nil` for none.
+    /// - Returns: Retained reply tuple; the caller must release it with `g_variant_unref`.
+    /// - Throws: ``SecretsError/unavailable(_:)`` with ``SecretsError/UnavailableReason/noSecretService`` if the
+    /// service is not available, or ``SecretsError/failed(_:)`` for other D-Bus errors.
     private func call(
         _ path: String,
         _ interface: String,
@@ -334,16 +333,16 @@ private final class SecretServiceSession {
 
 // MARK: - Prompt
 
-/// The outcome of a prompt, which the handler of its `Completed` signal fills in.
+/// Completion state populated by a prompt's `Completed` signal handler.
 private final class PromptOutcome {
     /// Whether the prompt has completed.
     var isCompleted = false
-    /// Whether the user dismissed it.
+    /// Whether the user dismissed the prompt.
     var isDismissed = false
 }
 
-/// The `GDBusSignalCallback` of a prompt's `Completed (b dismissed, v result)` signal, whose data is the
-/// ``PromptOutcome`` that the waiting call keeps alive.
+/// `GDBusSignalCallback` for a prompt's `Completed(b dismissed, v result)` signal; `data` is an unretained
+/// ``PromptOutcome`` kept alive by the caller.
 private func promptCompleted(
     _ connection: OpaquePointer?,
     _ sender: UnsafePointer<gchar>?,

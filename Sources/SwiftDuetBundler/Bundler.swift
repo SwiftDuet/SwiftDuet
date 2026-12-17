@@ -3,42 +3,43 @@ import PathWorks
 
 // MARK: - BundlerMessage
 
-/// What sd-cli bundle tells as it works.
+/// Status and warning messages reported by `sd-cli bundle`.
 public enum BundlerMessage: Equatable, Sendable {
-    /// A step done.
+    /// A completed build or packaging step.
     case progress(String)
-    /// Something wrong that doesn't stop it, such as an unknown key.
+    /// A non-fatal issue, such as an unrecognised configuration key.
     case warning(String)
 }
 
 // MARK: - AssemblyContext
 
-/// What a format needs to assemble its distributable.
+/// Build outputs, tools, and package metadata passed to a format while assembling a distributable.
 struct AssemblyContext {
-    /// The package.
+    /// Resolved package dependency graph.
     let package: PackageGraph
-    /// The product.
+    /// Target executable product being bundled.
     let product: PackageGraph.Product
-    /// The directory of the build's products.
+    /// Directory containing compiled build products.
     let binDirectory: String
-    /// The version, with its macros replaced.
+    /// Resolved application version with macro placeholders expanded.
     let version: AppVersion
-    /// The tools found.
+    /// Discovered external CLI tools.
     let toolbox: Toolbox
-    /// A directory for intermediate files, removed afterwards.
+    /// Scratch directory for intermediate files (cleaned up afterwards).
     let temporaryDirectory: String
-    /// The options that every `swift package` command needs where sd-cli bundle runs: `--disable-sandbox` in the
-    /// command plugin's sandbox, or none.
+    /// Arguments required by `swift package` commands (`--disable-sandbox` when running inside the command plugin, or
+    /// empty).
     let sandboxArguments: [String]
-    /// Where messages go.
+    /// Progress and warning callback.
     let report: (BundlerMessage) -> Void
 
-    /// The oldest macOS that the manifest of the SwiftDuet the package depends on declares, such as `13.0`.
+    /// Minimum macOS deployment target declared by the package's SwiftDuet dependency (e.g. `13.0`), or `nil` if unused
+    /// or undeclared.
     ///
-    /// The manifest is read in SwiftDuet's checkout, with a scratch directory in ``temporaryDirectory``.
+    /// Reads the manifest in SwiftDuet's checkout using a scratch directory inside ``temporaryDirectory``.
     ///
-    /// - Returns: The version, or `nil` if the package doesn't depend on SwiftDuet or its manifest declares none.
-    /// - Throws: ``BundlerError`` if the manifest can't be read.
+    /// - Returns: Declared minimum macOS version, or `nil`.
+    /// - Throws: ``BundlerError`` if dumping SwiftDuet's manifest fails.
     func swiftDuetMinimumMacOSVersion() throws(BundlerError) -> String? {
         guard let swiftDuet = package.swiftDuet else {
             return nil
@@ -54,11 +55,10 @@ struct AssemblyContext {
 
 // MARK: - Bundler
 
-/// Builds a package's product and makes a distributable of it, as a profile of the configuration file says.
+/// Builds a Swift package executable product and packages it as configured in a `Distribute.yaml` profile.
 ///
-/// It builds in a scratch directory of its own, `.bundlerBuild`, so that a distributable's build, with its own options,
-/// doesn't make the build of every day start again, and the command plugin can build while SwiftPM holds the lock of
-/// `.build`.
+/// Builds inside a dedicated scratch directory (`.bundlerBuild`) so release bundling flags do not invalidate normal
+/// development builds, and so the command plugin can run while SwiftPM holds `.build`'s lock.
 ///
 /// ```swift
 /// let bundler = Bundler(options: Bundler.Options(
@@ -70,35 +70,31 @@ struct AssemblyContext {
 /// let app = try bundler.makeDistributable()
 /// ```
 public struct Bundler {
-    /// What to make, and how.
+    /// Bundler input and output configuration.
     public struct Options: Sendable {
-        /// The absolute path of the package's `Package.swift`.
+        /// Absolute path to the package's `Package.swift`.
         public var manifest: String
-        /// The absolute path of the configuration file, `Distribute.yaml`.
+        /// Absolute path to the `Distribute.yaml` configuration file.
         public var configuration: String
-        /// The profile, or `nil` if none was chosen.
+        /// Selected profile name, or `nil` to auto-select if unambiguous.
         public var profile: String?
-        /// The absolute path of the directory the distributable goes into.
+        /// Absolute path to the output directory receiving the distributable or archive.
         public var output: String
-        /// Whether to replace a distributable that's already there.
+        /// Whether to overwrite an existing distributable at the destination.
         public var force = false
-        /// Whether to remove `.bundlerBuild` once the distributable is made. A build that fails leaves it, so that the
-        /// next try doesn't start again.
+        /// Whether to delete `.bundlerBuild` after a successful build (retained on failure for incremental retries).
         public var cleansUp = false
-        /// Whether sd-cli bundle runs inside the command plugin, whose sandbox can't hold SwiftPM's own: SwiftPM's
-        /// commands then run without it.
+        /// Whether `sd-cli bundle` is running inside a SwiftPM command plugin sandbox (disables nested SwiftPM
+        /// sandboxing).
         public var runsInPlugin = false
 
-        /// Creates the options.
-        ///
-        /// A relative path is taken from the current directory, and the options keep it absolute, with its `.` and
-        /// `..` resolved.
+        /// Creates bundler options, resolving relative paths against the current working directory.
         ///
         /// - Parameters:
-        ///   - manifest: The path of the package's `Package.swift`.
-        ///   - configuration: The path of the configuration file.
-        ///   - profile: The profile, or `nil` if none was chosen.
-        ///   - output: The path of the directory the distributable goes into.
+        ///   - manifest: Path to `Package.swift`.
+        ///   - configuration: Path to the YAML configuration file.
+        ///   - profile: Profile name, or `nil`.
+        ///   - output: Output directory path.
         public init(manifest: String, configuration: String, profile: String?, output: String) {
             self.manifest = Paths.absolute(manifest)
             self.configuration = Paths.absolute(configuration)
@@ -109,41 +105,41 @@ public struct Bundler {
 
     /// The options.
     public let options: Options
-    /// Where messages go.
+    /// Progress and warning callback.
     private let report: (BundlerMessage) -> Void
 
     /// Creates a bundler.
     ///
     /// - Parameters:
-    ///   - options: What to make, and how.
-    ///   - report: Where the progress and warnings go.
+    ///   - options: Build and output options.
+    ///   - report: Callback receiving progress and warning messages.
     public init(options: Options, report: @escaping (BundlerMessage) -> Void) {
         self.options = options
         self.report = report
     }
 
-    /// The package's directory.
+    /// Root package directory containing `Package.swift`.
     private var packageDirectory: String {
         options.manifest.removingLastPathComponent
     }
 
-    /// sd-cli bundle's scratch directory, `.bundlerBuild`.
+    /// Scratch directory for bundler builds (`.bundlerBuild`).
     private var scratchDirectory: String {
         packageDirectory.appendingPathComponent(".bundlerBuild")
     }
 
-    /// The options of every SwiftPM command: sd-cli bundle's scratch directory, and no sandbox inside the plugin's.
+    /// Common SwiftPM flags (isolated scratch path plus `--disable-sandbox` if inside a plugin).
     private var swiftPMArguments: [String] {
         ["--scratch-path", scratchDirectory] + sandboxArguments
     }
 
-    /// The options of every SwiftPM command that the command plugin's sandbox needs: `--disable-sandbox` in it.
+    /// `--disable-sandbox` when running inside the SwiftPM command plugin sandbox.
     private var sandboxArguments: [String] {
         options.runsInPlugin ? ["--disable-sandbox"] : []
     }
 
-    /// Gives a new scratch directory the dependencies that `.build` already has, so that SwiftPM doesn't fetch them
-    /// again, which the command plugin's sandbox wouldn't allow.
+    /// Copies checked-out dependencies from `.build` into a fresh `.bundlerBuild` so SwiftPM skips network fetches that
+    /// fail inside the plugin sandbox.
     private func seedScratchDirectory() throws(BundlerError) {
         let build = packageDirectory.appendingPathComponent(".build")
         let state = "workspace-state.json"
@@ -162,10 +158,10 @@ public struct Bundler {
         report(.progress("Gave .bundlerBuild the dependencies of .build"))
     }
 
-    /// Reads, resolves and checks the profile.
+    /// Loads, merges, and validates the selected profile.
     ///
-    /// - Returns: The profile.
-    /// - Throws: ``BundlerError`` if the file can't be read or the profile is wrong.
+    /// - Returns: Resolved profile.
+    /// - Throws: ``BundlerError`` if reading or validating fails.
     public func loadProfile() throws(BundlerError) -> Profile {
         guard FileSystem.exists(options.manifest) else {
             throw BundlerError("\(options.manifest) doesn't exist")
@@ -198,7 +194,7 @@ public struct Bundler {
         return profile
     }
 
-    /// The format of a profile.
+    /// Returns the ``DistributableFormat`` implementation corresponding to `profile`.
     private func format(of profile: Profile) throws(BundlerError) -> any DistributableFormat {
         let configurationDirectory = options.configuration.removingLastPathComponent
         switch profile.format {
@@ -211,16 +207,15 @@ public struct Bundler {
         }
     }
 
-    /// Builds the product and makes the distributable.
+    /// Builds the product and packages the distributable.
     ///
-    /// The tools and the files the profile names are checked before anything is built, and an existing distributable
-    /// stops it, unless ``Options/force`` is set. A format made in the output directory itself, such as
-    /// `LinuxElfFolder` or `WindowsExeFolder`, writes its files there, replacing those of the same names, and leaves
-    /// the others. A format with an archive, such as one with `ZipArchive`, is made in a temporary directory instead,
-    /// and the output directory gets only the archive, which replaces one of the same name.
+    /// Validates required tools, input files, and destination availability before compiling. Unarchived formats writing
+    /// directly into the output directory (such as `LinuxElfFolder` and `WindowsExeFolder`) overwrite conflicting files
+    /// there while keeping unrelated files; archived formats assemble into a temporary directory and place only the
+    /// final archive in `output`.
     ///
-    /// - Returns: The absolute path of the distributable, or of its archive.
-    /// - Throws: ``BundlerError`` at the first thing that goes wrong.
+    /// - Returns: Absolute path to the created distributable or archive.
+    /// - Throws: ``BundlerError`` on the first encountered error.
     @discardableResult
     public func makeDistributable() throws(BundlerError) -> String {
         let output = options.output
@@ -306,7 +301,7 @@ public struct Bundler {
         return made
     }
 
-    /// Removes `.bundlerBuild`. A directory that can't be removed is only a warning: the distributable is made.
+    /// Removes `.bundlerBuild`. Failure logs a warning without failing the build since the distributable is complete.
     private func removeScratchDirectory() {
         guard FileSystem.exists(scratchDirectory) else {
             return
@@ -320,11 +315,10 @@ public struct Bundler {
         }
     }
 
-    /// Builds the product with `swift build`, showing its output, and returns the directory of the build's products.
+    /// Builds `product` with `swift build` (streaming output) and returns the output binaries directory.
     ///
-    /// The product's resource bundles are removed from that directory first, so that those of targets that no longer
-    /// declare resources don't go into the distributable: SwiftPM never removes them, and makes again those that are
-    /// still declared.
+    /// Clears existing resource bundles from `binDirectory` beforehand so stale bundles from removed targets are not
+    /// carried over into the distributable; SwiftPM recreates only active resource bundles.
     private func build(
         _ product: PackageGraph.Product,
         of package: PackageGraph,
@@ -345,7 +339,7 @@ public struct Bundler {
         return binDirectory
     }
 
-    /// Removes a product's resource bundles from the build's directory, if it exists.
+    /// Deletes existing resource bundles for `product` in `binDirectory` if present.
     private func removeResourceBundles(
         of product: PackageGraph.Product,
         of package: PackageGraph,

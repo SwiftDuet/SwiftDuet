@@ -2,33 +2,29 @@ import Foundation
 
 // MARK: - GTK4PrintConfiguration
 
-/// The settings of a print dialog on Linux, named after those of GTK 4's `GtkPrintDialog` and `GtkPageSetup`, and of
-/// WebKitGTK's settings.
+/// Linux configuration options for a print dialog, mirroring GTK 4's `GtkPrintDialog`, `GtkPageSetup`, and WebKitGTK
+/// settings.
 ///
-/// ``PrintDialog``'s modifiers change these settings for you; change them directly for what only Linux can do:
+/// ``PrintDialog`` modifiers populate these properties automatically; customise them directly for Linux-only options:
 ///
 /// ```swift
 /// await present(.print(.pdf(data)).gtk { $0.title = "Print the invoice" })
 /// ```
 public struct GTK4PrintConfiguration: Sendable {
-    /// The orientation that the dialog starts with, like `GtkPageSetup`'s, or `nil` for the system's own. The default
-    /// is `nil`.
+    /// Initial page orientation shown in the dialog (`GtkPageSetup`), or `nil` for the system default (default `nil`).
     public var orientation: PrintOrientation?
 
-    /// A Boolean value that indicates whether GTK's print dialog, `GtkPrintDialog`, is shown, which is the desktop's
-    /// own where there is one. Without it, the document goes to the default printer with the default settings. The
-    /// default is `true`.
+    /// Whether `GtkPrintDialog` is shown (default `true`). Setting `false` prints directly to the default printer using
+    /// default settings.
     public var showsDialog = true
 
-    /// A Boolean value that indicates whether the backgrounds of a page are printed, like WebKitGTK's
-    /// `print-backgrounds`. The default is `true`.
+    /// Whether web page CSS backgrounds are printed (`print-backgrounds`; defaults to `true`).
     public var printsBackgrounds = true
 
-    /// The text of the dialog's title bar, like `GtkPrintDialog`'s `title`, or `nil` for the system's own. The default
-    /// is `nil`.
+    /// Dialog title bar text (`GtkPrintDialog.title`), or `nil` for the system default (default `nil`).
     public var title: String?
 
-    /// Creates the default settings.
+    /// Creates default Linux print configuration settings.
     public init() {
     }
 }

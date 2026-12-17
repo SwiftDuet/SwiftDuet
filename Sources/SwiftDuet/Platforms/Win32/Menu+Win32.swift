@@ -2,9 +2,9 @@ import WindowsLayer
 
 // MARK: - StandardMenuItem + Win32
 
-/// What the platform-neutral core reads about the standard menu items, taken from Windows's conventions.
+/// Windows platform metadata for standard menu items.
 extension StandardMenuItem {
-    /// Whether Windows has the item: those of editing, Close and Exit. The others are macOS's.
+    /// Whether this item is supported on Windows (editing commands, Close, and Exit; macOS-only items are omitted).
     var platformIsAvailable: Bool {
         switch self {
         case .quit, .undo, .redo, .cut, .copy, .paste, .delete, .selectAll, .close: true
@@ -13,7 +13,7 @@ extension StandardMenuItem {
         }
     }
 
-    /// The item's shortcut on Windows, or `nil` for none. Exit has none: Alt+F4 closes a window.
+    /// Default Windows keyboard shortcut for this item, or `nil` if none (Exit has no shortcut; Alt+F4 closes windows).
     var platformShortcut: KeyboardShortcut? {
         switch self {
         case .undo: "z"
@@ -29,7 +29,7 @@ extension StandardMenuItem {
         }
     }
 
-    /// The command with which the webview does an editing item, or `nil` for the others.
+    /// Corresponding WindowsLayer webview editing command, or `nil` for non-editing items.
     var editCommand: WLEditCommand? {
         switch self {
         case .undo: .undo
@@ -47,7 +47,7 @@ extension StandardMenuItem {
 // MARK: - MenuItem + Win32
 
 extension MenuItem {
-    /// The shortcut of the Settings item on Windows, Ctrl+, as Windows Terminal and Visual Studio Code have it.
+    /// Default Settings shortcut on Windows (`Ctrl+,`, matching Windows Terminal and Visual Studio Code).
     static var platformSettingsShortcut: KeyboardShortcut? {
         ","
     }
@@ -56,7 +56,7 @@ extension MenuItem {
 // MARK: - Menu.Role + Win32
 
 extension Menu.Role {
-    /// Whether Windows shows a menu with this role: the application menu and the Window menu are macOS's.
+    /// Whether this menu role is shown on Windows (the application and Window menus are macOS-only).
     var platformIsShown: Bool {
         switch self {
         case .ordinary, .help: true
@@ -69,7 +69,8 @@ extension Menu.Role {
 
 @MainActor
 extension MenuBar {
-    /// The application's menu bar when its delegate gives none: none, because a Windows window needs none.
+    /// Default application menu bar when the delegate does not provide one (`nil` on Windows, as windows need no
+    /// fallback menu bar).
     static var platformDefault: MenuBar? {
         nil
     }
@@ -78,16 +79,16 @@ extension MenuBar {
 // MARK: - ResolvedMenuItem + WLMenuItem
 
 extension ResolvedMenuItem {
-    /// The layer's form of menus, in order: each item followed by its submenu's, with texts that live as long as
-    /// `memory`.
+    /// Flattens `menus` into pre-order ``WLMenuItem`` entries (each submenu immediately followed by its children), with
+    /// strings stored in `memory`.
     ///
     /// - Parameters:
-    ///   - menus: The menus along a menu bar, or the items of a menu shown on its own.
-    ///   - canClose: Whether the window can be closed, without which Close is disabled.
-    ///   - memory: What keeps the texts.
+    ///   - menus: Top-level menus of a menu bar, or items of a popup menu.
+    ///   - canClose: Whether the window can be closed (disables the standard Close item when `false`).
+    ///   - memory: Arena keeping the UTF-16 title strings alive during the C call.
     static func layerItems(_ menus: [ResolvedMenuItem], canClose: Bool, memory: LayerMemory) -> [WLMenuItem] {
         var items: [WLMenuItem] = []
-        /// Adds the items of a level, each followed by its submenu's.
+        /// Appends a menu level in pre-order.
         func add(_ level: [ResolvedMenuItem]) {
             for item in level {
                 var layerItem = WLMenuItem()
@@ -118,7 +119,7 @@ extension ResolvedMenuItem {
         return items
     }
 
-    /// The layer's form of an item that the user chooses, from what `item` already has.
+    /// Populates a command ``WLMenuItem`` from this resolved item.
     private func layerCommand(_ item: WLMenuItem, memory: LayerMemory) -> WLMenuItem {
         var item = item
         item.kind = .command
@@ -136,8 +137,8 @@ extension ResolvedMenuItem {
 // MARK: - WLShortcut + KeyboardShortcut
 
 extension WLShortcut {
-    /// Creates the layer's form of a shortcut, in which ⌘ and ⌃ are both Ctrl, and ⌥ is Alt; `nil` for a character that
-    /// isn't a single UTF-16 unit, or a function key that Windows doesn't have.
+    /// Converts a ``KeyboardShortcut`` to ``WLShortcut`` (mapping both Command and Control to Ctrl, and Option to Alt).
+    /// Returns `nil` for multi-UTF-16 characters or unsupported function keys.
     init?(_ shortcut: KeyboardShortcut) {
         var virtualKey: UInt16 = 0
         var character: UInt16 = 0

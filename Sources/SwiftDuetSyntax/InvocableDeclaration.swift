@@ -1,23 +1,22 @@
 import SwiftSyntax
 
-/// A method marked with `@Invocable`, as read from its syntax.
+/// Parsed syntax representation of an `@Invocable` method.
 package struct InvocableDeclaration {
     /// The `@Invocable` attribute.
     package let attribute: AttributeSyntax
-    /// The method's declaration.
+    /// Underlying method declaration.
     package let function: FunctionDeclSyntax
-    /// The method's name, as written in code (with backticks, if any).
+    /// Method name as written in Swift (preserving backticks if present).
     package let name: String
-    /// The name in JavaScript.
+    /// Exposed JavaScript method name.
     package let javaScriptName: String
-    /// The method's parameters, in order.
+    /// Method parameters in declaration order.
     package let parameters: [ParameterDeclaration]
-    /// How the arguments look in JavaScript.
+    /// Argument passing style in JavaScript.
     package let style: JavaScriptArgumentsStyle
     /// Whether the method throws.
     package let isThrowing: Bool
-    /// The type the method returns, or `nil` when it returns nothing. It's still part of the file's syntax tree, so
-    /// that errors can point at it.
+    /// Return type syntax, or `nil` for `Void` methods (preserved for source-accurate diagnostics).
     package let returnType: TypeSyntax?
 
     /// Whether the method returns a value.
@@ -25,19 +24,20 @@ package struct InvocableDeclaration {
         returnType != nil
     }
 
-    /// The method's name with its labels, such as `click(direction:)`.
+    /// Method signature with parameter labels, such as `click(direction:)`.
     package var signature: String {
         MethodRules.signature(name: name, parameters: parameters)
     }
 
-    /// Reads an `@Invocable` method.
+    /// Parses an `@Invocable` method declaration.
     ///
     /// - Parameters:
-    ///   - declaration: The declaration the attribute is attached to.
-    ///   - attribute: The `@Invocable` attribute.
-    ///   - isInExposedClass: Whether the declaration is in the body of an `@Exposed` class, or `nil` not to check.
-    ///   - problems: Where to add the problems found.
-    /// - Returns: `nil` if the method isn't valid, in which case at least one problem was added.
+    ///   - declaration: Declaration annotated with `@Invocable`.
+    ///   - attribute: The `@Invocable` attribute syntax.
+    ///   - isInExposedClass: Whether the enclosing declaration is an `@Exposed` class body, or `nil` to skip that
+    /// check.
+    ///   - problems: Diagnostics array populated with any syntax errors.
+    /// - Returns: `nil` if validation fails (at least one diagnostic added to `problems`).
     package init?(
         _ declaration: some DeclSyntaxProtocol,
         attribute: AttributeSyntax,

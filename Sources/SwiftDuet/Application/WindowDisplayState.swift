@@ -1,9 +1,9 @@
-/// Whether a window is minimised, maximised or neither, as its native window last reported.
+/// Most recent window display state reported by the native window.
 enum WindowDisplayState: Sendable {
-    /// Neither minimised nor maximised.
+    /// Normal unminimised, unmaximised window state.
     case normal
-    /// Minimised: in the Dock, the taskbar or the panel.
+    /// Minimised to the Dock, taskbar, or desktop panel.
     case minimized
-    /// Maximised: on macOS, in full screen or covering more than 90% of its screen's available area.
+    /// Maximised (on macOS: full screen or covering more than 90% of the visible screen area).
     case maximized
 }

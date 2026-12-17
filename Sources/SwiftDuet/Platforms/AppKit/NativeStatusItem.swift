@@ -2,37 +2,36 @@ import AppKit
 
 // MARK: - NativeStatusItem
 
-/// The `NSStatusItem` of a ``StatusItem``, in the system's menu bar, with its menu.
+/// macOS menu bar ``StatusItem`` backed by `NSStatusItem` and its menu.
 ///
-/// The menu is an `NSMenu` that a ``MenuBarRenderer`` changes in place, as it does the menu bar's, so a menu that is
-/// open isn't replaced. Without a window, it's the item's menu, which AppKit opens when the icon is clicked. With one,
-/// the button's action shows and hides the window, which ``NativeWindow`` shows in a popover, and opens the menu on a
-/// secondary click or a click with Control.
+/// The menu is rendered by ``MenuBarRenderer`` so open menus update in place. When no window is attached, clicking the
+/// icon opens the menu directly via AppKit; when a window is attached, primary clicks toggle the ``NativeWindow``
+/// popover while secondary or Control clicks open the menu.
 @MainActor
 final class NativeStatusItem: NSObject {
-    /// The status item this native item belongs to.
+    /// Owning status item.
     private weak var owner: StatusItem?
-    /// The item in the system's menu bar.
+    /// Backing AppKit status item in the system menu bar.
     let statusItem: NSStatusItem
-    /// The item's menu, whose items are the status item's menu's.
+    /// Renderer maintaining the status item's `NSMenu` in place.
     private let menuBar = MenuBarRenderer()
-    /// The status item's class name, for messages.
+    /// Type name of the owning status item, used in error messages.
     private let ownerName: String
-    /// The settings whose image the button shows.
+    /// Last applied icon configuration.
     private var shownIcon = AppKitStatusItemIcon()
-    /// The status item's properties, as they were given last.
+    /// Most recent resolved status item state.
     private var item: ResolvedStatusItem?
-    /// When the window's popover last closed, in the time of the system's events.
+    /// Timestamp when the status item's window popover last closed.
     private var windowClosedAt: TimeInterval = -.infinity
 
-    /// Whether the system shows status items: macOS always does.
+    /// Whether the system supports status items (always `true` on macOS).
     static var isAvailable: Bool {
         true
     }
 
-    /// Creates the item in the system's menu bar, hidden until it has an icon.
+    /// Creates the status item in the system menu bar, remaining hidden until given an icon.
     ///
-    /// - Parameter owner: The status item.
+    /// - Parameter owner: The owning status item.
     init(owner: StatusItem) {
         self.owner = owner
         ownerName = "\(type(of: owner))"
@@ -43,14 +42,13 @@ final class NativeStatusItem: NSObject {
         statusItem.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
     }
 
-    /// The button in the menu bar, under which the window's popover appears.
+    /// Status bar button anchoring the window popover.
     var button: NSStatusBarButton? {
         statusItem.button
     }
 
-    /// Changes the icon, the tool tip, the menu and what a click does to match the status item's.
-    ///
-    /// The image is made again only when the icon changes. The item is hidden while it has no image.
+    /// Updates the status item's icon, tooltip, menu, and click behaviour; regenerates the image only if the icon
+    /// configuration changed and hides the item when no image is set.
     func update(_ item: ResolvedStatusItem) {
         self.item = item
         guard let button = statusItem.button else {
@@ -64,21 +62,18 @@ final class NativeStatusItem: NSObject {
         button.toolTip = item.toolTip
         statusItem.isVisible = button.image != nil
         menuBar.update(item.menu)
-        // With a window, the button's action decides; an item's menu would open on every click.
+        // When a window is attached, route clicks through click(_:) instead of always opening the menu.
         statusItem.menu = item.menu == nil || item.hasWindow ? nil : menuBar.menu
         button.action = item.hasWindow ? #selector(click(_:)) : nil
     }
 
-    /// The window's popover closed.
-    ///
-    /// A click on the icon while the popover is shown closes it as the mouse goes down, before the button's action,
-    /// which would then show it again; the time tells that click apart.
+    /// Records that the popover closed so a mouse-down click on the icon does not immediately reopen it.
     func windowDidClose() {
         windowClosedAt = NSApp.currentEvent?.timestamp ?? ProcessInfo.processInfo.systemUptime
         button?.highlight(false)
     }
 
-    /// Shows or hides the window, or opens the menu for a secondary click or one with Control.
+    /// Toggles the window on primary click, or opens the menu on secondary or Control-click.
     @objc(clickStatusItem:)
     private func click(_ sender: Any?) {
         guard let event = NSApp.currentEvent, let item else {
@@ -86,7 +81,7 @@ final class NativeStatusItem: NSObject {
         }
         let isSecondary = event.type == .rightMouseDown || event.modifierFlags.contains(.control)
         if isSecondary, item.menu != nil {
-            // The item's menu, only for this click, opens as it would on its own, highlighting the icon.
+            // Temporarily attach the menu for this click so AppKit opens and highlights it naturally.
             statusItem.menu = menuBar.menu
             button?.performClick(nil)
             statusItem.menu = nil
@@ -98,15 +93,15 @@ final class NativeStatusItem: NSObject {
         owner?.toggleWindow()
     }
 
-    /// Removes the item from the system's menu bar.
+    /// Removes the status item from the system menu bar.
     func remove() {
         NSStatusBar.system.removeStatusItem(statusItem)
     }
 
-    /// The image of an icon, or `nil` if it has none or, after a programming error, if macOS can't make one.
+    /// Builds an `NSImage` from `icon`, returning `nil` if empty or invalid.
     ///
-    /// An icon with different images for a light and a dark menu bar is drawn by a handler, which draws the one for the
-    /// appearance it's drawn in, so that the image follows the menu bar's appearance without being made again.
+    /// Icons with separate light and dark variants use a dynamic drawing handler so appearance switches automatically
+    /// without rebuilding the image.
     static func image(_ icon: AppKitStatusItemIcon, ownerName: String) -> NSImage? {
         guard let any = icon.image ?? icon.lightImage ?? icon.darkImage else {
             return nil
@@ -134,7 +129,7 @@ final class NativeStatusItem: NSObject {
         return image
     }
 
-    /// The image from one source, or `nil`, after a programming error, if macOS can't make one.
+    /// Decodes a single icon image source (SF Symbol or scaled PNG), logging a programming error if invalid.
     private static func image(_ source: AppKitStatusItemIcon.Image, scale: Double, ownerName: String) -> NSImage? {
         switch source {
         case let .sfSymbol(name):
@@ -167,7 +162,7 @@ final class NativeStatusItem: NSObject {
 // MARK: - StatusItemIcon + AppKit
 
 extension StatusItemIcon {
-    /// Whether the icon has an image for macOS.
+    /// Whether this icon specifies an image for macOS.
     var platformHasImage: Bool {
         appKit.image != nil || appKit.lightImage != nil || appKit.darkImage != nil
     }

@@ -3,36 +3,37 @@ import WindowsLayer
 
 // MARK: - PrintWebView2
 
-/// A WebView2 webview in a window that is never shown, which loads a document to print it, on Windows.
+/// A hidden WebView2 instance and off-screen window used to load and print a document on Windows.
 ///
-/// A window has one webview at most, so the webview has a window of its own. The document is served as its window's
-/// page would be, but has neither `be.js` nor the bridge, and can't go to another page. A PDF document is shown by
-/// WebView2's own viewer.
+/// Because each `WLWindow` hosts at most one webview, printing uses a dedicated hidden window. The document is served
+/// using the same origin rules as the owning window, but without `be.js` or the bridge, and navigation to other pages
+/// is blocked. PDF documents are rendered by WebView2's built-in PDF viewer.
 @MainActor
 final class PrintWebView2: LayerWebViewOwner {
-    /// The layer's window, which is never shown, or `nil` once it's destroyed.
+    /// Hidden `WLWindow`, or `nil` once destroyed.
     private var layerWindow: OpaquePointer?
-    /// The layer's webview, or `nil` if it couldn't be created or is torn down.
+    /// `WLWebView` pointer, or `nil` if creation failed or torn down.
     private(set) var layerView: OpaquePointer?
-    /// The number of the page loaded last: the document is the first.
+    /// Page sequence number (the document load uses `1`).
     private(set) var page: UInt64 = 0
-    /// What the document is loaded from.
+    /// Resolved page source for the document being printed.
     private let source: PageSource
-    /// The window that prints.
+    /// Owning window requesting the print job.
     private weak var owner: Window?
-    /// The name of the window that prints, for log messages.
+    /// Owning window class name for log messages.
     private let ownerName: String
-    /// Answers the document's requests to SwiftDuet's origin.
+    /// Handles intercepted requests to SwiftDuet's origin while loading the document.
     private let requests = PageRequests()
-    /// The navigation to the document, once it started.
+    /// WebView2 identifier of the active document navigation, once started.
     private var navigation: UInt64?
-    /// Whether a new document took the place of the blank one, and whether it's WebView2's own page about an error.
+    /// Tracks whether the document has begun loading and whether WebView2 substituted an error page.
     private var hasDocument = false
     private var isErrorPage = false
-    /// What to call when the document has loaded, or failed to; `nil` before it starts and after it ended.
+    /// Completion callback for `load(completion:)`, cleared once invoked.
     private var completion: (@MainActor (Bool) -> Void)?
 
-    /// Creates the hidden window and webview that print `source` for `owner`, or `nil` if the window can't be created.
+    /// Creates a hidden window and WebView2 instance to print `source` for `owner`, or returns `nil` if window creation
+    /// fails.
     init?(source: PageSource, owner: Window) {
         self.source = source
         self.owner = owner
@@ -59,7 +60,7 @@ final class PrintWebView2: LayerWebViewOwner {
         destroyLayerWindow()
     }
 
-    /// Loads the document, and calls `completion`, once, with whether it loaded.
+    /// Starts loading the document and calls `completion` once with whether loading succeeded.
     func load(completion: @escaping @MainActor (Bool) -> Void) {
         self.completion = completion
         guard let layerView else {
@@ -69,8 +70,8 @@ final class PrintWebView2: LayerWebViewOwner {
         source.url.absoluteString.withUTF16Text { WLWebViewLoad(layerView, $0, nil, page) }
     }
 
-    /// Prints the document, without a dialog, and passes to `completion` how printing ended, with the browser's result,
-    /// which says why when it failed. The completion is always called, once.
+    /// Prints the loaded document silently with `settings` and calls `completion` once with the status and underlying
+    /// `WindowsError`.
     func print(
         _ settings: PrintSettings,
         completion: @escaping @MainActor @Sendable (WLPrintStatus, WindowsError) -> Void
@@ -83,9 +84,9 @@ final class PrintWebView2: LayerWebViewOwner {
         settings.withLayerSettings { WLWebViewPrint(layerView, $0, finishPrinting, answer.context) }
     }
 
-    /// Prints the document to a PDF file, without a dialog, and passes to `completion` how printing ended, with the
-    /// browser's result, which says why when it failed. The printer's name, the copies and the duplex don't matter. The
-    /// completion is always called, once.
+    /// Exports the loaded document to a PDF file at `path` (ignoring printer name, copies, and duplex settings) and
+    /// calls
+    /// `completion` once with the status and underlying `WindowsError`.
     func printToPDF(
         at path: String,
         settings: PrintSettings,
@@ -101,7 +102,7 @@ final class PrintWebView2: LayerWebViewOwner {
         }
     }
 
-    /// Stops what the webview does, and destroys it with its window.
+    /// Cancels pending requests and destroys the webview and its hidden window.
     func tearDown() {
         completion = nil
         requests.cancelAll()
@@ -109,7 +110,7 @@ final class PrintWebView2: LayerWebViewOwner {
         destroyLayerWindow()
     }
 
-    /// Destroys the layer's window and its webview, if they still exist.
+    /// Destroys the hidden `WLWindow` (and its webview) if still alive.
     private func destroyLayerWindow() {
         if let layerWindow {
             self.layerWindow = nil
@@ -117,7 +118,7 @@ final class PrintWebView2: LayerWebViewOwner {
         }
     }
 
-    /// Handles an event.
+    /// Handles a webview event.
     func receive(_ event: LayerWebViewEvent) {
         switch event {
         case let .failed(error):
@@ -165,7 +166,7 @@ final class PrintWebView2: LayerWebViewOwner {
         }
     }
 
-    /// Passes on whether the document loaded, the first time it's called.
+    /// Invokes `completion` once with `loaded` and clears it.
     private func end(loaded: Bool) {
         let completion = completion
         self.completion = nil
@@ -173,10 +174,10 @@ final class PrintWebView2: LayerWebViewOwner {
     }
 }
 
-/// How printing ended, and the browser's result.
+/// Print outcome status and underlying Windows error code.
 private typealias Printing = (status: WLPrintStatus, error: WindowsError)
 
-/// Receives how printing a page ended.
+/// C callback completing a `WLWebViewPrint` or `WLWebViewPrintToPDF` operation.
 private func finishPrinting(_ context: UnsafeMutableRawPointer, _ result: WLResult, _ status: WLPrintStatus) {
     Completion<Printing>.finish(context, with: (status, WindowsError(result: result)))
 }
