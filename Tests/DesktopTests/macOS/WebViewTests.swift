@@ -159,6 +159,40 @@ struct WebViewTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func aListenerThatThrowsAtOnceCanStillBeStopped() async throws {
+        let html = """
+        <!doctype html>
+        <script>
+          (async () => {
+            await be.ready;
+            const seen = [];
+            let threw = false;
+            let stop;
+            try {
+              stop = be.listen("count", value => { seen.push(value); throw new Error("listener"); });
+            } catch { threw = true; }
+            await be.invoke("click", { direction: "up" });
+            if (typeof stop === "function") stop();
+            await be.invoke("click", { direction: "up" });
+            await be.invoke("report", { text: JSON.stringify({ threw, seen }) });
+          })();
+        </script>
+        """
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = ProbeWindow(html: html)
+        window.contentSecurityPolicy = nil
+        window.count = 41
+        Desktop.shared.attach(window)
+        defer { window.close() }
+
+        let deadline = Date.now.addingTimeInterval(20)
+        while window.report == nil, Date.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(window.report == #"{"threw":false,"seen":[41,42]}"#)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func pagesOfCassettesTalkToTheBackend() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: "SwiftDuetCassette-\(UUID().uuidString)")
         let pages = directory.appending(path: "Main/pages")

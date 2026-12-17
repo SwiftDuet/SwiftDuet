@@ -375,7 +375,8 @@ const be = Object.freeze({
    *
    * @param {string} name - The property's name.
    * @param {(value: unknown) => void} callback - Called with the property's value. If it throws, the error is
-   *   reported, as an uncaught one would be, and the other listeners are still called.
+   *   reported, as an uncaught one would be, and the other listeners are still called; a throw in the first call,
+   *   with the current value, is reported too, and `callback` stays registered.
    * @returns {() => void} A function that stops calling `callback`. Calling it again does nothing.
    * @throws {TypeError} If `name` isn't a string or `callback` isn't a function.
    * @example
@@ -393,7 +394,13 @@ const be = Object.freeze({
     }
     const listener = value => callback(value);
     set.add(listener);
-    if (name in state) listener(state[name]);
+    if (name in state) {
+      try {
+        listener(state[name]);
+      } catch (error) {
+        reportError(error);
+      }
+    }
     return () => { set.delete(listener); };
   },
 

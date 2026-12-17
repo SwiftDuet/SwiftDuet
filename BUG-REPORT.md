@@ -110,6 +110,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/BeScript/be.js:364-367`
 - **Root cause & impact:** `set.add(listener)` runs before `if (name in state) listener(state[name])`. If `callback` throws during that immediate call, the exception escapes `be.listen`, so the caller never receives the unsubscribe function while `listener` remains permanently registered.
 - **Fix:** Remove `listener` from `set` in a `catch` block (or invoke the initial callback before adding to `set`, handling re-entrant updates safely) and rethrow.
+- **Status:** ✅ Fixed. `be.listen` reports a throw of the first call, with the current value, as `notify` does for later ones, and returns the function that stops the listener, which stays registered; its JSDoc says so. `BeScript.swift` regenerated. Test: `aListenerThatThrowsAtOnceCanStillBeStopped` (macOS `WebViewTests`).
 
 ### 13. [Low] `Range` header parser accepts combining-mark digits and maps them to `Int.max`
 - **Location:** `Sources/SwiftDuet/Serving/PageRange+Header.swift:45-48`
