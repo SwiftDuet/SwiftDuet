@@ -320,6 +320,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Platforms/WebView2/LayerWebView.swift:220-227`, `Sources/SwiftDuet/Platforms/WebView2/WebView2.swift:243-250`
 - **Root cause & impact:** `receiveWebViewEvent` routes `.resourceRequested` without checking `page == owner.page`, so in-flight requests from an outgoing page are answered with the new page's `source?.content` (unlike `WebKitGTKWebView`). Additionally, in `WebView2.load`, if `PageSource(...)` returns `nil`, `page` is not incremented, allowing late events from the previous page to pass `page == owner.page`.
 - **Fix:** Gate `.resourceRequested` on `page == owner.page` (abandoning stale requests), and always increment `page` in `WebView2.load` before returning when `PageSource` is `nil`.
+- **Status:** ✅ Fixed. `receiveWebViewEvent` passes on `.resourceRequested` only for the page loaded last, like the other events of a page; a stale request is released unanswered, which abandons it. `WebView2.load(_:)` counts a new page even when `PageSource` gives none, so the events of the page before stop counting. Not compiled or tested here (no Windows machine).
 
 ### 44. [Medium] Non-recoverable browser process crash leaves unsent `@Ask` continuations hanging
 - **Location:** `Sources/SwiftDuet/Platforms/WebView2/WebView2.swift:336-345`

@@ -165,6 +165,8 @@ final class WebView2: LayerWebViewOwner {
         source = PageSource(page, windowName: ownerName)
         gate.set(source?.rules)
         guard let source else {
+            // No page loads, but what the last one still sends is no longer the window's page's.
+            self.page += 1
             return
         }
         guard source.hasBridge else {
