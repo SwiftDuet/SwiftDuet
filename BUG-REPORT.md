@@ -290,6 +290,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Platforms/GTK/SecretServiceStore.swift:256-274`
 - **Root cause & impact:** Subscribes to `Completed` with `sender: nil` (allowing any session bus client to emit it) and loops `while !outcome.isCompleted` without monitoring service disconnect or name-owner loss. If `org.freedesktop.secrets` crashes or restarts during a prompt, `Secrets`'s serial queue deadlocks for the lifetime of the process.
 - **Fix:** Pass the resolved unique bus name (or `"org.freedesktop.secrets"`) as `sender`, and subscribe to `NameOwnerChanged` / connection close so the loop exits with an error if the service disappears.
+- **Status:** ✅ Fixed. `prompt(_:)` subscribes to `Completed` from `org.freedesktop.secrets` only, and to the bus's `NameOwnerChanged` for that name; a one-second timeout source in the call's own context wakes the wait so that it also sees a closed bus. If the service changes owner or the bus closes before the prompt completes, it throws `SecretsError.failed(_:)` instead of waiting forever. Not compiled or tested here (no Linux machine).
 
 ### 40. [Low] Repeated `GTKWindow.setContentSize` spawns stacked uncancelled timeout chains
 - **Location:** `Sources/SwiftDuet/Platforms/GTK/GTKWindow.swift:357-360`
