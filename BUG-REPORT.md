@@ -232,6 +232,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Platforms/AppKit/NativeStatusItem.swift:88-94`
 - **Root cause & impact:** `click(_:)` sets `statusItem.menu = menuBar.menu`, runs `button?.performClick(nil)` (synchronously executing the chosen menu item's action), and unconditionally sets `statusItem.menu = nil`. If the action sets `window = nil` and calls `statusItem.update()` (setting `statusItem.menu = menuBar.menu` and `button.action = nil`), line 92 wipes `statusItem.menu = nil`, leaving both `menu` and `button.action` as `nil`.
 - **Fix:** Only clear `statusItem.menu = nil` if the status item still has a window (i.e., `item?.hasWindow == true` / `button?.action != nil`).
+- **Status:** ✅ Fixed. After the menu of a secondary click closes, `click(_:)` takes the menu away again only if the item, as `update(_:)` last left it, still has a window; an action that removed the window keeps the menu that `update(_:)` set. Not covered by a test: the menu's tracking loop can't run in one; checked by reading.
 
 ### 31. [Medium] `PrintWebView` rejects pages whose URL normalizes (trailing slash) or redirects
 - **Location:** `Sources/SwiftDuet/Platforms/AppleWK/PrintWebView.swift:74-80`

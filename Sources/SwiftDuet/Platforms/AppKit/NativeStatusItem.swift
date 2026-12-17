@@ -89,7 +89,10 @@ final class NativeStatusItem: NSObject {
             // The item's menu, only for this click, opens as it would on its own, highlighting the icon.
             statusItem.menu = menuBar.menu
             button?.performClick(nil)
-            statusItem.menu = nil
+            // The chosen action may have updated the item: without a window now, the menu stays, as update(_:) left it.
+            if self.item?.hasWindow == true {
+                statusItem.menu = nil
+            }
             return
         }
         guard event.timestamp > windowClosedAt else {
