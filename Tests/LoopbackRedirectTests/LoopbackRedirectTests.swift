@@ -166,8 +166,8 @@ struct LoopbackRedirectTests {
 /// its result.
 ///
 /// The tests run in parallel, and a blocking call in a task would take one of the few threads of Swift's concurrency
-/// pool, which has as many as the computer has cores. With enough of them blocked, the listener's wait, which would
-/// end their connections, would have no thread to run on, and every test would wait for another.
+/// pool, which has as many as the computer has cores. With enough of them blocked, the listener's wait, which would end
+/// their connections, would have no thread to run on, and every test would wait for another.
 private func browsing<Result: Sendable>(_ body: @escaping @Sendable () -> Result) -> Task<Result, Never> {
     Task {
         await withCheckedContinuation { continuation in

@@ -442,8 +442,7 @@ enum DesktopEntry {
         if let bracket = key.firstIndex(of: "[") {
             let locale = key[key.index(after: bracket)...]
             guard locale.count > 1, locale.last == "]",
-                  locale.dropLast().allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "_@.-".contains($0)) })
-            else {
+                  locale.dropLast().allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "_@.-".contains($0)) }) else {
                 return false
             }
             name = key[..<bracket]

@@ -43,7 +43,10 @@ struct GenerateCommand: ParsableCommand {
     )
     var watch = false
 
-    @Option(help: ArgumentHelp("Expected output file name for the build-tool plugin (repeatable).", visibility: .hidden))
+    @Option(help: ArgumentHelp(
+        "Expected output file name for the build-tool plugin (repeatable).",
+        visibility: .hidden
+    ))
     var expectedFile: [String] = []
 
     /// Validates that at least one input path was supplied.
