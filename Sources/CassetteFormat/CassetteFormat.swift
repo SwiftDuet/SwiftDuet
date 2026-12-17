@@ -123,7 +123,8 @@ package struct CassettePaths {
     private var paths: Set<Substring> = []
 
     /// Creates an empty set of paths.
-    package init() {}
+    package init() {
+    }
 
     /// Adds `path`, a valid path that comes after every path added before, and returns the one of those that is one of
     /// its directories, or `nil` if there's none.
