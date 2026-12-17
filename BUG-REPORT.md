@@ -116,6 +116,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Serving/PageRange+Header.swift:45-48`
 - **Root cause & impact:** Swift `Character` range checks use Unicode collation, so `"0\u{0301}"` satisfies `("0"..."9").contains($0)`, fails `Int(text)`, and falls back via `?? .max` to `Int.max` instead of failing validation.
 - **Fix:** Check ASCII digits on `utf8` bytes (`(UInt8(ascii: "0") ... UInt8(ascii: "9")).contains($0)`) or `unicodeScalars`.
+- **Status:** ✅ Fixed. `PageRange.number(_:)` checks the ASCII digits on the text's bytes. Test: four new cases in `rangeHeadersAreRead` (two failed before the fix).
 
 ---
 

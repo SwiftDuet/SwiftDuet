@@ -737,6 +737,10 @@ struct ServingTests {
         ("items=0-1", nil),
         ("bytes=", nil),
         ("bytes=-", nil),
+        ("bytes=0\u{301}-5", nil),
+        ("bytes=0-5\u{301}", nil),
+        ("bytes=-5\u{301}", nil),
+        ("bytes=\u{661}-5", nil),
     ] as [(String?, PageRange?)])
     func rangeHeadersAreRead(header: String?, range: PageRange?) {
         #expect(PageRange(header: header) == range)
