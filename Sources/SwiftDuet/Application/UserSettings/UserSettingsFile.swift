@@ -114,13 +114,13 @@ final class UserSettingsFile: UserSettingsStore {
     }
 
     /// Writes the file, and the directory it's in, if the settings changed since it was last written. A file that is a
-    /// symbolic link stays one: the file it leads to is written. If writing fails, the changes stay unsaved, and are
-    /// written with the next ones, or before the application terminates.
+    /// symbolic link stays one: the file it leads to is written, even if it doesn't exist yet. If writing fails, the
+    /// changes stay unsaved, and are written with the next ones, or before the application terminates.
     func save() {
         guard hasChanges, !isUnreadable else {
             return
         }
-        let destination = url.resolvingSymlinksInPath()
+        let destination = Self.destination(of: url)
         do {
             try FileManager.default.createDirectory(
                 at: destination.deletingLastPathComponent(),
@@ -135,6 +135,21 @@ final class UserSettingsFile: UserSettingsStore {
                 "The user settings can't be written to \(destination.path): \(ErrorText.describe(error))"
             )
         }
+    }
+
+    /// The file that `url` leads to, following its symbolic links one by one, even to a file that doesn't exist yet,
+    /// which `resolvingSymlinksInPath()` leaves as the link: `url` itself if it isn't a link. Links that go round are
+    /// followed 32 times.
+    static func destination(of url: URL) -> URL {
+        var current = url
+        for _ in 0 ..< 32 {
+            guard let target = try? FileManager.default.destinationOfSymbolicLink(atPath: current.path) else {
+                break
+            }
+            current = URL(fileURLWithPath: target, relativeTo: current.deletingLastPathComponent()).absoluteURL
+                .standardizedFileURL
+        }
+        return current.resolvingSymlinksInPath()
     }
 
     // MARK: JSON

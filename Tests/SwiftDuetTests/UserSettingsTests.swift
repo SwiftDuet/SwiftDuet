@@ -289,6 +289,25 @@ struct UserSettingsTests {
             }
         }
 
+        @Test func aLinkToAFileThatDoesntExistYetStaysOne() throws {
+            try withTemporaryDirectory { directory in
+                let target = directory.appending(path: "dotfiles/settings.json")
+                let middle = directory.appending(path: "middle.json")
+                let link = directory.appending(path: "settings.json")
+                try FileManager.default.createSymbolicLink(
+                    atPath: middle.path,
+                    withDestinationPath: "dotfiles/settings.json"
+                )
+                try FileManager.default.createSymbolicLink(at: link, withDestinationURL: middle)
+                UserSettings(store: UserSettingsFile(url: link))["a"] = 1
+                UserSettingsFile.saveAll()
+                #expect(try FileManager.default.destinationOfSymbolicLink(atPath: link.path) == middle.path)
+                #expect(try FileManager.default
+                    .destinationOfSymbolicLink(atPath: middle.path) == "dotfiles/settings.json")
+                #expect(UserSettingsFile.read(target) == ["a": 1])
+            }
+        }
+
         @Test func aWriteThatFailsIsTriedAgainBeforeTerminating() throws {
             try withTemporaryDirectory { directory in
                 let url = directory.appending(path: "settings.json")

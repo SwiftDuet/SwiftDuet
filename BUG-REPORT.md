@@ -204,6 +204,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Application/UserSettings/UserSettingsFile.swift:123-145`
 - **Root cause & impact:** When `settings.json` is a dangling symlink whose target does not exist yet, `resolvingSymlinksInPath()` returns the symlink path itself, and `data.write(to: destination, options: .atomic)` atomically renames over and destroys the symlink, contradicting the documented symlink-preservation behavior.
 - **Fix:** Inspect `FileManager.default.destinationOfSymbolicLink(atPath:)` (following chains) to resolve the target path even when the target file does not exist yet, and write to that resolved target.
+- **Status:** ✅ Fixed. `save()` writes to the new `UserSettingsFile.destination(of:)`, which follows the links one by one with `destinationOfSymbolicLink(atPath:)`, relative ones from the link's directory, up to 32 times, so a chain of links to a file that doesn't exist yet stays as it is. Test: `aLinkToAFileThatDoesntExistYetStaysOne` (failed before the fix).
 
 ---
 
