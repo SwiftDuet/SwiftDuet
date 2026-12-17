@@ -272,6 +272,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Platforms/GTK/GTKStatusItem.swift:655-665`
 - **Root cause & impact:** `Self.properties(of: node)` allocates floating `GVariant*` values for every property of the node; `.first(where: { $0.0 == name })?.1` keeps at most one and discards the rest without sinking/unreffing them.
 - **Fix:** Sink and unref all non-selected `GVariant*`s (or build only the requested property's `GVariant*`).
+- **Status:** ✅ Fixed. `GetProperty` keeps the value asked for and sinks and frees every other floating `GVariant` that `properties(of:)` made. Not compiled or tested here (no Linux machine).
 
 ### 37. [Medium] First ordinary window misses the application menu bar if a `StatusItem` window is already attached
 - **Location:** `Sources/SwiftDuet/Platforms/GTK/PlatformApplication.swift:123-127`
