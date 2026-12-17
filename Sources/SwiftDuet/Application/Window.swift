@@ -1167,6 +1167,7 @@ open class Window {
         }
         native.tearDown()
         self.native = nil
+        isAskingToClose = false
         webProcessGroup = nil
         bridge = nil
         loadedPage = nil
@@ -1311,13 +1312,19 @@ open class Window {
     }
 
     /// The user asked to close the window (close button, ⌘W).
+    ///
+    /// The answer of ``shouldClose()`` counts only if the window is still in the same attachment: one that was closed
+    /// and attached again meanwhile is another, which the user hasn't asked to close.
     func requestClose() {
-        guard !isAskingToClose else {
+        guard !isAskingToClose, let native else {
             return
         }
         isAskingToClose = true
         Task {
             let answer = await shouldClose()
+            guard self.native === native else {
+                return
+            }
             isAskingToClose = false
             if answer {
                 close()

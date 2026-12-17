@@ -148,6 +148,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Application/Window.swift:1158-1179`, `1314-1326`
 - **Root cause & impact:** If a window is closed and re-attached while `shouldClose()` is awaiting (e.g., `@Ask`), the cancelled `@Ask` resolves to `true` under `(try? await canClose()) ?? true`, and the stale `Task` calls `close()` on the newly re-attached window. Also, `detachNative()` does not reset `isAskingToClose`, blocking close requests on the new attachment while the old task is still pending.
 - **Fix:** Capture `native` (or an attachment generation counter) in `requestClose()` and check `self.native === native` before setting `isAskingToClose = false` or calling `close()`; reset `isAskingToClose = false` in `detachNative()`.
+- **Status:** ✅ Fixed. `requestClose()` keeps the native window it asked for and, when `shouldClose()` answers, does nothing unless the window still has it; `detachNative()` resets `isAskingToClose`. Test: `anAnswerToAnEarlierAttachmentDoesntCloseTheWindow` (new `DesktopTests/WindowClosingTests.swift`; failed before the fix).
 
 ### 18. [High] `Window.contentProcessDidEnd()` wedges hidden initial loads and hangs `@Ask` after restart exhaustion
 - **Location:** `Sources/SwiftDuet/Application/Window.swift:1228-1257`

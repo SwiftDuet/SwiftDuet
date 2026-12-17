@@ -1,0 +1,72 @@
+@testable import SwiftDuet
+import Foundation
+import Testing
+
+/// A window whose `shouldClose()` waits for the test's answers, in the order it was asked.
+@MainActor
+private final class AskingWindow: Window {
+    /// The questions waiting for an answer.
+    private var pending: [CheckedContinuation<Bool, Never>] = []
+    /// How many times the window was asked.
+    private(set) var questions = 0
+
+    override var page: any Page {
+        LiteralPage(html: "<!doctype html><p>asking</p>")
+    }
+
+    override func shouldClose() async -> Bool {
+        questions += 1
+        return await withCheckedContinuation { pending.append($0) }
+    }
+
+    /// Answers the oldest question waiting.
+    func answer(_ value: Bool) {
+        pending.removeFirst().resume(returning: value)
+    }
+}
+
+/// Waits until a condition holds, or 10 seconds pass.
+@MainActor
+private func wait(until condition: () -> Bool) async throws {
+    let deadline = Date.now.addingTimeInterval(10)
+    while !condition(), Date.now < deadline {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+}
+
+extension ScreenTests {
+    /// How the user's requests to close a window, and the application's to terminate, ask it.
+    @MainActor
+    @Suite(.serialized)
+    struct WindowClosingTests {
+        @Test func anAnswerToAnEarlierAttachmentDoesntCloseTheWindow() async throws {
+            Desktop.shared.terminatesAfterLastWindowClosed = false
+            let window = AskingWindow()
+            Desktop.shared.attach(window)
+            window.requestClose()
+            try await wait { window.questions == 1 }
+            window.close()
+
+            Desktop.shared.attach(window)
+            defer {
+                window.close()
+            }
+            // The new attachment can be asked while the question of the one before waits.
+            window.requestClose()
+            try await wait { window.questions == 2 }
+            #expect(window.questions == 2)
+            window.answer(true)
+            try await Task.sleep(for: .milliseconds(50))
+            #expect(window.isAttached)
+            window.answer(false)
+            try await Task.sleep(for: .milliseconds(50))
+            #expect(window.isAttached)
+            // The new attachment's question ended, so it can be asked again.
+            window.requestClose()
+            try await wait { window.questions == 3 }
+            window.answer(true)
+            try await wait { !window.isAttached }
+            #expect(!window.isAttached)
+        }
+    }
+}
