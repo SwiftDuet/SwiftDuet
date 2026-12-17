@@ -28,13 +28,13 @@ sudo apt install pkg-config libgtk-4-dev libwebkitgtk-6.0-dev   # on Linux, befo
 swiftformat Package.swift Sources Tests Plugins          # the project's .swiftformat
 swiftformat --lint Package.swift Sources Tests Plugins
 swift run SwiftDuetLab                                   # the lab, an application in which to try the features by hand
-Scripts/SetVersion.sh [X.Y.Z[-prerelease]]               # sets SwiftDuet's version; without an argument, prints it
+Scripts/SetVersion.sh [X.Y.Z[-prerelease]]               # sets SwiftDuet's version, here and in the docs and Learn/; without an argument, prints it
 git config core.hooksPath Scripts/Hooks                  # once per clone: the hooks in Scripts/Hooks, before commits
 ```
 
 `Scripts/Hooks/pre-commit`, in Python, refuses a commit in which a target would compile two Swift files of the same name on any platform, which Swift doesn't allow, reading what each platform leaves out from `Package.swift`; run it by hand to check without committing.
 
-SwiftDuet's version is that of its tool, `sd-cli`, too, which prints it with `--version`. It lives in `Sources/SwiftDuetVersion`, which only `Scripts/SetVersion.sh` changes; a release is the commit that sets it, tagged with the version without a `v` (`0.0.1`).
+SwiftDuet's version is that of its tool, `sd-cli`, too, which prints it with `--version`. It lives in `Sources/SwiftDuetVersion`, which only `Scripts/SetVersion.sh` changes; a release is the commit that sets it, tagged with the version without a `v` (`0.0.1`). For a release (not a prerelease) the script also sets the `from:` of the dependency in `README.md` and `Documentation/GeneratorManual.md`, and, if `../Learn` is there, the site's `swiftDuetVersion` and the `from:` in its examples' `Package.swift`, which are then committed in Learn's repository; the samples' `Package.swift` are raised by hand. When another document comes to say how to depend on SwiftDuet, teach the script.
 
 SwiftDuet's tool is one executable, `sd-cli`, with the subcommands `generate`, `cassette` and `bundle`; its command plugin, `SwiftDuetCommand`, takes the same subcommands. `swift run sd-cli --version` prints the version.
 
