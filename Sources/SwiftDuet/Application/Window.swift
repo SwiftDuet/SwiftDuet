@@ -242,7 +242,8 @@ open class Window {
     private var fitsPageOnFirstLoad: Bool
     /// Whether the window is placed again after it's sized to fit its page, because no point was given.
     private var placesAfterFitting: Bool
-    /// Whether ``shouldClose()`` is being asked, so a second close request is ignored.
+    /// Whether ``shouldClose()`` is being asked, for a close request or the application's termination, so that it isn't
+    /// asked twice at once.
     private var isAskingToClose = false
     /// Whether ``menuBar`` is being read, so that updating it meanwhile is caught.
     private var isReadingMenuBar = false
@@ -983,7 +984,9 @@ open class Window {
     ///
     /// SwiftDuet calls this method when the user clicks the close button or presses ⌘W, and before the application
     /// terminates. It isn't called by ``close()``. The method is asynchronous so the answer can depend on the page, for
-    /// example to ask whether there are unsaved changes.
+    /// example to ask whether there are unsaved changes. It's never asked twice at once: a request to close the window
+    /// while it's being asked is ignored, and the application doesn't terminate if it's asked to while the window is
+    /// being asked for a request to close it.
     ///
     /// - Returns: `true` to let the window close; `false` to cancel closing, or termination. The default implementation
     /// returns `true`.
@@ -1341,6 +1344,27 @@ open class Window {
                 close()
             }
         }
+    }
+
+    /// Asks ``shouldClose()`` for the application's termination.
+    ///
+    /// - Returns: The answer; `false` if the window is already being asked, by a request to close it, so that
+    /// termination doesn't wait for that answer nor ask twice; `true` if the window isn't attached, or was closed
+    /// meanwhile; and `false` if it was attached again meanwhile, since that attachment wasn't asked.
+    func shouldCloseForTermination() async -> Bool {
+        guard let native else {
+            return true
+        }
+        guard !isAskingToClose else {
+            return false
+        }
+        isAskingToClose = true
+        let answer = await shouldClose()
+        guard self.native === native else {
+            return self.native == nil
+        }
+        isAskingToClose = false
+        return answer
     }
 
     /// The page pressed one of its drag regions, the elements marked with `data-be-drag`, with the given number of

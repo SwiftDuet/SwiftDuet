@@ -162,6 +162,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Application/Desktop.swift:563-570`, `Sources/SwiftDuet/Application/Window.swift:1314-1326`
 - **Root cause & impact:** `Desktop.shouldTerminate()` invokes `window.shouldClose()` without checking or setting `window.isAskingToClose`. Pressing `⌘Q` while a window's close prompt (`⌘W`) is open—or vice versa—runs `shouldClose()` twice concurrently on the same window.
 - **Fix:** Check `window.isAskingToClose` in `Desktop.shouldTerminate()` and return `false` immediately if a close prompt is already active; set `isAskingToClose = true` around `shouldTerminate()`'s `await window.shouldClose()` as well (per Decision #3).
+- **Status:** ✅ Fixed. `Desktop.shouldTerminate()` asks each window with the new `Window.shouldCloseForTermination()`, which returns `false` at once if the window is already being asked for a request to close it, and otherwise sets `isAskingToClose` while it asks, so a close request meanwhile is ignored (per Decision #3). `shouldClose()`'s documentation says so. Tests: `terminationDoesntAskAWindowThatsBeingAskedToClose`, `aRequestToCloseDoesntAskAWindowThatsBeingAskedForTermination` (`DesktopTests`; they failed before the fix).
 
 ### 20. [Medium] `WindowPosition.Kind.beside` strongly retains the target `Window`
 - **Location:** `Sources/SwiftDuet/Application/WindowPosition.swift:73`, `Sources/SwiftDuet/Application/Window.swift:240`

@@ -68,5 +68,47 @@ extension ScreenTests {
             try await wait { !window.isAttached }
             #expect(!window.isAttached)
         }
+
+        @Test func terminationDoesntAskAWindowThatsBeingAskedToClose() async throws {
+            Desktop.shared.terminatesAfterLastWindowClosed = false
+            let window = AskingWindow()
+            Desktop.shared.attach(window)
+            defer {
+                window.close()
+            }
+            window.requestClose()
+            try await wait { window.questions == 1 }
+            var replies: [Bool] = []
+            #expect(Desktop.shared.askToTerminate { replies.append($0) })
+            try await wait { !replies.isEmpty }
+            #expect(replies == [false])
+            #expect(window.questions == 1)
+            window.answer(false)
+            try await Task.sleep(for: .milliseconds(50))
+            #expect(window.isAttached)
+        }
+
+        @Test func aRequestToCloseDoesntAskAWindowThatsBeingAskedForTermination() async throws {
+            Desktop.shared.terminatesAfterLastWindowClosed = false
+            let window = AskingWindow()
+            Desktop.shared.attach(window)
+            defer {
+                window.close()
+            }
+            var replies: [Bool] = []
+            #expect(Desktop.shared.askToTerminate { replies.append($0) })
+            try await wait { window.questions == 1 }
+            window.requestClose()
+            try await Task.sleep(for: .milliseconds(50))
+            #expect(window.questions == 1)
+            window.answer(false)
+            try await wait { !replies.isEmpty }
+            #expect(replies == [false])
+            #expect(window.isAttached)
+            // The question ended, so the window can be asked again.
+            window.requestClose()
+            try await wait { window.questions == 2 }
+            window.answer(false)
+        }
     }
 }
