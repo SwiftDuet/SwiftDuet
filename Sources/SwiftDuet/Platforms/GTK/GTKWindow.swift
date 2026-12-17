@@ -109,6 +109,9 @@ final class GTKWindow: @unchecked Sendable {
     private var requestedSize: Size?
     /// How many times the requested size was given to GTK while the window was on the screen.
     private var resizeAttempts = 0
+    /// Whether a check of the requested size is scheduled, so that sizes asked for one after the other share one chain
+    /// of checks instead of each starting its own.
+    private var isResizeCheckScheduled = false
     /// Whether GTK laid the window out since it was last shown.
     private var isLaidOutSinceShown = false
     /// Whether the requested size is asked for until the window has it or the attempts run out, whatever size GTK lays
@@ -354,7 +357,12 @@ final class GTKWindow: @unchecked Sendable {
             gdk_toplevel_layout_unref(layout)
         }
         resizeAttempts += 1
+        guard !isResizeCheckScheduled else {
+            return
+        }
+        isResizeCheckScheduled = true
         let box = CallbackBox<Void> { [weak self] in
+            self?.isResizeCheckScheduled = false
             self?.checkRequestedSize()
         }
         g_timeout_add_once(100, handleResizeCheck, box.retainedData())

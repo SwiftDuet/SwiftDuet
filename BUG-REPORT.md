@@ -296,6 +296,7 @@ The following design decisions were approved for the fixes below:
 - **Location:** `Sources/SwiftDuet/Platforms/GTK/GTKWindow.swift:357-360`
 - **Root cause & impact:** Each `setContentSize` schedules another `g_timeout_add_once` polling loop without cancelling any pending source ID, prematurely exhausting `resizeAttempts < 20`.
 - **Fix:** Store the active timeout source ID and call `g_source_remove` before scheduling a new one (and in `destroy()`).
+- **Status:** ✅ Fixed. `applyRequestedSize()` schedules a check only if none is scheduled (`isResizeCheckScheduled`), so sizes asked for one after the other share one chain of checks, each attempt counting once; the check reads the latest requested size. A check left after `destroy()` finds no window, through its weak reference, as before. Not compiled or tested here (no Linux machine).
 
 ---
 
