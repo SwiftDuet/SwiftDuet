@@ -27,7 +27,8 @@ public struct GTK4WindowConfiguration: Sendable {
     /// `true`.
     ///
     /// When `false`, the page fills the entire window, the user moves the window by dragging elements marked with
-    /// `data-be-drag`, and there are no edges for resizing. Set via ``WindowConfiguration/frameless(_:)``.
+    /// `data-be-drag`, and if ``isResizable`` is `true`, the window resizes by its edges (where the page receives no
+    /// mouse events within 5 points). Set via ``WindowConfiguration/frameless(_:)``.
     public var isDecorated = true
 
     /// A Boolean value indicating whether the window draws its own background. Defaults to `true`.

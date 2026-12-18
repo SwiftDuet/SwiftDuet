@@ -312,7 +312,7 @@ public struct WindowConfiguration: Sendable {
     /// ```
     ///
     /// Toggles ``AppKitWindowConfiguration/StyleMask/titled`` on macOS, ``Win32WindowConfiguration/Style/caption`` on
-    /// Windows, and ``GTK4WindowConfiguration/isDecorated`` on Linux (where frameless windows also lack resize edges).
+    /// Windows, and ``GTK4WindowConfiguration/isDecorated`` on Linux.
     ///
     /// - Parameter isFrameless: Whether the window has no frame.
     /// - Returns: The updated configuration.

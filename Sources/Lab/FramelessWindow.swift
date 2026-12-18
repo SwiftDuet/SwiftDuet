@@ -4,8 +4,7 @@ import SwiftDuet
 /// Demonstration window for a frameless window that supports edge and corner resizing.
 ///
 /// The page fills the entire window, using its header as a drag region for moving the window. The page displays the
-/// content area dimensions updated via ``didResize(to:)`` so interactive resizing is immediately visible. On Linux,
-/// frameless windows do not support interactive edge resizing.
+/// content area dimensions updated via ``didResize(to:)`` so interactive resizing is immediately visible.
 @Exposed("Web/FramelessWindow.js")
 final class FramelessWindow: Window {
     /// Formatted content area dimensions shown on the page.
