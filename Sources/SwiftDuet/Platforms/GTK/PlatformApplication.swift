@@ -32,7 +32,7 @@ final class PlatformApplication {
         // GTK consumes these environment variables during initialisation.
         let environment = ProcessInfo.processInfo.environment
         launchActivationToken = [environment["XDG_ACTIVATION_TOKEN"], environment["DESKTOP_STARTUP_ID"]]
-            .compactMap { $0 }
+            .compactMap(\.self)
             .first { !$0.isEmpty }
         GTKThread.start()
     }

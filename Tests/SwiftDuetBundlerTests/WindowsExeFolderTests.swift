@@ -142,7 +142,15 @@ struct WindowsExeFolderTests {
         #expect(format.requiredTools == [.objdump, .rc, .magick, .signtool])
         #expect(format.namedFiles.map(\.key) == ["Icon"])
         #expect(try format.signingArguments(#require(options.signature), password: nil) == [
-            "sign", "/fd", "SHA256", "/sha1", thumbprint, "/tr", "http://timestamp.digicert.com", "/td", "SHA256",
+            "sign",
+            "/fd",
+            "SHA256",
+            "/sha1",
+            thumbprint,
+            "/tr",
+            "http://timestamp.digicert.com",
+            "/td",
+            "SHA256",
         ])
     }
 
@@ -155,8 +163,16 @@ struct WindowsExeFolderTests {
         """)
         let format = WindowsExeFolder(profile: profile, options: options, configurationDirectory: "/Package")
         #expect(try format.signingArguments(#require(options.signature), password: nil) == [
-            "sign", "/fd", "SHA256", "/n", "Example Ltd", "/sm",
-            "/tr", "https://timestamp.example.com/rfc3161", "/td", "SHA256",
+            "sign",
+            "/fd",
+            "SHA256",
+            "/n",
+            "Example Ltd",
+            "/sm",
+            "/tr",
+            "https://timestamp.example.com/rfc3161",
+            "/td",
+            "SHA256",
         ])
     }
 
@@ -179,7 +195,13 @@ struct WindowsExeFolderTests {
         let file = WindowsExeFolder.windowsPath(format.resolve("Signing/Example.pfx"))
         #expect(!file.contains("/"))
         #expect(try format.signingArguments(#require(options.signature), password: "s3cret") == [
-            "sign", "/fd", "SHA256", "/f", file, "/p", "s3cret",
+            "sign",
+            "/fd",
+            "SHA256",
+            "/f",
+            file,
+            "/p",
+            "s3cret",
         ])
     }
 
@@ -192,15 +214,23 @@ struct WindowsExeFolderTests {
         """)
         let format = WindowsExeFolder(profile: profile, options: options, configurationDirectory: "/Package")
         #expect(format.namedFiles.map(\.key) == [
-            "Icon", "WindowsExeFolder.Signature.ArtifactSigning.Metadata",
+            "Icon",
+            "WindowsExeFolder.Signature.ArtifactSigning.Metadata",
             "WindowsExeFolder.Signature.ArtifactSigning.Dlib",
         ])
         #expect(try format.password() == nil)
         #expect(try format.signingArguments(#require(options.signature), password: nil) == [
-            "sign", "/fd", "SHA256",
-            "/dlib", WindowsExeFolder.windowsPath(format.resolve("Tools/Azure.CodeSigning.Dlib.dll")),
-            "/dmdf", WindowsExeFolder.windowsPath(format.resolve("metadata.json")),
-            "/tr", "http://timestamp.acs.microsoft.com", "/td", "SHA256",
+            "sign",
+            "/fd",
+            "SHA256",
+            "/dlib",
+            WindowsExeFolder.windowsPath(format.resolve("Tools/Azure.CodeSigning.Dlib.dll")),
+            "/dmdf",
+            WindowsExeFolder.windowsPath(format.resolve("metadata.json")),
+            "/tr",
+            "http://timestamp.acs.microsoft.com",
+            "/td",
+            "SHA256",
         ])
         #expect(error { () throws(BundlerError) in
             try self.profile(folder: """

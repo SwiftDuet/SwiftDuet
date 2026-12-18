@@ -123,7 +123,7 @@ extension ScreenTests {
         private func focus(of native: NativeWindow) -> HWND? {
             var information = GUITHREADINFO()
             information.cbSize = DWORD(MemoryLayout<GUITHREADINFO>.size)
-            GetGUIThreadInfo(GetWindowThreadProcessId(native.handle, nil), &information)
+            GetGUIThreadInfo(GetWindowThreadProcessID(native.handle, nil), &information)
             return information.hwndFocus
         }
 
@@ -133,14 +133,14 @@ extension ScreenTests {
             try await withWindow { window, native in
                 let journal = Journal()
                 let overlay = Win32Overlay { _ in
-                    journal.fills.withLock { $0.append(GetCurrentThreadId()) }
+                    journal.fills.withLock { $0.append(GetCurrentThreadID()) }
                 }
                 #expect(overlay.handle == nil)
                 window.addOverlay(overlay)
                 let host = try #require(overlay.handle)
                 #expect(GetParent(host) == native.handle)
-                let thread = GetWindowThreadProcessId(native.handle, nil)
-                #expect(GetWindowThreadProcessId(host, nil) == thread)
+                let thread = GetWindowThreadProcessID(native.handle, nil)
+                #expect(GetWindowThreadProcessID(host, nil) == thread)
 
                 window.removeOverlays()
                 window.addOverlay(overlay)

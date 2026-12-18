@@ -109,7 +109,7 @@ extension ScreenTests {
         private func focusedControl(of dialog: HWND) -> HWND? {
             var information = GUITHREADINFO()
             information.cbSize = DWORD(MemoryLayout<GUITHREADINFO>.size)
-            guard GetGUIThreadInfo(GetWindowThreadProcessId(dialog, nil), &information) else {
+            guard GetGUIThreadInfo(GetWindowThreadProcessID(dialog, nil), &information) else {
                 return nil
             }
             return information.hwndFocus
