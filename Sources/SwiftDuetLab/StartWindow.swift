@@ -19,6 +19,8 @@ final class StartWindow: Window {
     private lazy var shapes = ShapesWindow()
     /// Demonstration window for native overlay views positioned by page layout.
     private lazy var overlays = OverlayWindow()
+    /// Demonstration status item whose click opens an ordinary window.
+    private lazy var documentStatus = DocumentStatusItem()
 
     /// HTML page containing the launcher buttons.
     override var page: any Page {
@@ -27,7 +29,7 @@ final class StartWindow: Window {
 
     /// Creates the launcher window.
     init() {
-        super.init(title: "SwiftDuet Lab", size: Size(width: 300, height: 340), position: .topLeft)
+        super.init(title: "SwiftDuet Lab", size: Size(width: 300, height: 380), position: .topLeft)
     }
 
     /// Opens the dialogs demonstration window.
@@ -58,6 +60,13 @@ final class StartWindow: Window {
     /// Opens the native overlays demonstration window.
     @Invocable func openOverlays() {
         open(overlays)
+    }
+
+    /// Shows the status item that opens a document window, unless it's already shown.
+    @Invocable func openStatusItem() {
+        if !documentStatus.isAttached {
+            Desktop.shared.attach(documentStatus)
+        }
     }
 
     /// Attaches `window` if unattached, or raises it if already attached.
