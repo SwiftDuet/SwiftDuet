@@ -47,6 +47,7 @@ swift package --allow-writing-to-package-directory sd-cli cassette [pack] [--tar
 # Bundler (builds in .bundlerBuild beside .build; defaults to Package.swift and Distribute.yaml)
 swift run --package-path <SwiftDuet> sd-cli bundle [Package.swift] [Distribute.yaml...] [-p <profile>] -o <directory> [-f] [-c] [--apple-compliance-check true|false]
 swift package --allow-writing-to-package-directory sd-cli bundle [-p <profile>] -o <directory> [-f] [-c]
+swift run --package-path <SwiftDuet> sd-cli bundle mailbox [Package.swift] [Distribute.yaml...] [-p <profile>]  # only writes AppIdentity.swift into SDBundlerMailbox
 ```
 
 - **Sample apps** (`Clicker`, `DuetPaint`, `CassetteApp`, `UUIDBar`, `SampleOAuthLogin`) live in separate repositories and depend on released `1.0.0+` versions of SwiftDuet. To test local changes against one, run `swift package edit SwiftDuet --path <this checkout>` in its directory, then `swift package unedit SwiftDuet` afterwards.

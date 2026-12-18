@@ -534,6 +534,8 @@ Desktop.shared.urlSchemes = AppIdentity.urlSchemes
 
 Its header says that sd-cli bundle generated it and that it shouldn't be changed or deleted, after a directive that stops swiftformat's `fileHeader` rule, which `--header strip` would apply, from removing that comment. The file stays as sd-cli bundle wrote it, and is committed with the package, so that you and the compiler see what the application gets, and the everyday build, which sd-cli bundle doesn't touch, compiles. It's rewritten only when its text changes, so it changes in the repository only when the identity does; a value with `#GitCommit`, such as the version, changes it with every commit. The values are the same on every platform, inside the executable, with no file beside it. If the product doesn't depend on the target, sd-cli bundle warns that `AppIdentity` doesn't reach it. A package without the target gets nothing.
 
+`sd-cli bundle mailbox` writes the file, in the same way, without building or making a distributable (section 9.1), such as after a change to the profile, so that the everyday build sees it. The profile can be of any platform. A package without the target is then an error.
+
 ## 9. Running it
 
 ### 9.1 The command line
@@ -554,6 +556,12 @@ sd-cli bundle [Package.swift] [Distribute.yaml...] -p <profile> -o <directory> [
 
 It exits with status 0 when it has made the distributable, and 1 at the first error.
 
+```text
+sd-cli bundle mailbox [Package.swift] [Distribute.yaml...] -p <profile>
+```
+
+Writes only `AppIdentity.swift` into the package's `SDBundlerMailbox` target, with the values of the profile, as section 8 says, and builds nothing. `Package.swift`, `Distribute.yaml` and `-p` are as above, but the profile can be of any platform. It exits with status 0 when the file is as the profile says, and 1 at the first error, such as `the package has no SDBundlerMailbox target`.
+
 ### 9.2 The command plugin
 
 In a package that depends on SwiftDuet:
@@ -561,6 +569,8 @@ In a package that depends on SwiftDuet:
 ```text
 swift package --allow-writing-to-package-directory sd-cli bundle [Distribute.yaml...] -p <profile> -o <directory> [-f] [-c]
 ```
+
+`swift package --allow-writing-to-package-directory sd-cli bundle mailbox [Distribute.yaml...] -p <profile>` writes only the mailbox.
 
 The options are those of the command line, and relative paths are relative to the package's directory. `--allow-writing-to-package-directory` gives the plugin the permission to write the distributable; on macOS, SwiftPM's sandbox lets it write only inside the package's directory, so the output directory must be there.
 
@@ -623,6 +633,7 @@ The errors of signing, notarisation, the provisioning profile, `Distribution`, `
 | `Mac.URLSchemes has "…", which isn't a URL scheme` or `… which is the browser's, not the application's` | Give schemes of the application's own, such as `myapp`, made of ASCII letters, digits, `+`, `-` and `.`, starting with a letter. |
 | `… names …, which doesn't exist` | A path of the profile, such as `Icon` or an element of `Licenses.Copy`, is wrong; it's relative to the configuration file. |
 | `… Licenses.Copy would write … from …, and … from …, into the same place` | Rename one of the files, or leave one out of `Copy`. |
+| `the package has no SDBundlerMailbox target` | With `sd-cli bundle mailbox`: declare the target (section 8). |
 | `… already exists: remove it, or replace it with --force`, `… already holds a distributable: replace it with --force` | Add `--force`, or choose another output directory. |
 | `#GitTag needs a git tag` | Tag the commit, as in `git tag v1.0.0`. |
 | `the version, …, doesn't start with X.Y.Z` | Give `Version` three numbers, such as `1.0.0`; with `#GitTag`, give them to the tag, as in `git tag v1.0.0`. |

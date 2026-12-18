@@ -165,11 +165,23 @@ public struct Bundler {
         report(.progress("Gave .bundlerBuild the dependencies of .build"))
     }
 
-    /// Loads, merges, and validates the selected profile.
+    /// Loads, merges, and validates the selected profile, which must make a distributable of this platform.
     ///
     /// - Returns: Resolved profile.
-    /// - Throws: ``BundlerError`` if reading or validating fails.
+    /// - Throws: ``BundlerError`` if reading or validating fails, or if the profile's format is another platform's.
     public func loadProfile() throws(BundlerError) -> Profile {
+        let profile = try mergedProfile()
+        guard profile.format.key.platform == .host else {
+            throw BundlerError("""
+            the profile \(profile.name) makes a \(profile.format.key.rawValue), which can only be made on \
+            \(profile.format.key.platform.rawValue), until Swift cross-compiles
+            """)
+        }
+        return profile
+    }
+
+    /// Loads, merges, and validates the selected profile, whatever platform its format is for.
+    private func mergedProfile() throws(BundlerError) -> Profile {
         guard FileSystem.exists(options.manifest) else {
             throw BundlerError("\(options.manifest) doesn't exist")
         }
@@ -195,12 +207,6 @@ public struct Bundler {
         )
         for warning in warnings {
             report(.warning(warning))
-        }
-        guard profile.format.key.platform == .host else {
-            throw BundlerError("""
-            the profile \(profile.name) makes a \(profile.format.key.rawValue), which can only be made on \
-            \(profile.format.key.platform.rawValue), until Swift cross-compiles
-            """)
         }
         return profile
     }
@@ -361,6 +367,37 @@ public struct Bundler {
             removeScratchDirectory()
         }
         return made
+    }
+
+    /// Writes `AppIdentity.swift` into the package's `SDBundlerMailbox` target with the profile's values, as
+    /// ``makeDistributable()`` does before building, without building anything.
+    ///
+    /// The profile may be of any platform, since nothing is built. The file is written only when its text changes.
+    ///
+    /// - Throws: ``BundlerError`` if the profile or the package can't be read, if the package has no
+    ///   `SDBundlerMailbox` target, or if writing the file fails.
+    public func writeMailbox() throws(BundlerError) {
+        let profile = try mergedProfile()
+        let version = try AppVersion(profile.version)
+        let swift = try Toolbox(finding: [Tool.swift]).path(of: .swift)
+        try seedScratchDirectory()
+        let package = try PackageGraph.load(
+            directory: packageDirectory,
+            swift: swift,
+            extraArguments: swiftPMArguments,
+            traitArguments: profile.traits.arguments
+        )
+        guard package.targets[Mailbox.targetName] != nil else {
+            throw BundlerError("the package has no \(Mailbox.targetName) target")
+        }
+        try Mailbox.deliver(
+            to: package,
+            product: package.executableProduct(named: profile.product),
+            directory: packageDirectory,
+            profile: profile,
+            version: version,
+            report: report
+        )
     }
 
     /// Removes `.bundlerBuild`. Failure logs a warning without failing the build since the distributable is complete.
