@@ -73,7 +73,7 @@
 --organize-types actor,class,enum,struct
 --pattern-let hoist
 --prefer-synthesized-init-for-internal-structs never
---preserve-acronyms
+--preserve-acronyms GetCurrentProcessId,GetCurrentThreadId,GetWindowThreadProcessId
 --preserve-decls
 --preserved-property-types Package
 --property-types explicit

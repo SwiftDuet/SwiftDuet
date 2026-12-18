@@ -178,7 +178,7 @@ extension ScreenTests {
             let list = List()
             withExtendedLifetime(list) {
                 let reference = LPARAM(Int(bitPattern: Unmanaged.passUnretained(list).toOpaque()))
-                EnumThreadWindows(GetWindowThreadProcessID(handle, nil), { window, reference in
+                EnumThreadWindows(GetWindowThreadProcessId(handle, nil), { window, reference in
                     var name = [WCHAR](repeating: 0, count: 16)
                     let length = GetClassNameW(window, &name, Int32(name.count))
                     // The class of dialogs.

@@ -323,7 +323,7 @@ private final class ClipboardThread: Sendable {
             var message = MSG()
             // Makes the thread's queue, so that it takes the jobs posted from now on.
             PeekMessageW(&message, nil, 0, 0, UINT(PM_NOREMOVE))
-            started.threadID = GetCurrentThreadID()
+            started.threadID = GetCurrentThreadId()
             started.owner = Int(bitPattern: window)
             started.semaphore.signal()
             while GetMessageW(&message, nil, 0, 0) {

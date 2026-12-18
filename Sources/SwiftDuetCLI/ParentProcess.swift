@@ -28,8 +28,6 @@ struct ParentProcess {
                 return nil
             }
             defer { CloseHandle(snapshot) }
-            // The name of a Windows function, which the acronyms rule would change.
-            // swiftformat:disable:next acronyms
             let current = GetCurrentProcessId()
             var entry = PROCESSENTRY32W()
             entry.dwSize = DWORD(MemoryLayout<PROCESSENTRY32W>.size)
