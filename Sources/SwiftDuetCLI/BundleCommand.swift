@@ -131,9 +131,10 @@ struct MakeCommand: ParsableCommand {
             switch message {
             case let .progress(text):
                 // Unbuffered, so that it comes in order with the output of swift build.
-                FileHandle.standardOutput.write(Data((text + "\n").utf8))
+                FileHandle.standardOutput.write(Data((ConsoleStyle.styled(text, for: .output) + "\n").utf8))
             case let .warning(text):
-                FileHandle.standardError.write(Data("sd-cli bundle: warning: \(text)\n".utf8))
+                let line = ConsoleStyle.styled("sd-cli bundle: warning: \(text)", for: .error)
+                FileHandle.standardError.write(Data((line + "\n").utf8))
             }
         }
     }
@@ -144,7 +145,8 @@ struct MakeCommand: ParsableCommand {
             _ = try work(bundler)
         }
         catch {
-            FileHandle.standardError.write(Data("sd-cli bundle: \(error.message)\n".utf8))
+            let line = ConsoleStyle.styled("sd-cli bundle: \(error.message)", for: .error)
+            FileHandle.standardError.write(Data((line + "\n").utf8))
             throw ExitCode.failure
         }
     }

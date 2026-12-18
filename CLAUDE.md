@@ -83,7 +83,7 @@ swift run --package-path <SwiftDuet> sd-cli bundle mailbox [Package.swift] [Dist
   - `Tools`: system-tool wrappers (`Toolbox`, `Subprocess`, `Git`, `FileSystem`, `Paths`, `SHA256`, `WindowsSystem`).
   - `Formats`: `DistributableFormat` (`MacOSAppBundle`, `WindowsExeFolder`, `LinuxElfFolder`), `MacOSCompliance`, `MacOSContainers` (DMG/PKG), `ProvisioningProfile`, `Wrappe`, and `Archive`.
 - `Sources/SwiftDuetVersion`: `swiftDuetVersion`, printed by `sd-cli --version`.
-- `Sources/SwiftDuetCLI`: `sd-cli` executable (`SwiftDuetCLI.swift`, `GenerateCommand.swift`, `CassetteCommand.swift`, `BundleCommand.swift`, `ParentProcess.swift`).
+- `Sources/SwiftDuetCLI`: `sd-cli` executable (`SwiftDuetCLI.swift`, `GenerateCommand.swift`, `CassetteCommand.swift`, `BundleCommand.swift`, `ParentProcess.swift`, and `ConsoleStyle.swift`, which colours its own messages #5CCABF on #1F0D04 in a terminal).
 - `Plugins/SwiftDuetGenPlugin`: build-tool plugin running `sd-cli generate` to emit JavaScript into the target's resource bundle on every build.
 - `Plugins/SwiftDuetCommand`: command plugin (`swift package --allow-writing-to-package-directory sd-cli <generate|cassette|bundle>`) dispatching to `Generate.swift`, `Cassette.swift` and `Bundle.swift`, with `ParentProcess.swift`.
 - `Sources/LabVideo`: Windows-only C target implementing the lab's Media Foundation video player.
