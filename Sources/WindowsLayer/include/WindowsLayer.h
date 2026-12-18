@@ -590,6 +590,10 @@ typedef enum WL_CLOSED {
 /// key event and may prevent the default action.
 void WLWebViewPerformEdit(WLWebView *view, WLEditCommand command);
 
+/// Hides or shows the webview, leaving its parent window as it is; while hidden, the parent window's background shows
+/// in its place and Chromium throttles the page's rendering and some of its tasks.
+void WLWebViewSetHidden(WLWebView *view, bool isHidden);
+
 /// Sends a response for an intercepted resource request. The request handle must not be used afterwards.
 ///
 /// - Parameter headers: CRLF-separated HTTP header lines (`Name: Value`).

@@ -167,7 +167,8 @@ open class Window {
     /// Values outside `0...1` are clamped; assigning `NaN` logs a programming error and preserves the previous value.
     /// The opacity persists while detached and reapplies on re-attachment. Defaults to `1`.
     ///
-    /// On Windows, WebView2 cannot render translucently over a parent Win32 HWND, so the webview always stays opaque.
+    /// On Windows, WebView2 cannot render translucently over a parent Win32 HWND, so the webview is hidden below `0.5`
+    /// and fully opaque from `0.5` up. While hidden, WebView2 throttles the page's animations and some of its tasks.
     public var webViewOpacity: Double = 1 {
         didSet {
             guard !webViewOpacity.isNaN else {

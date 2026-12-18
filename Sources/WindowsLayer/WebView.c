@@ -29,7 +29,10 @@ struct WLWebView {
     /// URL wildcard pattern whose requests emit ``WLWebViewResourceRequested``.
     wchar_t *servedURLs;
     bool drawsBackground;
+    /// Whether the parent window is shown and not minimised.
     bool isVisible;
+    /// Whether the webview is hidden by ``WLWebViewSetHidden``, whatever the parent window's visibility.
+    bool isHidden;
     /// WebView2 controller interface, or `NULL` until created.
     ICoreWebView2Controller *controller;
     /// WebView2 core browser interface, or `NULL` until created.
@@ -452,6 +455,29 @@ void WLWebViewPerformEdit(WLWebView *view, WLEditCommand command) {
     post(performEdit, (Call){.view = view, .page = (uint64_t)command});
 }
 
+/// Shows the webview only while its parent window is visible and the webview isn't hidden.
+static void applyVisibility(WLWebView *view) {
+    if (view->controller) {
+        // Allows Chromium to throttle rendering work when the window is hidden or minimised.
+        ICoreWebView2Controller_put_IsVisible(view->controller, view->isVisible && !view->isHidden);
+    }
+}
+
+/// Stores whether the webview is hidden and applies it.
+static void setHidden(void *payload) {
+    Call *call = payload;
+    WLWebView *view = call->view;
+    if (!isClosed(view)) {
+        view->isHidden = call->page != 0;
+        applyVisibility(view);
+    }
+    freeCall(call);
+}
+
+void WLWebViewSetHidden(WLWebView *view, bool isHidden) {
+    post(setHidden, (Call){.view = view, .page = isHidden ? 1 : 0});
+}
+
 // WebView2 events
 
 /// Handles `NavigationStarting` (synchronously checking `allowsNavigation` and cancelling if disallowed).
@@ -782,7 +808,7 @@ static void didCreateController(WLHandler *handler, HRESULT status, void *argume
     }
     WLWebViewFill(view);
     WLWindowRaiseFront(view->owner);
-    ICoreWebView2Controller_put_IsVisible(controller, view->isVisible);
+    applyVisibility(view);
     loadPage(view);
 }
 
@@ -1016,10 +1042,7 @@ void WLWebViewParentMoved(WLWebView *view) {
 
 void WLWebViewSetVisible(WLWebView *view, bool isVisible) {
     view->isVisible = isVisible;
-    if (view->controller) {
-        // Allows Chromium to throttle rendering work when the window is hidden or minimised.
-        ICoreWebView2Controller_put_IsVisible(view->controller, isVisible);
-    }
+    applyVisibility(view);
 }
 
 void WLWebViewTakeFocus(WLWebView *view) {

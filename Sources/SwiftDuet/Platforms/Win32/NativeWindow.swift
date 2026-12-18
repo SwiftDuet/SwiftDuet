@@ -444,8 +444,10 @@ final class NativeWindow {
         webView.load(page)
     }
 
-    /// No-op on Windows (WebView2 renders in a separate child HWND that does not support partial opacity).
+    /// Hides the webview below `0.5` and shows it from `0.5` up, because WebView2 renders in a separate child HWND
+    /// that does not support partial opacity.
     func setWebViewOpacity(_ opacity: Double) {
+        webView.setHidden(opacity < 0.5)
     }
 
     /// Measures the content size that best fits the page within the screen work area and `largest`.

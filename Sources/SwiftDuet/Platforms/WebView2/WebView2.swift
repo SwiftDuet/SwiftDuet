@@ -190,6 +190,13 @@ final class WebView2: LayerWebViewOwner {
         }
     }
 
+    /// Hides the webview, showing the window's background in its place, or shows it again.
+    func setHidden(_ isHidden: Bool) {
+        if let layerView {
+            WLWebViewSetHidden(layerView, isHidden)
+        }
+    }
+
     /// Triggers an editing command as if the user pressed its key shortcut; the page sees the key event first and may
     /// prevent the default command.
     func performEdit(_ command: WLEditCommand) {
