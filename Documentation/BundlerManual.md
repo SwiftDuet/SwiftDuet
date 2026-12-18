@@ -30,7 +30,6 @@ Distributables/
     UUIDBar_UUIDBar.bundle         the resource bundles, which Bundle.module finds beside the executable
     org.swiftduet.uuidbar.desktop  the name, the icon, the categories, the keys you add
     icons/hicolor/48x48/apps/org.swiftduet.uuidbar.png …
-    install.sh                     installs the folder for the user who runs it
     Licenses/SwiftDuet.txt         the licences of what SwiftDuet brings
 ```
 
@@ -144,7 +143,7 @@ A value of the wrong type, such as text where `true` or `false` goes, is an erro
 
 | Key | Required | Default | Meaning |
 |---|---|---|---|
-| `AppID` | yes | | The application's identifier, in reverse DNS: `org.example.Editor`. On macOS, `CFBundleIdentifier`, which also names the domain of the user defaults. On Windows and Linux, with `Packaging: wrappe`, the name of the directory the executable unpacks into. On Linux, the name of the `.desktop` file, of the icons and of the directory `install.sh` installs into. |
+| `AppID` | yes | | The application's identifier, in reverse DNS: `org.example.Editor`. On macOS, `CFBundleIdentifier`, which also names the domain of the user defaults. On Windows and Linux, with `Packaging: wrappe`, the name of the directory the executable unpacks into. On Linux, the name of the `.desktop` file and of the icons. |
 | `Name` | yes | | The name people see. On macOS, the bundle's name, `Name.app`, and `CFBundleName`. On Windows, the executable's `ProductName` and, by default, its `FileDescription`, which the taskbar and the Task Manager show. On Linux, the `.desktop` file's `Name`. |
 | `Version` | yes | | The version, which must start with three numbers, `X.Y.Z`, and can have git's macros (section 5). |
 | `BuildNumber` | no | | An integer. On macOS, `CFBundleVersion`; without it, `CFBundleVersion` is the whole version. On Windows, the fourth number of the executable's version, 0 without it. |
@@ -165,7 +164,7 @@ A value of the wrong type, such as text where `true` or `false` goes, is an erro
 | `SwiftBuildFlags` | no | | A list of other raw arguments for `swift build`, appended last. |
 | `Icon` | no | the system's generic icon | A PNG, from which each format makes its icon (section 6). |
 | `Copyright` | no | | The copyright notice. On macOS, `NSHumanReadableCopyright`, which the About panel shows. On Windows, the executable's `LegalCopyright`. |
-| `URLSchemes` | no | | A list of the schemes of the URLs that the application opens, such as `[myapp]` for `myapp://callback`: an ASCII letter followed by ASCII letters, digits, `+`, `-` and `.`, and not `http`, `https`, `file` or `mailto`. On macOS, `CFBundleURLTypes` in `Info.plist`; on Linux, `x-scheme-handler/<scheme>` in the `.desktop` file's `MimeType`, with `%U` in `Exec`, and `install.sh` makes the application their handler. Windows has no file that declares them: the application registers them as it runs, from `Desktop.shared.urlSchemes`, which `AppIdentity.urlSchemes` gives it (section 8). |
+| `URLSchemes` | no | | A list of the schemes of the URLs that the application opens, such as `[myapp]` for `myapp://callback`: an ASCII letter followed by ASCII letters, digits, `+`, `-` and `.`, and not `http`, `https`, `file` or `mailto`. On macOS, `CFBundleURLTypes` in `Info.plist`; on Linux, `x-scheme-handler/<scheme>` in the `.desktop` file's `MimeType`, with `%U` in `Exec`. Windows has no file that declares them: the application registers them as it runs, from `Desktop.shared.urlSchemes`, which `AppIdentity.urlSchemes` gives it (section 8). |
 | `Licenses` | no | SwiftDuet's licences, and nothing else | Which licences go with the application: SwiftDuet's, and the files and directories you name (section 7). A dictionary, or `true` or `false` for `SwiftDuetLicenses`. |
 | `MacOSAppBundle` | one format | | An application bundle for macOS (section 4.1). |
 | `WindowsExeFolder` | one format | | A folder with the executable for Windows (section 4.5). |
@@ -240,17 +239,11 @@ LinuxElfFolder:
     MimeType: [text/plain]
 ```
 
-An `Exec` of your own must start with the executable's name, as sd-cli bundle writes it, for `install.sh` to make it absolute. The values are written with the escapes of the file's strings, such as `\n` for a new line.
+The values are written with the escapes of the file's strings, such as `\n` for a new line.
 
 The executable finds the libraries beside it through the run-path `$ORIGIN`, which sd-cli bundle adds when linking, because SwiftPM doesn't always. The libraries are those `ldd` lists for it, which includes those they load in turn: the build's own, such as the products of type `.dynamic` of the packages it depends on, always; and the toolchain's, from its `lib/swift/linux`, with `Packaging: copy` or `wrappe`. GTK, WebKitGTK and the C library come with the system. The executable keeps the run-path of the toolchain's libraries too, which the compiler adds: it doesn't exist on other machines.
 
-`install.sh` installs the folder for the user who runs it, without administrator's rights: it copies it to `~/.local/opt/<AppID>`, replacing what's there, the `.desktop` file to `~/.local/share/applications`, with `Exec` made absolute, and the icons to `~/.local/share/icons`, or to `$XDG_DATA_HOME` when it's set; then it refreshes the desktop's caches with `update-desktop-database` and `gtk-update-icon-cache`, when they're there, and, with `URLSchemes`, makes the application the default handler of its schemes with `xdg-mime default`, when it's there. The application then appears in the desktop's menu.
-
-```bash
-Distributables/install.sh
-```
-
-The folder runs from anywhere without being installed, but without its `.desktop` file the desktop doesn't know its name or its icon. With `Packaging: wrappe`, the executable that `install.sh` copies and the `.desktop` file names is the packed one.
+The folder runs from anywhere without being installed, but without its `.desktop` file the desktop doesn't know its name or its icon.
 
 ### 4.5 `WindowsExeFolder`
 
@@ -289,10 +282,10 @@ The executable finds the DLLs beside it, the first directory Windows searches. T
 
 | Value | Swift's runtime | What the output directory has |
 |---|---|---|
-| `system` | Loaded from the system, which must have it where Windows or the dynamic linker finds it. | The executable, the build's libraries, the resource bundles and `Licenses`; on Linux, the `.desktop` file, the icons and `install.sh` too. |
+| `system` | Loaded from the system, which must have it where Windows or the dynamic linker finds it. | The executable, the build's libraries, the resource bundles and `Licenses`; on Linux, the `.desktop` file and the icons too. |
 | `copy`, the default | Swift's DLLs or shared libraries, which the executable and the build's libraries share, copied beside them. | What `system` has, and Swift's libraries. |
 | `static` | Linked into the executable and into each dynamic library of the build, with `swift build --static-swift-stdlib`. | What `system` has. On Windows, the binaries still import the Visual C++ runtime's DLLs, which the system must have, or which `AddVisualC++Runtime` copies. |
-| `wrappe` | As with `copy`. | One executable, packed with wrappe, and `Licenses`; on Linux, the `.desktop` file, the icons and `install.sh` too. The folder of `copy`, resource bundles included, is inside it. |
+| `wrappe` | As with `copy`. | One executable, packed with wrappe, and `Licenses`; on Linux, the `.desktop` file and the icons too. The folder of `copy`, resource bundles included, is inside it. |
 
 With `static`, each binary has a copy of Swift's runtime of its own, so a package whose dynamic libraries exchange Swift's types with the executable is better with `copy` or `wrappe`. On Windows, a debug build can't link Swift's runtime statically, because Swift's static Foundation clashes with `SwiftOnoneSupport`, which only debug builds link: with `Configuration: debug`, sd-cli bundle warns, and packs the folder as `wrappe` does.
 
@@ -300,7 +293,7 @@ With `wrappe`, sd-cli bundle makes the folder as `copy` does, in a temporary dir
 
 ### 4.7 `ZipArchive` and `TapeArchive`
 
-An archive packs the distributable into one file, which is all that the output directory then gets: no `.app`, and none of the folder's executable, libraries, resource bundles, `Licenses` or, on Linux, `.desktop` file, icons and `install.sh`. sd-cli bundle makes the distributable in a temporary directory, as it would without the archive, and packs only what it made there, so the archive never has the output directory's other files, such as the `.gitignore` that keeps it empty in git, or what an earlier distributable left; those stay where they are. On macOS, the bundle is signed, notarised and stapled before it's zipped; with a `DiskImage` or an `InstallerPackage`, the zip holds the disk image or the package instead of the bundle, as the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md) explains.
+An archive packs the distributable into one file, which is all that the output directory then gets: no `.app`, and none of the folder's executable, libraries, resource bundles, `Licenses` or, on Linux, `.desktop` file and icons. sd-cli bundle makes the distributable in a temporary directory, as it would without the archive, and packs only what it made there, so the archive never has the output directory's other files, such as the `.gitignore` that keeps it empty in git, or what an earlier distributable left; those stay where they are. On macOS, the bundle is signed, notarised and stapled before it's zipped; with a `DiskImage` or an `InstallerPackage`, the zip holds the disk image or the package instead of the bundle, as the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md) explains.
 
 | Format | Key | Made with | Default level |
 |---|---|---|---|
@@ -342,7 +335,7 @@ On macOS, `ditto` zips the bundle without resource forks, extended attributes, A
 
 On Windows, the zip is made with PowerShell 7, `pwsh`, and not with the Windows PowerShell 5.1 that comes with Windows, whose `Compress-Archive` writes the paths in the archive with `\`, which the tools of other systems don't take for directories.
 
-On Linux, the tar's files are owned by root, user and group 0, without the names of who made it, and keep their permissions, such as the executable's and `install.sh`'s. `xz` or `gzip` then compresses it, and `gzip` keeps neither the tar's name nor its time inside.
+On Linux, the tar's files are owned by root, user and group 0, without the names of who made it, and keep their permissions, such as the executable's. `xz` or `gzip` then compresses it, and `gzip` keeps neither the tar's name nor its time inside.
 
 ### 4.8 Compiler and linker options
 

@@ -3,7 +3,7 @@ import Foundation
 import PathWorks
 import Testing
 
-/// The `LinuxElfFolder` format: its options, its `.desktop` file, `install.sh` and the libraries it copies.
+/// The `LinuxElfFolder` format: its options, its `.desktop` file and the libraries it copies.
 struct LinuxElfFolderTests {
     /// A profile and its options, from a configuration file's text.
     private func profile(_ yaml: String) throws(BundlerError) -> (Profile, LinuxElfFolderOptions) {
@@ -178,66 +178,6 @@ struct LinuxElfFolderTests {
         #expect(DesktopEntry.execArgument(#"/opt/a"b$c`d\e"#) == #""/opt/a\"b\$c\`d\\e""#)
         // The file's escapes go over Exec's: a backslash is written twice.
         #expect(DesktopEntry.escape(DesktopEntry.execArgument("/opt/$x")) == #""/opt/\\$x""#)
-    }
-
-    // MARK: install.sh
-
-    @Test(.enabled(if: FileManager.default.fileExists(atPath: "/bin/sh"), "install.sh needs a POSIX shell"))
-    func `install.sh installs the folder, the desktop entry with an absolute Exec, and the icons`() throws {
-        let root = try FileSystem.temporaryDirectory()
-        defer { try? FileManager.default.removeItem(atPath: root) }
-        let (profile, options) = try profile(folder: "    DesktopEntry: { Exec: '\"My App\" %F' }")
-        let executableName = "My App"
-
-        let folder = root.appendingPathComponents(["Out", "Example"])
-        let icons = folder.appendingPathComponents(["icons", "hicolor", "16x16", "apps"])
-        try FileSystem.createDirectory(icons)
-        try FileSystem.write(Data("icon".utf8), to: icons.appendingPathComponent("org.example.app.png"))
-        try FileSystem.write(Data("#!/bin/sh\n".utf8), to: folder.appendingPathComponent(executableName))
-        try FileSystem.makeExecutable(folder.appendingPathComponent(executableName))
-        let entry = try LinuxElfFolder.desktopEntry(
-            profile: profile,
-            options: options,
-            version: AppVersion("1.2.3"),
-            executableName: executableName
-        )
-        try FileSystem.write(Data(entry.utf8), to: folder.appendingPathComponent("org.example.app.desktop"))
-        let script = folder.appendingPathComponent("install.sh")
-        try FileSystem.write(
-            Data(LinuxElfFolder.installScript(profile: profile, executableName: executableName).utf8),
-            to: script
-        )
-
-        let home = root.appendingPathComponent("Home$1")
-        let data = home.appendingPathComponents([".local", "share"])
-        let output = try Subprocess.run(
-            "/bin/sh",
-            [script],
-            in: root,
-            environment: ["HOME": home, "XDG_DATA_HOME": data, "PATH": "/usr/bin:/bin"]
-        )
-        let target = home.appendingPathComponents([".local", "opt", "org.example.app"])
-        #expect(output == "Installed Example in \(target)\n")
-        #expect(FileManager.default.isExecutableFile(atPath: target.appendingPathComponent(executableName)))
-        #expect(FileSystem.exists(
-            data.appendingPathComponents(["icons", "hicolor", "16x16", "apps", "org.example.app.png"])
-        ))
-
-        let installed = try String(
-            contentsOfFile: data.appendingPathComponents(["applications", "org.example.app.desktop"]),
-            encoding: .utf8
-        )
-        let exec = installed.split(separator: "\n").first { $0.hasPrefix("Exec=") }
-        let quoted = target.replacingOccurrences(of: "$", with: #"\\$"#)
-        #expect(exec.map(String.init) == "Exec=\"\(quoted)/My App\" %F")
-        #expect(installed.replacingOccurrences(of: String(exec ?? ""), with: "") == entry.replacingOccurrences(
-            of: #"Exec="My App" %F"#,
-            with: ""
-        ))
-    }
-
-    @Test func `A text in single quotes keeps its quotes for the shell`() {
-        #expect(LinuxElfFolder.shellQuoted("it's") == #"'it'\''s'"#)
     }
 
     // MARK: Libraries

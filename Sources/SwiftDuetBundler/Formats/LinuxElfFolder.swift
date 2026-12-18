@@ -13,17 +13,15 @@ import PathWorks
 ///     <package>_<target>.resources…
 ///     <AppID>.desktop
 ///     icons/hicolor/<N>x<N>/apps/<AppID>.png
-///     install.sh
 ///     Licenses/
 /// ```
 ///
 /// `Bundle.module` finds resource bundles beside the executable (`Bundle.main` on Linux), while `$ORIGIN` rpath lets
-/// the executable load adjacent shared libraries. `install.sh` installs the folder, `.desktop` file, and icons for the
-/// current user.
+/// the executable load adjacent shared libraries.
 ///
 /// When `Packaging: wrappe` is active, the executable, libraries, and resource bundles are packed into a single
-/// self-extracting binary targeting `~/.local/share/<AppID>`, while the `.desktop` entry, icons, `install.sh`, and
-/// `Licenses` remain alongside it.
+/// self-extracting binary targeting `~/.local/share/<AppID>`, while the `.desktop` entry, icons, and `Licenses` remain
+/// alongside it.
 struct LinuxElfFolder: DistributableFormat {
     /// Bundler profile.
     let profile: Profile
@@ -129,21 +127,15 @@ struct LinuxElfFolder: DistributableFormat {
             executableName: executableName
         )
         try FileSystem.write(Data(entry.utf8), to: destination.appendingPathComponent(profile.appID + ".desktop"))
-        let installer = destination.appendingPathComponent("install.sh")
-        try FileSystem.write(
-            Data(Self.installScript(profile: profile, executableName: executableName).utf8),
-            to: installer
-        )
-        try FileSystem.makeExecutable(installer)
     }
 
     // MARK: The .desktop file
 
     /// Builds the `.desktop` entry file by merging generated fields with the profile's `DesktopEntry` overrides.
     ///
-    /// Sets `Exec` to the bare executable name (rewritten to an absolute path by `install.sh`) and `StartupWMClass` to
-    /// match Wayland `app_id` / X11 class until GTK registers an application ID. When `URLSchemes` are set, appends
-    /// `%U` to `Exec` and merges `x-scheme-handler/<scheme>` into `MimeType`.
+    /// Sets `Exec` to the bare executable name and `StartupWMClass` to match Wayland `app_id` / X11 class until GTK
+    /// registers an application ID. When `URLSchemes` are set, appends `%U` to `Exec` and merges
+    /// `x-scheme-handler/<scheme>` into `MimeType`.
     ///
     /// - Parameters:
     ///   - profile: Active profile.
@@ -196,95 +188,6 @@ struct LinuxElfFolder: DistributableFormat {
             }
         }
         return "[Desktop Entry]\n" + keys.map { "\($0.key)=\($0.value)\n" }.joined()
-    }
-
-    // MARK: install.sh
-
-    /// Generates `install.sh` for per-user installation.
-    ///
-    /// Installs files into `~/.local/opt/<AppID>`, copies `.desktop` (with `Exec` rewritten to an absolute path) and
-    /// icons into `$XDG_DATA_HOME` (`~/.local/share`), refreshes desktop/icon caches when tools exist, and registers
-    /// `URLSchemes` via `xdg-mime`.
-    ///
-    /// - Parameters:
-    ///   - profile: Active profile.
-    ///   - executableName: Executable file name in the folder.
-    /// - Returns: POSIX shell script text.
-    static func installScript(profile: Profile, executableName: String) -> String {
-        let execToken = DesktopEntry.escape(DesktopEntry.execArgument(executableName))
-        return #"""
-        #!/bin/sh
-        # Installs \#(profile.displayName) for the user who runs this script, without administrator's rights:
-        # the folder in ~/.local/opt/\#(profile.appID), and its .desktop file and icons where the desktop's menu
-        # finds them.
-        # sd-cli bundle wrote this script.
-        
-        set -eu
-        
-        app_id=\#(shellQuoted(profile.appID))
-        executable=\#(shellQuoted(executableName))
-        # What Exec names in the .desktop file, which becomes the absolute path of the executable.
-        exec_token=\#(shellQuoted(execToken))
-        
-        source=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-        target="$HOME/.local/opt/$app_id"
-        data="${XDG_DATA_HOME:-$HOME/.local/share}"
-        
-        # A path as an argument of a .desktop file's Exec, in double quotes, with the escapes of the file's strings.
-        desktop_quote() {
-            printf '%s' "$1" | sed -e 's/[\\"`$]/\\&/g' -e 's/%/%%/g' -e 's/\\/\\\\/g' -e 's/^/"/' -e 's/$/"/'
-        }
-        
-        if [ "$source" != "$target" ]; then
-            rm -rf "$target"
-            mkdir -p "$(dirname -- "$target")"
-            cp -R "$source" "$target"
-        fi
-        
-        mkdir -p "$data/applications"
-        exec_path=$(desktop_quote "$target/$executable")
-        while IFS= read -r line || [ -n "$line" ]; do
-            case $line in
-                "Exec=$exec_token"*) printf 'Exec=%s%s\n' "$exec_path" "${line#"Exec=$exec_token"}" ;;
-                *) printf '%s\n' "$line" ;;
-            esac
-        done < "$target/$app_id.desktop" > "$data/applications/$app_id.desktop"
-        
-        if [ -d "$target/icons" ]; then
-            mkdir -p "$data/icons"
-            cp -R "$target/icons/." "$data/icons/"
-            if command -v gtk-update-icon-cache > /dev/null 2>&1; then
-                gtk-update-icon-cache -q -t "$data/icons/hicolor" || true
-            fi
-        fi
-        if command -v update-desktop-database > /dev/null 2>&1; then
-            update-desktop-database -q "$data/applications" || true
-        fi
-        \#(schemeHandlers(profile))
-        echo "Installed \#(profile.displayName) in $target"
-        
-        """#
-    }
-
-    /// Emits `xdg-mime` registration commands for `URLSchemes` (blank if no URL schemes are configured).
-    static func schemeHandlers(_ profile: Profile) -> String {
-        guard !profile.urlSchemes.isEmpty else {
-            return ""
-        }
-        let types = profile.urlSchemes.map { shellQuoted("x-scheme-handler/\($0)") }.joined(separator: " ")
-        return """
-        
-        # The application opens the URLs of its schemes.
-        if command -v xdg-mime > /dev/null 2>&1; then
-            xdg-mime default "$app_id.desktop" \(types) || true
-        fi
-        
-        """
-    }
-
-    /// Wraps `text` in single quotes safe for POSIX shell scripts.
-    static func shellQuoted(_ text: String) -> String {
-        "'" + text.replacingOccurrences(of: "'", with: #"'\''"#) + "'"
     }
 
     // MARK: Icons
