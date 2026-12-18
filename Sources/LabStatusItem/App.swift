@@ -16,11 +16,11 @@ final class StatusItemLabDelegate: DesktopDelegate {
 /// the popover is open: to see how much memory the application takes with and without it, and how long the popover
 /// takes to open.
 @main
-struct SwiftDuetStatusItemLab {
+struct LabStatusItem {
     /// Application entry point.
     @MainActor
     static func main() {
-        Desktop.shared.applicationID = "org.swiftduet.SwiftDuetStatusItemLab"
+        Desktop.shared.applicationID = "org.swiftduet.LabStatusItem"
         Desktop.shared.showsDockIcon = false
         Desktop.shared.terminatesAfterLastWindowClosed = false
         Desktop.shared.delegate = StatusItemLabDelegate()

@@ -36,7 +36,7 @@ The `git config` line turns on the project's commit hook, which needs Python 3. 
 ```bash
 swift test --skip DesktopTests   # the tests that don't need a screen, as CI runs them
 swift test                       # all the tests, including those that use your screen
-swift run SwiftDuetLab           # the lab, an application to try the features by hand
+swift run Lab                  # the lab, an application to try the features by hand
 ```
 
 To try your changes in an application of your own, run this in its directory:

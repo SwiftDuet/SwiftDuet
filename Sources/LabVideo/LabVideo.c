@@ -209,14 +209,14 @@ void *LabVideoCreate(void *parent) {
         .hInstance = GetModuleHandleW(NULL),
         .hCursor = LoadCursorW(NULL, (LPCWSTR)IDC_HAND),
         .hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH),
-        .lpszClassName = L"SwiftDuetLab.Video",
+        .lpszClassName = L"Lab.Video",
     };
     // Fails harmlessly once the class is already registered.
     RegisterClassExW(&windowClass);
     Player *player = calloc(1, sizeof(Player));
     HWND window = CreateWindowExW(
         0,
-        L"SwiftDuetLab.Video",
+        L"Lab.Video",
         NULL,
         WS_CHILD | WS_VISIBLE,
         0,
