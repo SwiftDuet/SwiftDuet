@@ -113,3 +113,6 @@ Native, multi-platform desktop applications in Swift with a web frontend.
 - ``Clipboard``
 - ``StandardTexts``
 - ``SDLogger``
+- ``SDLoggerSink``
+- ``SDLoggerLogArray``
+- ``SDLoggerLogEntry``

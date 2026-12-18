@@ -275,7 +275,7 @@ SwiftDuet tells three kinds of error apart. **Programming errors** are mistakes 
 
 In release builds, a programming error doesn't stop the application, but it doesn't vanish either: an invalid invocation gets a `ProtocolError` reply, so the page's `Promise` doesn't hang; a failed question throws `AskError.protocolError`, so the caller can carry on; and a value that can't be represented isn't sent. Any script on the page can send messages, including third-party libraries, so the scripts an application includes are its developer's responsibility.
 
-**The log** is `SDLogger`'s, which SwiftDuet offers to applications as well and uses for its own messages, with the subsystem `SwiftDuet` and the category `Framework`. A logger has a subsystem and a category, and swift-log's seven levels, from `trace` to `critical`. Where it writes is decided when SwiftDuet is built, in this order: on Apple's platforms, Apple's system log, through `os.Logger`, where Console, the `log` command and Xcode look; elsewhere, with the package's `WithAppleSwiftLog` trait, which is optional and not enabled by default, Apple's swift-log, whose handler the application chooses with `LoggingSystem.bootstrap(_:)`; otherwise, the standard output. The standard output is never written by the thread that logs: the messages wait in a buffer, which a queue of their own writes in the order in which they were logged, so the main actor never waits for a terminal or a pipe. The buffer holds 10,000 messages, beyond which further ones are dropped and counted, and the count is written in their place; a critical message is never dropped, and is written before the call that logs it returns; and the messages still waiting when the process exits are written then. Messages less severe than a logger's minimum level, `debug` in debug builds and `info` in release builds unless the application chooses another, are discarded before they're built. They're public in every destination: the system log doesn't redact what they interpolate.
+**The log** uses `SDLogger`, which SwiftDuet exposes to applications and uses for its own diagnostics under subsystem `SwiftDuet` and category `Framework`. Each logger pairs a subsystem and category with `swift-log`'s seven severity levels (`trace` through `critical`) and writes to one or more configured sinks: the console (the default), a file, an in-memory array, or any combination. The console backend is chosen at build time in priority order: on Apple platforms, Apple's unified system log (`os.Logger`, visible in Console, Xcode, and `log stream`); elsewhere, `swift-log` when the optional `WithAppleSwiftLog` package trait is enabled (configured via `LoggingSystem.bootstrap(_:)`); otherwise, standard output. Standard output is written asynchronously on a dedicated serial queue in submission order so callers never block on I/O. File sinks append formatted lines (creating missing parent directories and sharing one serial queue per standardized file path) with the same buffering and ordering guarantees, emitting a single warning to standard output if a file cannot be opened or written. In-memory array sinks (`SDLoggerLogArray`) are the exception: they append synchronously on the calling thread so automated tests can inspect entries immediately. Buffered queues hold up to 10,000 non-critical entries, dropping and counting overflow until the next flush; `critical` messages are never dropped and flush synchronously before returning, and remaining buffered messages flush on process exit. Messages below a logger's `minimumLevel` (`debug` in debug builds, `info` in release builds by default) are short-circuited before evaluation, and all logged text is public without privacy redaction.
 
 ### 4.7 Platforms
 
@@ -288,7 +288,7 @@ The code is divided into a platform-neutral core and one directory per platform 
 | `Serving` | origins, `LocalPage`, `LiteralPage`, `ExternalPage` and `WebSitePage`, the file server's rules, the `Range` header, MIME types and the navigation policy |
 | `../MIMETypes` | the MIME types of file name extensions, a target of its own, shared with `sd-cli cassette` |
 | `JSON`, `Support` | JSON settings and programming errors |
-| `Logging` | `SDLogger`, its levels, and the printer of the standard output |
+| `Logging` | `SDLogger`, its severity levels and `SDLoggerSink`s, and the asynchronous line printer for standard output and files |
 | `Platforms/AppKit` | `PlatformApplication`, `NativeWindow` and the `WindowShaper` that cuts it to its shape, `NativeFileDialog`, `NativePrintDialog`, `NativeModalDialog`, `NativeStatusItem`, `NativeClipboard`, the menu bars, the user's settings in the user defaults, the secrets in the keychain, the views of AppKit above the page (`Window+AppKitSpecific.swift`, public, and the page's container), and what the core reads from a configuration and about the standard menu items, for macOS |
 | `Platforms/AppleWK` | `AppleWebView`, `PrintWebView` and the scheme handler, for WebKit on Apple platforms |
 | `Platforms/Win32` | `PlatformApplication`, `NativeWindow`, `NativeFileDialog`, `NativePrintDialog`, `NativeModalDialog`, `NativeStatusItem`, `NativeClipboard`, the user's settings in the registry, the secrets in the Credential Manager, the native views above the page (`Win32Overlay` and `Window+Win32Specific.swift`, public), and what the core reads from a configuration and about the standard menu items, for Windows |
@@ -1078,12 +1078,32 @@ public struct SDLogger: Sendable {
     public let subsystem: String                   // such as com.example.Clicker
     public let category: String                    // such as Counter
     public var minimumLevel: Level                 // less severe messages aren't built
-    public var destination: Destination
-    public init(subsystem: String, category: String, minimumLevel: Level = SDLogger.defaultMinimumLevel)
+    public let sinks: [SDLoggerSink]               // destinations; defaults to [.console]
+    public var destination: Destination           // console backend selected at build time
+    public init(subsystem: String, category: String, minimumLevel: Level = SDLogger.defaultMinimumLevel,
+                sinks: [SDLoggerSink] = [.console])
     public func log(level: Level, _ message: @autoclosure () -> String,
                     file: String = #fileID, function: String = #function, line: UInt = #line)
-    // trace, debug, info, notice, warning, error and critical, with the same parameters but the level;
-    // on the standard output, a critical message is written before critical(_:) returns
+    // trace, debug, info, notice, warning, error, and critical, with the same parameters except level;
+    // on standard output and in files, critical flushes synchronously before returning
+}
+
+public enum SDLoggerSink: Sendable {
+    case console                   // platform console: system log, swift-log, or standard output (per Destination)
+    case file(URL)                 // appends to file (creating parent directories) on a shared per-file serial queue
+    case array(SDLoggerLogArray)   // in-memory array for tests; appends synchronously on the calling thread
+}
+
+public final class SDLoggerLogArray: Sendable {   // thread-safe
+    public init()
+    public var entries: [SDLoggerLogEntry] { get }   // snapshot copy in submission order
+    public func removeAll()
+}
+
+public struct SDLoggerLogEntry: Sendable, Hashable {
+    public let date: Date, level: SDLogger.Level, subsystem: String, category: String, message: String
+    public var label: String { get }                 // "<subsystem>.<category>", or subsystem if category is empty
+    public init(date: Date, level: SDLogger.Level, subsystem: String, category: String, message: String)
 }
 
 @attached(member) public macro Exposed(_ path: String? = nil)
