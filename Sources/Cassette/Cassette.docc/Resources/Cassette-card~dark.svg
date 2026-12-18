@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="320" height="180" role="img" aria-label="A cassette tape" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<g stroke="#39342b" stroke-width="1"><path d="M24 146H296"/><path d="M24 152H296"/><path d="M24 158H296"/><path d="M24 164H296"/><path d="M24 170H296"/></g>
+<g stroke="#d4a77c">
+<rect x="95" y="55" width="130" height="80" rx="8"/>
+<rect x="109" y="64" width="102" height="26" rx="3"/>
+<path d="M118 77h84"/>
+<rect x="118" y="97" width="84" height="24" rx="12"/>
+<circle cx="142" cy="109" r="7"/><circle cx="178" cy="109" r="7"/>
+<path d="M142 105v8M138 109h8M178 105v8M174 109h8"/>
+<path d="M113 135l9-14M207 135l-9-14"/>
+<circle cx="104" cy="63" r="1.5"/><circle cx="216" cy="63" r="1.5"/>
+</g>
+</svg>

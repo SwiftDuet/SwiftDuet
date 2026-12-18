@@ -8,11 +8,13 @@ import PackagePlugin
 ///
 /// sd-cli generate [--target <name>]... [-e ts|js] [-r <dir>] [-w]
 /// sd-cli cassette [pack] [--target <name>]... [--mime <ext>=<type>]...
-/// sd-cli bundle [Distribute.yaml] -p <profile> -o <dir> [-f] [-c]
+/// sd-cli bundle [Distribute.yaml...] -p <profile> -o <dir> [-f] [-c]
+/// sd-cli bundle mailbox [Distribute.yaml...] -p <profile>
 /// ```
 ///
 /// `generate` writes the code of the package's `@Exposed` windows where their paths say, `cassette` packs each
-/// directory of the package's cassette targets, and `bundle` makes a distributable as a profile says.
+/// directory of the package's cassette targets, and `bundle` makes a distributable as a profile says, or with
+/// `mailbox` only writes the package's `AppIdentity.swift`.
 @main
 struct SwiftDuetCommand: CommandPlugin {
     /// Runs the subcommand that the first argument names, with the others.

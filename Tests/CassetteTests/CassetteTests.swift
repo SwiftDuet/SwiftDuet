@@ -520,6 +520,7 @@ struct CassetteFormatTests {
         let text = try CassetteCSource.text(name: "Ma\"in\\é", cassetteFileName: "Main.cassette")
         #expect(text.contains("#embed \"Main.cassette\""))
         #expect(text.contains("{ \"Ma\\\"in\\\\\\303\\251\", cassette, sizeof cassette, NULL }"))
+        #expect(text.contains("__attribute__((constructor, used)) static void register_cassette(void)"))
         #expect(text.contains("swiftduet_cassette_register_v1(&node);"))
         for fileName in [
             "Ma\"in.cassette",

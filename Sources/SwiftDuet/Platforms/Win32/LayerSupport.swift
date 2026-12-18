@@ -241,3 +241,12 @@ extension Rect {
         self.init(origin: Point(rectangle.origin), size: Size(rectangle.size))
     }
 }
+
+// MARK: - Colour conversions
+
+extension Color {
+    /// The colour as `0xRRGGBB` for `WindowsLayer`, without its alpha channel.
+    var rgb: UInt32 {
+        argb & 0x00FF_FFFF
+    }
+}

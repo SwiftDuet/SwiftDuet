@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>SwiftDuet Lab: Webview opacity</title>
+  <link rel="stylesheet" href="lab.css">
+</head>
+<body>
+  <main>
+    <section>
+      <h2>webViewOpacity <small>of the other window</small></h2>
+      <div class="row">
+        <input id="opacity" type="range" min="0" max="100" value="100" aria-label="Webview opacity">
+        <code id="opacityText">100 %</code>
+      </div>
+      <div class="row">
+        <button id="showFaded" class="primary">Show window</button>
+      </div>
+      <p class="note">On Windows, the webview is hidden below 50 % and opaque from 50 % up.</p>
+    </section>
+  </main>
+  <script type="module" src="opacity.js"></script>
+</body>
+</html>

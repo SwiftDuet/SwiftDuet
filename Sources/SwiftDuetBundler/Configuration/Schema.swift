@@ -18,6 +18,12 @@ indirect enum SchemaType: Sendable {
     case choiceList([String])
     /// Nested mapping with fixed schema fields.
     case dictionary([SchemaField])
+    /// Boolean, or nested mapping with fixed schema fields.
+    case boolOrDictionary([SchemaField])
+    /// String (such as a file's path), or nested mapping with fixed schema fields.
+    case stringOrDictionary([SchemaField])
+    /// List of nested mappings, each with the same fixed schema fields.
+    case dictionaryList([SchemaField])
     /// Arbitrary mapping passed through without key validation (such as `InfoPlist`).
     case freeform
 }
@@ -51,11 +57,25 @@ enum Schema {
         SchemaField("MinimumSystemVersion", .string),
         SchemaField("Category", .string),
         SchemaField("InfoPlist", .freeform),
+        SchemaField("Distribution", .choice(MacOSDistribution.allCases.map(\.rawValue))),
+        SchemaField("Capabilities", .dictionary(MacOSCapabilities.schema)),
+        SchemaField("PrivacyManifest", .stringOrDictionary([
+            SchemaField("Tracking", .bool),
+            SchemaField("TrackingDomains", .stringList),
+            SchemaField("CollectedDataTypes", .dictionaryList([
+                SchemaField("Type", .string),
+                SchemaField("Linked", .bool),
+                SchemaField("Tracking", .bool),
+                SchemaField("Purposes", .stringList),
+            ])),
+            SchemaField("AccessedAPITypes", .freeform),
+        ])),
         SchemaField("Signature", .dictionary([
             SchemaField("Identity", .string),
             SchemaField("Entitlements", .string),
             SchemaField("HardenedRuntime", .bool),
             SchemaField("Timestamp", .bool),
+            SchemaField("ProvisioningProfile", .string),
         ])),
         SchemaField("Notarization", .dictionary([
             SchemaField("KeychainProfile", .string),
@@ -65,6 +85,16 @@ enum Schema {
             SchemaField("APIIssuer", .string),
             SchemaField("Timeout", .string),
             SchemaField("Staple", .bool),
+        ])),
+        SchemaField("InstallerPackage", .dictionary([
+            SchemaField("FileName", .string),
+            SchemaField("Identity", .string),
+        ])),
+        SchemaField("DiskImage", .dictionary([
+            SchemaField("FileName", .string),
+            SchemaField("VolumeName", .string),
+            SchemaField("ApplicationsLink", .bool),
+            SchemaField("Copy", .stringList),
         ])),
         SchemaField("ZipArchive", .dictionary([
             SchemaField("FileName", .string),
@@ -83,6 +113,19 @@ enum Schema {
         SchemaField("DPIAwareness", .choice(WindowsExeFolderOptions.DPIAwareness.allCases.map(\.rawValue))),
         SchemaField("CompanyName", .string),
         SchemaField("FileDescription", .string),
+        SchemaField("Signature", .dictionary([
+            SchemaField("Thumbprint", .string),
+            SchemaField("Subject", .string),
+            SchemaField("MachineStore", .bool),
+            SchemaField("File", .string),
+            SchemaField("PasswordVariable", .string),
+            SchemaField("ArtifactSigning", .dictionary([
+                SchemaField("Metadata", .string),
+                SchemaField("Dlib", .string),
+            ])),
+            SchemaField("Timestamp", .bool),
+            SchemaField("TimestampServer", .string),
+        ])),
         SchemaField("ZipArchive", .dictionary([
             SchemaField("FileName", .string),
             SchemaField("Level", .choice(WindowsExeFolderOptions.ZipArchive.CompressionLevel.allCases.map(\.rawValue))),
@@ -97,6 +140,8 @@ enum Schema {
         SchemaField("WrappeCompressionLevel", .integer),
         SchemaField("Categories", .stringList),
         SchemaField("DesktopEntry", .freeform),
+        SchemaField("SVGIcon", .string),
+        SchemaField("PNGIcons", .freeform),
         SchemaField("TapeArchive", .dictionary([
             SchemaField("FileName", .string),
             SchemaField("RootDirectory", .string),
@@ -121,10 +166,17 @@ enum Schema {
         SchemaField("Traits", .stringListOr(["all"])),
         SchemaField("DefaultTraits", .bool),
         SchemaField("SwiftBuildFlags", .stringList),
+    ] + BuildOptions.schema + [
+        SchemaField("MacOSBuilding", .dictionary(MacOSBuildingOptions.schema)),
+        SchemaField("LinuxBuilding", .dictionary(LinuxBuildingOptions.schema)),
+        SchemaField("WindowsBuilding", .dictionary(WindowsBuildingOptions.schema)),
         SchemaField("Icon", .string),
         SchemaField("Copyright", .string),
         SchemaField("URLSchemes", .stringList),
-        SchemaField("Licenses", .bool),
+        SchemaField("Licenses", .boolOrDictionary([
+            SchemaField("SwiftDuetLicenses", .bool),
+            SchemaField("Copy", .stringList),
+        ])),
         SchemaField(FormatKey.macOSAppBundle.rawValue, .dictionary(macOSAppBundle)),
         SchemaField(FormatKey.windowsExeFolder.rawValue, .dictionary(windowsExeFolder)),
         SchemaField(FormatKey.linuxElfFolder.rawValue, .dictionary(linuxElfFolder)),
@@ -208,6 +260,32 @@ enum Schema {
                 throw BundlerError("\(path) must be a dictionary, not \(value.kindName)")
             }
             try check(mapping, fields: fields, path: path, warnings: &warnings)
+        case let .boolOrDictionary(fields):
+            if case let .scalar(scalar) = value, scalar.kind == .bool {
+                break
+            }
+            guard case let .mapping(mapping) = value else {
+                throw BundlerError("\(path) must be true or false, or a dictionary, not \(value.kindName)")
+            }
+            try check(mapping, fields: fields, path: path, warnings: &warnings)
+        case let .stringOrDictionary(fields):
+            if value.text != nil {
+                break
+            }
+            guard case let .mapping(mapping) = value else {
+                throw BundlerError("\(path) must be a string or a dictionary, not \(value.kindName)")
+            }
+            try check(mapping, fields: fields, path: path, warnings: &warnings)
+        case let .dictionaryList(fields):
+            guard case let .sequence(elements) = value else {
+                throw BundlerError("\(path) must be a list of dictionaries, not \(value.kindName)")
+            }
+            for (index, element) in elements.enumerated() {
+                guard case let .mapping(mapping) = element else {
+                    throw BundlerError("\(path)[\(index)] must be a dictionary, not \(element.kindName)")
+                }
+                try check(mapping, fields: fields, path: "\(path)[\(index)]", warnings: &warnings)
+            }
         case .freeform:
             guard case .mapping = value else {
                 throw BundlerError("\(path) must be a dictionary, not \(value.kindName)")

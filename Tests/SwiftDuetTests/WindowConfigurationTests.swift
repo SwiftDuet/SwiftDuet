@@ -154,6 +154,38 @@ struct WindowConfigurationTests {
         #expect(opaque.backgroundColor == .standard)
     }
 
+    @Test func backgroundColorPaintsEveryPlatformUntilThePagePaints() {
+        let normal = WindowConfiguration.normal
+        #expect(normal.win32.backgroundColor == nil)
+        #expect(normal.gtk.backgroundColor == nil)
+
+        let dark = Color(red: 30, green: 30, blue: 30)
+        let painted = normal.backgroundColor(dark)
+        #expect(painted.appKit.backgroundColor == .color(dark))
+        #expect(painted.win32.backgroundColor == dark)
+        #expect(painted.gtk.backgroundColor == dark)
+        #expect(painted.appKit.webViewDrawsBackground)
+        #expect(painted.appKit.isOpaque)
+
+        let unpainted = painted.backgroundColor(nil)
+        #expect(unpainted.appKit.backgroundColor == .standard)
+        #expect(unpainted.win32.backgroundColor == nil)
+        #expect(unpainted.gtk.backgroundColor == nil)
+    }
+
+    @Test func transparentReplacesTheBackgroundColor() {
+        let dark = Color(red: 30, green: 30, blue: 30)
+        for isTransparent in [true, false] {
+            let configuration = WindowConfiguration.normal.backgroundColor(dark).transparent(isTransparent)
+            #expect(configuration.appKit.backgroundColor == (isTransparent ? .clear : .standard))
+            #expect(configuration.win32.backgroundColor == nil)
+            #expect(configuration.gtk.backgroundColor == nil)
+        }
+        let tinted = WindowConfiguration.normal.transparent(true).backgroundColor(dark)
+        #expect(tinted.appKit.backgroundColor == .color(dark))
+        #expect(tinted.win32.backgroundColor == dark)
+    }
+
     @Test func transparentAndFramelessChangeTheWindowsSettings() {
         let changed = WindowConfiguration.normal.transparent(true).frameless(true)
         #expect(!changed.win32.isOpaque)

@@ -81,6 +81,14 @@ public struct AppKitWindowConfiguration: Sendable {
         /// Transparent background: reveals whatever is behind the window wherever neither the page nor a visual effect
         /// paints. Pair with ``AppKitWindowConfiguration/isOpaque`` set to `false`.
         case clear
+
+        /// A colour shown until the page first loads, instead of the webview's white, ignoring its alpha channel.
+        ///
+        /// Because WebKit has no public API for the colour the webview draws before the page, the webview stays
+        /// invisible until its first page finishes loading (or fails to), and the window's background, in this colour,
+        /// shows instead. Has no effect on the webview when ``AppKitWindowConfiguration/webViewDrawsBackground`` is
+        /// `false`. Set by ``WindowConfiguration/backgroundColor(_:)``.
+        case color(Color)
     }
 
     /// A blurred, translucent material behind the page, matching AppKit's `NSVisualEffectView`.

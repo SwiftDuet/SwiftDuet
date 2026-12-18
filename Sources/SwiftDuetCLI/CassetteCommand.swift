@@ -96,10 +96,13 @@ extension CassetteCommand {
                 let sources = try CassetteWriter.sources(in: source, mimeTypes: mimeTypes)
                 let files = "\(sources.count) \(sources.count == 1 ? "file" : "files")"
                 if try CassetteWriter.write(sources, to: cassette, force: force) {
-                    print("Wrote \(cassette.path), with \(files)")
+                    print(ConsoleStyle.styled("Wrote \(cassette.path), with \(files)", for: .output))
                 }
                 else {
-                    print("\(cassette.path) already holds the \(files), and is left as it is")
+                    print(ConsoleStyle.styled(
+                        "\(cassette.path) already holds the \(files), and is left as it is",
+                        for: .output
+                    ))
                 }
                 guard writesCSource else {
                     return
@@ -124,7 +127,7 @@ extension CassetteCommand {
                             "\(cFile.path) can't be written: \(error.localizedDescription)"
                         )
                     }
-                    print("Wrote \(cFile.path)")
+                    print(ConsoleStyle.styled("Wrote \(cFile.path)", for: .output))
                 }
             }
         }
@@ -207,7 +210,7 @@ extension CassetteCommand {
                 let data = try read(cassette)
                 _ = try CassetteReader(data, file: cassette)
                 try CassetteExtractor.extract(data, to: directory, replacing: force)
-                print("Wrote the files of \(file.path) into \(directory.path)")
+                print(ConsoleStyle.styled("Wrote the files of \(file.path) into \(directory.path)", for: .output))
             }
         }
     }
@@ -221,7 +224,8 @@ private func reportingFailure(_ body: () throws -> Void) throws {
         try body()
     }
     catch let error as CassetteFormatError {
-        FileHandle.standardError.write(Data("sd-cli cassette: \(error.message)\n".utf8))
+        let line = ConsoleStyle.styled("sd-cli cassette: \(error.message)", for: .error)
+        FileHandle.standardError.write(Data((line + "\n").utf8))
         throw ExitCode.failure
     }
 }

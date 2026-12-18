@@ -27,7 +27,8 @@ public struct GTK4WindowConfiguration: Sendable {
     /// `true`.
     ///
     /// When `false`, the page fills the entire window, the user moves the window by dragging elements marked with
-    /// `data-be-drag`, and there are no edges for resizing. Set via ``WindowConfiguration/frameless(_:)``.
+    /// `data-be-drag`, and if ``isResizable`` is `true`, the window resizes by its edges (where the page receives no
+    /// mouse events within 5 points). Set via ``WindowConfiguration/frameless(_:)``.
     public var isDecorated = true
 
     /// A Boolean value indicating whether the window draws its own background. Defaults to `true`.
@@ -42,6 +43,14 @@ public struct GTK4WindowConfiguration: Sendable {
     /// When `false`, the window background shows through wherever the page's CSS does not paint; the page's `html` and
     /// `body` elements must have transparent backgrounds.
     public var webViewDrawsBackground = true
+
+    /// The colour shown until the page paints, instead of white, or `nil` for the system default. Defaults to `nil`.
+    ///
+    /// Paints the window behind the webview, and becomes the webview's background colour, which also shows wherever a
+    /// loaded page's CSS does not paint. The alpha channel is ignored. Has no effect on a window that isn't opaque
+    /// (``isOpaque``), nor on the webview when ``webViewDrawsBackground`` is `false`. Set by
+    /// ``WindowConfiguration/backgroundColor(_:)``.
+    public var backgroundColor: Color?
 
     /// The minimum size of the content area, or `nil` for no minimum.
     ///

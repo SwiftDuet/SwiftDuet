@@ -103,6 +103,179 @@ struct SDLoggerTests {
         #expect(output.messages == ["[com.example.Tests.Change] trace: after"])
     }
 
+    // MARK: Sinks
+
+    @Test func theDefaultSinkIsTheConsole() throws {
+        let logger = SDLogger(subsystem: "com.example.Tests", category: "Sinks")
+        #expect(logger.sinks.count == 1)
+        guard case .console = try #require(logger.sinks.first) else {
+            Issue.record("The default sink isn't the console")
+            return
+        }
+    }
+
+    @Test func anArrayHasTheMessageWhenLoggingReturns() {
+        let log = SDLoggerLogArray()
+        let logger = SDLogger(
+            subsystem: "com.example.Tests",
+            category: "Array",
+            minimumLevel: .info,
+            sinks: [.array(log)]
+        )
+        let before = Date()
+        logger.debug("left out")
+        logger.info("first")
+        logger.error("second")
+
+        #expect(log.entries.map(\.message) == ["first", "second"])
+        #expect(log.entries.map(\.level) == [.info, .error])
+        #expect(log.entries.map(\.subsystem) == ["com.example.Tests", "com.example.Tests"])
+        #expect(log.entries.map(\.category) == ["Array", "Array"])
+        #expect(log.entries.map(\.label) == ["com.example.Tests.Array", "com.example.Tests.Array"])
+        #expect(log.entries.allSatisfy { $0.date >= before && $0.date <= Date() })
+    }
+
+    @Test func anEntryWithoutACategoryIsLabelledByItsSubsystem() {
+        let entry = SDLoggerLogEntry(
+            date: Date(),
+            level: .info,
+            subsystem: "com.example.Tests",
+            category: "",
+            message: "A message"
+        )
+        #expect(entry.label == "com.example.Tests")
+    }
+
+    @Test func anArrayCanBeEmptied() {
+        let log = SDLoggerLogArray()
+        let logger = SDLogger(subsystem: "com.example.Tests", category: "Array", sinks: [.array(log)])
+        logger.warning("before")
+        let snapshot = log.entries
+        log.removeAll()
+        logger.warning("after")
+
+        #expect(snapshot.map(\.message) == ["before"])
+        #expect(log.entries.map(\.message) == ["after"])
+    }
+
+    @Test func manyLoggersAndThreadsCanShareAnArray() {
+        let log = SDLoggerLogArray()
+        let first = SDLogger(subsystem: "com.example.Tests", category: "First", sinks: [.array(log)])
+        let second = SDLogger(subsystem: "com.example.Tests", category: "Second", sinks: [.array(log)])
+        DispatchQueue.concurrentPerform(iterations: 8) { thread in
+            let logger = thread.isMultiple(of: 2) ? first : second
+            for index in 0 ..< 250 {
+                logger.info("\(thread)-\(index)")
+            }
+        }
+        #expect(log.entries.count == 2000)
+        for thread in 0 ..< 8 {
+            // Each thread's messages keep their order.
+            let own = log.entries.map(\.message).filter { $0.hasPrefix("\(thread)-") }
+            #expect(own == (0 ..< 250).map { "\(thread)-\($0)" })
+        }
+    }
+
+    @Test func aLoggerWithoutSinksWritesNothingAndDoesNotBuildTheMessage() {
+        let logger = SDLogger(subsystem: "com.example.Tests", category: "None", sinks: [])
+        var built = 0
+        func message() -> String {
+            built += 1
+            return "message"
+        }
+        logger.error(message())
+        #expect(logger.sinks.isEmpty)
+        #expect(built == 0)
+    }
+
+    @Test func aLoggerWritesToAllItsSinks() throws {
+        let first = SDLoggerLogArray()
+        let second = SDLoggerLogArray()
+        let file = try temporaryFile()
+        defer { file.cleanUp() }
+        let logger = SDLogger(
+            subsystem: "com.example.Tests",
+            category: "All",
+            sinks: [.array(first), .file(file.url), .array(second)]
+        )
+        logger.critical("fatal")
+
+        #expect(first.entries.map(\.message) == ["fatal"])
+        #expect(second.entries.map(\.message) == ["fatal"])
+        // A critical message is written before logging returns.
+        #expect(file.lines == ["[com.example.Tests.All] critical: fatal"])
+    }
+
+    @Test func aFileHasOneLineForEachMessageInOrder() throws {
+        let file = try temporaryFile()
+        defer { file.cleanUp() }
+        let logger = SDLogger(
+            subsystem: "com.example.Tests",
+            category: "File",
+            minimumLevel: .info,
+            sinks: [.file(file.url)]
+        )
+        logger.debug("left out")
+        for index in 0 ..< 100 {
+            logger.info("\(index)")
+        }
+        LogPrinter.file(at: file.url).flush()
+
+        #expect(file.lines == (0 ..< 100).map { "[com.example.Tests.File] info: \($0)" })
+        // Each line starts with an ISO 8601 timestamp including milliseconds.
+        let first = try #require(file.text.split(separator: "\n").first)
+        #expect(first.prefix(4) == String(Calendar(identifier: .gregorian).component(.year, from: Date())))
+    }
+
+    @Test func aFileIsCreatedWithTheFoldersThatLeadToItAndIsAppendedTo() throws {
+        let file = try temporaryFile(inFolders: ["One", "Two"])
+        defer { file.cleanUp() }
+        #expect(!FileManager.default.fileExists(atPath: file.url.path))
+
+        SDLogger(subsystem: "com.example.Tests", category: "A", sinks: [.file(file.url)]).critical("first")
+        #expect(file.lines == ["[com.example.Tests.A] critical: first"])
+
+        // Another logger targeting the same file appends after existing lines.
+        SDLogger(subsystem: "com.example.Tests", category: "B", sinks: [.file(file.url)]).critical("second")
+        #expect(file.lines == ["[com.example.Tests.A] critical: first", "[com.example.Tests.B] critical: second"])
+    }
+
+    @Test func whatAFileHadIsKept() throws {
+        let file = try temporaryFile()
+        defer { file.cleanUp() }
+        try FileManager.default.createDirectory(at: file.root, withIntermediateDirectories: true)
+        try "date an earlier line\n".write(to: file.url, atomically: true, encoding: .utf8)
+
+        SDLogger(subsystem: "com.example.Tests", category: "Kept", sinks: [.file(file.url)]).critical("a new one")
+        #expect(file.lines == ["an earlier line", "[com.example.Tests.Kept] critical: a new one"])
+    }
+
+    @Test func loggersThatShareAFileShareItsPrinter() throws {
+        let file = try temporaryFile()
+        defer { file.cleanUp() }
+        let folder = file.url.deletingLastPathComponent()
+        let alias = folder.appending(path: "..").appending(path: folder.lastPathComponent).appending(path: "Test.log")
+        #expect(LogPrinter.file(at: file.url) === LogPrinter.file(at: file.url))
+        #expect(LogPrinter.file(at: file.url) === LogPrinter.file(at: alias))
+    }
+
+    @Test func aFileThatCannotBeWrittenIsReportedAndDoesNotStopLogging() throws {
+        let file = try temporaryFile()
+        defer { file.cleanUp() }
+        // Create a directory at the file's path so opening it for writing fails.
+        try FileManager.default.createDirectory(at: file.url, withIntermediateDirectories: true)
+
+        let log = SDLoggerLogArray()
+        let logger = SDLogger(
+            subsystem: "com.example.Tests",
+            category: "Broken",
+            sinks: [.file(file.url), .array(log)]
+        )
+        logger.critical("one")
+        logger.critical("two")
+        #expect(log.entries.map(\.message) == ["one", "two"])
+    }
+
     // MARK: Printing
 
     @Test func aLineHasTheDateTheLabelTheLevelAndTheMessage() throws {
@@ -262,6 +435,13 @@ struct SDLoggerTests {
 
     // MARK: Helpers
 
+    /// Returns a temporary log file handle inside a fresh, non-existent directory.
+    private func temporaryFile(inFolders folders: [String] = []) throws -> TemporaryFile {
+        let root = FileManager.default.temporaryDirectory.appending(path: "SDLoggerTests-\(UUID().uuidString)")
+        let url = folders.reduce(root) { $0.appending(path: $1) }.appending(path: "Test.log")
+        return .init(root: root, url: url)
+    }
+
     /// A message at a level, from a logger labelled `Tests`.
     private func entry(_ message: String, level: SDLogger.Level = .info) -> LogPrinter.Entry {
         .init(date: Date(), level: level, label: "Tests", message: message)
@@ -292,5 +472,33 @@ private final class Output: @unchecked Sendable {
         lock.withLock {
             written.append(text)
         }
+    }
+}
+
+// MARK: - TemporaryFile
+
+/// Temporary log file helper for inspecting written output.
+private struct TemporaryFile {
+    /// Root temporary directory removed by `cleanUp()`.
+    let root: URL
+
+    /// URL of the log file.
+    let url: URL
+
+    /// Current file contents, or an empty string if the file does not exist.
+    var text: String {
+        (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+    }
+
+    /// Written log lines with their leading timestamp prefix stripped.
+    var lines: [String] {
+        text.split(separator: "\n").map { line in
+            String(line.drop { $0 != " " }.dropFirst())
+        }
+    }
+
+    /// Deletes the temporary directory and its contents.
+    func cleanUp() {
+        try? FileManager.default.removeItem(at: root)
     }
 }

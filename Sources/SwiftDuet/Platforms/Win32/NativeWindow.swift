@@ -80,6 +80,10 @@ final class NativeWindow {
             options.isToolWindow = settings.extendedStyle.contains(.toolWindow)
             options.isTopmost = settings.extendedStyle.contains(.topmost)
             options.isOpaque = settings.isOpaque
+            if let color = settings.backgroundColor {
+                options.hasBackgroundColor = true
+                options.backgroundColor = color.rgb
+            }
             options.iconPath = memory.text(settings.icon?.windowsPath)
             if let png = settings.pngIcon {
                 options.iconPNG = memory.bytes(png)
@@ -106,7 +110,12 @@ final class NativeWindow {
             preconditionFailure("SwiftDuet: could not create a window: \(error)")
         }
         layerWindow = window
-        webView = WebView2(owner: owner, window: window, drawsBackground: settings.webViewDrawsBackground)
+        webView = WebView2(
+            owner: owner,
+            window: window,
+            drawsBackground: settings.webViewDrawsBackground,
+            backgroundColor: settings.backgroundColor
+        )
         context.window = self
         if owner.statusItem == nil {
             // Set the menu bar before placing the window because it increases the outer frame height.
@@ -145,6 +154,8 @@ final class NativeWindow {
             isToolWindow: false,
             isTopmost: false,
             isOpaque: true,
+            hasBackgroundColor: false,
+            backgroundColor: 0,
             iconPath: nil,
             iconPNG: nil,
             iconPNGLength: 0
@@ -444,8 +455,10 @@ final class NativeWindow {
         webView.load(page)
     }
 
-    /// No-op on Windows (WebView2 renders in a separate child HWND that does not support partial opacity).
+    /// Hides the webview below `0.5` and shows it from `0.5` up, because WebView2 renders in a separate child HWND
+    /// that does not support partial opacity.
     func setWebViewOpacity(_ opacity: Double) {
+        webView.setHidden(opacity < 0.5)
     }
 
     /// Measures the content size that best fits the page within the screen work area and `largest`.

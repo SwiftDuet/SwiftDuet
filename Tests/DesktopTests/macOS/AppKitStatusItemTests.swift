@@ -65,6 +65,8 @@ private final class PanelWindow: Window {
 private final class WindowStatusItem: StatusItem {
     var panel: Window? = PanelWindow()
     var hasMenu = true
+    var keepsLoaded = true
+    var opensMenu = true
 
     override var icon: StatusItemIcon {
         .appleSFSymbol("cloud")
@@ -76,6 +78,14 @@ private final class WindowStatusItem: StatusItem {
 
     override var menu: Menu? {
         hasMenu ? Menu { MenuItem.quit } : nil
+    }
+
+    override var keepsWindowLoaded: Bool {
+        keepsLoaded
+    }
+
+    override var opensMenuOnClick: Bool {
+        opensMenu
     }
 }
 
@@ -234,6 +244,30 @@ struct AppKitStatusItemTests {
         panel.hide()
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func aPopoverThatAppKitClosesClosesAWindowThatIsntKeptLoaded() async throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let item = WindowStatusItem()
+        item.keepsLoaded = false
+        let panel = try #require(item.panel as? PanelWindow)
+        Desktop.shared.attach(item)
+        defer {
+            Desktop.shared.detach(item)
+        }
+        item.toggleWindow()
+        try await wait { panel.isVisible }
+        #expect(panel.isVisible)
+
+        // As AppKit tells the delegate when it closes a transient popover on a click elsewhere, without the window's
+        // hide(). Told directly, since a popover that another suite opens at the same time can keep this one from
+        // showing, and then from closing.
+        let native = try #require(panel.native)
+        native.popoverDidClose(Notification(name: NSPopover.didCloseNotification))
+        try await wait { !panel.isAttached }
+        #expect(!panel.isAttached)
+        #expect(item.shownWindow === panel)
+    }
+
     @Test func aStatusItemsWindowNeverTerminatesTheApplication() throws {
         let item = WindowStatusItem()
         let panel = try #require(item.panel)
@@ -259,11 +293,13 @@ struct AppKitStatusItemTests {
         #expect(second.isAttached)
         #expect(second.statusItem === item)
 
+        // Without a window or a menu, the click goes to didClick().
         item.panel = nil
         item.hasMenu = false
         item.update()
         #expect(!second.isAttached)
-        #expect(item.native?.statusItem.button?.action == nil)
+        #expect(item.native?.statusItem.menu == nil)
+        #expect(item.native?.statusItem.button?.action != nil)
 
         item.panel = first
         item.update()
@@ -271,6 +307,42 @@ struct AppKitStatusItemTests {
         Desktop.shared.detach(item)
         #expect(!first.isAttached)
         #expect(first.statusItem == nil)
+    }
+
+    @Test func anItemWithAMenuAndNoWindowTakesTheClickOnlyIfItSaysSo() throws {
+        let item = WindowStatusItem()
+        item.panel = nil
+        Desktop.shared.attach(item)
+        defer {
+            Desktop.shared.detach(item)
+        }
+        let statusItem = try #require(item.native?.statusItem)
+        #expect(statusItem.menu != nil)
+        #expect(statusItem.button?.action == nil)
+
+        // The button decides: the primary click goes to didClick(), the secondary opens the menu.
+        item.opensMenu = false
+        item.update()
+        #expect(statusItem.menu == nil)
+        #expect(statusItem.button?.action != nil)
+
+        item.opensMenu = true
+        item.update()
+        #expect(statusItem.menu != nil)
+        #expect(statusItem.button?.action == nil)
+    }
+
+    @Test func anItemWithAWindowTakesTheClickWhateverItSays() throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let item = WindowStatusItem()
+        item.opensMenu = true
+        Desktop.shared.attach(item)
+        defer {
+            Desktop.shared.detach(item)
+        }
+        let statusItem = try #require(item.native?.statusItem)
+        #expect(statusItem.menu == nil)
+        #expect(statusItem.button?.action != nil)
     }
 
     @Test func anAttachedWindowIsAProgrammingError() throws {

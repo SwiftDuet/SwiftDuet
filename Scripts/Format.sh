@@ -11,4 +11,4 @@ if ! command -v swiftformat > /dev/null; then
     exit 1
 fi
 
-swiftformat Package.swift Sources Tests
+swiftformat Package.swift Sources Tests Plugins

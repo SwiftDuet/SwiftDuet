@@ -25,8 +25,29 @@ public enum Tool: String, CaseIterable, Sendable {
     case notarytool
     /// Apple ticket stapling tool (`xcrun stapler`).
     case stapler
-    /// Xcode Command Line Tools inspector used to list Mach-O load commands and linked libraries.
+    /// Xcode Command Line Tools inspector used to list Mach-O load commands and linked libraries, and the Objective-C
+    /// selectors that the compliance check looks for.
     case otool
+    /// Xcode Command Line Tools symbol lister, whose imported symbols the compliance check looks for.
+    case nm
+    /// macOS debug symbol extractor (`dsymutil`) used when `DebugSymbols: separate`.
+    case dsymutil
+    /// Symbol stripper (`strip`) used on macOS and Linux when `DebugSymbols` is `separate` or `none`.
+    case strip
+    /// GNU binutils `objcopy` used on Linux to split debug symbols when `DebugSymbols: separate`.
+    case objcopy
+    /// LLVM `lld` linker (`ld.lld`) selected by `LinuxBuilding.Linker: lld`.
+    case lld = "ld.lld"
+    /// `mold` linker selected by `LinuxBuilding.Linker: mold`.
+    case mold
+    /// GNU `gold` linker (`ld.gold`) selected by `LinuxBuilding.Linker: gold`.
+    case gold = "ld.gold"
+    /// macOS property list tool, which checks the property lists written into a bundle.
+    case plutil
+    /// macOS disk utility, whose `image` command makes `DiskImage`.
+    case diskutil
+    /// macOS installer package builder, which makes `InstallerPackage`.
+    case productbuild
     /// GNU/libc tool listing shared library dependencies and resolved paths for ELF binaries.
     case ldd
     /// ImageMagick 7 CLI used to resize PNG icons on Windows and Linux.
@@ -35,6 +56,8 @@ public enum Tool: String, CaseIterable, Sendable {
     case objdump = "llvm-objdump"
     /// Windows SDK resource compiler compiling icons, version metadata, and manifests.
     case rc
+    /// Windows SDK code-signing tool, which gives Windows binaries their Authenticode signatures.
+    case signtool
     /// `wrappe` packer turning distribution folders into self-extracting executables on Windows and Linux.
     case wrappe
     /// GNU coreutils SHA-256 utility used on Linux to hash folder contents for `wrappe` version tags.
@@ -69,7 +92,24 @@ public enum Tool: String, CaseIterable, Sendable {
         case .codesign, .security, .ditto: "it comes with macOS, in /usr/bin"
         case .notarytool, .stapler:
             "Notarization needs it, from Xcode or its Command Line Tools: install them with xcode-select --install"
-        case .otool: "it comes with Xcode's Command Line Tools: install them with xcode-select --install"
+        case .otool, .nm, .dsymutil:
+            "it comes with Xcode's Command Line Tools: install them with xcode-select --install"
+        case .strip:
+            #if os(Linux)
+                "DebugSymbols needs strip: install GNU binutils, such as your distribution's binutils package"
+            #else
+                "it comes with Xcode's Command Line Tools: install them with xcode-select --install"
+            #endif
+        case .objcopy:
+            "DebugSymbols: separate needs objcopy: install GNU binutils, such as your distribution's binutils package"
+        case .lld:
+            "LinuxBuilding.Linker: lld needs LLVM's lld: install your distribution's lld package"
+        case .mold:
+            "LinuxBuilding.Linker: mold needs mold: install your distribution's mold package"
+        case .gold:
+            "LinuxBuilding.Linker: gold needs GNU gold: install your distribution's binutils package"
+        case .plutil, .productbuild: "it comes with macOS, in /usr/bin"
+        case .diskutil: "it comes with macOS, in /usr/sbin"
         case .ldd: "it comes with the GNU C Library: install your distribution's package of it, such as libc-bin"
         case .magick:
             #if os(Windows)
@@ -79,6 +119,8 @@ public enum Tool: String, CaseIterable, Sendable {
             #endif
         case .objdump: "it comes with the Swift toolchain, beside swift.exe; reinstall the toolchain"
         case .rc: "it comes with the Windows SDK, which Swift needs: install it with Visual Studio's installer"
+        case .signtool:
+            "Signature needs it, from the Windows SDK, which Swift needs: install it with Visual Studio's installer"
         case .wrappe: "Packaging: wrappe needs wrappe: install Rust, and then wrappe with cargo install wrappe"
         case .sha256sum: "it comes with GNU coreutils: install your distribution's package of it, such as coreutils"
         case .pwsh: "ZipArchive needs PowerShell 7: install it with winget install Microsoft.PowerShell"
@@ -136,8 +178,8 @@ public struct Toolbox: Sendable {
             }
             .flatMap { FileManager.default.isExecutableFile(atPath: $0) ? $0 : nil }
         }
-        if tool == .rc {
-            return onPath(tool.programName) ?? WindowsSDK.resourceCompiler()
+        if tool == .rc || tool == .signtool {
+            return onPath(tool.programName) ?? WindowsSDK.tool(named: tool.programName)
         }
         if [.actool, .notarytool, .stapler].contains(tool) {
             guard let xcrun = onPath("xcrun"),
@@ -146,6 +188,11 @@ public struct Toolbox: Sendable {
                 return nil
             }
             return Paths.absolute(path)
+        }
+        if tool == .diskutil {
+            // /usr/sbin isn't on every PATH, such as a command plugin's.
+            return onPath(tool.programName)
+                ?? (FileManager.default.isExecutableFile(atPath: "/usr/sbin/diskutil") ? "/usr/sbin/diskutil" : nil)
         }
         return onPath(tool.programName)
     }

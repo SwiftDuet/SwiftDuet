@@ -23,7 +23,7 @@ struct PathsTests {
     @Test func `The options keep absolute paths`() {
         let options = Bundler.Options(
             manifest: "/p/Sub/../Package.swift",
-            configuration: "/p/Distribute.yaml",
+            configurations: ["/p/Distribute.yaml", "/p/Local/../Distribute2.yaml"],
             profile: nil,
             output: "/p/Out/"
         )
@@ -34,7 +34,7 @@ struct PathsTests {
             let drive = ""
         #endif
         #expect(options.manifest == drive + "/p/Package.swift")
-        #expect(options.configuration == drive + "/p/Distribute.yaml")
+        #expect(options.configurations == [drive + "/p/Distribute.yaml", drive + "/p/Distribute2.yaml"])
         #expect(options.output == drive + "/p/Out")
     }
 

@@ -1,5 +1,12 @@
 # ``SwiftDuet``
 
+@Metadata {
+    @PageImage(purpose: icon, source: "SwiftDuet-card", alt: "Swift braces joined by a double line to a web page window")
+    @PageImage(purpose: card, source: "SwiftDuet-card", alt: "Swift braces joined by a double line to a web page window")
+}
+
+Native, multi-platform desktop applications in Swift with a web frontend.
+
 ## Topics
 
 ### Essentials
@@ -42,12 +49,13 @@
 - ``AttentionRequest``
 - ``WebProcessGroup``
 
-### Geometry
+### Geometry and Color
 
 - ``Size``
 - ``Point``
 - ``Rect``
 - ``EdgeInsets``
+- ``Color``
 
 ### Menus
 
@@ -106,3 +114,6 @@
 - ``Clipboard``
 - ``StandardTexts``
 - ``SDLogger``
+- ``SDLoggerSink``
+- ``SDLoggerLogArray``
+- ``SDLoggerLogEntry``

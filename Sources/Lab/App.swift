@@ -14,12 +14,12 @@ final class LabDelegate: DesktopDelegate {
 
 /// Interactive demo application for manually exercising SwiftDuet features.
 @main
-struct SwiftDuetLab {
+struct Lab {
     /// Application entry point.
     @MainActor
     static func main() {
         // The application ID also namespaces the keychain/credential entries used by SecretsWindow.
-        Desktop.shared.applicationID = "org.swiftduet.SwiftDuetLab"
+        Desktop.shared.applicationID = "org.swiftduet.Lab"
         Desktop.shared.delegate = LabDelegate()
         Desktop.shared.run()
     }

@@ -1,10 +1,60 @@
+import PathWorks
+
+// MARK: - LicencesOptions
+
+/// What the profile's `Licenses` key chooses: whether SwiftDuet's licences go with the application, and the files and
+/// directories to copy beside them.
+///
+/// ```yaml
+/// Licenses:
+///   SwiftDuetLicenses: true        # the default
+///   Copy:
+///     - ThirdParty/Licenses        # the contents of the directory
+///     - Artwork/LICENSE.txt        # one file
+/// ```
+///
+/// A Boolean stands for `SwiftDuetLicenses`: `Licenses: false` is `Licenses: {SwiftDuetLicenses: false}`.
+public struct LicencesOptions: Equatable, Sendable {
+    /// Whether the licences of what SwiftDuet brings are copied (`SwiftDuetLicenses`, `true` by default).
+    public var swiftDuetLicences: Bool
+    /// Files and directories to copy (`Copy`), relative to the configuration file's directory: a file is copied as it
+    /// is, and a directory's contents, subdirectories included, go directly into the licences' directory.
+    public var copy: [String]
+
+    /// Creates the options, by default those of a profile without `Licenses`.
+    public init(swiftDuetLicences: Bool = true, copy: [String] = []) {
+        self.swiftDuetLicences = swiftDuetLicences
+        self.copy = copy
+    }
+
+    /// Reads the already validated value of `Licenses`.
+    ///
+    /// - Parameters:
+    ///   - value: The key's value, or `nil` if the profile hasn't got it.
+    ///   - path: Dot-separated path of the key for diagnostics (such as `Mac.Licenses`).
+    /// - Throws: ``BundlerError`` if an element of `Copy` is empty.
+    init(_ value: ConfigValue?, path: String) throws(BundlerError) {
+        self.init()
+        if let flag = value?.bool {
+            swiftDuetLicences = flag
+        }
+        else if let mapping = value?.mapping {
+            swiftDuetLicences = mapping["SwiftDuetLicenses"]?.bool ?? true
+            copy = mapping["Copy"]?.texts ?? []
+            guard !copy.contains(where: \.isEmpty) else {
+                throw BundlerError("\(path).Copy has an empty path")
+            }
+        }
+    }
+}
+
 // MARK: - Licences
 
 /// Licence files from SwiftDuet's `Licenses` directory required by bundled applications.
 ///
 /// As documented in `Licenses/README.md`: SwiftDuet's licence is always included; LZ4's when using cassettes;
 /// WebView2's on Windows; swift-log's on Windows and Linux with `WithAppleSwiftLog`; and wrappe's on Windows and Linux
-/// when using `Packaging: wrappe`.
+/// when using `Packaging: wrappe`. What the profile's `Licenses: Copy` names is copied beside them.
 public enum Licences {
     /// Subdirectory in `Licenses` containing files for `platform`.
     ///
@@ -42,5 +92,59 @@ public enum Licences {
             files.append("Wrappe.txt")
         }
         return files
+    }
+
+    /// Returns the files that `Licenses: Copy` brings, each with the path it has in the licences' directory.
+    ///
+    /// A file goes in under its own name, and a directory's contents under their paths inside it.
+    ///
+    /// - Parameter items: Absolute paths of the files and directories that exist.
+    /// - Returns: Each file's destination, relative to the licences' directory, and its source.
+    /// - Throws: ``BundlerError`` if a directory can't be read.
+    static func copiedFiles(of items: [String]) throws(BundlerError) -> [(destination: String, source: String)] {
+        var files: [(destination: String, source: String)] = []
+        for item in items {
+            if FileSystem.isDirectory(item) {
+                for relative in try FileSystem.files(below: item) {
+                    files.append((relative, item.appendingPathComponent(relative)))
+                }
+            }
+            else {
+                files.append((item.lastPathComponent ?? item, item))
+            }
+        }
+        return files
+    }
+
+    /// Checks that no two files of `Licenses: Copy`, and none of them and the licences of `reserved`, would be written
+    /// to the same place, which no platform's file system tells apart in the case of letters either.
+    ///
+    /// - Parameters:
+    ///   - copied: The files that `Copy` brings, from ``copiedFiles(of:)``.
+    ///   - reserved: Names of the licences of SwiftDuet that go in the same directory.
+    ///   - occupied: Other names already in the directory, each with what it is, such as a disk image's bundle.
+    ///   - key: Dot-separated path of `Copy` for diagnostics (such as `Mac.Licenses.Copy`).
+    /// - Throws: ``BundlerError`` naming the two sources that clash.
+    static func checkNoClash(
+        _ copied: [(destination: String, source: String)],
+        reserved: [String] = [],
+        occupied: [(destination: String, source: String)] = [],
+        key: String
+    ) throws(BundlerError) {
+        var taken: [(destination: String, source: String)] = reserved.map { ($0, "SwiftDuet's licence \($0)") }
+            + occupied
+        for file in copied {
+            let name = file.destination.lowercased()
+            if let other = taken.first(where: { other in
+                let existing = other.destination.lowercased()
+                return existing == name || existing.hasPrefix(name + "/") || name.hasPrefix(existing + "/")
+            }) {
+                throw BundlerError(
+                    "\(key) would write \(file.destination) from \(file.source), and \(other.destination) from "
+                        + "\(other.source), into the same place: rename one"
+                )
+            }
+            taken.append(file)
+        }
     }
 }

@@ -73,7 +73,7 @@
 --organize-types actor,class,enum,struct
 --pattern-let hoist
 --prefer-synthesized-init-for-internal-structs never
---preserve-acronyms
+--preserve-acronyms GetCurrentProcessId,GetCurrentThreadId,GetWindowThreadProcessId
 --preserve-decls
 --preserved-property-types Package
 --property-types explicit
@@ -126,5 +126,4 @@
 --xctest-symbols
 --yoda-swap always
 --disable docComments,environmentEntry,noForceTryInTests,noForceUnwrapInTests,preferForLoop,redundantAsync,redundantEquatable,redundantMemberwiseInit,redundantSelf,redundantThrows,swiftTestingTestCaseNames,unusedArguments,wrapMultilineStatementBraces
---enable acronyms,blockComments,reflowComments,wrapEnumCases
---reflow-comments line,doc
+--enable acronyms,blockComments,wrapEnumCases

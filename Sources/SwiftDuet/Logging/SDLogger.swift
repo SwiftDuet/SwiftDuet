@@ -18,7 +18,17 @@ import Foundation
 /// logger.warning("\(url.lastPathComponent) can't be read: \(error)")
 /// ```
 ///
-/// The active ``destination`` is selected at build time in this priority order:
+/// Messages are written to the logger's configured ``sinks`` (defaulting to ``SDLoggerSink/console``):
+///
+/// ```swift
+/// let logger = SDLogger(
+///     subsystem: "com.example.Clicker",
+///     category: "Counter",
+///     sinks: [.console, .file(logsFolder.appending(path: "Clicker.log"))]
+/// )
+/// ```
+///
+/// The ``SDLoggerSink/console`` sink selects the active ``destination`` at build time in this priority order:
 ///
 /// 1. **Apple platforms**: Apple's unified system log via `os.Logger`, visible in Console, Xcode, and `log stream`
 /// (e.g. `log stream --level debug --predicate 'subsystem == "SwiftDuet"'`).
@@ -56,63 +66,104 @@ public struct SDLogger: Sendable {
         #endif
     }
 
-    /// Active logging backend destination.
+    /// Destinations where this logger writes its messages. Defaults to ``SDLoggerSink/console``.
+    public let sinks: [SDLoggerSink]
+
+    /// Console logging backend selected at build time for ``SDLoggerSink/console`` based on platform and package
+    /// traits.
     public var destination: Destination {
-        switch sink {
         #if canImport(os)
-            case .systemLog:
-                .systemLog
+            .systemLog
         #elseif WithAppleSwiftLog
-            case .swiftLog:
-                .swiftLog
-        #endif
-        case .printer:
+            .swiftLog
+        #else
             .standardOutput
-        }
+        #endif
     }
 
     /// Combined label used by swift-log and standard output (`"<subsystem>.<category>"`).
     let label: String
 
-    /// Underlying log sink.
-    private let sink: Sink
+    /// Underlying backends corresponding to ``sinks``, in the same order.
+    private let outputs: [Sink]
 
     /// Creates a logger for an application or library component.
     ///
     /// ```swift
     /// let logger = SDLogger(subsystem: "com.example.Clicker", category: "Counter")
     /// var verbose = SDLogger(subsystem: "com.example.Clicker", category: "Sync", minimumLevel: .trace)
+    /// let collected = SDLogger(subsystem: "com.example.Clicker", category: "Sync", sinks: [.file(logFile)])
     /// ```
     ///
     /// - Parameters:
     ///   - subsystem: Application or library identifier (reverse-DNS recommended, such as `com.example.Clicker`).
     ///   - category: Component name within the subsystem, such as `Counter` or `Network`.
     ///   - minimumLevel: Minimum severity level written by this logger. Defaults to ``defaultMinimumLevel``.
-    public init(subsystem: String, category: String, minimumLevel: Level = SDLogger.defaultMinimumLevel) {
+    ///   - sinks: Destinations where the logger writes each message (``SDLoggerSink/console``,
+    /// ``SDLoggerSink/file(_:)``, or ``SDLoggerSink/array(_:)``). Defaults to `[.console]`. Pass an empty array to
+    /// discard all messages.
+    public init(
+        subsystem: String,
+        category: String,
+        minimumLevel: Level = SDLogger.defaultMinimumLevel,
+        sinks: [SDLoggerSink] = [.console]
+    ) {
         let label = Self.label(subsystem: subsystem, category: category)
-        #if canImport(os)
-            let sink = Sink.systemLog(os.Logger(subsystem: subsystem, category: category))
-        #elseif WithAppleSwiftLog
-            let sink = Sink.swiftLog(Logging.Logger(label: label))
-        #else
-            let sink = Sink.printer(.standardOutput)
-        #endif
-        self.init(subsystem: subsystem, category: category, minimumLevel: minimumLevel, label: label, sink: sink)
+        var outputs: [Sink] = []
+        for sink in sinks {
+            switch sink {
+            case .console:
+                #if canImport(os)
+                    outputs.append(.systemLog(os.Logger(subsystem: subsystem, category: category)))
+                #elseif WithAppleSwiftLog
+                    outputs.append(.swiftLog(Logging.Logger(label: label)))
+                #else
+                    outputs.append(.printer(.standardOutput))
+                #endif
+            case let .file(url):
+                outputs.append(.printer(.file(at: url)))
+            case let .array(log):
+                outputs.append(.array(log))
+            }
+        }
+        self.init(
+            subsystem: subsystem,
+            category: category,
+            minimumLevel: minimumLevel,
+            label: label,
+            sinks: sinks,
+            outputs: outputs
+        )
     }
 
-    /// Creates a logger using an explicit sink (intended for testing).
+    /// Creates a logger using an explicit backend (intended for testing).
     init(subsystem: String, category: String, minimumLevel: Level, sink: Sink) {
         let label = Self.label(subsystem: subsystem, category: category)
-        self.init(subsystem: subsystem, category: category, minimumLevel: minimumLevel, label: label, sink: sink)
+        self.init(
+            subsystem: subsystem,
+            category: category,
+            minimumLevel: minimumLevel,
+            label: label,
+            sinks: [.console],
+            outputs: [sink]
+        )
     }
 
-    /// Creates a logger from all its parts.
-    private init(subsystem: String, category: String, minimumLevel: Level, label: String, sink: Sink) {
+    /// Creates a logger from its resolved properties and output backends.
+    private init(
+        subsystem: String,
+        category: String,
+        minimumLevel: Level,
+        label: String,
+        sinks: [SDLoggerSink],
+        outputs: [Sink]
+    ) {
         self.subsystem = subsystem
         self.category = category
         self.minimumLevel = minimumLevel
         self.label = label
-        self.sink = sink
+        self.sinks = sinks
+        self.outputs = outputs
     }
 
     /// Builds the combined logger label `"<subsystem>.<category>"`, omitting the dot when `category` is empty.
@@ -144,20 +195,27 @@ public struct SDLogger: Sendable {
         function: String = #function,
         line: UInt = #line
     ) {
-        guard level >= minimumLevel else {
+        guard level >= minimumLevel, !outputs.isEmpty else {
             return
         }
-        switch sink {
-        #if canImport(os)
-            case let .systemLog(logger):
-                let text = message()
-                logger.log(level: level.systemLogType, "\(text, privacy: .public)")
-        #elseif WithAppleSwiftLog
-            case let .swiftLog(logger):
-                logger.log(level: level.swiftLogLevel, "\(message())", file: file, function: function, line: line)
-        #endif
-        case let .printer(printer):
-            printer.enqueue(LogPrinter.Entry(date: Date(), level: level, label: label, message: message()))
+        let text = message()
+        let date = Date()
+        for output in outputs {
+            switch output {
+            #if canImport(os)
+                case let .systemLog(logger):
+                    logger.log(level: level.systemLogType, "\(text, privacy: .public)")
+            #elseif WithAppleSwiftLog
+                case let .swiftLog(logger):
+                    logger.log(level: level.swiftLogLevel, "\(text)", file: file, function: function, line: line)
+            #endif
+            case let .printer(printer):
+                printer.enqueue(LogPrinter.Entry(date: date, level: level, label: label, message: text))
+            case let .array(log):
+                log.append(
+                    SDLoggerLogEntry(date: date, level: level, subsystem: subsystem, category: category, message: text)
+                )
+            }
         }
     }
 
@@ -259,8 +317,8 @@ public struct SDLogger: Sendable {
 
     /// Logs unrecoverable errors after which the application cannot continue.
     ///
-    /// Always logged regardless of ``minimumLevel``. On standard output, flushes synchronously together with all
-    /// earlier buffered messages before returning so nothing is lost if the process terminates immediately.
+    /// Always logged regardless of ``minimumLevel``. On standard output and in files, flushes synchronously together
+    /// with all earlier buffered messages before returning so nothing is lost if the process terminates immediately.
     ///
     /// - Parameters:
     ///   - message: Message to log.
@@ -308,8 +366,11 @@ extension SDLogger {
             case swiftLog(Logging.Logger)
         #endif
 
-        /// Asynchronous line printer (used for standard output and tests).
+        /// Asynchronous line printer (used for standard output and files).
         case printer(LogPrinter)
+
+        /// In-memory log array, appended synchronously on the calling thread.
+        case array(SDLoggerLogArray)
     }
 }
 

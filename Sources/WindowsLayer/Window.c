@@ -460,6 +460,13 @@ static void fillFrame(const WLWindow *window, RECT *rectangle) {
     }
 }
 
+/// Fills an opaque window's background with its brush, before the webview paints and wherever it doesn't.
+static void paintBackground(const WLWindow *window, HDC context) {
+    RECT content = {0};
+    GetClientRect(window->handle, &content);
+    FillRect(context, &content, window->background);
+}
+
 /// Fills a non-opaque window's background with black (interpreted by DWM as transparent).
 static void clearBackground(const WLWindow *window, HDC context) {
     RECT content = {0};
@@ -719,8 +726,14 @@ static bool receive(WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam
         if (!window->isOpaque) {
             clearBackground(window, (HDC)wParam);
             *answer = 1;
+            return true;
         }
-        return !window->isOpaque;
+        if (window->background) {
+            paintBackground(window, (HDC)wParam);
+            *answer = 1;
+            return true;
+        }
+        return false;
     case WM_SIZE:
         didResize(window, wParam);
         if (wParam != SIZE_MINIMIZED) {
@@ -920,6 +933,10 @@ static void create(void *payload) {
     window->hasFrame = options->hasFrame;
     window->canClose = options->canClose;
     window->isOpaque = options->isOpaque;
+    if (options->isOpaque && options->hasBackgroundColor) {
+        uint32_t color = options->backgroundColor;
+        window->background = CreateSolidBrush(RGB((color >> 16) & 0xFF, (color >> 8) & 0xFF, color & 0xFF));
+    }
     window->isToolWindow = options->isToolWindow;
     window->followsActiveWindow = followsActiveWindow;
     window->iconPath = WLCopy(options->iconPath);
@@ -972,6 +989,9 @@ static void finish(WLWindow *window) {
     }
     if (window->smallIcon) {
         DestroyIcon(window->smallIcon);
+    }
+    if (window->background) {
+        DeleteObject(window->background);
     }
     free(window->iconPath);
     free(window->iconPNG);

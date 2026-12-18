@@ -45,6 +45,8 @@ final class GTKWindow: @unchecked Sendable {
         var isDecorated = true
         /// Whether the window background is opaque.
         var isOpaque = true
+        /// Colour of an opaque window's background, or `nil` for the theme's.
+        var backgroundColor: Color?
         /// PNG image data for the window icon, or `nil` to use the system default.
         var pngIcon: Data?
     }
@@ -76,6 +78,8 @@ final class GTKWindow: @unchecked Sendable {
     let overlay: UnsafeMutablePointer<GtkWidget>
     /// Application overlay hosts stacked above the web page from bottom to top.
     private(set) var overlays: [GTKOverlayHost] = []
+    /// Edges that resize the window, above everything else, or `nil` if its frame has them or the user can't resize it.
+    private(set) var edges: GTKResizeEdges?
     /// Modal dialog backdrop overlay widget, or `nil` when no dialog is shown.
     private var dialogLayer: UnsafeMutablePointer<GtkWidget>?
     /// Menu bar widget currently displayed, or `nil` if none.
@@ -160,6 +164,9 @@ final class GTKWindow: @unchecked Sendable {
             Self.prepareTransparency()
             gtk_widget_add_css_class(widget, Self.transparentClass)
         }
+        else if let color = options.backgroundColor {
+            gtk_widget_add_css_class(widget, Self.backgroundClass(of: color))
+        }
         guard let column = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0), let overlay = gtk_overlay_new() else {
             preconditionFailure("SwiftDuet: could not prepare a window")
         }
@@ -197,6 +204,9 @@ final class GTKWindow: @unchecked Sendable {
         gtk_widget_add_controller(content, motion)
         gtk_event_controller_set_propagation_phase(presses, GTK_PHASE_CAPTURE)
         gtk_widget_add_controller(content, presses)
+        if options.isResizable, !options.isDecorated {
+            edges = GTKResizeEdges(overlay: overlay, surface: surface)
+        }
         setContentSize(options.contentSize)
         if followsActiveWindow {
             Self.followers[ObjectIdentifier(self)] = self
@@ -484,6 +494,8 @@ final class GTKWindow: @unchecked Sendable {
         signals.disconnect(from: UnsafeMutableRawPointer(motion))
         signals.disconnect(from: UnsafeMutableRawPointer(presses))
         signals.disconnect(from: overlay)
+        edges?.disconnect()
+        edges = nil
         forgetPress()
         for host in overlays {
             removeOverlay(host)
@@ -684,6 +696,8 @@ final class GTKWindow: @unchecked Sendable {
         }
         dialogLayer = layer
         gtk_overlay_add_overlay(gOpaque(overlay), layer)
+        // The edges stay on top: a dialog doesn't stop the user from resizing the window.
+        gtk_widget_insert_before(layer, overlay, edges?.strips.first)
         blockColumn(true)
         for host in overlays {
             block(host, true)
@@ -753,8 +767,8 @@ final class GTKWindow: @unchecked Sendable {
             gtk_overlay_add_overlay(gOpaque(overlay), widget)
         }
         overlays.append(host)
-        // Overlay children stack in insertion order; keep any modal dialog layer on top.
-        gtk_widget_insert_before(widget, overlay, dialogLayer)
+        // Overlay children stack in insertion order; keep any modal dialog layer and the window's edges on top.
+        gtk_widget_insert_before(widget, overlay, dialogLayer ?? edges?.strips.first)
         block(host, dialogLayer != nil)
         host.updateVisibility()
         gtk_widget_queue_allocate(overlay)
@@ -902,6 +916,28 @@ final class GTKWindow: @unchecked Sendable {
         )
         return true
     }()
+
+    /// Colours, as `RRGGBB`, whose window CSS rule is installed on the default display.
+    private nonisolated(unsafe) static var backgroundColors: Set<String> = []
+
+    /// Returns the CSS class painting a window's background in `color` (ignoring its alpha channel), installing its
+    /// rule on the default display on first use.
+    private static func backgroundClass(of color: Color) -> String {
+        let digits = String(color.hexWithoutAlpha.dropFirst())
+        let name = "swiftduet-background-\(digits)"
+        guard !backgroundColors.contains(digits), let display = gdk_display_get_default(),
+              let provider = gtk_css_provider_new() else {
+            return name
+        }
+        backgroundColors.insert(digits)
+        gtk_css_provider_load_from_string(provider, "window.\(name) { background: #\(digits); }")
+        gtk_style_context_add_provider_for_display(
+            display,
+            OpaquePointer(provider),
+            guint(GTK_STYLE_PROVIDER_PRIORITY_APPLICATION)
+        )
+        return name
+    }
 
     // MARK: Drag regions
 
@@ -1055,6 +1091,7 @@ final class GTKWindow: @unchecked Sendable {
         let state = gdk_toplevel_get_state(surface).rawValue
         let isMinimized = state & GDK_TOPLEVEL_STATE_MINIMIZED.rawValue != 0
         let isMaximized = gtk_window_is_maximized(window) != 0 || gtk_window_is_fullscreen(window) != 0
+        edges?.setVisible(!isMaximized)
         let displayState: DisplayState = isMinimized ? .minimized : isMaximized ? .maximized : .normal
         guard displayState != self.displayState else {
             return

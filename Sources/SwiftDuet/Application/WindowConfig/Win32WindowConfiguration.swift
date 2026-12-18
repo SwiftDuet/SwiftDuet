@@ -76,6 +76,14 @@ public struct Win32WindowConfiguration: Sendable {
     /// `body` elements must have transparent backgrounds.
     public var webViewDrawsBackground = true
 
+    /// The colour shown until the page paints, instead of white, or `nil` for the system default. Defaults to `nil`.
+    ///
+    /// Paints the window before WebView2 is ready, and becomes WebView2's `DefaultBackgroundColor`, which also shows
+    /// wherever a loaded page's CSS does not paint. The alpha channel is ignored. Has no effect on a window that isn't
+    /// opaque (``isOpaque``), nor on the webview when ``webViewDrawsBackground`` is `false`. Set by
+    /// ``WindowConfiguration/backgroundColor(_:)``.
+    public var backgroundColor: Color?
+
     /// A Boolean value indicating whether the user can close the window. Defaults to `true`.
     ///
     /// When `false`, both the close button and Alt+F4 are disabled. If minimise and maximise are also disabled, all

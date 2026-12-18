@@ -214,11 +214,21 @@ let package = Package(
 
         // MARK: - Lab
 
-        // An application in which to try SwiftDuet's features by hand: `swift run SwiftDuetLab`. It isn't a product, so
+        // An application in which to try SwiftDuet's features by hand: `swift run Lab`. It isn't a product, so
         // the packages that depend on SwiftDuet don't see it.
         .executableTarget(
-            name: "SwiftDuetLab",
+            name: "Lab",
             dependencies: ["LoopbackRedirect", "SwiftDuet"] + labDependencies,
+            resources: [.process("Web")],
+            swiftSettings: swiftSettings,
+            plugins: ["SwiftDuetGenPlugin"]
+        ),
+
+        // An application with only a status item, whose popover isn't kept loaded, to see how much memory it takes and
+        // how long its popover takes to open: `swift run LabStatusItem`. It isn't a product either.
+        .executableTarget(
+            name: "LabStatusItem",
+            dependencies: ["SwiftDuet"],
             resources: [.process("Web")],
             swiftSettings: swiftSettings,
             plugins: ["SwiftDuetGenPlugin"]

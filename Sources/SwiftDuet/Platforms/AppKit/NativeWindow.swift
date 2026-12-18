@@ -65,6 +65,7 @@ final class NativeWindow: NSObject {
             owner: owner,
             size: size,
             drawsBackground: settings.webViewDrawsBackground,
+            concealsUntilLoaded: settings.webViewDrawsBackground && settings.backgroundColor.isColor,
             acceptsFirstMouse: settings.acceptsFirstMouse,
             sharingProcessWith: peer?.webView
         )
@@ -118,8 +119,19 @@ final class NativeWindow: NSObject {
         window.level = settings.level == .floating ? .floating : .normal
         window.hidesOnDeactivate = settings.hidesOnDeactivate
         window.isOpaque = settings.isOpaque
-        if settings.backgroundColor == .clear {
+        switch settings.backgroundColor {
+        case .standard:
+            break
+        case .clear:
             window.backgroundColor = .clear
+        case let .color(color):
+            let channels = color.channelsDouble
+            window.backgroundColor = NSColor(
+                srgbRed: channels.red,
+                green: channels.green,
+                blue: channels.blue,
+                alpha: 1
+            )
         }
         window.hasShadow = settings.hasShadow
         setMinimumSize(settings.contentMinSize)
@@ -507,7 +519,7 @@ final class NativeWindow: NSObject {
 
     /// Sets the webview opacity (`0` to `1`).
     func setWebViewOpacity(_ opacity: Double) {
-        webView.webView.alphaValue = CGFloat(opacity)
+        webView.setOpacity(opacity)
     }
 
     /// Measures a content size fitting the loaded page, clamped to the visible screen area and `largest`.
@@ -546,20 +558,14 @@ final class NativeWindow: NSObject {
         }
     }
 
-    /// Executes the user's configured System Settings action for double-clicking a window title bar (minimise, zoom, or
-    /// none).
+    /// Zooms the window, as double-clicking a title bar does by default, if the user can resize it.
+    ///
+    /// The user's choice in System Settings, `AppleActionOnDoubleClick`, is a setting of the system, which only
+    /// `UserDefaults` reads, and Apple's reasons for `UserDefaults` in a privacy manifest cover only the application's
+    /// own information, so a drag region always zooms.
     private func doubleClickTitleBar() {
-        switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
-        case "Minimize":
-            if window.styleMask.contains(.miniaturizable) {
-                window.miniaturize(nil)
-            }
-        case "None":
-            break
-        default:
-            if window.styleMask.contains(.resizable) {
-                window.zoom(nil)
-            }
+        if window.styleMask.contains(.resizable) {
+            window.zoom(nil)
         }
     }
 
@@ -641,11 +647,16 @@ final class NativeWindow: NSObject {
 // MARK: - NSPopoverDelegate
 
 extension NativeWindow: NSPopoverDelegate {
-    /// Records popover closure (via external click or `hide()`) and unhighlights the status item icon.
+    /// Records popover closure (via external click or `hide()`), unhighlights the status item icon, and tells the item
+    /// that its window hid, which closes the window if the item doesn't keep it loaded.
     func popoverDidClose(_ notification: Notification) {
         isShown = false
         removePopoverFocusObservers()
-        owner?.statusItem?.native?.windowDidClose()
+        guard let owner, let statusItem = owner.statusItem else {
+            return
+        }
+        statusItem.native?.windowDidClose()
+        statusItem.windowDidHide(owner)
     }
 }
 
@@ -763,5 +774,17 @@ extension NativeWindow: NSWindowDelegate {
     /// Notifies the owner when the window resigns key status.
     func windowDidResignKey(_ notification: Notification) {
         owner?.didLoseFocus()
+    }
+}
+
+// MARK: - BackgroundColor
+
+private extension AppKitWindowConfiguration.BackgroundColor {
+    /// Whether this is a colour of the application's (``color(_:)``).
+    var isColor: Bool {
+        if case .color = self {
+            return true
+        }
+        return false
     }
 }

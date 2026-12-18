@@ -2,7 +2,7 @@ import Foundation
 import SwiftDuet
 
 /// Demonstration window for ``Desktop/secrets``, storing, reading, listing, and removing entries under the lab's
-/// identifier (`org.swiftduet.SwiftDuetLab`).
+/// identifier (`org.swiftduet.Lab`).
 ///
 /// Stored secrets reside in the platform credential store (Keychain Access on macOS, Credential Manager on Windows,
 /// Seahorse on Linux). Every operation and its return value or thrown error is appended to ``events``.

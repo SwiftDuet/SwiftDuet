@@ -99,3 +99,9 @@ body.overlay {
 }
 .overlay .video { flex: 1; align-self: stretch; margin: 8px 0; }
 .overlay [hidden] { display: none !important; }
+
+.document main { box-sizing: border-box; height: 100vh; grid-template-rows: auto auto 1fr; }
+.document textarea { resize: none; }
+
+.faded { background: #2f6fb3; color: white; }
+.faded .note { opacity: 0.8; }
