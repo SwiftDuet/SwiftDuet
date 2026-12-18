@@ -49,12 +49,13 @@ Native, multi-platform desktop applications in Swift with a web frontend.
 - ``AttentionRequest``
 - ``WebProcessGroup``
 
-### Geometry
+### Geometry and Color
 
 - ``Size``
 - ``Point``
 - ``Rect``
 - ``EdgeInsets``
+- ``Color``
 
 ### Menus
 
