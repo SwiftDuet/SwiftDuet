@@ -389,8 +389,17 @@ public struct LinuxElfFolderOptions: Equatable, Sendable {
     public var categories: [String]
     /// Custom keys merged into the `[Desktop Entry]` group of the `.desktop` file (scalars or scalar lists).
     public var desktopEntry: ConfigMapping
+    /// Path to an SVG icon (relative to the configuration file) installed as hicolor's scalable icon, or `nil`.
+    public var svgIcon: String?
+    /// PNG icons drawn for particular sizes, by size in pixels, each installed as is in hicolor's directory of its size
+    /// instead of an image made from the profile's `Icon` (paths relative to the configuration file).
+    public var pngIcons: [Int: String] = [:]
     /// Tarball settings, or `nil` to leave the distribution folder unarchived in the output directory.
     public var tapeArchive: TapeArchive?
+
+    /// The sizes in pixels that hicolor, freedesktop.org's fallback icon theme, has directories of applications' icons
+    /// for, the sizes `PNGIcons` may have.
+    public static let hicolorIconSizes = [16, 22, 24, 32, 36, 48, 64, 72, 96, 128, 192, 256, 512]
 
     /// Tar archive created with GNU tar and optionally compressed with `xz` or `gzip`.
     public struct TapeArchive: Equatable, Sendable {
@@ -801,6 +810,18 @@ extension LinuxElfFolderOptions {
             default:
                 throw BundlerError("\(entryPath) must be a string, a number, a Boolean or a list of them")
             }
+        }
+        svgIcon = values["SVGIcon"]?.text
+        for entry in values["PNGIcons"]?.mapping?.entries ?? [] {
+            let entryPath = "\(path).PNGIcons.\(entry.key)"
+            guard let size = Int(entry.key), Self.hicolorIconSizes.contains(size) else {
+                let sizes = Self.hicolorIconSizes.map(String.init).joined(separator: ", ")
+                throw BundlerError("\(entryPath) must be a size in pixels that hicolor has: \(sizes)")
+            }
+            guard let file = entry.value.text, !file.isEmpty else {
+                throw BundlerError("\(entryPath) must be the path of a PNG of \(size) by \(size) pixels")
+            }
+            pngIcons[size] = file
         }
         if let tapeArchive = values["TapeArchive"]?.mapping {
             self.tapeArchive = try TapeArchive(tapeArchive, path: "\(path).TapeArchive")

@@ -127,6 +127,8 @@ enum Schema {
         SchemaField("WrappeCompressionLevel", .integer),
         SchemaField("Categories", .stringList),
         SchemaField("DesktopEntry", .freeform),
+        SchemaField("SVGIcon", .string),
+        SchemaField("PNGIcons", .freeform),
         SchemaField("TapeArchive", .dictionary([
             SchemaField("FileName", .string),
             SchemaField("RootDirectory", .string),

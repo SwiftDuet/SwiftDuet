@@ -110,6 +110,104 @@ struct LinuxElfFolderTests {
         #expect(!DesktopEntry.isValidKey("A_B"))
     }
 
+    // MARK: Icons
+
+    @Test func `SVGIcon and PNGIcons are read, and only hicolor's sizes are allowed`() throws {
+        let (_, options) = try profile(folder: """
+            SVGIcon: Icons/App.svg
+            PNGIcons:
+              16: Icons/App-16.png
+              512: Icons/App-512.png
+        """)
+        #expect(options.svgIcon == "Icons/App.svg")
+        #expect(options.pngIcons == [16: "Icons/App-16.png", 512: "Icons/App-512.png"])
+        #expect(error { () throws(BundlerError) in
+            try profile(folder: "    PNGIcons: { 20: a.png }")
+        } == """
+        Linux.LinuxElfFolder.PNGIcons.20 must be a size in pixels that hicolor has: \
+        16, 22, 24, 32, 36, 48, 64, 72, 96, 128, 192, 256, 512
+        """)
+        #expect(error { () throws(BundlerError) in
+            try profile(folder: "    PNGIcons: { 32: [a.png] }")
+        } == "Linux.LinuxElfFolder.PNGIcons.32 must be the path of a PNG of 32 by 32 pixels")
+    }
+
+    @Test func `Icon makes only the standard sizes PNGIcons doesn't give, and isn't needed when it gives them all`(
+    ) throws {
+        let (profile, options) = try profile(folder: """
+            SVGIcon: App.svg
+            PNGIcons: { 16: App-16.png, 22: App-22.png, 32: App-32.png }
+        """)
+        let format = LinuxElfFolder(profile: profile, options: options, configurationDirectory: "/Package")
+        #expect(format.madeIconSizes == [24, 48, 64, 128, 256, 512])
+        #expect(format.requiredTools == [.ldd, .magick])
+        #expect(format.namedFiles.map(\.key) == [
+            "Icon",
+            "LinuxElfFolder.SVGIcon",
+            "LinuxElfFolder.PNGIcons.16",
+            "LinuxElfFolder.PNGIcons.22",
+            "LinuxElfFolder.PNGIcons.32",
+        ])
+
+        let all = LinuxElfFolder.iconSizes.map { "      \($0): App-\($0).png" }.joined(separator: "\n")
+        let (fullProfile, fullOptions) = try self.profile(folder: "    PNGIcons:\n" + all)
+        let full = LinuxElfFolder(profile: fullProfile, options: fullOptions, configurationDirectory: "/Package")
+        #expect(full.madeIconSizes.isEmpty)
+        #expect(full.requiredTools == [.ldd])
+        #expect(!full.namedFiles.map(\.key).contains("Icon"))
+    }
+
+    @Test func `The desktop entry names the icon when there's only SVGIcon or PNGIcons`() throws {
+        for lines in ["    SVGIcon: App.svg", "    PNGIcons: { 48: App-48.png }"] {
+            let (profile, options) = try profile(folder: lines, icon: false)
+            let text = try LinuxElfFolder.desktopEntry(
+                profile: profile,
+                options: options,
+                version: AppVersion("1.2.3"),
+                executableName: "example"
+            )
+            #expect(text.contains("\nIcon=org.example.app\n"))
+        }
+    }
+
+    /// The first bytes of a PNG of `width` by `height` pixels: its signature and its IHDR chunk.
+    private func pngHeader(width: Int, height: Int) -> [UInt8] {
+        func number(_ value: Int) -> [UInt8] {
+            [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: value >> $0) }
+        }
+        return [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] + number(13) + Array("IHDR".utf8)
+            + number(width) + number(height) + [8, 6, 0, 0, 0]
+    }
+
+    @Test func `A PNG's width and height come from its IHDR chunk`() {
+        #expect(LinuxElfFolder.pngDimensions(pngHeader(width: 48, height: 300))! == (48, 300))
+        #expect(LinuxElfFolder.pngDimensions(Array("<svg></svg>".utf8) + [UInt8](repeating: 0, count: 20)) == nil)
+        #expect(LinuxElfFolder.pngDimensions(Array(pngHeader(width: 16, height: 16).prefix(20))) == nil)
+    }
+
+    @Test func `Each of PNGIcons must be a PNG of its size before building`() throws {
+        let directory = try FileSystem.temporaryDirectory()
+        defer { try? FileSystem.remove(directory) }
+        try FileSystem.write(Data(pngHeader(width: 32, height: 32)), to: directory.appendingPathComponent("32.png"))
+        try FileSystem.write(Data(pngHeader(width: 64, height: 48)), to: directory.appendingPathComponent("64.png"))
+        try FileSystem.write(Data("<svg/>".utf8), to: directory.appendingPathComponent("48.png"))
+        func check(_ lines: String) -> String? {
+            error { () throws(BundlerError) in
+                let (profile, options) = try profile(folder: lines, icon: false)
+                let format = LinuxElfFolder(profile: profile, options: options, configurationDirectory: directory)
+                try format.checkBeforeBuilding(toolbox: Toolbox(finding: []), version: AppVersion("1.0.0"))
+            }
+        }
+        #expect(check("    PNGIcons: { 32: 32.png }") == nil)
+        #expect(check("    PNGIcons: { 64: 64.png }") == """
+        Linux.LinuxElfFolder.PNGIcons.64 names \(directory.appendingPathComponent("64.png")), of 64 by 48 pixels \
+        instead of 64 by 64
+        """)
+        #expect(check("    PNGIcons: { 48: 48.png }") == """
+        Linux.LinuxElfFolder.PNGIcons.48 names \(directory.appendingPathComponent("48.png")), which isn't a PNG
+        """)
+    }
+
     // MARK: The .desktop file
 
     @Test func `The desktop entry has sd-cli bundle's keys, and DesktopEntry's over them`() throws {

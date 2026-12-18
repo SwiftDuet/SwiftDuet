@@ -225,9 +225,11 @@ SwiftPM's own `--traits` replaces the default traits unless its list names `defa
 | `WrappeCompressionLevel` | `22` | The level of Zstandard's compression with which wrappe packs the folder, with `Packaging: wrappe`: from `0`, the fastest, to `22`, the smallest (section 4.6). |
 | `Categories` | | A list of the categories of the desktop's menu, such as `[Utility]` or `[Development, IDE]`, from freedesktop.org's menu specification. |
 | `DesktopEntry` | | A dictionary of keys for the `.desktop` file, which go over those sd-cli bundle writes. A value is a string, a number, a Boolean or a list of them, which becomes a list separated by `;`. A key may have a locale, as in `Comment[pt]`. |
+| `SVGIcon` | | An SVG, the scalable icon, installed as `icons/hicolor/scalable/apps/<AppID>.svg` (section 6). |
+| `PNGIcons` | | A dictionary of PNGs drawn for particular sizes, from size in pixels to file, such as `{16: Icons/App-16.png}`. Each is installed as it is, instead of the image of that size made from `Icon` (section 6). |
 | `TapeArchive` | not archived | A tar into which the folder is packed, compressed if you ask, which the output directory holds instead of it (section 4.7). |
 
-sd-cli bundle writes these keys in the `[Desktop Entry]` group of `<AppID>.desktop`: `Type` (`Application`), `Name`, `Exec` (the executable's name, followed by `%U` when the profile has `URLSchemes`), `Icon` (the `AppID`, when the profile has `Icon`), `Terminal` (`false`), `Categories`, `StartupWMClass` (the executable's name), `X-AppVersion` (the whole version) and `MimeType` (`x-scheme-handler/<scheme>` for each of `URLSchemes`). `DesktopEntry` adds keys and replaces any of them, except that the handlers of `URLSchemes` are added to its `MimeType`, after its own types:
+sd-cli bundle writes these keys in the `[Desktop Entry]` group of `<AppID>.desktop`: `Type` (`Application`), `Name`, `Exec` (the executable's name, followed by `%U` when the profile has `URLSchemes`), `Icon` (the `AppID`, when the profile has `Icon`, `SVGIcon` or `PNGIcons`), `Terminal` (`false`), `Categories`, `StartupWMClass` (the executable's name), `X-AppVersion` (the whole version) and `MimeType` (`x-scheme-handler/<scheme>` for each of `URLSchemes`). `DesktopEntry` adds keys and replaces any of them, except that the handlers of `URLSchemes` are added to its `MimeType`, after its own types:
 
 ```yaml
 LinuxElfFolder:
@@ -411,9 +413,22 @@ A value that starts with a macro, or has one after a space, needs quotes, becaus
 |---|---|---|
 | `MacOSAppBundle` | `AppIcon` (an Icon Composer file), `Icns` | `sips` makes the sizes of an icon set, and `iconutil` the `.icns` |
 | `WindowsExeFolder` | `Ico` | ImageMagick 7's `magick` makes an `.ico` with the sizes 256, 128, 64, 48, 32 and 16, the executable's icon |
-| `LinuxElfFolder` | | ImageMagick 7's `magick` makes hicolor's sizes, from 16 to 512 pixels, in `icons/hicolor/<N>x<N>/apps/<AppID>.png` |
+| `LinuxElfFolder` | `SVGIcon`, `PNGIcons` | ImageMagick 7's `magick` makes hicolor's sizes 16, 24, 32, 48, 64, 128, 256 and 512, in `icons/hicolor/<N>x<N>/apps/<AppID>.png`, except those `PNGIcons` gives |
 
 Icon Composer's icons, with their layers and Liquid Glass, need Xcode's `actool`, which comes with Xcode and not with the Command Line Tools.
+
+On Linux, a small icon often has to be drawn differently, with fewer details, rather than scaled down. `PNGIcons` gives those sizes as they were drawn, and `SVGIcon` the scalable icon, which the desktop scales to the sizes it has no PNG for:
+
+```yaml
+LinuxElfFolder:
+  SVGIcon: Artwork/Icon/Icon.svg
+  PNGIcons:
+    16: Artwork/Icon/Icon-16.png
+    24: Artwork/Icon/Icon-24.png
+    32: Artwork/Icon/Icon-32.png
+```
+
+A size of `PNGIcons` is one of those hicolor has directories for: 16, 22, 24, 32, 36, 48, 64, 72, 96, 128, 192, 256 or 512. sd-cli bundle checks, before building, that each file is a PNG of that width and height. With `Icon`, it still makes the standard sizes that `PNGIcons` doesn't give; when `PNGIcons` gives them all, it doesn't need `Icon` or `magick`.
 
 ## 7. Licences
 
@@ -545,7 +560,7 @@ sd-cli bundle finds the tools on the `PATH`, and checks every one the profile ne
 | `swift` | always | The Swift toolchain. |
 | `otool` | `MacOSAppBundle`, to find the libraries the executable links | Xcode's Command Line Tools. |
 | `ldd` | `LinuxElfFolder`, to find the libraries the executable loads | The GNU C Library, such as Debian's `libc-bin`. |
-| `magick` | `LinuxElfFolder` with `Icon`, `WindowsExeFolder` with `Icon` and without `Ico` | ImageMagick 7, such as Debian's `imagemagick`, or on Windows `winget install ImageMagick.ImageMagick`. |
+| `magick` | `LinuxElfFolder` with `Icon` and without all of its sizes in `PNGIcons`, `WindowsExeFolder` with `Icon` and without `Ico` | ImageMagick 7, such as Debian's `imagemagick`, or on Windows `winget install ImageMagick.ImageMagick`. |
 | `llvm-objdump` | `WindowsExeFolder`, to find the DLLs the executable imports | The Swift toolchain, beside `swift.exe`; sd-cli bundle takes that one, and not another on the `PATH`. |
 | `rc` | `WindowsExeFolder`, to compile the executable's resources | The Windows SDK, which Swift needs: on the `PATH`, as in a Developer Command Prompt, or else the newest version under the registry's `KitsRoot10`. |
 | `wrappe` | `Packaging: wrappe` | Rust's `cargo install wrappe`. |
@@ -588,6 +603,8 @@ The errors of signing, notarisation, the provisioning profile, `Distribution`, `
 | `the version, …, doesn't start with X.Y.Z` | Give `Version` three numbers, such as `1.0.0`; with `#GitTag`, give them to the tag, as in `git tag v1.0.0`. |
 | `the package … has more than one executable, …: choose one with Product` | Add `Product` to the profile. |
 | `Package.swift declares no macOS platform, and the package doesn't depend on a SwiftDuet whose manifest does` | Declare one in the package's `platforms`, such as `.macOS(.v12)`, or give the profile `MinimumSystemVersion`. |
+| `… PNGIcons.… must be a size in pixels that hicolor has` | Give the PNG for one of the sizes section 6 lists. |
+| `… PNGIcons.… names …, which isn't a PNG`, `… of W by H pixels instead of N by N` | Give that size a PNG of exactly that width and height. |
 | `… isn't a key a .desktop file can have` | Use letters, digits and `-` in the keys of `DesktopEntry`, with a locale in brackets, as in `Comment[pt]`. |
 | `… loads …, which ldd doesn't find, and must come with the system` (a warning) | A library the executable loads isn't in the build, the toolchain or the system's directories; the system that runs it must have it. |
 | `… imports …, which isn't in the build, the toolchain or the system's directory, and must come with the system` (a warning) | The same on Windows: the system that runs it must have that DLL. |
