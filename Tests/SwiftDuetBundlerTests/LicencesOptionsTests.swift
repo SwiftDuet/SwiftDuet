@@ -200,6 +200,7 @@ struct LicencesOptionsTests {
             version: AppVersion("1.2.3"),
             toolbox: Toolbox(finding: [Tool.swift]),
             temporaryDirectory: "/",
+            outputDirectory: "/",
             sandboxArguments: [],
             report: { messages.append($0) }
         )

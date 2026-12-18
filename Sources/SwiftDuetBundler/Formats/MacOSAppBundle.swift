@@ -204,14 +204,21 @@ struct MacOSAppBundle: DistributableFormat {
         }
     }
 
-    /// Refuses SwiftDuet's `ApplePrivateAPIs` trait with `Distribution: AppStore`, since the App Store doesn't allow
-    /// Apple's private APIs.
+    /// Refuses SwiftDuet's `ApplePrivateAPIs` trait with `Distribution: AppStore`, and checks that
+    /// `MinimumSystemVersion` is not older than `Package.swift`'s macOS deployment target.
     ///
     /// - Parameters:
     ///   - package: The package graph, with the traits of its dependencies.
     ///   - product: The product to build (unused).
-    /// - Throws: ``BundlerError`` if the trait is on for an App Store build.
+    /// - Throws: ``BundlerError`` if the trait is on for an App Store build or `MinimumSystemVersion` is older than
+    ///   `Package.swift`'s macOS platform.
     func checkPackage(_ package: PackageGraph, product _: PackageGraph.Product) throws(BundlerError) {
+        try Self.checkMinimumSystemVersion(
+            profile: options.minimumSystemVersion,
+            compiled: package.minimumMacOSVersion,
+            source: "Package.swift's macOS platform",
+            path: path
+        )
         guard options.distribution == .appStore, package.swiftDuet?.traits.contains("ApplePrivateAPIs") == true else {
             return
         }
@@ -280,9 +287,19 @@ struct MacOSAppBundle: DistributableFormat {
         let executable = macOS.appendingPathComponent(executableName)
         try FileSystem.copy(context.binDirectory.appendingPathComponent(context.product.name), to: executable)
         try copyLibraries(of: executable, to: contents.appendingPathComponent("Frameworks"), context: context)
+        let bundleBinaries = try [executable] + (Self.binaries(in: contents.appendingPathComponent("Frameworks")))
+        try processDebugSymbols(of: bundleBinaries, context: context)
 
         try context.copyResourceBundles(to: resources)
 
+        if options.minimumSystemVersion != nil, context.package.minimumMacOSVersion == nil {
+            try Self.checkMinimumSystemVersion(
+                profile: options.minimumSystemVersion,
+                compiled: context.swiftDuetMinimumMacOSVersion(),
+                source: "SwiftDuet's macOS platform",
+                path: path
+            )
+        }
         let minimumSystemVersion = try Self.minimumSystemVersion(
             profile: options.minimumSystemVersion,
             package: context.package.minimumMacOSVersion,
@@ -339,7 +356,7 @@ struct MacOSAppBundle: DistributableFormat {
         if checksAppleCompliance {
             try MacOSCompliance.check(
                 destination,
-                binaries: [executable] + Self.binaries(in: contents.appendingPathComponent("Frameworks")),
+                binaries: bundleBinaries,
                 manifest: manifest,
                 entitlements: entitlements,
                 infoPlist: plist,
@@ -375,7 +392,102 @@ struct MacOSAppBundle: DistributableFormat {
         }
     }
 
+    /// Extracts `.dSYM` bundles into `context.outputDirectory` and/or strips non-global symbols from `binaries`
+    /// according to `profile.build.debugSymbols`, before signing.
+    private func processDebugSymbols(of binaries: [String], context: AssemblyContext) throws(BundlerError) {
+        guard let mode = profile.build.debugSymbols else {
+            return
+        }
+        switch mode {
+        case .embedded:
+            return
+        case .separate:
+            try FileSystem.createDirectory(context.outputDirectory)
+            let dsymutil = context.toolbox.path(of: .dsymutil)
+            let strip = context.toolbox.path(of: .strip)
+            var extracted: [String] = []
+            for binary in binaries {
+                let name = binary.lastPathComponent ?? binary
+                let dsymName = name + ".dSYM"
+                let dsym = context.outputDirectory.appendingPathComponent(dsymName)
+                if FileSystem.exists(dsym) {
+                    try FileSystem.remove(dsym)
+                }
+                try Subprocess.run(dsymutil, [binary, "-o", dsym])
+                try Subprocess.run(strip, ["-x", binary])
+                extracted.append(dsymName)
+            }
+            if !extracted.isEmpty {
+                context
+                    .report(
+                        .progress(
+                            "Extracted debug symbols (\(extracted.joined(separator: ", "))) and stripped binaries"
+                        )
+                    )
+            }
+        case .none:
+            let strip = context.toolbox.path(of: .strip)
+            for binary in binaries {
+                try Subprocess.run(strip, ["-x", binary])
+            }
+            if !binaries.isEmpty {
+                context.report(.progress("Stripped debug symbols from the bundle's binaries"))
+            }
+        }
+    }
+
     // MARK: Info.plist
+
+    /// Returns whether `version` is a dot-separated numeric macOS version string (such as `13.0` or `14.2.1`).
+    static func isValidVersion(_ version: String) -> Bool {
+        let parts = version.split(separator: ".", omittingEmptySubsequences: false)
+        return !parts.isEmpty && parts.allSatisfy { part in
+            !part.isEmpty && part.allSatisfy { $0.isASCII && $0.isNumber }
+        }
+    }
+
+    /// Compares two numeric dot-separated version strings component by component, treating missing trailing components
+    /// as `0` (so `14` equals `14.0`).
+    static func compareVersions(_ lhs: String, _ rhs: String) -> ComparisonResult {
+        let left = lhs.split(separator: ".").compactMap { Int($0) }
+        let right = rhs.split(separator: ".").compactMap { Int($0) }
+        let count = max(left.count, right.count)
+        for index in 0 ..< count {
+            let a = index < left.count ? left[index] : 0
+            let b = index < right.count ? right[index] : 0
+            if a < b {
+                return .orderedAscending
+            }
+            if a > b {
+                return .orderedDescending
+            }
+        }
+        return .orderedSame
+    }
+
+    /// Rejects a `MinimumSystemVersion` that is older than the macOS deployment target Swift compiles the binary for.
+    ///
+    /// - Parameters:
+    ///   - profile: Explicit `MinimumSystemVersion` from `MacOSAppBundle`, or `nil`.
+    ///   - compiled: Minimum macOS version from `Package.swift` (or SwiftDuet's manifest), or `nil`.
+    ///   - source: Human-readable label of `compiled` (such as `Package.swift's macOS platform`).
+    ///   - path: Dot-separated path of `MacOSAppBundle` for diagnostics.
+    /// - Throws: ``BundlerError`` if `profile` is older than `compiled`.
+    static func checkMinimumSystemVersion(
+        profile: String?,
+        compiled: String?,
+        source: String,
+        path: String
+    ) throws(BundlerError) {
+        guard let profile, let compiled, compareVersions(profile, compiled) == .orderedAscending else {
+            return
+        }
+        throw BundlerError("""
+        \(path).MinimumSystemVersion is \(profile), which is older than \(source) (\(compiled)): Swift compiles the \
+        executable for macOS \(compiled), so it won't launch on \(profile). Lower the macOS platform in Package.swift, \
+        or raise MinimumSystemVersion
+        """)
+    }
 
     /// Resolves `LSMinimumSystemVersion` from `MinimumSystemVersion`, the package manifest's macOS platform, or
     /// SwiftDuet's manifest (in priority order).

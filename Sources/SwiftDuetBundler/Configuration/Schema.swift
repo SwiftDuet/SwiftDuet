@@ -151,6 +151,10 @@ enum Schema {
         SchemaField("Traits", .stringListOr(["all"])),
         SchemaField("DefaultTraits", .bool),
         SchemaField("SwiftBuildFlags", .stringList),
+    ] + BuildOptions.schema + [
+        SchemaField("MacOSBuilding", .dictionary(MacOSBuildingOptions.schema)),
+        SchemaField("LinuxBuilding", .dictionary(LinuxBuildingOptions.schema)),
+        SchemaField("WindowsBuilding", .dictionary(WindowsBuildingOptions.schema)),
         SchemaField("Icon", .string),
         SchemaField("Copyright", .string),
         SchemaField("URLSchemes", .stringList),

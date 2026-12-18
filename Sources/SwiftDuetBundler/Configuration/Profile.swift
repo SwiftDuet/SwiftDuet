@@ -85,6 +85,14 @@ public struct Profile: Equatable, Sendable {
     public var traits: TraitSelection
     /// Additional flags passed to `swift build`.
     public var swiftBuildFlags: [String]
+    /// Cross-platform compiler and linker build options.
+    public var build = BuildOptions()
+    /// macOS-specific compiler and linker options (`MacOSBuilding`).
+    public var macOSBuilding = MacOSBuildingOptions()
+    /// Linux-specific compiler and linker options (`LinuxBuilding`).
+    public var linuxBuilding = LinuxBuildingOptions()
+    /// Windows-specific compiler and linker options (`WindowsBuilding`).
+    public var windowsBuilding = WindowsBuildingOptions()
     /// Source PNG icon path (relative to the configuration file), or `nil`.
     public var icon: String?
     /// Optional copyright notice.
@@ -492,7 +500,7 @@ public extension ProfileDocument {
             format = try .linuxElfFolder(LinuxElfFolderOptions(formatValues, path: "\(name).\(formatKey.rawValue)"))
         }
 
-        return try Profile(
+        let profile = try Profile(
             name: name,
             appID: required("AppID"),
             displayName: required("Name"),
@@ -502,12 +510,27 @@ public extension ProfileDocument {
             configuration: values["Configuration"]?.text.flatMap(BuildConfiguration.init) ?? .release,
             traits: TraitSelection(traits: values["Traits"], defaultTraits: values["DefaultTraits"]?.bool, path: name),
             swiftBuildFlags: values["SwiftBuildFlags"]?.texts ?? [],
+            build: BuildOptions(values, path: name),
+            macOSBuilding: MacOSBuildingOptions(
+                values["MacOSBuilding"]?.mapping ?? ConfigMapping(),
+                path: "\(name).MacOSBuilding"
+            ),
+            linuxBuilding: LinuxBuildingOptions(
+                values["LinuxBuilding"]?.mapping ?? ConfigMapping(),
+                path: "\(name).LinuxBuilding"
+            ),
+            windowsBuilding: WindowsBuildingOptions(
+                values["WindowsBuilding"]?.mapping ?? ConfigMapping(),
+                path: "\(name).WindowsBuilding"
+            ),
             icon: values["Icon"]?.text,
             copyright: values["Copyright"]?.text,
             urlSchemes: urlSchemes(values["URLSchemes"]?.texts ?? [], profile: name),
             licences: LicencesOptions(values["Licenses"], path: "\(name).Licenses"),
             format: format
         )
+        try profile.checkBuildOptions()
+        return profile
     }
 
     /// Validates `URLSchemes` entries against RFC 3986 scheme syntax and rejects browser-owned schemes (`http`,
@@ -559,6 +582,12 @@ extension MacOSAppBundleOptions {
             throw BundlerError("\(path).Architectures needs at least one architecture")
         }
         minimumSystemVersion = values["MinimumSystemVersion"]?.text
+        if let minimumSystemVersion, !MacOSAppBundle.isValidVersion(minimumSystemVersion) {
+            throw BundlerError("""
+            \(path).MinimumSystemVersion is "\(minimumSystemVersion)", which isn't a macOS version, such as 13.0 or \
+            14.2
+            """)
+        }
         category = values["Category"]?.text
         infoPlist = values["InfoPlist"]?.mapping ?? ConfigMapping()
         if let signature = values["Signature"]?.mapping {

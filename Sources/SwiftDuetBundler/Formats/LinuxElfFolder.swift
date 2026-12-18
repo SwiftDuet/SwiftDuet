@@ -94,8 +94,10 @@ struct LinuxElfFolder: DistributableFormat {
         try FileSystem.createDirectory(folder)
         let executableName = executableName(context)
         let built = context.binDirectory.appendingPathComponent(context.product.name)
-        try FileSystem.copy(built, to: folder.appendingPathComponent(executableName))
-        try copyLibraries(of: built, to: folder, context: context)
+        let executable = folder.appendingPathComponent(executableName)
+        try FileSystem.copy(built, to: executable)
+        let copiedBuildLibraries = try copyLibraries(of: built, to: folder, context: context)
+        try processDebugSymbols(of: [executable] + copiedBuildLibraries, context: context)
         try context.copyResourceBundles(to: folder)
         if isPacked {
             try Wrappe.pack(
@@ -321,12 +323,19 @@ struct LinuxElfFolder: DistributableFormat {
         let path: String?
     }
 
-    /// Copies build-produced shared libraries (and Swift runtime libraries when `Packaging: copy`) beside `binary`.
+    /// Copies build-produced shared libraries (and Swift runtime libraries when `Packaging: copy`) beside `binary`,
+    /// returning the destination paths of the copied build-produced libraries (excluding Swift toolchain libraries).
     ///
     /// Runs `ldd` with the toolchain runtime directory on `LD_LIBRARY_PATH` so transitive dependencies resolve even
     /// when intermediate shared libraries lack runtime search paths.
-    private func copyLibraries(of binary: String, to folder: String, context: AssemblyContext) throws(BundlerError) {
+    @discardableResult
+    private func copyLibraries(
+        of binary: String,
+        to folder: String,
+        context: AssemblyContext
+    ) throws(BundlerError) -> [String] {
         let runtimeDirectory = try Self.runtimeDirectory(swift: context.toolbox.path(of: .swift))
+        let resolvedBin = FileSystem.resolvingSymlinks(context.binDirectory)
         let output = try Subprocess.run(
             context.toolbox.path(of: .ldd),
             [binary],
@@ -337,7 +346,7 @@ struct LinuxElfFolder: DistributableFormat {
         }
         let selection = Self.selectLibraries(
             libraries,
-            binDirectory: FileSystem.resolvingSymlinks(context.binDirectory),
+            binDirectory: resolvedBin,
             runtimeDirectory: FileSystem.resolvingSymlinks(runtimeDirectory),
             copiesSwiftLibraries: options.packaging.copiesSwiftLibraries
         )
@@ -346,14 +355,66 @@ struct LinuxElfFolder: DistributableFormat {
             \(binary.lastPathComponent ?? binary) loads \(name), which ldd doesn't find, and must come with the system
             """))
         }
+        var copiedBuild: [String] = []
         for library in selection.copied {
             guard let path = library.path else {
                 continue
             }
-            try FileSystem.copy(path, to: folder.appendingPathComponent(library.name))
+            let destination = folder.appendingPathComponent(library.name)
+            try FileSystem.copy(path, to: destination)
+            let directory = path.removingLastPathComponent
+            if directory == resolvedBin || directory.hasPrefix(resolvedBin + "/") {
+                copiedBuild.append(destination)
+            }
         }
         if !selection.copied.isEmpty {
             context.report(.progress("Copied the libraries: \(selection.copied.map(\.name).joined(separator: ", "))"))
+        }
+        return copiedBuild
+    }
+
+    /// Extracts `.debug` files into `context.outputDirectory` and/or strips unneeded symbols from `binaries` according
+    /// to `profile.build.debugSymbols`, before packing with `wrappe` or archiving.
+    private func processDebugSymbols(of binaries: [String], context: AssemblyContext) throws(BundlerError) {
+        guard let mode = profile.build.debugSymbols else {
+            return
+        }
+        switch mode {
+        case .embedded:
+            return
+        case .separate:
+            try FileSystem.createDirectory(context.outputDirectory)
+            let objcopy = context.toolbox.path(of: .objcopy)
+            let strip = context.toolbox.path(of: .strip)
+            var extracted: [String] = []
+            for binary in binaries {
+                let name = binary.lastPathComponent ?? binary
+                let debugName = name + ".debug"
+                let debugFile = context.outputDirectory.appendingPathComponent(debugName)
+                if FileSystem.exists(debugFile) {
+                    try FileSystem.remove(debugFile)
+                }
+                try Subprocess.run(objcopy, ["--only-keep-debug", binary, debugFile])
+                try Subprocess.run(strip, ["--strip-unneeded", binary])
+                try Subprocess.run(objcopy, ["--add-gnu-debuglink=\(debugFile)", binary])
+                extracted.append(debugName)
+            }
+            if !extracted.isEmpty {
+                context
+                    .report(
+                        .progress(
+                            "Extracted debug symbols (\(extracted.joined(separator: ", "))) and stripped binaries"
+                        )
+                    )
+            }
+        case .none:
+            let strip = context.toolbox.path(of: .strip)
+            for binary in binaries {
+                try Subprocess.run(strip, ["--strip-unneeded", binary])
+            }
+            if !binaries.isEmpty {
+                context.report(.progress("Stripped debug symbols from the build's binaries"))
+            }
         }
     }
 

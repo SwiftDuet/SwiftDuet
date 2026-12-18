@@ -27,6 +27,8 @@ struct AssemblyContext {
     let toolbox: Toolbox
     /// Scratch directory for intermediate files (cleaned up afterwards).
     let temporaryDirectory: String
+    /// Final output directory receiving the distributable and any separate debug symbols.
+    let outputDirectory: String
     /// Arguments required by `swift package` commands (`--disable-sandbox` when running inside the command plugin, or
     /// empty).
     let sandboxArguments: [String]
@@ -231,7 +233,8 @@ public struct Bundler {
         let format = try format(of: profile)
         let archive = format.archive
         let container = format.containerFileName
-        for warning in format.warnings + (archive?.fileNameWarning(profile: profile.name).map { [$0] } ?? []) {
+        for warning in format.warnings + profile.buildWarnings
+            + (archive?.fileNameWarning(profile: profile.name).map { [$0] } ?? []) {
             report(.warning(warning))
         }
         if !options.checksAppleCompliance, profile.format.key == .macOSAppBundle {
@@ -257,7 +260,9 @@ public struct Bundler {
             key: "\(profile.name).Licenses.Copy"
         )
 
-        let toolbox = try Toolbox(finding: [Tool.swift] + format.requiredTools + (archive?.requiredTools ?? []))
+        let toolbox = try Toolbox(
+            finding: [Tool.swift] + format.requiredTools + profile.requiredBuildTools + (archive?.requiredTools ?? [])
+        )
         let version = try AppVersion(profile.version)
         try format.checkBeforeBuilding(toolbox: toolbox, version: version)
 
@@ -271,6 +276,14 @@ public struct Bundler {
         )
         let product = try package.executableProduct(named: profile.product)
         try format.checkPackage(package, product: product)
+        for warning in CassetteBuildCheck.warnings(
+            package: package,
+            product: product,
+            packageDirectory: packageDirectory,
+            profile: profile
+        ) {
+            report(.warning(warning))
+        }
         if archive == nil, let marker = format.outputMarker(for: product),
            FileSystem.exists(output.appendingPathComponent(marker)), !options.force {
             throw BundlerError("\(output) already holds a distributable: replace it with --force")
@@ -298,6 +311,7 @@ public struct Bundler {
             version: version,
             toolbox: toolbox,
             temporaryDirectory: temporaryDirectory,
+            outputDirectory: output,
             sandboxArguments: sandboxArguments,
             report: report
         )
@@ -369,7 +383,12 @@ public struct Bundler {
         swift: String
     ) throws(BundlerError) -> String {
         var arguments = ["build", "-c", profile.configuration.rawValue, "--product", product.name]
-        arguments += format.buildArguments + swiftPMArguments
+        arguments += format.buildArguments
+        arguments += profile.buildArguments(
+            packageDirectory: packageDirectory,
+            sourceDirectories: package.rootSourceDirectories(for: product)
+        )
+        arguments += swiftPMArguments
         arguments += profile.traits.arguments
         arguments += profile.swiftBuildFlags
         let path = try Subprocess.run(swift, arguments + ["--show-bin-path"], in: packageDirectory)

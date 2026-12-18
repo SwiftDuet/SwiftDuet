@@ -30,6 +30,18 @@ public enum Tool: String, CaseIterable, Sendable {
     case otool
     /// Xcode Command Line Tools symbol lister, whose imported symbols the compliance check looks for.
     case nm
+    /// macOS debug symbol extractor (`dsymutil`) used when `DebugSymbols: separate`.
+    case dsymutil
+    /// Symbol stripper (`strip`) used on macOS and Linux when `DebugSymbols` is `separate` or `none`.
+    case strip
+    /// GNU binutils `objcopy` used on Linux to split debug symbols when `DebugSymbols: separate`.
+    case objcopy
+    /// LLVM `lld` linker (`ld.lld`) selected by `LinuxBuilding.Linker: lld`.
+    case lld = "ld.lld"
+    /// `mold` linker selected by `LinuxBuilding.Linker: mold`.
+    case mold
+    /// GNU `gold` linker (`ld.gold`) selected by `LinuxBuilding.Linker: gold`.
+    case gold = "ld.gold"
     /// macOS property list tool, which checks the property lists written into a bundle.
     case plutil
     /// macOS disk utility, whose `image` command makes `DiskImage`.
@@ -78,7 +90,22 @@ public enum Tool: String, CaseIterable, Sendable {
         case .codesign, .security, .ditto: "it comes with macOS, in /usr/bin"
         case .notarytool, .stapler:
             "Notarization needs it, from Xcode or its Command Line Tools: install them with xcode-select --install"
-        case .otool, .nm: "it comes with Xcode's Command Line Tools: install them with xcode-select --install"
+        case .otool, .nm, .dsymutil:
+            "it comes with Xcode's Command Line Tools: install them with xcode-select --install"
+        case .strip:
+            #if os(Linux)
+                "DebugSymbols needs strip: install GNU binutils, such as your distribution's binutils package"
+            #else
+                "it comes with Xcode's Command Line Tools: install them with xcode-select --install"
+            #endif
+        case .objcopy:
+            "DebugSymbols: separate needs objcopy: install GNU binutils, such as your distribution's binutils package"
+        case .lld:
+            "LinuxBuilding.Linker: lld needs LLVM's lld: install your distribution's lld package"
+        case .mold:
+            "LinuxBuilding.Linker: mold needs mold: install your distribution's mold package"
+        case .gold:
+            "LinuxBuilding.Linker: gold needs GNU gold: install your distribution's binutils package"
         case .plutil, .productbuild: "it comes with macOS, in /usr/bin"
         case .diskutil: "it comes with macOS, in /usr/sbin"
         case .ldd: "it comes with the GNU C Library: install your distribution's package of it, such as libc-bin"

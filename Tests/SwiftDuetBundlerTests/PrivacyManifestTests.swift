@@ -249,6 +249,7 @@ struct PrivacyManifestTests {
             version: AppVersion("1.0.0"),
             toolbox: Toolbox(finding: []),
             temporaryDirectory: "/tmp",
+            outputDirectory: "/out",
             sandboxArguments: [],
             report: { _ in }
         )

@@ -128,12 +128,14 @@ struct WindowsExeFolder: DistributableFormat {
         let folder = isPacked ? context.temporaryDirectory.appendingPathComponent("Folder") : destination
         try FileSystem.createDirectory(folder)
 
-        let executableName = executableName(of: context.product) + ".exe"
+        let executableBase = executableName(of: context.product)
+        let executableName = executableBase + ".exe"
         let executable = folder.appendingPathComponent(executableName)
         let built = context.binDirectory.appendingPathComponent(context.product.name + ".exe")
         try FileSystem.copy(built, to: executable)
         try giveIdentity(to: executable, context: context)
-        try copyDLLs(of: executable, to: folder, context: context)
+        let copiedBuildDLLs = try copyDLLs(of: executable, to: folder, context: context)
+        try copyDebugSymbols(executableBase: executableBase, buildDLLs: copiedBuildDLLs, context: context)
         try context.copyResourceBundles(to: folder)
 
         if isPacked {
@@ -392,8 +394,13 @@ struct WindowsExeFolder: DistributableFormat {
     }
 
     /// Copies build-produced DLLs (plus Swift runtime DLLs unless using system runtime, and Visual C++ runtime DLLs
-    /// when requested) into `folder` beside `executable`.
-    private func copyDLLs(of executable: String, to folder: String, context: AssemblyContext) throws(BundlerError) {
+    /// when requested) into `folder` beside `executable`, returning the names of copied build-produced DLLs.
+    @discardableResult
+    private func copyDLLs(
+        of executable: String,
+        to folder: String,
+        context: AssemblyContext
+    ) throws(BundlerError) -> [String] {
         let objdump = context.toolbox.path(of: .objdump)
         let runtimeDirectories = try SwiftToolchain.runtimeLibraryPaths(swift: context.toolbox.path(of: .swift))
         let systemDirectory = Paths.absolute(Toolbox.environmentVariable("SystemRoot") ?? "C:/Windows")
@@ -420,8 +427,12 @@ struct WindowsExeFolder: DistributableFormat {
             the system's directory, and must come with the system
             """))
         }
+        var copiedBuild: [String] = []
         for dll in selection.copied {
             try FileSystem.copy(dll.path, to: folder.appendingPathComponent(dll.name))
+            if dll.origin == .build {
+                copiedBuild.append(dll.name)
+            }
         }
         if !selection.copied.isEmpty {
             context.report(.progress("Copied the DLLs: \(selection.copied.map(\.name).joined(separator: ", "))"))
@@ -431,6 +442,44 @@ struct WindowsExeFolder: DistributableFormat {
             Left out the Visual C++ runtime's DLLs, which the system must have from Microsoft's Visual C++ \
             Redistributable: \(selection.visualCPlusPlusRuntime.joined(separator: ", "))
             """))
+        }
+        return copiedBuild
+    }
+
+    /// Copies `.pdb` symbol files from `context.binDirectory` into `context.outputDirectory` when
+    /// `DebugSymbols: separate` is configured.
+    private func copyDebugSymbols(
+        executableBase: String,
+        buildDLLs: [String],
+        context: AssemblyContext
+    ) throws(BundlerError) {
+        guard profile.build.debugSymbols == .separate else {
+            return
+        }
+        try FileSystem.createDirectory(context.outputDirectory)
+        let executablePDB = context.binDirectory.appendingPathComponent(context.product.name + ".pdb")
+        var copied: [String] = []
+        if FileSystem.exists(executablePDB) {
+            let targetName = executableBase + ".pdb"
+            try FileSystem.copy(executablePDB, to: context.outputDirectory.appendingPathComponent(targetName))
+            copied.append(targetName)
+        }
+        else {
+            context.report(.warning("""
+            DebugSymbols: separate expected \(executablePDB), which the build didn't produce
+            """))
+        }
+        for dll in buildDLLs {
+            let base = dll.separateExtension.base
+            let pdb = context.binDirectory.appendingPathComponent(base + ".pdb")
+            if FileSystem.exists(pdb) {
+                let targetName = base + ".pdb"
+                try FileSystem.copy(pdb, to: context.outputDirectory.appendingPathComponent(targetName))
+                copied.append(targetName)
+            }
+        }
+        if !copied.isEmpty {
+            context.report(.progress("Copied the debug symbols: \(copied.joined(separator: ", "))"))
         }
     }
 

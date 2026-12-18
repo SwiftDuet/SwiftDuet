@@ -283,6 +283,25 @@ public struct PackageGraph: Sendable {
         }
     }
 
+    /// Unique sorted top-level relative source directories (such as `["Sources"]`) of root-package targets in
+    /// `product`'s target closure, excluding build scratch directories.
+    public func rootSourceDirectories(for product: Product) -> [String] {
+        var directories: Set<String> = []
+        for targetName in targetClosure(of: product) {
+            guard let path = targets[targetName]?.path else {
+                continue
+            }
+            let normalised = path.replacingOccurrences(of: "\\", with: "/")
+            guard let first = normalised.split(separator: "/").first.map(String.init),
+                  !first.isEmpty, first != ".", first != "..",
+                  first != ".build", first != ".bundlerBuild" else {
+                continue
+            }
+            directories.insert(first)
+        }
+        return directories.isEmpty ? ["Sources"] : directories.sorted()
+    }
+
     // MARK: Resource bundles
 
     /// Filters resource bundle directory names in `binDirectory` to those belonging to `product`.

@@ -152,7 +152,17 @@ A value of the wrong type, such as text where `true` or `false` goes, is an erro
 | `Configuration` | no | `release` | `release` or `debug`. |
 | `Traits` | no | none besides the default traits | A list of the package's traits to enable, besides its default traits; or `all`, every trait (section 4.3). |
 | `DefaultTraits` | no | `true` | Whether the package's default traits are enabled. |
-| `SwiftBuildFlags` | no | | A list of other arguments for `swift build`. |
+| `Optimization` | no | SwiftPM's default (`speed` in `release`, `none` in `debug`) | Compiler optimisation level: `none`, `speed`, `size` or `unchecked` (section 4.8). |
+| `DeadStrip` | no | `true` in `release`, `false` in `debug` | Whether the linker strips unused code (section 4.8). |
+| `CrossModuleOptimization` | no | `false` | Whether Swift specialises and inlines across module boundaries (`-cross-module-optimization`). |
+| `LTO` | no | `none` | Link-time optimisation: `none`, `thin` or `full` (section 4.8). |
+| `Defines` | no | | A list of compilation condition names, such as `[APP_STORE, BETA]`, passed with `-D` to Swift, C and C++. |
+| `DebugSymbols` | no | SwiftPM's default | How debug symbols are handled: `embedded`, `separate` or `none` (section 4.8). |
+| `ScrubBuildPaths` | no | `true` in `release`, `false` in `debug` | Whether local package source paths are scrubbed from compiled binaries (section 4.8). |
+| `Sanitizers` | no | | A list of runtime sanitisers for `--sanitize`: `address`, `thread` or `undefined` (section 4.8). |
+| `SwiftFlags`, `CFlags`, `CxxFlags`, `LinkerFlags` | no | | Lists of extra flags wrapped automatically with `-Xswiftc`, `-Xcc`, `-Xcxx` and `-Xlinker` (section 4.8). |
+| `MacOSBuilding`, `LinuxBuilding`, `WindowsBuilding` | no | | Platform-specific compiler and linker options, independent of the distributable format (section 4.8). |
+| `SwiftBuildFlags` | no | | A list of other raw arguments for `swift build`, appended last. |
 | `Icon` | no | the system's generic icon | A PNG, from which each format makes its icon (section 6). |
 | `Copyright` | no | | The copyright notice. On macOS, `NSHumanReadableCopyright`, which the About panel shows. On Windows, the executable's `LegalCopyright`. |
 | `URLSchemes` | no | | A list of the schemes of the URLs that the application opens, such as `[myapp]` for `myapp://callback`: an ASCII letter followed by ASCII letters, digits, `+`, `-` and `.`, and not `http`, `https`, `file` or `mailto`. On macOS, `CFBundleURLTypes` in `Info.plist`; on Linux, `x-scheme-handler/<scheme>` in the `.desktop` file's `MimeType`, with `%U` in `Exec`, and `install.sh` makes the application their handler. Windows has no file that declares them: the application registers them as it runs, from `Desktop.shared.urlSchemes`, which `AppIdentity.urlSchemes` gives it (section 8). |
@@ -169,7 +179,7 @@ A value of the wrong type, such as text where `true` or `false` goes, is an erro
 | `Icns` | | An `.icns` file. It wins over `Icon`. |
 | `ExecutableName` | the product's name | The executable's name in `Contents/MacOS`. |
 | `Architectures` | `[arm64, x86_64]` | `arm64`, `x86_64` or both, a universal executable. |
-| `MinimumSystemVersion` | the macOS platform of the package's `Package.swift`, or else that of the SwiftDuet it depends on | `LSMinimumSystemVersion`, and the oldest macOS for which `actool` compiles `AppIcon`. |
+| `MinimumSystemVersion` | the macOS platform of the package's `Package.swift`, or else that of the SwiftDuet it depends on | `LSMinimumSystemVersion`, and the oldest macOS for which `actool` compiles `AppIcon`. Must be numeric (such as `13.0`) and no older than `Package.swift`'s macOS platform. |
 | `Category` | | The App Store's category, `LSApplicationCategoryType`, such as `public.app-category.productivity`. |
 | `InfoPlist` | | A dictionary of keys for `Info.plist`, which go over those sd-cli bundle writes. YAML's strings, numbers, Booleans, lists and dictionaries become the property list's. |
 | `Distribution` | `Internal` | How the application reaches its users: `Internal`, `DeveloperID` or `AppStore`, which decides what the profile needs and how strict the compliance check is ([BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 1). |
@@ -333,6 +343,52 @@ On macOS, `ditto` zips the bundle without resource forks, extended attributes, A
 On Windows, the zip is made with PowerShell 7, `pwsh`, and not with the Windows PowerShell 5.1 that comes with Windows, whose `Compress-Archive` writes the paths in the archive with `\`, which the tools of other systems don't take for directories.
 
 On Linux, the tar's files are owned by root, user and group 0, without the names of who made it, and keep their permissions, such as the executable's and `install.sh`'s. `xz` or `gzip` then compresses it, and `gzip` keeps neither the tar's name nor its time inside.
+
+### 4.8 Compiler and linker options
+
+Cross-platform compiler and linker keys sit at the top level of a profile, beside `Configuration` and `Traits`. Platform-specific build keys live in `MacOSBuilding`, `LinuxBuilding` and `WindowsBuilding` rather than inside `MacOSAppBundle`, `LinuxElfFolder` or `WindowsExeFolder`, so they stay independent of the packaging format and can be declared once in a shared `Base` profile:
+
+```yaml
+Base:
+  Optimization: size
+  Defines: [PRODUCTION]
+  DebugSymbols: separate
+  MacOSBuilding:
+    LinkerFlags: [-no_compact_unwind]
+  LinuxBuilding:
+    Linker: lld
+  WindowsBuilding:
+    StackSize: 8388608
+```
+
+In `release` builds, sd-cli bundle enables safe zero-extra-tool defaults automatically: `DeadStrip: true`, `ScrubBuildPaths: true`, `LinuxBuilding.AsNeeded: true`, `LinuxBuilding.Hardening: true` and `WindowsBuilding.Hardening: true`. In `debug` builds, all five default to `false`.
+
+- **`Optimization`** (`none`, `speed`, `size`, `unchecked`): passes `-Onone`/`-O0`, `-O`/`-O2`, `-Osize`/`-Os` or `-Ounchecked`/`-O3` to Swift, C and C++. `unchecked` warns that Swift's runtime safety checks are removed; mismatches with `Configuration` also warn.
+- **`DeadStrip`**: passes `--enable-dead-strip` or `--disable-dead-strip` (plus `/OPT:REF` on Windows). If the product uses `Cassette`, sd-cli bundle checks any `*.cassette.c` files in its target closure and warns if one was generated without `__attribute__((constructor, used))`, advising you to regenerate it with `sd-cli cassette`.
+- **`CrossModuleOptimization`**: passes `-Xswiftc -cross-module-optimization`. Warns when used with an unoptimised build.
+- **`LTO`** (`none`, `thin`, `full`): passes `--experimental-lto-mode=thin` or `full`. Warns in `debug` builds, and checks cassette C files for `used`. Note that Swift 6.4's default `swiftbuild` engine has a known issue with `--experimental-lto-mode`; single-architecture builds can opt into `--build-system native` via `SwiftBuildFlags` if needed.
+- **`Defines`**: each entry must be a valid ASCII compilation identifier (`[A-Za-z_][A-Za-z0-9_]*`, without `-D` or `=VALUE`) and is passed with `-D` to Swift, C and C++.
+- **`DebugSymbols`** (`embedded`, `separate`, `none`):
+  - `separate`: builds with debug info, writes separate symbol files beside the distributable in the output directory (`.dSYM` on macOS via `dsymutil`, `.debug` on Linux via `objcopy`, `.pdb` on Windows) without placing them inside bundles, archives or `wrappe` executables, and strips shipped binaries on macOS (`strip -x`, before signing) and Linux (`strip --strip-unneeded`).
+  - `none`: passes `-debug-info-format none` and strips shipped binaries on macOS and Linux.
+  - `embedded`: keeps debug info in the binaries (on Windows, warns that debug symbols are written to a `.pdb` file).
+- **`ScrubBuildPaths`**: remaps the package's source directories (`-file-prefix-map` / `-ffile-prefix-map` / `-fmacro-prefix-map`, plus `/PDBALTPATH:%_PDB%` on Windows) so local machine paths aren't embedded in compiled binaries, without rewriting `.bundlerBuild` caches that `dsymutil` needs.
+- **`Sanitizers`** (`address`, `thread`, `undefined`): passes `--sanitize`. `address` and `thread` can't be combined; `thread` is rejected on Windows; any sanitiser is rejected for macOS `DeveloperID` and `AppStore` distributions and warns on `release` builds.
+- **`SwiftFlags`, `CFlags`, `CxxFlags`, `LinkerFlags`**: available both at the profile level and inside `MacOSBuilding`, `LinuxBuilding` and `WindowsBuilding` (where the platform's lists are appended after the profile's). sd-cli bundle adds `-Xswiftc`, `-Xcc`, `-Xcxx` and `-Xlinker` automatically and rejects repeating those wrappers. It also warns on flags that look combined into one string, on `-target` on macOS, on `-no-toolchain-stdlib-rpath` on Linux, and on `/SUBSYSTEM` or `/ENTRY` on Windows.
+
+Platform-specific building blocks:
+
+| Block | Key | Default | Meaning |
+|---|---|---|---|
+| `MacOSBuilding` | `SwiftFlags`, `CFlags`, `CxxFlags`, `LinkerFlags` | | macOS-specific pass-through flags appended after the profile's. |
+| `LinuxBuilding` | `Linker` | `default` | Linker driver: `default`, `lld`, `mold` or `gold` (checked on `PATH` before building). |
+| `LinuxBuilding` | `AsNeeded` | `true` in `release`, `false` in `debug` | Passes `-Xlinker --as-needed` so unused shared libraries aren't recorded as dependencies. |
+| `LinuxBuilding` | `Hardening` | `true` in `release`, `false` in `debug` | Passes `-z relro`, `-z now` and `-z noexecstack`. |
+| `LinuxBuilding` | `SwiftFlags`, `CFlags`, `CxxFlags`, `LinkerFlags` | | Linux-specific pass-through flags appended after the profile's. |
+| `WindowsBuilding` | `ICF` | `false` | Enables identical COMDAT folding (`/OPT:ICF`); requires `DeadStrip` not to be `false`. |
+| `WindowsBuilding` | `Hardening` | `true` in `release`, `false` in `debug` | Passes `/DYNAMICBASE`, `/NXCOMPAT` and `/HIGHENTROPYVA`. |
+| `WindowsBuilding` | `StackSize` | | Reserved stack size in bytes (`/STACK:<bytes>`), at least 65,536 (64 KiB); warns if not a multiple of 4096. |
+| `WindowsBuilding` | `SwiftFlags`, `CFlags`, `CxxFlags`, `LinkerFlags` | | Windows-specific pass-through flags appended after the profile's. |
 
 ## 5. The version and git's macros
 
@@ -509,6 +565,10 @@ sd-cli bundle finds the tools on the `PATH`, and checks every one the profile ne
 | `tar` | `TapeArchive` | GNU tar, such as Debian's `tar`. |
 | `xz` | `TapeArchive` with `Compressor: xz` | XZ Utils, such as Debian's `xz-utils`. |
 | `gzip` | `TapeArchive` with `Compressor: gz` | GNU gzip, such as Debian's `gzip`. |
+| `dsymutil` | `MacOSAppBundle` with `DebugSymbols: separate` | Xcode's Command Line Tools. |
+| `strip` | `MacOSAppBundle` or `LinuxElfFolder` with `DebugSymbols: separate` or `none` | Xcode's Command Line Tools on macOS; GNU binutils (`binutils`) on Linux. |
+| `objcopy` | `LinuxElfFolder` with `DebugSymbols: separate` | GNU binutils (`binutils`). |
+| `ld.lld`, `mold`, `ld.gold` | `LinuxBuilding.Linker: lld`, `mold` or `gold` | Your distribution's `lld`, `mold` or `binutils` package. |
 
 ## 11. Errors
 
