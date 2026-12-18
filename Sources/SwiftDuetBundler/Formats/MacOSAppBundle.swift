@@ -119,6 +119,9 @@ struct MacOSAppBundle: DistributableFormat {
         if case let .file(manifest)? = options.privacyManifest {
             files.append(("\(FormatKey.macOSAppBundle.rawValue).PrivacyManifest", manifest))
         }
+        for item in options.diskImage?.copy ?? [] {
+            files.append(("\(FormatKey.macOSAppBundle.rawValue).DiskImage.Copy", item))
+        }
         switch options.notarization?.credentials {
         case let .keychainProfile(_, keychain?):
             files.append(("\(FormatKey.macOSAppBundle.rawValue).Notarization.Keychain", keychain))
@@ -142,7 +145,8 @@ struct MacOSAppBundle: DistributableFormat {
     func checkBeforeBuilding(toolbox: Toolbox, version _: AppVersion) throws(BundlerError) {
         _ = try ownPrivacyManifest()
         let requested = try requestedEntitlements()
-        if options.diskImage != nil {
+        if let diskImage = options.diskImage {
+            _ = try diskImageCopies(diskImage)
             let image = try Subprocess.complete(toolbox.path(of: .diskutil), ["image", "create", "from", "--help"])
             guard image.succeeded else {
                 // An older macOS's diskutil hasn't got the command; a sandbox, such as the command plugin's, can keep

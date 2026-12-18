@@ -229,13 +229,41 @@ A disk image is how an application outside the App Store usually reaches its use
 | `FileName` | required | The image's name, such as `Example.dmg`, which the output directory gets instead of the bundle, or which `ZipArchive` zips. A name that doesn't end in `.dmg` gets a warning. |
 | `VolumeName` | the profile's `Name` | The name of the volume that the image mounts as, which the Finder shows. |
 | `ApplicationsLink` | `true` | Whether the image has the link to `/Applications`. |
+| `Copy` | | A list of files and directories to copy to the image's root, beside the bundle, relative to the configuration file: a file is copied under its own name, and a directory's contents, subdirectories included, go directly into the root, without the directory's name. |
 
 ```yaml
 MacOSAppBundle:
   Distribution: DeveloperID
   DiskImage:
     FileName: Example-#GitTag.dmg        # Example-1.2.0.dmg, with git's macros (section 5 of the manual)
+    Copy:
+      - Distribution/ReadMe.rtf          # goes into the root as ReadMe.rtf
+      - Distribution/DiskImage           # its contents, such as Licenses/, go into the root
 ```
+
+Every path of `Copy` must exist, and two files that would be written to the same place, whatever the case of their letters, or one of them and the bundle or the link to `/Applications`, are an error that names both, checked before building. As with any list, a profile's `Copy` replaces its parents' whole.
+
+### 6.1 The window's layout
+
+The Finder keeps how a folder's window looks in a hidden file, `.DS_Store`: the window's size and place, whether its toolbar and sidebar show, its background, the size of the icons and of their labels, and where each icon is. A disk image whose root has one opens in a window laid out as it says, with, usually, a picture behind the icons in a hidden folder, `.background`. `Copy` takes them as any other files, hidden ones included:
+
+```yaml
+DiskImage:
+  FileName: Example.dmg
+  Copy:
+    - Distribution/DiskImage           # .DS_Store and .background/Background.png go into the root
+```
+
+`diskutil image create from` leaves `.DS_Store` out of the image it makes from a folder, so, when `Copy` has one, sd-cli bundle makes a writable image first, a sparse bundle, mounts it without showing it in the Finder, copies the `.DS_Store` files into it, ejects it and converts it to the compressed image. Mounting an image needs a session that can, outside a sandbox, such as the command plugin's.
+
+The `.DS_Store` names the icons by their files' names, and the background by its place in the volume, so it fits only an image whose names are those it was made with: the volume's, `VolumeName`, the bundle's, `Name.app`, the link's, `Applications`, and those of the other files. To make one, lay out an image of the application in the Finder and keep what it writes:
+
+1. Make the disk image with sd-cli bundle, with `Copy` naming the background and any other files, but no `.DS_Store` yet.
+2. Make a writable copy of it, and mount it: `diskutil image create from --format UDSB Example.dmg Layout.sparsebundle`, then `open Layout.sparsebundle`.
+3. In the Finder, in the volume's window, arrange the icons, and choose the window's size, the icons' size and the background with View › Show View Options; a picture in `.background`, a hidden folder, can be chosen with ⇧⌘G and its path.
+4. Close the window, so that the Finder writes `.DS_Store`, then copy it out of the volume, such as with `cp /Volumes/Example/.DS_Store Distribution/DiskImage/`, and eject the volume.
+
+The next disk image that sd-cli bundle makes opens as laid out.
 
 `DiskImage` is for `DeveloperID` and `Internal`; with `AppStore`, it's an error. A bundle doesn't go in a disk image and an installer package.
 
@@ -312,6 +340,7 @@ Besides those that section 10 of the manual lists, sd-cli bundle needs these on 
 | `… InstallerPackage needs Identity with Distribution: AppStore`, `… InstallerPackage.Identity needs a 3rd Party Mac Developer Installer certificate …` | Sign the package with a `3rd Party Mac Developer Installer` or a `Mac Installer Distribution` certificate. |
 | `… Distribution: AppStore can't have SwiftDuet's ApplePrivateAPIs trait` | Remove `ApplePrivateAPIs` from `Traits`, or from SwiftDuet's traits in `Package.swift`. |
 | `… has DiskImage and InstallerPackage: a bundle goes in one of them` | Keep one of them. |
+| `… DiskImage.Copy would write … from …, and … from …, into the same place` | Rename one of the files, or leave one out of `Copy`. |
 | `… Capabilities needs Signature, since entitlements are part of it` | Add `Signature`; `Identity: -` signs ad hoc. |
 | `… Capabilities.… needs the text that tells the user why the application uses it` | Give the usage description, which the system shows when it asks the user. |
 | `… Capabilities.… must be one of ReadOnly, ReadWrite`, `… must be true or false` | Give the value that section 2 says. |

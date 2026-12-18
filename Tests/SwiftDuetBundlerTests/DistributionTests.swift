@@ -1,5 +1,6 @@
 @testable import SwiftDuetBundler
 import Foundation
+import PathWorks
 import Testing
 
 /// `MacOSAppBundle.Distribution`: `Internal` by default, and what `DeveloperID` and `AppStore` require of the profile.
@@ -197,6 +198,115 @@ struct DistributionTests {
         #expect(bundle.warnings.isEmpty)
         #expect(try self.bundle("DiskImage: { FileName: Example.img }").warnings == [
             "Mac.MacOSAppBundle.DiskImage.FileName is Example.img, which doesn't end in .dmg",
+        ])
+    }
+
+    @Test func `A disk image copies files under their names, and directories' contents, to its root`() throws {
+        let directory = try FileSystem.temporaryDirectory()
+        defer { try? FileSystem.remove(directory) }
+        try FileSystem.createDirectory(directory.appendingPathComponents(["Extras", "Licenses"]))
+        try FileSystem.write(Data("a".utf8), to: directory.appendingPathComponent("ReadMe.rtf"))
+        try FileSystem.write(Data("b".utf8), to: directory.appendingPathComponents(["Extras", "Licenses", "A.txt"]))
+        try FileSystem.write(Data("c".utf8), to: directory.appendingPathComponents(["Extras", "Guide.pdf"]))
+
+        func bundle(_ copy: String, link: Bool = true) throws -> MacOSAppBundle {
+            var warnings: [String] = []
+            let profile = try ProfileDocument(ConfigMapping.parsing(yaml: """
+            Mac:
+              AppID: org.example.app
+              Name: Example
+              Version: 1.0.0
+              MacOSAppBundle:
+                DiskImage: { FileName: Example.dmg, ApplicationsLink: \(link), Copy: \(copy) }
+            """, file: "Distribute.yaml")).profile(named: "Mac", warnings: &warnings)
+            guard case let .macOSAppBundle(options) = profile.format else {
+                throw BundlerError("the format isn't MacOSAppBundle")
+            }
+            return .init(profile: profile, options: options, configurationDirectory: directory)
+        }
+
+        let image = try bundle("[ReadMe.rtf, Extras]")
+        #expect(image.options.diskImage?.copy == ["ReadMe.rtf", "Extras"])
+        #expect(image.namedFiles.filter { $0.key == "MacOSAppBundle.DiskImage.Copy" }.map(\.path) == [
+            "ReadMe.rtf",
+            "Extras",
+        ])
+        let copies = try image.diskImageCopies(#require(image.options.diskImage))
+        #expect(copies.map(\.destination) == ["ReadMe.rtf", "Guide.pdf", "Licenses/A.txt"])
+        #expect(copies.map(\.source) == [
+            directory.appendingPathComponent("ReadMe.rtf"),
+            directory.appendingPathComponents(["Extras", "Guide.pdf"]),
+            directory.appendingPathComponents(["Extras", "Licenses", "A.txt"]),
+        ])
+
+        // A file can't take the bundle's place, nor the link's while there is one.
+        try FileSystem.createDirectory(directory.appendingPathComponents(["Clash", "Example.APP"]))
+        try FileSystem.write(Data("d".utf8), to: directory.appendingPathComponents(["Clash", "Example.APP", "x"]))
+        try FileSystem.write(Data("e".utf8), to: directory.appendingPathComponent("Applications"))
+        #expect(throws: BundlerError.self) {
+            try bundle("[Clash]").diskImageCopies(#require(bundle("[Clash]").options.diskImage))
+        }
+        let link = try bundle("[Applications]")
+        let file = directory.appendingPathComponent("Applications")
+        #expect(throws: BundlerError("""
+        Mac.MacOSAppBundle.DiskImage.Copy would write Applications from \(file), and Applications from the link to \
+        /Applications, into the same place: rename one
+        """)) {
+            try link.diskImageCopies(#require(link.options.diskImage))
+        }
+        let noLink = try bundle("[Applications]", link: false)
+        #expect(try noLink.diskImageCopies(#require(noLink.options.diskImage)).map(\.destination) == ["Applications"])
+        #expect(throws: BundlerError("Mac.MacOSAppBundle.DiskImage.Copy has an empty path")) {
+            try bundle("['']")
+        }
+    }
+
+    @Test func `A disk image takes hidden files, such as the Finder's layout and its background`() throws {
+        let directory = try FileSystem.temporaryDirectory()
+        defer { try? FileSystem.remove(directory) }
+        try FileSystem.createDirectory(directory.appendingPathComponents(["Layout", ".background"]))
+        try FileSystem.write(Data("a".utf8), to: directory.appendingPathComponents(["Layout", ".DS_Store"]))
+        try FileSystem.write(Data("b".utf8), to: directory.appendingPathComponents(["Layout", ".background", "B.png"]))
+        try FileSystem.write(Data("c".utf8), to: directory.appendingPathComponent(".VolumeIcon.icns"))
+        var warnings: [String] = []
+        let profile = try ProfileDocument(ConfigMapping.parsing(yaml: """
+        Mac:
+          AppID: org.example.app
+          Name: Example
+          Version: 1.0.0
+          MacOSAppBundle:
+            DiskImage: { FileName: Example.dmg, Copy: [Layout, .VolumeIcon.icns] }
+        """, file: "Distribute.yaml")).profile(named: "Mac", warnings: &warnings)
+        guard case let .macOSAppBundle(options) = profile.format, let diskImage = options.diskImage else {
+            throw BundlerError("the format isn't MacOSAppBundle with DiskImage")
+        }
+        let image = MacOSAppBundle(profile: profile, options: options, configurationDirectory: directory)
+        #expect(try image.diskImageCopies(diskImage).map(\.destination) == [
+            ".DS_Store",
+            ".background/B.png",
+            ".VolumeIcon.icns",
+        ])
+    }
+
+    @Test func `A .DS_Store anywhere is a Finder's layout, which goes in through a writable image`() {
+        #expect(MacOSAppBundle.isFinderLayout((destination: ".DS_Store", source: "/a/.DS_Store")))
+        #expect(MacOSAppBundle.isFinderLayout((destination: "Docs/.DS_Store", source: "/a/Docs/.DS_Store")))
+        #expect(!MacOSAppBundle.isFinderLayout((destination: ".background/B.png", source: "/a/B.png")))
+        #expect(MacOSAppBundle.diskutilArguments(
+            volumeName: "Example",
+            source: "/s",
+            image: "/t/DiskImage.sparsebundle",
+            format: "UDSB"
+        ) == [
+            "image",
+            "create",
+            "from",
+            "--format",
+            "UDSB",
+            "--volumeName",
+            "Example",
+            "/s",
+            "/t/DiskImage.sparsebundle",
         ])
     }
 

@@ -94,6 +94,7 @@ enum Schema {
             SchemaField("FileName", .string),
             SchemaField("VolumeName", .string),
             SchemaField("ApplicationsLink", .bool),
+            SchemaField("Copy", .stringList),
         ])),
         SchemaField("ZipArchive", .dictionary([
             SchemaField("FileName", .string),

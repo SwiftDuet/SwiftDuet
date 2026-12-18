@@ -57,6 +57,9 @@ public extension MacOSAppBundleOptions {
         public var volumeName: String?
         /// Whether the image has a link to `/Applications`, onto which the user drags the bundle.
         public var applicationsLink: Bool
+        /// Files and directories, relative to the configuration file, copied to the image's root: a file under its own
+        /// name, and a directory's contents, subdirectories included, without the directory's name.
+        public var copy: [String] = []
     }
 
     /// Where the application's privacy manifest comes from (`PrivacyManifest`).
@@ -95,7 +98,8 @@ extension MacOSAppBundleOptions.DiskImage {
     /// - Parameters:
     ///   - values: The dictionary.
     ///   - path: Dot-separated path of the key for diagnostics.
-    /// - Throws: ``BundlerError`` if `FileName` is missing or isn't a file's name, or `VolumeName` is invalid.
+    /// - Throws: ``BundlerError`` if `FileName` is missing or isn't a file's name, `VolumeName` is invalid, or an
+    /// element of `Copy` is empty.
     init(_ values: ConfigMapping, path: String) throws(BundlerError) {
         guard let name = try ArchiveKeys.name("FileName", of: values, path: path, platform: .macOS) else {
             throw BundlerError("\(path) needs FileName, the image's name, such as MyApp.dmg")
@@ -103,6 +107,10 @@ extension MacOSAppBundleOptions.DiskImage {
         fileName = name
         volumeName = try ArchiveKeys.name("VolumeName", of: values, path: path, platform: .macOS)
         applicationsLink = values["ApplicationsLink"]?.bool ?? true
+        copy = values["Copy"]?.texts ?? []
+        guard !copy.contains(where: \.isEmpty) else {
+            throw BundlerError("\(path).Copy has an empty path")
+        }
     }
 }
 

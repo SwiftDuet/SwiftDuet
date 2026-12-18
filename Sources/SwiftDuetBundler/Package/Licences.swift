@@ -122,14 +122,17 @@ public enum Licences {
     /// - Parameters:
     ///   - copied: The files that `Copy` brings, from ``copiedFiles(of:)``.
     ///   - reserved: Names of the licences of SwiftDuet that go in the same directory.
+    ///   - occupied: Other names already in the directory, each with what it is, such as a disk image's bundle.
     ///   - key: Dot-separated path of `Copy` for diagnostics (such as `Mac.Licenses.Copy`).
     /// - Throws: ``BundlerError`` naming the two sources that clash.
     static func checkNoClash(
         _ copied: [(destination: String, source: String)],
         reserved: [String] = [],
+        occupied: [(destination: String, source: String)] = [],
         key: String
     ) throws(BundlerError) {
         var taken: [(destination: String, source: String)] = reserved.map { ($0, "SwiftDuet's licence \($0)") }
+            + occupied
         for file in copied {
             let name = file.destination.lowercased()
             if let other = taken.first(where: { other in
