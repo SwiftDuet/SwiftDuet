@@ -119,6 +119,11 @@ typedef struct {
     bool isTopmost;
     /// Whether the window is opaque (hides content behind it even in unpainted areas).
     bool isOpaque;
+    /// Whether an opaque window paints its content area with `backgroundColor` instead of the system window colour.
+    bool hasBackgroundColor;
+    /// Colour painting an opaque window's content area where the webview doesn't, as `0xRRGGBB`, used only when
+    /// `hasBackgroundColor` is `true`.
+    uint32_t backgroundColor;
     /// Path to an `.ico` file for the window icon, or `NULL` to use the default system icon. Reloaded when moving to a
     /// monitor with a different DPI scale. If the file cannot be read, the previous icon is kept and a warning is
     /// reported.
@@ -477,6 +482,10 @@ typedef struct {
     const uint16_t *servedURLs;
     /// Whether the webview paints an opaque background behind transparent page content.
     bool drawsBackground;
+    /// Whether that background is `backgroundColor` instead of WebView2's white (when `drawsBackground` is `true`).
+    bool hasBackgroundColor;
+    /// Colour of the background behind the page, as `0xRRGGBB`, used only when `hasBackgroundColor` is `true`.
+    uint32_t backgroundColor;
 } WLWebViewOptions;
 
 /// Kinds of events emitted by a webview.

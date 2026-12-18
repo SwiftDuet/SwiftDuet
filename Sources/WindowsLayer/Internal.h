@@ -112,6 +112,8 @@ struct WLWindow {
     bool hasFrame;
     bool canClose;
     bool isOpaque;
+    /// Brush painting an opaque window's content area, owned by the window, or `NULL` for the system window colour.
+    HBRUSH background;
     /// Path to the `.ico` file, or `NULL` if none.
     wchar_t *iconPath;
     /// Copied PNG icon bytes (takes precedence over `iconPath`), or `NULL`.

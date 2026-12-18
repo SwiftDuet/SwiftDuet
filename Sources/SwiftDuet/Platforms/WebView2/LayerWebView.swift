@@ -25,12 +25,14 @@ extension LayerWebViewOwner {
     /// - Parameters:
     ///   - window: Native `WLWindow` pointer.
     ///   - drawsBackground: Whether WebView2 paints an opaque background behind transparent page content.
+    ///   - backgroundColor: The colour of that background, or `nil` for WebView2's white.
     ///   - allowsNavigation: Synchronous predicate invoked on the windows thread; WebView2 blocks on it, so it must not
     /// hop to or wait on the main actor.
     /// - Returns: The `WLWebView` pointer, or `nil` if creation failed.
     func createLayerView(
         in window: OpaquePointer,
         drawsBackground: Bool,
+        backgroundColor: Color? = nil,
         allowsNavigation: @escaping @Sendable (String) -> Bool
     ) -> OpaquePointer? {
         let context = WebViewContext(allowsNavigation: allowsNavigation)
@@ -40,7 +42,9 @@ extension LayerWebViewOwner {
         var options = WLWebViewOptions(
             dataFolder: memory.text(WebView2.dataFolder.windowsPath),
             servedURLs: memory.text("\(Origin.app)/*"),
-            drawsBackground: drawsBackground
+            drawsBackground: drawsBackground,
+            hasBackgroundColor: backgroundColor != nil,
+            backgroundColor: backgroundColor?.rgb ?? 0
         )
         var handlers = WLWebViewHandlers(
             receive: receiveWebViewEvent,

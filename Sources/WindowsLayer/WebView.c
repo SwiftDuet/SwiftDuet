@@ -29,6 +29,10 @@ struct WLWebView {
     /// URL wildcard pattern whose requests emit ``WLWebViewResourceRequested``.
     wchar_t *servedURLs;
     bool drawsBackground;
+    /// Whether WebView2's background is `backgroundColor` instead of white (when `drawsBackground` is `true`).
+    bool hasBackgroundColor;
+    /// Colour of WebView2's background, as `0xRRGGBB`.
+    uint32_t backgroundColor;
     /// Whether the parent window is shown and not minimised.
     bool isVisible;
     /// Whether the webview is hidden by ``WLWebViewSetHidden``, whatever the parent window's visibility.
@@ -772,6 +776,30 @@ static void stopDrawingBackground(ICoreWebView2Controller *controller) {
     }
 }
 
+/// Sets the WebView2 default background colour to `color` (`0xRRGGBB`), shown until the page paints and wherever it
+/// doesn't.
+static void drawBackground(ICoreWebView2Controller *controller, uint32_t color) {
+    ICoreWebView2Controller2 *newer = NULL;
+    HRESULT result = ICoreWebView2Controller_QueryInterface(
+        controller,
+        &IID_ICoreWebView2Controller2,
+        (void **)&newer
+    );
+    if (WLCheck(result, L"Asking WebView2 for a background colour")) {
+        COREWEBVIEW2_COLOR background = {
+            .A = 255,
+            .R = (BYTE)((color >> 16) & 0xFF),
+            .G = (BYTE)((color >> 8) & 0xFF),
+            .B = (BYTE)(color & 0xFF),
+        };
+        WLCheck(
+            ICoreWebView2Controller2_put_DefaultBackgroundColor(newer, background),
+            L"ICoreWebView2Controller2.DefaultBackgroundColor"
+        );
+        ICoreWebView2Controller2_Release(newer);
+    }
+}
+
 /// Emits ``WLWebViewFailed`` with `result`.
 static void fail(WLWebView *view, HRESULT result) {
     emitEvent(view, (WLWebViewEvent){.kind = WLWebViewFailed, .result = result});
@@ -805,6 +833,9 @@ static void didCreateController(WLHandler *handler, HRESULT status, void *argume
     listenToKeys(view);
     if (!view->drawsBackground) {
         stopDrawingBackground(controller);
+    }
+    else if (view->hasBackgroundColor) {
+        drawBackground(controller, view->backgroundColor);
     }
     WLWebViewFill(view);
     WLWindowRaiseFront(view->owner);
@@ -910,6 +941,8 @@ static void create(void *payload) {
     view->context = creation->context;
     view->servedURLs = WLCopy(creation->options->servedURLs);
     view->drawsBackground = creation->options->drawsBackground;
+    view->hasBackgroundColor = creation->options->hasBackgroundColor;
+    view->backgroundColor = creation->options->backgroundColor;
     // Start visible so initial page loading is not throttled while the parent window is still hidden.
     view->isVisible = true;
     window->webView = view;

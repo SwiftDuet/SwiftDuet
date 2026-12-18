@@ -29,13 +29,19 @@ final class WebKitGTKWebView {
         owner.map { String(describing: type(of: $0)) } ?? "Window"
     }
 
-    /// Creates the webview for `owner`, optionally painting a background and sharing the web process of `peer`.
-    init(owner: Window, drawsBackground: Bool, sharingProcessWith peer: WebKitGTKWebView?) {
+    /// Creates the webview for `owner`, optionally painting a background (in `backgroundColor` if it's given) and
+    /// sharing the web process of `peer`.
+    init(owner: Window, drawsBackground: Bool, backgroundColor: Color?, sharingProcessWith peer: WebKitGTKWebView?) {
         self.owner = owner
         let send = events.sink()
         let related = peer?.view
         view = GTKThread.sync {
-            WebKitView(drawsBackground: drawsBackground, relatedTo: related, send: send)
+            WebKitView(
+                drawsBackground: drawsBackground,
+                backgroundColor: backgroundColor,
+                relatedTo: related,
+                send: send
+            )
         }
         events.handle = { [weak self] event in
             self?.receive(event)

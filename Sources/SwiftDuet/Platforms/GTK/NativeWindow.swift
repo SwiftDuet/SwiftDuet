@@ -55,6 +55,7 @@ final class NativeWindow {
         webView = WebKitGTKWebView(
             owner: owner,
             drawsBackground: settings.webViewDrawsBackground,
+            backgroundColor: settings.backgroundColor,
             sharingProcessWith: peer?.webView
         )
         var options = isStatusItemWindow ? Self.statusItemWindowOptions : Self.options(of: settings)
@@ -92,6 +93,7 @@ final class NativeWindow {
         options.isDeletable = settings.isDeletable
         options.isDecorated = settings.isDecorated
         options.isOpaque = settings.isOpaque
+        options.backgroundColor = settings.backgroundColor
         options.pngIcon = settings.pngIcon
         return options
     }

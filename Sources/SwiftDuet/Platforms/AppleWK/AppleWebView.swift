@@ -23,6 +23,11 @@ final class AppleWebView: NSObject {
     private var rules = NavigationPolicy.Rules(origin: .app)
     /// KVO observation notified when the webview's URL changes.
     private var locationObservation: NSKeyValueObservation?
+    /// The opacity the window asks for (`0` to `1`), applied once the webview is no longer concealed.
+    private var opacity = 1.0
+    /// Whether the webview stays invisible until its first page loads or fails to, so the window's background shows
+    /// instead of WebKit's white.
+    private var isConcealed: Bool
     /// Callback invoked to open an external URL in the system browser or mail client; assigned by the native window.
     var openExternally: (URL) -> Void = { _ in }
 
@@ -31,13 +36,14 @@ final class AppleWebView: NSObject {
         owner.map { String(describing: type(of: $0)) } ?? "Window"
     }
 
-    /// Creates the webview of `owner`, with the given initial size, drawing a background under the page or not, letting
-    /// the click that activates the window reach the page or not, and sharing the web process of `peer` if it's given
-    /// and WebKit can.
+    /// Creates the webview of `owner`, with the given initial size, drawing a background under the page or not,
+    /// invisible until its first page loads or not, letting the click that activates the window reach the page or not,
+    /// and sharing the web process of `peer` if it's given and WebKit can.
     init(
         owner: Window,
         size: Size,
         drawsBackground: Bool,
+        concealsUntilLoaded: Bool,
         acceptsFirstMouse: Bool,
         sharingProcessWith peer: AppleWebView?
     ) {
@@ -55,7 +61,9 @@ final class AppleWebView: NSObject {
         )
         webView.acceptsFirstClick = acceptsFirstMouse
         self.webView = webView
+        isConcealed = concealsUntilLoaded
         super.init()
+        applyOpacity()
         messageHandler.target = self
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -67,6 +75,26 @@ final class AppleWebView: NSObject {
         if !drawsBackground {
             stopDrawingBackground()
         }
+    }
+
+    /// Sets the webview's opacity (`0` to `1`), which shows once the first page loads if the webview is concealed.
+    func setOpacity(_ opacity: Double) {
+        self.opacity = opacity
+        applyOpacity()
+    }
+
+    /// Makes the webview visible at its opacity if it was concealed until its first page loaded.
+    private func reveal() {
+        guard isConcealed else {
+            return
+        }
+        isConcealed = false
+        applyOpacity()
+    }
+
+    /// Gives the webview its opacity, or none while it is concealed.
+    private func applyOpacity() {
+        webView.alphaValue = isConcealed ? 0 : CGFloat(opacity)
     }
 
     /// Lets what is behind the webview show wherever the page doesn't paint.
@@ -274,7 +302,8 @@ extension AppleWebView: WKNavigationDelegate {
         owner?.bridge?.navigationStarted()
     }
 
-    /// Re-enables the bridge on the previous page after a provisional load fails, logging non-cancellation errors.
+    /// Re-enables the bridge on the previous page after a provisional load fails, revealing a concealed webview and
+    /// logging the error unless the load was cancelled.
     func webView(
         _ webView: WKWebView,
         didFailProvisionalNavigation navigation: WKNavigation?,
@@ -282,18 +311,22 @@ extension AppleWebView: WKNavigationDelegate {
     ) {
         owner?.bridge?.navigationFailed()
         if (error as? URLError)?.code != .cancelled {
+            reveal()
             SDLogger.swiftDuet.warning("\(ownerName): the page could not be loaded: \(error)")
         }
     }
 
-    /// Notifies the owning window when the main page finishes loading.
+    /// Reveals a concealed webview and notifies the owning window when the main page finishes loading.
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation?) {
+        reveal()
         owner?.pageDidLoad()
     }
 
-    /// Logs navigation failures occurring after loading started (excluding cancellations).
+    /// Reveals a concealed webview and logs navigation failures occurring after loading started (excluding
+    /// cancellations).
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation?, withError error: any Error) {
         if (error as? URLError)?.code != .cancelled {
+            reveal()
             SDLogger.swiftDuet.warning("\(ownerName): the page failed to load: \(error)")
         }
     }

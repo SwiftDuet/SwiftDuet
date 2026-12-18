@@ -241,10 +241,13 @@ public struct WindowConfiguration: Sendable {
     /// configuration: .normal.frameless(true).transparent(true)
     /// ```
     ///
+    /// Removes any colour set by ``backgroundColor(_:)``, whether `isTransparent` is `true` or `false`.
+    ///
     /// Updates ``AppKitWindowConfiguration/webViewDrawsBackground``, ``AppKitWindowConfiguration/isOpaque``, and
-    /// ``AppKitWindowConfiguration/backgroundColor`` on macOS; ``Win32WindowConfiguration/webViewDrawsBackground`` and
-    /// ``Win32WindowConfiguration/isOpaque`` on Windows; and ``GTK4WindowConfiguration/webViewDrawsBackground`` and
-    /// ``GTK4WindowConfiguration/isOpaque`` on Linux.
+    /// ``AppKitWindowConfiguration/backgroundColor`` on macOS; ``Win32WindowConfiguration/webViewDrawsBackground``,
+    /// ``Win32WindowConfiguration/isOpaque`` and ``Win32WindowConfiguration/backgroundColor`` on Windows; and
+    /// ``GTK4WindowConfiguration/webViewDrawsBackground``, ``GTK4WindowConfiguration/isOpaque`` and
+    /// ``GTK4WindowConfiguration/backgroundColor`` on Linux.
     ///
     /// - Important: On macOS, page transparency requires the `ApplePrivateAPIs` package trait because WebKit provides
     /// no public API for it. Note that Apple may reject App Store builds using private APIs. Without the trait, the
@@ -264,10 +267,35 @@ public struct WindowConfiguration: Sendable {
         }.win32 {
             $0.webViewDrawsBackground = !isTransparent
             $0.isOpaque = !isTransparent
+            $0.backgroundColor = nil
         }.gtk {
             $0.webViewDrawsBackground = !isTransparent
             $0.isOpaque = !isTransparent
+            $0.backgroundColor = nil
         }
+    }
+
+    /// Returns a copy setting the colour shown until the page paints, instead of the webview's white.
+    ///
+    /// Avoids the white flash while a window opens: pick the background colour of the page's `body`, so the window
+    /// looks the same before and after the page paints. The alpha channel is ignored.
+    ///
+    /// ```swift
+    /// configuration: .normal.backgroundColor(Color(hex: "#1E1E1E"))
+    /// ```
+    ///
+    /// Sets ``AppKitWindowConfiguration/backgroundColor`` to ``AppKitWindowConfiguration/BackgroundColor/color(_:)`` on
+    /// macOS, where the webview stays invisible until its first page loads, showing the window's background instead;
+    /// and ``Win32WindowConfiguration/backgroundColor`` on Windows and ``GTK4WindowConfiguration/backgroundColor`` on
+    /// Linux, where the colour paints both the window and the webview, so it also shows wherever a loaded page's CSS
+    /// does not paint. Has no effect on a ``transparent(_:)`` window, and ``transparent(_:)`` replaces it.
+    ///
+    /// - Parameter color: The colour, or `nil` for each system's default.
+    /// - Returns: The updated configuration.
+    public func backgroundColor(_ color: Color?) -> WindowConfiguration {
+        appKit { $0.backgroundColor = color.map { .color($0) } ?? .standard }
+            .win32 { $0.backgroundColor = color }
+            .gtk { $0.backgroundColor = color }
     }
 
     /// Returns a copy setting whether the window omits its frame and title bar.

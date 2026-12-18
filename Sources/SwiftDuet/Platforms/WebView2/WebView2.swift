@@ -84,11 +84,14 @@ final class WebView2: LayerWebViewOwner {
         owner.map { String(describing: type(of: $0)) } ?? "Window"
     }
 
-    /// Creates the WebView2 instance inside `window` (`WLWindow`), optionally painting an opaque background.
-    init(owner: Window, window: OpaquePointer, drawsBackground: Bool) {
+    /// Creates the WebView2 instance inside `window` (`WLWindow`), optionally painting an opaque background, in
+    /// `backgroundColor` if it's given.
+    init(owner: Window, window: OpaquePointer, drawsBackground: Bool, backgroundColor: Color?) {
         self.owner = owner
         let gate = gate
-        layerView = createLayerView(in: window, drawsBackground: drawsBackground) { gate.allows($0) }
+        layerView = createLayerView(in: window, drawsBackground: drawsBackground, backgroundColor: backgroundColor) {
+            gate.allows($0)
+        }
     }
 
     /// Handles an event from the `WLWebView`.

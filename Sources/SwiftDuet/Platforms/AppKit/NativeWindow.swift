@@ -65,6 +65,7 @@ final class NativeWindow: NSObject {
             owner: owner,
             size: size,
             drawsBackground: settings.webViewDrawsBackground,
+            concealsUntilLoaded: settings.webViewDrawsBackground && settings.backgroundColor.isColor,
             acceptsFirstMouse: settings.acceptsFirstMouse,
             sharingProcessWith: peer?.webView
         )
@@ -118,8 +119,19 @@ final class NativeWindow: NSObject {
         window.level = settings.level == .floating ? .floating : .normal
         window.hidesOnDeactivate = settings.hidesOnDeactivate
         window.isOpaque = settings.isOpaque
-        if settings.backgroundColor == .clear {
+        switch settings.backgroundColor {
+        case .standard:
+            break
+        case .clear:
             window.backgroundColor = .clear
+        case let .color(color):
+            let channels = color.channelsDouble
+            window.backgroundColor = NSColor(
+                srgbRed: channels.red,
+                green: channels.green,
+                blue: channels.blue,
+                alpha: 1
+            )
         }
         window.hasShadow = settings.hasShadow
         setMinimumSize(settings.contentMinSize)
@@ -507,7 +519,7 @@ final class NativeWindow: NSObject {
 
     /// Sets the webview opacity (`0` to `1`).
     func setWebViewOpacity(_ opacity: Double) {
-        webView.webView.alphaValue = CGFloat(opacity)
+        webView.setOpacity(opacity)
     }
 
     /// Measures a content size fitting the loaded page, clamped to the visible screen area and `largest`.
@@ -762,5 +774,17 @@ extension NativeWindow: NSWindowDelegate {
     /// Notifies the owner when the window resigns key status.
     func windowDidResignKey(_ notification: Notification) {
         owner?.didLoseFocus()
+    }
+}
+
+// MARK: - BackgroundColor
+
+private extension AppKitWindowConfiguration.BackgroundColor {
+    /// Whether this is a colour of the application's (``color(_:)``).
+    var isColor: Bool {
+        if case .color = self {
+            return true
+        }
+        return false
     }
 }

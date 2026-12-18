@@ -80,6 +80,10 @@ final class NativeWindow {
             options.isToolWindow = settings.extendedStyle.contains(.toolWindow)
             options.isTopmost = settings.extendedStyle.contains(.topmost)
             options.isOpaque = settings.isOpaque
+            if let color = settings.backgroundColor {
+                options.hasBackgroundColor = true
+                options.backgroundColor = color.rgb
+            }
             options.iconPath = memory.text(settings.icon?.windowsPath)
             if let png = settings.pngIcon {
                 options.iconPNG = memory.bytes(png)
@@ -106,7 +110,12 @@ final class NativeWindow {
             preconditionFailure("SwiftDuet: could not create a window: \(error)")
         }
         layerWindow = window
-        webView = WebView2(owner: owner, window: window, drawsBackground: settings.webViewDrawsBackground)
+        webView = WebView2(
+            owner: owner,
+            window: window,
+            drawsBackground: settings.webViewDrawsBackground,
+            backgroundColor: settings.backgroundColor
+        )
         context.window = self
         if owner.statusItem == nil {
             // Set the menu bar before placing the window because it increases the outer frame height.
@@ -145,6 +154,8 @@ final class NativeWindow {
             isToolWindow: false,
             isTopmost: false,
             isOpaque: true,
+            hasBackgroundColor: false,
+            backgroundColor: 0,
             iconPath: nil,
             iconPNG: nil,
             iconPNGLength: 0
