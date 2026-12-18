@@ -4,6 +4,7 @@
 #include <gtk/gtkunixprint.h>
 #include <webkit/webkit.h>
 #include <sys/epoll.h>
+#include <sys/prctl.h>
 
 // GLib flag constants whose Swift import representation varies across distributions (scoped enum members where headers
 // mark the enum as flags, versus global constants where they do not).
@@ -29,3 +30,9 @@ static const GDBusSignalFlags CGTKDBusSignalNone = G_DBUS_SIGNAL_FLAGS_NONE;
 /// distributions.
 static const GBusNameOwnerFlags CGTKBusNameOwnerNone = G_BUS_NAME_OWNER_FLAGS_NONE;
 static const GBusNameWatcherFlags CGTKBusNameWatcherNone = G_BUS_NAME_WATCHER_FLAGS_NONE;
+
+/// Disables transparent huge pages for the process and those it starts afterwards. Swift can't call `prctl`, which is
+/// variadic. Returns 0, or -1 with the reason in `errno`.
+static inline int CGTKDisableTransparentHugePages(void) {
+    return prctl(PR_SET_THP_DISABLE, 1UL, 0UL, 0UL, 0UL);
+}
