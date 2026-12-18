@@ -162,11 +162,11 @@ struct URLSchemesTests {
     @Test func `AppIdentity has the schemes, an empty array without them`() throws {
         let version = try AppVersion("1.2.3")
         let (withSchemes, _) = try linuxProfile("[myapp, other]")
-        let text = Mailbox.source(for: withSchemes, version: version)
+        let text = Mailbox.source(for: withSchemes, version: version, module: "SDBundlerMailbox")
         #expect(text.contains(#"public static let urlSchemes: [String] = ["myapp", "other"]"#))
 
         let (withoutSchemes, _) = try linuxProfile("[]")
-        let empty = Mailbox.source(for: withoutSchemes, version: version)
+        let empty = Mailbox.source(for: withoutSchemes, version: version, module: "SDBundlerMailbox")
         #expect(empty.contains("public static let urlSchemes: [String] = []"))
     }
 }

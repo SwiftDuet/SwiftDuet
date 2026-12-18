@@ -486,7 +486,7 @@ Base:
 
 ## 8. The identity in the application's code
 
-The profile's identity can reach the application's code as Swift, through a convention: a target of the package named `SDBundlerMailbox`. Before building, sd-cli bundle writes `AppIdentity.swift` in that target's directory, or creates it, with the values of the profile:
+The profile's identity can reach the application's code as Swift, through a convention: a target of the package named `SDBundlerMailbox`, `SDBundleMailbox` or `SDMailbox`. If the package has more than one, sd-cli bundle takes the first in that order and leaves the others. Before building, sd-cli bundle writes `AppIdentity.swift` in that target's directory, or creates it, with the values of the profile:
 
 ```swift
 // swiftformat:disable fileHeader
@@ -560,7 +560,7 @@ It exits with status 0 when it has made the distributable, and 1 at the first er
 sd-cli bundle mailbox [Package.swift] [Distribute.yaml...] -p <profile>
 ```
 
-Writes only `AppIdentity.swift` into the package's `SDBundlerMailbox` target, with the values of the profile, as section 8 says, and builds nothing. `Package.swift`, `Distribute.yaml` and `-p` are as above, but the profile can be of any platform. It exits with status 0 when the file is as the profile says, and 1 at the first error, such as `the package has no SDBundlerMailbox target`.
+Writes only `AppIdentity.swift` into the package's mailbox target, `SDBundlerMailbox`, `SDBundleMailbox` or `SDMailbox`, with the values of the profile, as section 8 says, and builds nothing. `Package.swift`, `Distribute.yaml` and `-p` are as above, but the profile can be of any platform. It exits with status 0 when the file is as the profile says, and 1 at the first error, such as `the package has no SDBundlerMailbox, SDBundleMailbox or SDMailbox target`.
 
 ### 9.2 The command plugin
 
@@ -633,7 +633,7 @@ The errors of signing, notarisation, the provisioning profile, `Distribution`, `
 | `Mac.URLSchemes has "…", which isn't a URL scheme` or `… which is the browser's, not the application's` | Give schemes of the application's own, such as `myapp`, made of ASCII letters, digits, `+`, `-` and `.`, starting with a letter. |
 | `… names …, which doesn't exist` | A path of the profile, such as `Icon` or an element of `Licenses.Copy`, is wrong; it's relative to the configuration file. |
 | `… Licenses.Copy would write … from …, and … from …, into the same place` | Rename one of the files, or leave one out of `Copy`. |
-| `the package has no SDBundlerMailbox target` | With `sd-cli bundle mailbox`: declare the target (section 8). |
+| `the package has no SDBundlerMailbox, SDBundleMailbox or SDMailbox target` | With `sd-cli bundle mailbox`: declare one of them (section 8). |
 | `… already exists: remove it, or replace it with --force`, `… already holds a distributable: replace it with --force` | Add `--force`, or choose another output directory. |
 | `#GitTag needs a git tag` | Tag the commit, as in `git tag v1.0.0`. |
 | `the version, …, doesn't start with X.Y.Z` | Give `Version` three numbers, such as `1.0.0`; with `#GitTag`, give them to the tag, as in `git tag v1.0.0`. |

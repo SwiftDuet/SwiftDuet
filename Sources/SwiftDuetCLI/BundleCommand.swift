@@ -152,15 +152,17 @@ struct MakeCommand: ParsableCommand {
 
 // MARK: - MailboxCommand
 
-/// `sd-cli bundle mailbox`: writes `AppIdentity.swift` into the package's `SDBundlerMailbox` target with a profile's
-/// values, as `sd-cli bundle` does before building, without building anything.
+/// `sd-cli bundle mailbox`: writes `AppIdentity.swift` into the package's mailbox target (`SDBundlerMailbox`,
+/// `SDBundleMailbox` or `SDMailbox`, the first found) with a profile's values, as `sd-cli bundle` does before building,
+/// without building anything.
 struct MailboxCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "mailbox",
-        abstract: "Writes AppIdentity.swift into the package's SDBundlerMailbox target, without building.",
+        abstract: "Writes AppIdentity.swift into the package's mailbox target, without building.",
         discussion: """
         Writes the file with the profile's values, as sd-cli bundle does before building, and only when its text \
-        changes. The profile may be of any platform. Fails if the package has no SDBundlerMailbox target. See \
+        changes. The mailbox target is the first of SDBundlerMailbox, SDBundleMailbox and SDMailbox that the package \
+        has. The profile may be of any platform. Fails if the package has none of them. See \
         Documentation/BundlerManual.md, section 8.
         """
     )

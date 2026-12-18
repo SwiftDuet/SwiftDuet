@@ -2,7 +2,7 @@ import Foundation
 import PackagePlugin
 
 /// `swift package sd-cli bundle`: builds a product of the package and makes a distributable of it, as a profile of the
-/// configuration file says; with `mailbox`, only writes `AppIdentity.swift` into the package's `SDBundlerMailbox`.
+/// configuration file says; with `mailbox`, only writes `AppIdentity.swift` into the package's mailbox target.
 ///
 /// The options are `sd-cli bundle`'s, and relative paths are relative to the package's directory, where the output
 /// directory must be, because the plugin can only write there. `sd-cli bundle` builds in `.bundlerBuild`, whose lock

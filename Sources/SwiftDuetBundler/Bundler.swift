@@ -369,13 +369,14 @@ public struct Bundler {
         return made
     }
 
-    /// Writes `AppIdentity.swift` into the package's `SDBundlerMailbox` target with the profile's values, as
+    /// Writes `AppIdentity.swift` into the package's mailbox target (`SDBundlerMailbox`, `SDBundleMailbox` or
+    /// `SDMailbox`, the first found) with the profile's values, as
     /// ``makeDistributable()`` does before building, without building anything.
     ///
     /// The profile may be of any platform, since nothing is built. The file is written only when its text changes.
     ///
     /// - Throws: ``BundlerError`` if the profile or the package can't be read, if the package has no
-    ///   `SDBundlerMailbox` target, or if writing the file fails.
+    ///   mailbox target, or if writing the file fails.
     public func writeMailbox() throws(BundlerError) {
         let profile = try mergedProfile()
         let version = try AppVersion(profile.version)
@@ -387,8 +388,8 @@ public struct Bundler {
             extraArguments: swiftPMArguments,
             traitArguments: profile.traits.arguments
         )
-        guard package.targets[Mailbox.targetName] != nil else {
-            throw BundlerError("the package has no \(Mailbox.targetName) target")
+        guard Mailbox.target(in: package) != nil else {
+            throw BundlerError("the package has no \(Mailbox.targetNamesText) target")
         }
         try Mailbox.deliver(
             to: package,
