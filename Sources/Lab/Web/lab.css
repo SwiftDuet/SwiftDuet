@@ -102,3 +102,6 @@ body.overlay {
 
 .document main { box-sizing: border-box; height: 100vh; grid-template-rows: auto auto 1fr; }
 .document textarea { resize: none; }
+
+.faded { background: #2f6fb3; color: white; }
+.faded .note { opacity: 0.8; }

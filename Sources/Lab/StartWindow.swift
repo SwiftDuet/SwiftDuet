@@ -19,6 +19,8 @@ final class StartWindow: Window {
     private lazy var shapes = ShapesWindow()
     /// Demonstration window for native overlay views positioned by page layout.
     private lazy var overlays = OverlayWindow()
+    /// Demonstration window for the webview opacity of another window.
+    private lazy var opacity = OpacityWindow(beside: self)
     /// Demonstration status item whose click opens an ordinary window.
     private lazy var documentStatus = DocumentStatusItem()
 
@@ -29,7 +31,7 @@ final class StartWindow: Window {
 
     /// Creates the launcher window.
     init() {
-        super.init(title: "SwiftDuet Lab", size: Size(width: 300, height: 380), position: .topLeft)
+        super.init(title: "SwiftDuet Lab", size: Size(width: 300, height: 420), position: .topLeft)
     }
 
     /// Opens the dialogs demonstration window.
@@ -60,6 +62,11 @@ final class StartWindow: Window {
     /// Opens the native overlays demonstration window.
     @Invocable func openOverlays() {
         open(overlays)
+    }
+
+    /// Opens the webview opacity demonstration window.
+    @Invocable func openOpacity() {
+        open(opacity)
     }
 
     /// Shows the status item that opens a document window, unless it's already shown.
