@@ -325,7 +325,8 @@ open class Window {
     ///
     /// The window must be attached. By default, ``didLoad()`` calls this automatically after initial load, so you only
     /// need to call it explicitly if overriding ``didLoad()`` or revealing a hidden window. If the web content process
-    /// terminated while hidden, calling this reloads the page.
+    /// terminated while hidden, calling this reloads the page. The window of a ``StatusItem`` whose
+    /// ``StatusItem/keepsWindowLoaded`` is `false` is attached only while a click has opened it.
     public func show() {
         guard let native else {
             programmingError("\(type(of: self)).show() was called on a window that is not attached")
@@ -409,9 +410,16 @@ open class Window {
     ///
     /// The window stays attached, keeps its page and state, and can be shown again with ``show()``. Its request for the
     /// user's attention, if any, ends. If the window isn't attached, this method does nothing.
+    ///
+    /// The window of a ``StatusItem`` whose ``StatusItem/keepsWindowLoaded`` is `false` closes instead, once it has
+    /// hidden: a click on the item opens it again.
     public func hide() {
-        native?.cancelAttentionRequest()
-        native?.hide()
+        guard let native else {
+            return
+        }
+        native.cancelAttentionRequest()
+        native.hide()
+        statusItem?.windowDidHide(self)
     }
 
     /// Minimises the window, as its minimise button does.
@@ -825,7 +833,8 @@ open class Window {
     ///
     /// Default implementation calls ``show()`` (except for ``StatusItem`` windows, which open on icon click), revealing
     /// the window only once content is ready. Override to delay showing or keep the window hidden. Also invoked on
-    /// subsequent page reloads.
+    /// subsequent page reloads. A ``StatusItem`` window that a click attached, because the item doesn't keep it loaded,
+    /// is already shown when this method is called.
     open func didLoad() {
         if statusItem == nil {
             show()
@@ -1245,7 +1254,7 @@ open class Window {
     func pageDidLoad() {
         isLoadingPage = false
         guard fitsPageOnFirstLoad, let native else {
-            didLoad()
+            pageIsReady()
             return
         }
         let load = pageLoads
@@ -1261,8 +1270,15 @@ open class Window {
                 }
             }
             fitsPageOnFirstLoad = false
-            didLoad()
+            pageIsReady()
         }
+    }
+
+    /// Shows the window if a click on its status item is waiting for the page, then calls ``didLoad()``, so that the
+    /// window opens even if ``didLoad()`` is overridden without calling the superclass's.
+    private func pageIsReady() {
+        statusItem?.windowDidLoad(self)
+        didLoad()
     }
 
     /// The user asked to close the window (close button, ⌘W).

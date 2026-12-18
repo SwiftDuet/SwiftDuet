@@ -57,6 +57,13 @@ open class StatusItem {
     private(set) var shownWindow: Window?
     /// How many times the properties were read to be shown, so that a reading that another overtook isn't shown.
     private var readings = 0
+    /// The value of ``keepsWindowLoaded`` read last.
+    private var keepsShownWindowLoaded = true
+    /// The value of ``showsWindowBeforeLoading`` read last.
+    private var showsShownWindowBeforeLoading = false
+    /// The native window of the attachment that a click made to show the window once its page loads, so that a click
+    /// for an attachment that was closed since doesn't show another.
+    private weak var nativeToShowWhenLoaded: NativeWindow?
 
     /// Creates a detached status item (not shown until attached to ``Desktop``).
     public init() {
@@ -122,9 +129,10 @@ open class StatusItem {
     /// }
     /// ```
     ///
-    /// SwiftDuet attaches it automatically while hidden so its page preloads, suppresses ``Window/didLoad()`` showing,
-    /// toggles it via clicks (as well as ``Window/show()`` / ``Window/hide()``), hides it on focus loss, reattaches it
-    /// if closed, and excludes it from ``Desktop/terminatesAfterLastWindowClosed``. Detaching the status item or
+    /// SwiftDuet attaches it automatically while hidden so its page preloads (or only when a click opens it, if
+    /// ``keepsWindowLoaded`` is `false`), suppresses ``Window/didLoad()`` showing, toggles it via clicks (as well as
+    /// ``Window/show()`` / ``Window/hide()``), hides it on focus loss (closing it if it isn't kept loaded), reattaches
+    /// it if closed, and excludes it from ``Desktop/terminatesAfterLastWindowClosed``. Detaching the status item or
     /// returning a different window detaches the old window.
     ///
     /// Platform presentation ignores window title, position, and non-webview configuration properties:
@@ -137,7 +145,66 @@ open class StatusItem {
         nil
     }
 
-    /// Re-evaluates ``icon``, ``toolTip``, ``menu``, and ``window`` and updates the status item incrementally.
+    /// A Boolean value that indicates whether ``window`` stays attached, with its page loaded, while it's hidden.
+    ///
+    /// When `true`, the default, SwiftDuet attaches the window, hidden, as soon as the item is attached, so that its
+    /// page is ready by the first click, and afterwards only hides it: the window opens at once and its page keeps its
+    /// state, but the web process that shows the page runs for as long as the item is attached.
+    ///
+    /// When `false`, SwiftDuet attaches the window only when a click opens it, and closes it whenever it hides, on a
+    /// click, when it loses the focus or with ``Window/hide()``. The webview is destroyed, and the web engine ends the
+    /// process that showed the page, so that the application takes no memory for it while the window is hidden. The
+    /// page loads again at every opening, without the state it had, while the `Window` and its properties stay. Each
+    /// opening calls the window's ``Window/didAttach()`` and ``Window/didLoad()``, and each closing its
+    /// ``Window/didClose()``. The window appears once its page has loaded, unless ``showsWindowBeforeLoading`` is
+    /// `true`; a second click before then closes it unseen. While it's closed, a click is what opens it:
+    /// ``Window/show()`` needs an attached window.
+    ///
+    /// ```swift
+    /// final class ClockStatus: StatusItem {
+    ///     lazy var panel = ClockPanel()
+    ///
+    ///     override var window: Window? {
+    ///         panel
+    ///     }
+    ///
+    ///     // Opened a few times a day: no web process the rest of the time.
+    ///     override var keepsWindowLoaded: Bool {
+    ///         false
+    ///     }
+    /// }
+    /// ```
+    ///
+    /// Read with the other properties when the item is attached and at every ``update()``. Changing it to `false`
+    /// closes the window if it's hidden, or else when it next hides; changing it to `true` attaches the window, hidden,
+    /// if it isn't attached.
+    open var keepsWindowLoaded: Bool {
+        true
+    }
+
+    /// A Boolean value that indicates whether a click shows ``window`` at once, before its page has loaded, when the
+    /// window isn't kept loaded.
+    ///
+    /// When ``keepsWindowLoaded`` is `false`, a click attaches the window and its page starts loading. When this
+    /// property is `false`, the default, the window appears once the page has loaded: drawn, and at its size if it
+    /// takes its size from the page, after the time that the page takes to load. When `true`, the window appears at
+    /// the click, and the page draws itself in it as it loads; a window that takes its size from the page changes size
+    /// once the page has loaded, the first time.
+    ///
+    /// ```swift
+    /// override var showsWindowBeforeLoading: Bool {
+    ///     true
+    /// }
+    /// ```
+    ///
+    /// Ignored while ``keepsWindowLoaded`` is `true`, since the page has then loaded before the click. Read with the
+    /// other properties when the item is attached and at every ``update()``.
+    open var showsWindowBeforeLoading: Bool {
+        false
+    }
+
+    /// Re-evaluates ``icon``, ``toolTip``, ``menu``, ``window``, ``keepsWindowLoaded``, and
+    /// ``showsWindowBeforeLoading`` and updates the status item incrementally.
     ///
     /// Does nothing if detached; calling re-entrantly while reading properties logs a programming error and is ignored.
     public func update() {
@@ -180,12 +247,26 @@ open class StatusItem {
     }
 
     /// Toggles visibility of ``shownWindow`` when the status icon is clicked, reattaching if previously closed.
+    ///
+    /// A window that isn't kept loaded and was closed is attached and, unless it's shown before loading, shown once its
+    /// page has loaded; a click before then closes it again.
     func toggleWindow() {
         guard let shownWindow else {
             return
         }
+        if let opening = nativeToShowWhenLoaded, opening === shownWindow.native {
+            nativeToShowWhenLoaded = nil
+            if !keepsShownWindowLoaded {
+                Desktop.shared.detach(shownWindow)
+            }
+            return
+        }
         if !shownWindow.isAttached {
             Desktop.shared.attach(shownWindow)
+            if !keepsShownWindowLoaded, !showsShownWindowBeforeLoading {
+                nativeToShowWhenLoaded = shownWindow.native
+                return
+            }
         }
         if shownWindow.isVisible {
             shownWindow.hide()
@@ -195,7 +276,36 @@ open class StatusItem {
         }
     }
 
-    /// Makes a window the one that a click shows, attaching it, hidden, and closes the one before.
+    /// Tells the item that `window` hid: unless the item keeps its window loaded, the window closes, on the main
+    /// actor's
+    /// next turn, if it's still the same attachment and still hidden.
+    ///
+    /// Closing it later keeps the popover's delegate on macOS, and the focus handlers on Windows and Linux, from
+    /// tearing
+    /// down the window that calls them, and keeps a window that is shown again in the same turn.
+    func windowDidHide(_ window: Window) {
+        guard window === shownWindow, !keepsShownWindowLoaded, let hidden = window.native else {
+            return
+        }
+        Task { [weak self] in
+            guard let self, isAttached, window === shownWindow, !keepsShownWindowLoaded, window.native === hidden,
+                  !window.isVisible else {
+                return
+            }
+            Desktop.shared.detach(window)
+        }
+    }
+
+    /// Tells the item that the page of `window` has loaded, so that the window shows if a click is waiting for it.
+    func windowDidLoad(_ window: Window) {
+        guard let opening = nativeToShowWhenLoaded, window === shownWindow, window.native === opening else {
+            return
+        }
+        nativeToShowWhenLoaded = nil
+        window.show()
+    }
+
+    /// Makes a window the one that a click shows, attaching it, hidden, if it's kept loaded, and closes the one before.
     ///
     /// The one before is no longer the item's before it's closed, since its ``Window/didClose()`` may update the item,
     /// which adopts the window that the item gives then, or detach it; either way, that call has the last word.
@@ -203,6 +313,7 @@ open class StatusItem {
         guard window !== shownWindow else {
             return
         }
+        nativeToShowWhenLoaded = nil
         if let previous = shownWindow {
             shownWindow = nil
             // Detached while it's still the item's, so closing it doesn't terminate the application.
@@ -226,17 +337,44 @@ open class StatusItem {
         }
         window.statusItem = self
         shownWindow = window
-        Desktop.shared.attach(window)
+        if keepsShownWindowLoaded {
+            Desktop.shared.attach(window)
+        }
+    }
+
+    /// Attaches the window, hidden, now that it's kept loaded, or closes it, if it's hidden, now that it isn't.
+    private func windowLoadingDidChange() {
+        guard let shownWindow else {
+            return
+        }
+        if keepsShownWindowLoaded {
+            if !shownWindow.isAttached {
+                Desktop.shared.attach(shownWindow)
+            }
+        }
+        else if shownWindow.isAttached, !shownWindow.isVisible {
+            nativeToShowWhenLoaded = nil
+            Desktop.shared.detach(shownWindow)
+        }
     }
 
     /// Reads status item properties and resolves them for the current platform.
+    ///
+    /// The window loading properties are kept before the window is adopted, which attaches it or not by them; a change
+    /// of ``keepsWindowLoaded`` is applied to the window afterwards, by the newest values if adopting it updated the
+    /// item again.
     private func resolved() -> ResolvedStatusItem {
         isReading = true
         let icon = icon
         let toolTip = toolTip
         let menu = menu
         let window = window
+        let keepsWindowLoaded = keepsWindowLoaded
+        let showsWindowBeforeLoading = showsWindowBeforeLoading
         isReading = false
+        let keptWindowLoaded = keepsShownWindowLoaded
+        keepsShownWindowLoaded = keepsWindowLoaded
+        showsShownWindowBeforeLoading = showsWindowBeforeLoading
         if !icon.platformHasImage {
             if !hasReportedMissingIcon {
                 hasReportedMissingIcon = true
@@ -248,6 +386,9 @@ open class StatusItem {
         }
         if native != nil {
             adopt(window)
+            if keepsShownWindowLoaded != keptWindowLoaded {
+                windowLoadingDidChange()
+            }
         }
         return .init(
             icon: icon,

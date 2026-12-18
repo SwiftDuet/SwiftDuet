@@ -65,6 +65,7 @@ private final class PanelWindow: Window {
 private final class WindowStatusItem: StatusItem {
     var panel: Window? = PanelWindow()
     var hasMenu = true
+    var keepsLoaded = true
 
     override var icon: StatusItemIcon {
         .appleSFSymbol("cloud")
@@ -76,6 +77,10 @@ private final class WindowStatusItem: StatusItem {
 
     override var menu: Menu? {
         hasMenu ? Menu { MenuItem.quit } : nil
+    }
+
+    override var keepsWindowLoaded: Bool {
+        keepsLoaded
     }
 }
 
@@ -232,6 +237,27 @@ struct AppKitStatusItemTests {
         #expect(panel.isAttached)
         #expect(panel.isVisible)
         panel.hide()
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aPopoverThatAppKitClosesClosesAWindowThatIsntKeptLoaded() async throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let item = WindowStatusItem()
+        item.keepsLoaded = false
+        let panel = try #require(item.panel as? PanelWindow)
+        Desktop.shared.attach(item)
+        defer {
+            Desktop.shared.detach(item)
+        }
+        item.toggleWindow()
+        try await wait { panel.isVisible }
+        #expect(panel.isVisible)
+
+        // As AppKit closes a transient popover on a click elsewhere, without the window's hide().
+        panel.native?.hide()
+        try await wait { !panel.isAttached }
+        #expect(!panel.isAttached)
+        #expect(item.shownWindow === panel)
     }
 
     @Test func aStatusItemsWindowNeverTerminatesTheApplication() throws {

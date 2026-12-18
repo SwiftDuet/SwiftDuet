@@ -635,11 +635,16 @@ final class NativeWindow: NSObject {
 // MARK: - NSPopoverDelegate
 
 extension NativeWindow: NSPopoverDelegate {
-    /// Records popover closure (via external click or `hide()`) and unhighlights the status item icon.
+    /// Records popover closure (via external click or `hide()`), unhighlights the status item icon, and tells the item
+    /// that its window hid, which closes the window if the item doesn't keep it loaded.
     func popoverDidClose(_ notification: Notification) {
         isShown = false
         removePopoverFocusObservers()
-        owner?.statusItem?.native?.windowDidClose()
+        guard let owner, let statusItem = owner.statusItem else {
+            return
+        }
+        statusItem.native?.windowDidClose()
+        statusItem.windowDidHide(owner)
     }
 }
 
