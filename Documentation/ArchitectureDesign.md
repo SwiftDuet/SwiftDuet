@@ -6,7 +6,7 @@ This document is for people who work on SwiftDuet. It explains the ideas behind 
 
 ## 1. The idea
 
-A desktop application made with SwiftDuet has two halves. The **backend** is Swift: it owns the windows, the application's lifecycle, the state and the logic. The **frontend** is a web page: it presents the state and turns the user's gestures into requests. Each window shows one page, served by SwiftDuet and displayed in the system's webview: WebKit on macOS, WebKitGTK on Linux and WebView2 on Windows. macOS comes first; Windows and Linux are in progress.
+A desktop application made with SwiftDuet has two halves. The **backend** is Swift: it owns the windows, the application's lifecycle, the state and the logic. The **frontend** is a web page: it presents the state and turns the user's gestures into requests. Each window shows one page, served by SwiftDuet and displayed in the system's webview: WebKit on macOS, WebKitGTK on Linux and WebView2 on Windows.
 
 The idea is close to Tauri's. What sets SwiftDuet apart is the backend's language and, above all, its shape: an object-oriented API in which each window is an object you subclass, and a deliberately small set of ways for the two halves to talk.
 
