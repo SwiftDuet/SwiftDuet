@@ -173,6 +173,24 @@ struct ColorTests {
         }
     }
 
+    @Test func stringLiterals() {
+        let accent: Color = "#5CCABF"
+        #expect(accent == Color(red: 0x5C, green: 0xCA, blue: 0xBF))
+        let background: Color? = "123456"
+        #expect(background == Color(argb: 0xFF12_3456))
+        let translucent: Color = "#0AF8"
+        #expect(translucent == Color(argb: 0x8800_AAFF))
+    }
+
+    @Test func anInvalidStringLiteralIsBlack() {
+        let errors = ProgrammingErrorRecorder()
+        let color: Color = ProgrammingErrors.$recorder.withValue(errors) {
+            "#12345G"
+        }
+        #expect(color == .black)
+        #expect(errors.messages == ["\"#12345G\" isn't a hexadecimal colour, so the colour is black"])
+    }
+
     @Test func modifyAlpha() {
         let red = Color.red
         #expect(red.modifyAlpha(0) == Color(alpha: 0, red: 255, green: 0, blue: 0))

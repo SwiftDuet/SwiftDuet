@@ -7,6 +7,7 @@
 /// let coral = Color(red: 255, green: 127, blue: 80)
 /// let translucent = Color(alpha: 128, hex: "#FF7F50")
 /// let sky = Color(hue: 0.55, saturation: 0.6, brightness: 0.9)
+/// let accent: Color = "#5CCABF"
 /// ```
 public struct Color: Sendable, Hashable, Codable, CustomStringConvertible {
     /// Fully transparent (`#00000000`).
@@ -367,6 +368,35 @@ public struct Color: Sendable, Hashable, Codable, CustomStringConvertible {
     public func modifyBrightness(_ brightness: Double) -> Color {
         let c = channelsHSB
         return Color(alpha: c.alpha, hue: c.hue, saturation: c.saturation, brightness: brightness)
+    }
+}
+
+// MARK: - ExpressibleByStringLiteral
+
+extension Color: ExpressibleByStringLiteral {
+    /// Creates a colour from a hexadecimal CSS string literal.
+    ///
+    /// Accepts any format supported by ``init(alpha:hex:)``, so a literal can stand wherever a `Color` or a `Color?` is
+    /// expected:
+    ///
+    /// ```swift
+    /// let accent: Color = "#5CCABF"
+    /// let background: Color? = "#123456"
+    /// configuration: .normal.backgroundColor("#1E1E1E")
+    /// ```
+    ///
+    /// A literal that isn't a hexadecimal colour is a programming error, after which the colour is ``black``. Use
+    /// ``init(alpha:hex:)`` for strings that aren't literals, which returns `nil` instead.
+    ///
+    /// - Parameter value: A three-, four-, six- or eight-digit hexadecimal CSS colour string, with or without a leading
+    ///   `#`.
+    public init(stringLiteral value: String) {
+        guard let color = Color(hex: value) else {
+            programmingError("\"\(value)\" isn't a hexadecimal colour, so the colour is black")
+            self = .black
+            return
+        }
+        self = color
     }
 }
 

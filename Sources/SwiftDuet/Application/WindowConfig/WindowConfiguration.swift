@@ -281,7 +281,7 @@ public struct WindowConfiguration: Sendable {
     /// looks the same before and after the page paints. The alpha channel is ignored.
     ///
     /// ```swift
-    /// configuration: .normal.backgroundColor(Color(hex: "#1E1E1E"))
+    /// configuration: .normal.backgroundColor("#1E1E1E")
     /// ```
     ///
     /// Sets ``AppKitWindowConfiguration/backgroundColor`` to ``AppKitWindowConfiguration/BackgroundColor/color(_:)`` on
