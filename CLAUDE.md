@@ -88,6 +88,7 @@ swift run --package-path <SwiftDuet> sd-cli bundle mailbox [Package.swift] [Dist
 - `Plugins/SwiftDuetCommand`: command plugin (`swift package --allow-writing-to-package-directory sd-cli <generate|cassette|bundle>`) dispatching to `Generate.swift`, `Cassette.swift` and `Bundle.swift`, with `ParentProcess.swift`.
 - `Sources/LabVideo`: Windows-only C target implementing the lab's Media Foundation video player.
 - `Sources/SwiftDuetLab`: manual test application (executable target, not a product) demonstrating dialogs, printing, standard texts, `Desktop.openExternally(_:)` with `LoopbackRedirect`, `Desktop.shared.secrets` (`org.swiftduet.SwiftDuetLab`), frameless resizing, shaped windows, native overlays (calendar and video player on all three platforms), and a status item whose click opens an ordinary window (`DocumentStatusItem`). Plain HTML/JS pages live in `Web/` beside plugin-generated JS.
+- `Sources/SwiftDuetStatusItemLab`: application with only a status item (executable target, not a product), whose popover isn't kept loaded (`keepsWindowLoaded` is `false`) and shows how long it took to open, from the click to the page loaded, to see how much memory the application takes with and without the popover's web process.
 - `Licenses`: per-platform (`macOS`, `Windows`, `Linux`) licence texts applications must distribute with SwiftDuet.
 - `PrivacyManifests`: `.xcprivacy` manifests for modules calling Apple's required-reason APIs (`SwiftDuet`, `LoopbackRedirect`), merged by `sd-cli bundle` into macOS bundles, with `README.md` documenting each reason.
 

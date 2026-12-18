@@ -224,6 +224,16 @@ let package = Package(
             plugins: ["SwiftDuetGenPlugin"]
         ),
 
+        // An application with only a status item, whose popover isn't kept loaded, to see how much memory it takes and
+        // how long its popover takes to open: `swift run SwiftDuetStatusItemLab`. It isn't a product either.
+        .executableTarget(
+            name: "SwiftDuetStatusItemLab",
+            dependencies: ["SwiftDuet"],
+            resources: [.process("Web")],
+            swiftSettings: swiftSettings,
+            plugins: ["SwiftDuetGenPlugin"]
+        ),
+
         // MARK: - Tests
 
         // The tests of every platform that need no graphical session. Those of a single platform are in its own target,

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>SwiftDuet Status Item Lab</title>
+  <style>
+    :root { color-scheme: light dark; font: 13px -apple-system, "Segoe UI", "Cantarell", sans-serif; }
+    body { margin: 0; }
+    main { padding: 14px 18px; display: grid; gap: 8px; }
+    h2 { margin: 0; font-size: 15px; }
+    .time { margin: 0; font: 600 28px ui-monospace, "Cascadia Mono", monospace; }
+    p { margin: 0; }
+    .note { opacity: 0.6; }
+  </style>
+</head>
+<body>
+  <main>
+    <h2>Opened in</h2>
+    <p class="time" id="openingTime">…</p>
+    <p class="note">From the click to the page loaded, opening <span id="openings">…</span>. The page loads at every
+      opening, and its web process ends when the popover closes.</p>
+  </main>
+  <script type="module" src="panel.js"></script>
+</body>
+</html>
