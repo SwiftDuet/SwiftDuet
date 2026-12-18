@@ -35,8 +35,8 @@ final class GTKStatusItem: @unchecked Sendable {
         var toolTip: String?
         /// Top-level menu items, or `nil` when there is no menu.
         var menu: [GTKMenuItem]?
-        /// Whether primary clicks toggle an associated window instead of opening the menu.
-        var hasWindow = false
+        /// Whether primary clicks call the item's `didClick()` instead of opening the menu.
+        var takesClicks = false
     }
 
     /// Icon image formatted for StatusNotifierItem: unpremultiplied ARGB32 pixels in network byte order.
@@ -414,9 +414,9 @@ final class GTKStatusItem: @unchecked Sendable {
         content.toolTip ?? PlatformApplication.name
     }
 
-    /// Whether panels should open the menu on primary click (when a menu is set and no window is associated).
+    /// Whether panels should open the menu on primary click (when a menu is set and the item doesn't take clicks).
     private var itemIsMenu: Bool {
-        content.menu != nil && !content.hasWindow
+        content.menu != nil && !content.takesClicks
     }
 
     /// Exported menu object path, or the sentinel path when no menu exists.

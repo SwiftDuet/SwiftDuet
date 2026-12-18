@@ -60,7 +60,7 @@ final class NativeStatusItem {
             png: item.icon.gtk.png,
             toolTip: item.toolTip,
             menu: item.menu.map { $0.menus.map { GTKMenuItem($0, canClose: false) } },
-            hasWindow: item.hasWindow
+            takesClicks: item.takesClicks
         )
         guard let statusItem, content != shownContent else {
             return
@@ -91,9 +91,9 @@ final class NativeStatusItem {
     private func receive(_ event: GTKStatusItem.Event) {
         switch event {
         case .activated, .contextMenuRequested:
-            // Panels only send ContextMenu when no D-Bus menu is present; when a window is attached, both click types
-            // toggle it.
-            guard let owner, owner.shownWindow != nil else {
+            // Panels only send ContextMenu when no D-Bus menu is present; when the item takes clicks, both click types
+            // call didClick().
+            guard let owner, shownContent.takesClicks else {
                 return
             }
             if let hidAt = windowHidAt {
@@ -102,7 +102,7 @@ final class NativeStatusItem {
                     return
                 }
             }
-            owner.toggleWindow()
+            owner.didClick()
         case let .menuItemChosen(id):
             menuItemChosen(id)
         }

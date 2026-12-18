@@ -62,9 +62,9 @@ final class NativeStatusItem: NSObject {
         button.toolTip = item.toolTip
         statusItem.isVisible = button.image != nil
         menuBar.update(item.menu)
-        // When a window is attached, route clicks through click(_:) instead of always opening the menu.
-        statusItem.menu = item.menu == nil || item.hasWindow ? nil : menuBar.menu
-        button.action = item.hasWindow ? #selector(click(_:)) : nil
+        // When the item takes clicks, route them through click(_:) instead of always opening the menu.
+        statusItem.menu = item.menu == nil || item.takesClicks ? nil : menuBar.menu
+        button.action = item.takesClicks ? #selector(click(_:)) : nil
     }
 
     /// Records that the popover closed so a mouse-down click on the icon does not immediately reopen it.
@@ -84,8 +84,9 @@ final class NativeStatusItem: NSObject {
             // Temporarily attach the menu for this click so AppKit opens and highlights it naturally.
             statusItem.menu = menuBar.menu
             button?.performClick(nil)
-            // The chosen action may have updated the item: without a window now, the menu stays, as update(_:) left it.
-            if self.item?.hasWindow == true {
+            // The chosen action may have updated the item: if it no longer takes clicks, the menu stays, as update(_:)
+            // left it.
+            if self.item?.takesClicks == true {
                 statusItem.menu = nil
             }
             return
@@ -93,7 +94,7 @@ final class NativeStatusItem: NSObject {
         guard event.timestamp > windowClosedAt else {
             return
         }
-        owner?.toggleWindow()
+        owner?.didClick()
     }
 
     /// Removes the status item from the system menu bar.

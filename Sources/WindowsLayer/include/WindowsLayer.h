@@ -397,8 +397,8 @@ typedef struct {
 
 /// Kinds of events emitted by a status item.
 typedef enum WL_CLOSED {
-    /// The user clicked or keyboard-activated the icon to toggle its window (via primary click, or secondary click when
-    /// no menu is set).
+    /// The user clicked or keyboard-activated the icon of an item that takes clicks (via primary click, or secondary
+    /// click when no menu is set).
     WLStatusItemClicked,
     /// The user chose a menu item from the status item's context menu.
     WLStatusItemMenuItemChosen,
@@ -419,9 +419,9 @@ typedef void (*WLStatusItemHandler)(void *context, const WLStatusItemEvent *even
 
 /// Creates a status item. It stays hidden from the notification area until an icon image is set.
 ///
-/// Without an attached window, either primary or secondary clicks open the context menu (if present). With a window,
-/// primary clicks emit ``WLStatusItemClicked`` and secondary clicks open the menu (or emit ``WLStatusItemClicked`` if
-/// no menu is set). The icon is automatically re-added if Explorer restarts.
+/// Unless it takes clicks (``WLStatusItemSetTakesClicks``), either primary or secondary clicks open the context menu
+/// (if present). When it takes clicks, primary clicks emit ``WLStatusItemClicked`` and secondary clicks open the menu
+/// (or emit ``WLStatusItemClicked`` if no menu is set). The icon is automatically re-added if Explorer restarts.
 ///
 /// - Returns: Result code. On failure, `*item` is `NULL` and `context` is not used.
 WLResult WLStatusItemCreate(WLStatusItemHandler handler, void *context, WLStatusItem *_Nullable *_Nonnull item);
@@ -449,8 +449,9 @@ void WLStatusItemSetToolTip(WLStatusItem *item, const uint16_t *_Nullable toolTi
 /// closes.
 void WLStatusItemSetMenu(WLStatusItem *item, const WLMenuItem *_Nullable items, size_t count);
 
-/// Configures whether clicking the status item toggles an associated window (affecting click routing).
-void WLStatusItemSetHasWindow(WLStatusItem *item, bool hasWindow);
+/// Configures whether clicking the status item emits ``WLStatusItemClicked`` rather than opening the menu (affecting
+/// click routing).
+void WLStatusItemSetTakesClicks(WLStatusItem *item, bool takesClicks);
 
 /// Positions `window` adjacent to the status item's icon inside the monitor's work area, or near the cursor if the
 /// icon's screen bounds are unavailable.

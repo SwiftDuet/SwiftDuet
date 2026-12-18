@@ -107,6 +107,29 @@ private final class PanelStatusItem: StatusItem {
     }
 }
 
+/// A status item with a window set by the test, which counts its clicks and passes them on to the superclass or not.
+@MainActor
+private final class ClickingStatusItem: StatusItem {
+    var panel: Window?
+    var clicks = 0
+    var callsSuper = true
+
+    override var icon: StatusItemIcon {
+        everyPlatformIcon
+    }
+
+    override var window: Window? {
+        panel
+    }
+
+    override func didClick() {
+        clicks += 1
+        if callsSuper {
+            super.didClick()
+        }
+    }
+}
+
 /// Waits until a condition holds, or 10 seconds pass.
 @MainActor
 private func wait(until condition: () -> Bool) async throws {
@@ -241,6 +264,56 @@ extension ScreenTests {
                 Desktop.shared.detach(item)
             }
             #expect(errors.messages == Array(repeating: "TestStatusItem has no icon for this platform", count: 2))
+        }
+
+        @Test func aClickShowsAndHidesTheWindowByDefault() {
+            Desktop.shared.terminatesAfterLastWindowClosed = false
+            let item = PanelStatusItem()
+            let panel = CountingWindow()
+            item.panel = panel
+            Desktop.shared.attach(item)
+            defer {
+                Desktop.shared.detach(item)
+            }
+            item.didClick()
+            #expect(panel.isVisible)
+            item.didClick()
+            #expect(!panel.isVisible)
+        }
+
+        @Test func aClickWithoutAWindowDoesNothingByDefault() {
+            let item = PanelStatusItem()
+            Desktop.shared.attach(item)
+            defer {
+                Desktop.shared.detach(item)
+            }
+            item.didClick()
+            #expect(item.shownWindow == nil)
+            #expect(item.isAttached)
+        }
+
+        @Test func anOverrideOfDidClickShowsTheWindowOnlyThroughTheSuperclass() {
+            Desktop.shared.terminatesAfterLastWindowClosed = false
+            let item = ClickingStatusItem()
+            let panel = CountingWindow()
+            item.panel = panel
+            Desktop.shared.attach(item)
+            defer {
+                Desktop.shared.detach(item)
+            }
+            item.didClick()
+            #expect(item.clicks == 1)
+            #expect(panel.isVisible)
+
+            item.callsSuper = false
+            item.didClick()
+            #expect(item.clicks == 2)
+            #expect(panel.isVisible)
+
+            item.callsSuper = true
+            item.didClick()
+            #expect(item.clicks == 3)
+            #expect(!panel.isVisible)
         }
 
         @Test(.timeLimit(.minutes(1)))

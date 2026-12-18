@@ -33,8 +33,9 @@
 /// Desktop.shared.attach(SyncStatus())
 /// ```
 ///
-/// When ``window`` is `nil`, clicking the icon opens ``menu`` (if provided). When ``window`` is non-nil, primary clicks
-/// toggle the window and secondary/Control clicks open ``menu``.
+/// Clicking the icon opens ``menu`` when the item has a menu and no ``window``, unless ``opensMenuOnClick`` is
+/// `false`. Otherwise primary clicks call ``didClick()``, which toggles ``window`` by default, and secondary/Control
+/// clicks open ``menu``, or call ``didClick()`` when there is no menu.
 ///
 /// Status items do not keep the application alive on exit; apps without regular windows typically set
 /// ``Desktop/terminatesAfterLastWindowClosed`` (and ``Desktop/showsDockIcon`` on macOS) to `false`.
@@ -49,7 +50,7 @@ open class StatusItem {
     private(set) var native: NativeStatusItem?
     /// Identifier allocator for status menu items.
     private let menuIdentities = MenuItemIdentities()
-    /// Re-entrancy guard set while evaluating ``icon``, ``toolTip``, ``menu``, and ``window``.
+    /// Re-entrancy guard set while evaluating the properties that ``update()`` reads.
     private var isReading = false
     /// Prevents repeating missing-icon programming error logs on every update until resolved.
     private var hasReportedMissingIcon = false
@@ -108,8 +109,8 @@ open class StatusItem {
         nil
     }
 
-    /// Popup menu displayed when the icon is clicked (or secondary-clicked when ``window`` is also set), or `nil` for
-    /// none.
+    /// Popup menu displayed when the icon is clicked (or secondary-clicked when ``window`` is also set, or
+    /// ``opensMenuOnClick`` is `false`), or `nil` for none.
     ///
     /// Build with ``Menu/init(items:)`` (menu titles are not shown), and call ``update()`` when menu state changes.
     /// Strong captures of `self` are retained only while attached. Defaults to `nil`.
@@ -117,7 +118,28 @@ open class StatusItem {
         nil
     }
 
-    /// Popover or flyout window toggled by primary clicks on the status icon, or `nil` for none.
+    /// A Boolean value that indicates whether a click on the icon opens ``menu`` when the item has no ``window``.
+    ///
+    /// When `true`, the default, any click on the icon of an item with a menu and no window opens the menu. When
+    /// `false`, the primary click calls ``didClick()`` instead, and the secondary or Control click opens the menu, as
+    /// for an item with a window. SwiftDuet can't tell whether ``didClick()`` is overridden, and whether a click opens
+    /// the menu is decided before the click (on Linux, the panel opens the menu itself), so an item with a menu and no
+    /// window that overrides ``didClick()`` says so here:
+    ///
+    /// ```swift
+    /// override var opensMenuOnClick: Bool {
+    ///     false
+    /// }
+    /// ```
+    ///
+    /// Ignored when the item has a window, whose primary click always calls ``didClick()``, or has no menu. Read with
+    /// the other properties when the item is attached and at every ``update()``.
+    open var opensMenuOnClick: Bool {
+        true
+    }
+
+    /// Popover or flyout window shown and hidden by primary clicks on the status icon, through ``didClick()``, or `nil`
+    /// for none.
     ///
     /// Store the window lazily on the status item without attaching it manually to ``Desktop``:
     ///
@@ -130,10 +152,11 @@ open class StatusItem {
     /// ```
     ///
     /// SwiftDuet attaches it automatically while hidden so its page preloads (or only when a click opens it, if
-    /// ``keepsWindowLoaded`` is `false`), suppresses ``Window/didLoad()`` showing, toggles it via clicks (as well as
-    /// ``Window/show()`` / ``Window/hide()``), hides it on focus loss (closing it if it isn't kept loaded), reattaches
-    /// it if closed, and excludes it from ``Desktop/terminatesAfterLastWindowClosed``. Detaching the status item or
-    /// returning a different window detaches the old window.
+    /// ``keepsWindowLoaded`` is `false`), suppresses ``Window/didLoad()`` showing, toggles it via clicks (with the
+    /// default implementation of ``didClick()``, as well as ``Window/show()`` / ``Window/hide()``), hides it on focus
+    /// loss (closing it if it isn't kept loaded), reattaches it if closed, and excludes it from
+    /// ``Desktop/terminatesAfterLastWindowClosed``. Detaching the status item or returning a different window detaches
+    /// the old window.
     ///
     /// Platform presentation ignores window title, position, and non-webview configuration properties:
     /// - **macOS**: Displays inside an arrow popover anchored beneath the status icon using popover sizing.
@@ -203,7 +226,58 @@ open class StatusItem {
         false
     }
 
-    /// Re-evaluates ``icon``, ``toolTip``, ``menu``, ``window``, ``keepsWindowLoaded``, and
+    /// Tells the item that the user clicked its icon, with a click that doesn't open the menu.
+    ///
+    /// SwiftDuet calls this method for the primary click when the item has a ``window``, has no ``menu``, or has
+    /// ``opensMenuOnClick`` set to `false`, and for the secondary or Control click too when it has no menu. The click
+    /// that hides the window by taking its focus isn't passed on, so that the window doesn't open again at once.
+    ///
+    /// The default implementation shows ``window`` if it's hidden, attaching it first if it's closed, and hides it if
+    /// it's shown; without a window, it does nothing. Override it to do something else, such as opening an ordinary
+    /// window, with a frame, for a document, and call `super.didClick()` to toggle the window as well:
+    ///
+    /// ```swift
+    /// final class NotesStatus: StatusItem {
+    ///     lazy var document = DocumentWindow()
+    ///
+    ///     override var menu: Menu? {
+    ///         Menu {
+    ///             MenuItem.quit
+    ///         }
+    ///     }
+    ///
+    ///     // The menu opens with a secondary click.
+    ///     override var opensMenuOnClick: Bool {
+    ///         false
+    ///     }
+    ///
+    ///     override func didClick() {
+    ///         if document.isAttached {
+    ///             document.activate()
+    ///         }
+    ///         else {
+    ///             Desktop.shared.attach(document)
+    ///         }
+    ///     }
+    /// }
+    ///
+    /// final class DocumentWindow: Window {
+    ///     override func didLoad() {
+    ///         activate()
+    ///     }
+    /// }
+    /// ```
+    ///
+    /// The click doesn't activate the application, so that a click that opens nothing leaves the keyboard to the
+    /// application in front. A window that this method opens should call ``Window/activate()`` once its page has
+    /// loaded, as `DocumentWindow` does, rather than ``Window/show()``, which ``Window/didLoad()`` calls by default and
+    /// which doesn't activate the application. On macOS 12 and 13, and on Linux with Wayland, the system may still
+    /// refuse to bring it in front of the active application.
+    open func didClick() {
+        toggleWindow()
+    }
+
+    /// Re-evaluates ``icon``, ``toolTip``, ``menu``, ``opensMenuOnClick``, ``window``, ``keepsWindowLoaded``, and
     /// ``showsWindowBeforeLoading`` and updates the status item incrementally.
     ///
     /// Does nothing if detached; calling re-entrantly while reading properties logs a programming error and is ignored.
@@ -368,6 +442,7 @@ open class StatusItem {
         let icon = icon
         let toolTip = toolTip
         let menu = menu
+        let opensMenuOnClick = opensMenuOnClick
         let window = window
         let keepsWindowLoaded = keepsWindowLoaded
         let showsWindowBeforeLoading = showsWindowBeforeLoading
@@ -394,7 +469,7 @@ open class StatusItem {
             icon: icon,
             toolTip: toolTip,
             menu: menu.map { ResolvedMenuBar(items: $0, identities: menuIdentities, owner: "\(type(of: self))") },
-            hasWindow: shownWindow != nil
+            takesClicks: shownWindow != nil || menu == nil || !opensMenuOnClick
         )
     }
 }
@@ -409,6 +484,7 @@ struct ResolvedStatusItem: Sendable {
     let toolTip: String?
     /// Flattened popup menu, or `nil` when absent.
     let menu: ResolvedMenuBar?
-    /// Whether clicking the icon toggles a window instead of opening the menu on primary click.
-    let hasWindow: Bool
+    /// Whether the primary click, and the secondary click when there is no menu, call ``StatusItem/didClick()`` rather
+    /// than open the menu.
+    let takesClicks: Bool
 }
