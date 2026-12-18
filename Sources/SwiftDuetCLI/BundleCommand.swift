@@ -19,7 +19,7 @@ struct BundleCommand: ParsableCommand {
         before building. Only the current host platform's distributables can be built until Swift supports \
         cross-compilation. See Documentation/BundlerManual.md for profile configuration keys, and \
         Documentation/BundlerManual-AppleCompliance.md for signing, notarisation, the App Store, disk images and the \
-        compliance check on macOS.
+        compliance check on macOS, and Documentation/BundlerManual-MicrosoftCompliance.md for signing on Windows.
         """
     )
 

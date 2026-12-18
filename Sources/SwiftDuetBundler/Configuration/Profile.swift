@@ -339,8 +339,53 @@ public struct WindowsExeFolderOptions: Equatable, Sendable {
     public var companyName: String?
     /// File description embedded in Win32 version info, or `nil` to default to the profile's `Name`.
     public var fileDescription: String?
+    /// Authenticode signature given with `signtool`, or `nil` to leave the binaries unsigned.
+    public var signature: Signature?
     /// Zip archive settings, or `nil` to leave the distribution folder unarchived in the output directory.
     public var zipArchive: ZipArchive?
+
+    /// Authenticode signing settings for `signtool sign`, which signs with SHA-256.
+    public struct Signature: Equatable, Sendable {
+        /// Where the certificate and its private key are.
+        public var certificate: Certificate
+        /// RFC 3161 timestamp server (`/tr`), or `nil` to sign without a timestamp, so that the signature stops being
+        /// valid when the certificate expires.
+        public var timestampServer: String?
+
+        /// The certificate that signs, and how `signtool` reaches it.
+        public enum Certificate: Equatable, Sendable {
+            /// A certificate in a store, chosen by its SHA-1 thumbprint (`/sha1`), in the machine's store (`/sm`)
+            /// instead of the user's when `machineStore` is `true`.
+            case thumbprint(String, machineStore: Bool)
+            /// A certificate in a store, chosen by its subject's name or part of it (`/n`), in the machine's store
+            /// (`/sm`) instead of the user's when `machineStore` is `true`.
+            case subject(String, machineStore: Bool)
+            /// A PFX file (`/f`, relative to the configuration file), with its password (`/p`) in the environment
+            /// variable named `passwordVariable`, or `nil` for a file without a password.
+            case file(String, passwordVariable: String?)
+            /// Microsoft's Artifact Signing, formerly Trusted Signing: the account's metadata JSON file (`/dmdf`) and
+            /// the `Azure.CodeSigning.Dlib.dll` that signs with it (`/dlib`), both relative to the configuration
+            /// file.
+            case artifactSigning(metadata: String, dlib: String)
+        }
+
+        /// The timestamp server for a certificate when the profile names none: DigiCert's, which Microsoft's
+        /// examples use.
+        public static let defaultTimestampServer = "http://timestamp.digicert.com"
+
+        /// The timestamp server of Artifact Signing, whose certificates last three days.
+        public static let artifactSigningTimestampServer = "http://timestamp.acs.microsoft.com"
+
+        /// Creates signing settings.
+        ///
+        /// - Parameters:
+        ///   - certificate: The certificate that signs.
+        ///   - timestampServer: RFC 3161 timestamp server, or `nil` for no timestamp.
+        public init(certificate: Certificate, timestampServer: String?) {
+            self.certificate = certificate
+            self.timestampServer = timestampServer
+        }
+    }
 
     /// Zip archive created via PowerShell 7's `Compress-Archive`.
     public struct ZipArchive: Equatable, Sendable {
@@ -759,12 +804,107 @@ extension WindowsExeFolderOptions {
         dpiAwareness = values["DPIAwareness"]?.text.flatMap(DPIAwareness.init) ?? .perMonitorV2
         companyName = values["CompanyName"]?.text
         fileDescription = values["FileDescription"]?.text
+        if let signature = values["Signature"]?.mapping {
+            self.signature = try Signature(signature, path: "\(path).Signature")
+        }
+        else {
+            signature = nil
+        }
         if let zipArchive = values["ZipArchive"]?.mapping {
             self.zipArchive = try ZipArchive(zipArchive, path: "\(path).ZipArchive")
         }
         else {
             zipArchive = nil
         }
+    }
+}
+
+extension WindowsExeFolderOptions.Signature {
+    /// Parses a validated `WindowsExeFolder.Signature` mapping.
+    ///
+    /// - Parameters:
+    ///   - values: Signature mapping entries.
+    ///   - path: Dot-separated configuration path for diagnostics (such as `Windows.WindowsExeFolder.Signature`).
+    /// - Throws: ``BundlerError`` if the mapping doesn't name exactly one certificate, if a key goes with another kind
+    ///   of certificate than the one named, or if the thumbprint or the timestamp server is malformed.
+    init(_ values: ConfigMapping, path: String) throws(BundlerError) {
+        let named = ["Thumbprint", "Subject", "File", "ArtifactSigning"].filter { values[$0] != nil }
+        guard named.count == 1, let kind = named.first else {
+            let given = named.isEmpty ? "" : ", not " + named.joined(separator: " and ")
+            throw BundlerError("""
+            \(path) needs one certificate: Thumbprint or Subject, for one in a store; File, for a PFX; or \
+            ArtifactSigning\(given)
+            """)
+        }
+        let isInStore = kind == "Thumbprint" || kind == "Subject"
+        let machineStore = values["MachineStore"]?.bool
+        guard machineStore == nil || isInStore else {
+            throw BundlerError("\(path).MachineStore goes only with Thumbprint or Subject, a certificate in a store")
+        }
+        let passwordVariable = values["PasswordVariable"]?.text
+        guard passwordVariable == nil || kind == "File" else {
+            throw BundlerError("\(path).PasswordVariable goes only with File, a PFX")
+        }
+        switch kind {
+        case "Thumbprint":
+            // The certificate's dialog shows the thumbprint with spaces, and copies it with a left-to-right mark.
+            let thumbprint = (values["Thumbprint"]?.text ?? "").filter { !$0.isWhitespace && $0 != "\u{200E}" }
+            guard thumbprint.count == 40, thumbprint.allSatisfy(\.isHexDigit) else {
+                throw BundlerError("""
+                \(path).Thumbprint must be the certificate's SHA-1 thumbprint, 40 hexadecimal digits, as \
+                Get-ChildItem Cert:\\CurrentUser\\My lists it
+                """)
+            }
+            certificate = .thumbprint(thumbprint, machineStore: machineStore ?? false)
+        case "Subject":
+            guard let subject = values["Subject"]?.text, !subject.isEmpty else {
+                throw BundlerError("\(path).Subject must be the name of the certificate's subject, or part of it")
+            }
+            certificate = .subject(subject, machineStore: machineStore ?? false)
+        case "File":
+            guard let file = values["File"]?.text, !file.isEmpty else {
+                throw BundlerError("\(path).File must be the path of a PFX file")
+            }
+            guard passwordVariable?.isEmpty != true else {
+                throw BundlerError("\(path).PasswordVariable must be the name of an environment variable")
+            }
+            certificate = .file(file, passwordVariable: passwordVariable)
+        default:
+            let artifactSigning = values["ArtifactSigning"]?.mapping ?? ConfigMapping()
+            guard let metadata = artifactSigning["Metadata"]?.text, !metadata.isEmpty,
+                  let dlib = artifactSigning["Dlib"]?.text, !dlib.isEmpty else {
+                throw BundlerError("""
+                \(path).ArtifactSigning needs Metadata, the account's JSON file, and Dlib, the path of \
+                Azure.CodeSigning.Dlib.dll
+                """)
+            }
+            certificate = .artifactSigning(metadata: metadata, dlib: dlib)
+        }
+
+        let isArtifactSigning = kind == "ArtifactSigning"
+        let server = values["TimestampServer"]?.text
+        guard values["Timestamp"]?.bool ?? true else {
+            guard !isArtifactSigning else {
+                throw BundlerError("""
+                \(path) needs a timestamp with ArtifactSigning, whose certificates last three days: remove \
+                Timestamp: false
+                """)
+            }
+            guard server == nil else {
+                throw BundlerError("\(path).TimestampServer can't go with Timestamp: false")
+            }
+            timestampServer = nil
+            return
+        }
+        if let server {
+            let lowercased = server.lowercased()
+            let scheme = ["http://", "https://"].first { lowercased.hasPrefix($0) }
+            guard let scheme, server.count > scheme.count else {
+                throw BundlerError("\(path).TimestampServer must be the http:// or https:// URL of an RFC 3161 server")
+            }
+        }
+        timestampServer = server
+            ?? (isArtifactSigning ? Self.artifactSigningTimestampServer : Self.defaultTimestampServer)
     }
 }
 

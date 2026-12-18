@@ -2,7 +2,7 @@
 
 `sd-cli bundle` turns a SwiftDuet application into something to distribute. It reads the package's `Package.swift` and a configuration file, `Distribute.yaml`, builds the product with the Swift toolchain, and puts the executable, the dynamic libraries it links, its resource bundles, its icon and SwiftDuet's licences where the platform expects them, with the application's identity: its ID, its name and its version. This manual explains the configuration file, its profiles and keys, how to run the tool, and what its errors mean.
 
-sd-cli bundle makes application bundles for macOS, and folders for Windows and Linux, and packs them into a zip or a tar if you ask. On macOS, it also signs and notarises the bundle, puts it in a disk image or, for the App Store, in an installer package, and checks it against Apple's rules, as the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md) explains. Installers for Windows, Linux packages, Homebrew, winget and the Microsoft Store come later.
+sd-cli bundle makes application bundles for macOS, and folders for Windows and Linux, and packs them into a zip or a tar if you ask. On macOS, it also signs and notarises the bundle, puts it in a disk image or, for the App Store, in an installer package, and checks it against Apple's rules, as the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md) explains. On Windows, it signs the executable and its DLLs, as the annex [BundlerManual-MicrosoftCompliance.md](BundlerManual-MicrosoftCompliance.md) explains. Installers for Windows, Linux packages, Homebrew, winget and the Microsoft Store come later.
 
 ## 1. What it does
 
@@ -260,6 +260,7 @@ The folder runs from anywhere without being installed, but without its `.desktop
 | `DPIAwareness` | `PerMonitorV2` | How the executable handles the screens' scales, as its manifest declares it: `Unaware`, `System`, `PerMonitor` or `PerMonitorV2`. |
 | `CompanyName` | | The executable's `CompanyName`. |
 | `FileDescription` | the profile's `Name` | The executable's `FileDescription`, which the taskbar and the Task Manager show as the application's name. |
+| `Signature` | not signed | The certificate that signs the executable and the DLLs, with `signtool`, and the timestamp ([BundlerManual-MicrosoftCompliance.md](BundlerManual-MicrosoftCompliance.md), section 1). |
 | `ZipArchive` | not archived | A zip into which the folder is packed, which the output directory holds instead of it (section 4.7). |
 
 The executable that SwiftPM links gets its identity after the build, because `swift build`'s options reach every binary it links, the build's DLLs among them. sd-cli bundle writes a resource script with the icon, the version information and the manifest, compiles it with the Windows SDK's `rc`, and puts the resources into the executable with Windows's `UpdateResourceW`; then, unless `Console` is `true`, it gives the executable the graphical subsystem, so that Windows starts it without a console window. The version information has:
@@ -553,7 +554,7 @@ Add `.bundlerBuild` to the package's `.gitignore`, as `.build` is:
 
 ## 10. The tools it needs
 
-sd-cli bundle finds the tools on the `PATH`, and checks every one the profile needs before building. Those of signing, notarisation, disk images, installer packages and the compliance check on macOS are in the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 10.
+sd-cli bundle finds the tools on the `PATH`, and checks every one the profile needs before building. Those of signing, notarisation, disk images, installer packages and the compliance check on macOS are in the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 10, and that of signing on Windows in the annex [BundlerManual-MicrosoftCompliance.md](BundlerManual-MicrosoftCompliance.md), section 2.
 
 | Tool | When | Where it comes from |
 |---|---|---|
@@ -582,7 +583,7 @@ sd-cli bundle finds the tools on the `PATH`, and checks every one the profile ne
 
 Errors are printed to standard error as `sd-cli bundle: <message>`, and warnings as `sd-cli bundle: warning: <message>`.
 
-The errors of signing, notarisation, the provisioning profile, `Distribution`, `Capabilities`, `PrivacyManifest`, the disk image, the installer package and the compliance check are in the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 11.
+The errors of signing, notarisation, the provisioning profile, `Distribution`, `Capabilities`, `PrivacyManifest`, the disk image, the installer package and the compliance check are in the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 11, and those of signing on Windows in the annex [BundlerManual-MicrosoftCompliance.md](BundlerManual-MicrosoftCompliance.md), section 3.
 
 | Error | What to do |
 |---|---|

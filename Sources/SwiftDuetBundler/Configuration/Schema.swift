@@ -113,6 +113,19 @@ enum Schema {
         SchemaField("DPIAwareness", .choice(WindowsExeFolderOptions.DPIAwareness.allCases.map(\.rawValue))),
         SchemaField("CompanyName", .string),
         SchemaField("FileDescription", .string),
+        SchemaField("Signature", .dictionary([
+            SchemaField("Thumbprint", .string),
+            SchemaField("Subject", .string),
+            SchemaField("MachineStore", .bool),
+            SchemaField("File", .string),
+            SchemaField("PasswordVariable", .string),
+            SchemaField("ArtifactSigning", .dictionary([
+                SchemaField("Metadata", .string),
+                SchemaField("Dlib", .string),
+            ])),
+            SchemaField("Timestamp", .bool),
+            SchemaField("TimestampServer", .string),
+        ])),
         SchemaField("ZipArchive", .dictionary([
             SchemaField("FileName", .string),
             SchemaField("Level", .choice(WindowsExeFolderOptions.ZipArchive.CompressionLevel.allCases.map(\.rawValue))),

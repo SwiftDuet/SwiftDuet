@@ -9,7 +9,7 @@ Key documentation to read and keep in step with the code:
 - `Documentation/Decisions.md`: discarded alternatives and open questions. Add a row when a design decision is taken.
 - `Documentation/GeneratorManual.md`: user manual of `sd-cli generate` and its plugins (options, rules, messages).
 - `Documentation/Cassette.md`: cassette overview, binary format, `sd-cli cassette`, `Cassette` and `CassettePacking`.
-- `Documentation/BundlerManual.md` and `Documentation/BundlerManual-AppleCompliance.md`: user manual of `sd-cli bundle`, its command plugin, profile keys, formats, options, messages and macOS Apple compliance (`Distribution`, `Capabilities`, `PrivacyManifest`, `Signature`, `Notarization`, `DiskImage`, `InstallerPackage` and the compliance check).
+- `Documentation/BundlerManual.md`, `Documentation/BundlerManual-AppleCompliance.md` and `Documentation/BundlerManual-MicrosoftCompliance.md`: user manual of `sd-cli bundle`, its command plugin, profile keys, formats, options, messages, macOS Apple compliance (`Distribution`, `Capabilities`, `PrivacyManifest`, `Signature`, `Notarization`, `DiskImage`, `InstallerPackage` and the compliance check) and Windows Microsoft compliance (`WindowsExeFolder`'s `Signature`).
 - `Documentation/SampleApps.md`: the sample apps (in separate repositories) and what each demonstrates.
 - Model project layout: `Documentation/ModelProjectOrganization.md` in https://github.com/SwiftDuet/CreateAppAssistant.
 

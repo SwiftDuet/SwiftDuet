@@ -56,6 +56,8 @@ public enum Tool: String, CaseIterable, Sendable {
     case objdump = "llvm-objdump"
     /// Windows SDK resource compiler compiling icons, version metadata, and manifests.
     case rc
+    /// Windows SDK code-signing tool, which gives Windows binaries their Authenticode signatures.
+    case signtool
     /// `wrappe` packer turning distribution folders into self-extracting executables on Windows and Linux.
     case wrappe
     /// GNU coreutils SHA-256 utility used on Linux to hash folder contents for `wrappe` version tags.
@@ -117,6 +119,8 @@ public enum Tool: String, CaseIterable, Sendable {
             #endif
         case .objdump: "it comes with the Swift toolchain, beside swift.exe; reinstall the toolchain"
         case .rc: "it comes with the Windows SDK, which Swift needs: install it with Visual Studio's installer"
+        case .signtool:
+            "Signature needs it, from the Windows SDK, which Swift needs: install it with Visual Studio's installer"
         case .wrappe: "Packaging: wrappe needs wrappe: install Rust, and then wrappe with cargo install wrappe"
         case .sha256sum: "it comes with GNU coreutils: install your distribution's package of it, such as coreutils"
         case .pwsh: "ZipArchive needs PowerShell 7: install it with winget install Microsoft.PowerShell"
@@ -174,8 +178,8 @@ public struct Toolbox: Sendable {
             }
             .flatMap { FileManager.default.isExecutableFile(atPath: $0) ? $0 : nil }
         }
-        if tool == .rc {
-            return onPath(tool.programName) ?? WindowsSDK.resourceCompiler()
+        if tool == .rc || tool == .signtool {
+            return onPath(tool.programName) ?? WindowsSDK.tool(named: tool.programName)
         }
         if [.actool, .notarytool, .stapler].contains(tool) {
             guard let xcrun = onPath("xcrun"),

@@ -8,9 +8,12 @@ import PathWorks
 
 /// Locates Windows SDK build tools.
 enum WindowsSDK {
-    /// Path to the newest installed Windows SDK `rc.exe` matching the host architecture under `KitsRoot10`, or `nil` on
-    /// non-Windows hosts or if not found.
-    static func resourceCompiler() -> String? {
+    /// Path to the newest installed Windows SDK tool named `program` (such as `rc.exe` or `signtool.exe`) matching the
+    /// host architecture under `KitsRoot10`, or `nil` on non-Windows hosts or if not found.
+    ///
+    /// - Parameter program: The tool's file name, with `.exe`.
+    /// - Returns: Absolute path to the tool, or `nil`.
+    static func tool(named program: String) -> String? {
         #if os(Windows)
             guard let root = kitsRoot() else {
                 return nil
@@ -27,7 +30,7 @@ enum WindowsSDK {
                 guard !numbers.isEmpty else {
                     return nil
                 }
-                return (numbers, bin.appendingPathComponents([version, architecture, "rc.exe"]))
+                return (numbers, bin.appendingPathComponents([version, architecture, program]))
             }
             return candidates.sorted { $0.numbers.lexicographicallyPrecedes($1.numbers) }.reversed()
                 .first { FileManager.default.isExecutableFile(atPath: $0.path) }?.path
