@@ -619,7 +619,7 @@ public extension ProfileDocument {
     private var listOfProfiles: String {
         let names = concreteProfileNames(for: .host)
         guard !names.isEmpty else {
-            return "; the file has no profile that makes a distributable for \(Platform.host.rawValue)"
+            return "; no profile makes a distributable for \(Platform.host.rawValue)"
         }
         return "; choose one with -p: \(names.joined(separator: ", "))"
     }

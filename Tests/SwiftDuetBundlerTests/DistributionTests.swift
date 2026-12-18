@@ -344,6 +344,6 @@ struct DistributionTests {
         #expect(bundle.requiredTools.contains(.plutil))
         bundle.checksAppleCompliance = false
         #expect(!bundle.requiredTools.contains(.nm))
-        #expect(Bundler.Options(manifest: "P", configuration: "D", profile: nil, output: "O").checksAppleCompliance)
+        #expect(Bundler.Options(manifest: "P", configurations: ["D"], profile: nil, output: "O").checksAppleCompliance)
     }
 }

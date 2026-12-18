@@ -4,7 +4,8 @@ import SwiftDuetBundler
 
 // MARK: - BundleCommand
 
-/// `sd-cli bundle`: builds a Swift package product and packages it according to a `Distribute.yaml` profile.
+/// `sd-cli bundle`: builds a Swift package product and packages it according to a profile of `Distribute.yaml`, or
+/// of several configuration files applied one after the other.
 struct BundleCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "bundle",
@@ -12,7 +13,9 @@ struct BundleCommand: ParsableCommand {
         discussion: """
         The configuration file defines a dictionary of profiles. Keys specify a profile name optionally followed by \
         inherited profiles in quotes, e.g. "Mac: Base, Release". Parent profiles are merged left to right (merging \
-        dictionaries recursively by key) before applying the profile's own keys. A profile with a format (such as \
+        dictionaries recursively by key) before applying the profile's own keys. Several configuration files apply \
+        one after the other: a profile that a later file declares again keeps what the earlier ones give it, and \
+        gets the later file's parents and keys over it. A profile with a format (such as \
         MacOSAppBundle) produces a distributable; profiles without one are virtual and only inherited from. \
         The bundler builds the product in .bundlerBuild (separate from normal builds), then copies the executable, \
         resource bundles, icon, and SwiftDuet licences into the distributable. Required system tools are checked \
@@ -25,8 +28,11 @@ struct BundleCommand: ParsableCommand {
 
     @Argument(
         help: ArgumentHelp(
-            "Paths to Package.swift and the configuration file, in either order.",
-            discussion: "Defaults to Package.swift and Distribute.yaml in the current directory.",
+            "Paths to Package.swift and the configuration files, the configuration files in the order they apply.",
+            discussion: """
+            Defaults to Package.swift and Distribute.yaml in the current directory. Relative paths in the profiles are \
+            relative to the first configuration file's directory.
+            """,
             valueName: "files"
         )
     )
@@ -60,7 +66,7 @@ struct BundleCommand: ParsableCommand {
     /// Builds the distributable, or prints the error and exits with failure.
     func run() throws {
         var manifest: String?
-        var configuration: String?
+        var configurations: [String] = []
         for file in files {
             if file.hasSuffix(".swift") {
                 guard manifest == nil else {
@@ -69,10 +75,7 @@ struct BundleCommand: ParsableCommand {
                 manifest = file
             }
             else if file.hasSuffix(".yaml") || file.hasSuffix(".yml") {
-                guard configuration == nil else {
-                    throw ValidationError("give one configuration file")
-                }
-                configuration = file
+                configurations.append(file)
             }
             else {
                 throw ValidationError("\(file) is neither a Package.swift nor a .yaml file")
@@ -80,7 +83,7 @@ struct BundleCommand: ParsableCommand {
         }
         var options = Bundler.Options(
             manifest: manifest ?? "Package.swift",
-            configuration: configuration ?? "Distribute.yaml",
+            configurations: configurations.isEmpty ? ["Distribute.yaml"] : configurations,
             profile: profile,
             output: output
         )

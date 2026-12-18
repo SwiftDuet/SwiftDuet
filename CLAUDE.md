@@ -45,7 +45,7 @@ swift run sd-cli cassette unpack <x.cassette> [-o <directory>] [--force]
 swift package --allow-writing-to-package-directory sd-cli cassette [pack] [--target <name>]
 
 # Bundler (builds in .bundlerBuild beside .build; defaults to Package.swift and Distribute.yaml)
-swift run --package-path <SwiftDuet> sd-cli bundle [Package.swift] [Distribute.yaml] [-p <profile>] -o <directory> [-f] [-c] [--apple-compliance-check true|false]
+swift run --package-path <SwiftDuet> sd-cli bundle [Package.swift] [Distribute.yaml...] [-p <profile>] -o <directory> [-f] [-c] [--apple-compliance-check true|false]
 swift package --allow-writing-to-package-directory sd-cli bundle [-p <profile>] -o <directory> [-f] [-c]
 ```
 

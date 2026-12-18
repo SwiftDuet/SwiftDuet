@@ -142,6 +142,76 @@ struct ConfigurationTests {
         #expect(message == "the profile Mac is declared twice")
     }
 
+    // MARK: Several files
+
+    /// The profiles of several configuration files' texts, applied in order.
+    private func documents(_ yamls: String...) throws(BundlerError) -> ProfileDocument {
+        var documents: [ProfileDocument] = []
+        for yaml in yamls {
+            try documents.append(document(yaml))
+        }
+        return .layering(documents)
+    }
+
+    @Test func `A later file adds keys to a profile and changes them, merged key by key`() throws {
+        let profiles = try documents("""
+        Base:
+          A: base
+        "Mac: Base":
+          B: first
+          MacOSAppBundle: { Category: tools, Architectures: [arm64, x86_64] }
+        """, """
+        Mac:
+          B: second
+          C: second
+          MacOSAppBundle: { Architectures: [arm64] }
+        """)
+        let values = try profiles.resolve("Mac")
+        #expect(values.keys == ["A", "B", "MacOSAppBundle", "C"])
+        #expect(values["A"]?.text == "base")
+        #expect(values["B"]?.text == "second")
+        #expect(values["C"]?.text == "second")
+        #expect(values["MacOSAppBundle"]?.mapping?["Category"]?.text == "tools")
+        #expect(values["MacOSAppBundle"]?.mapping?["Architectures"]?.texts == ["arm64"])
+        #expect(profiles.names == ["Base", "Mac"])
+    }
+
+    @Test func `A later file's parents apply over the earlier declarations, before its own keys`() throws {
+        let profiles = try documents("""
+        Mac:
+          A: first
+          B: first
+        """, """
+        Signing:
+          A: signing
+          B: signing
+        "Mac: Signing":
+          B: second
+        """)
+        let values = try profiles.resolve("Mac")
+        #expect(values["A"]?.text == "signing")
+        #expect(values["B"]?.text == "second")
+        #expect(profiles.names == ["Mac", "Signing"])
+    }
+
+    @Test func `A profile can inherit from one in a later file`() throws {
+        let profiles = try documents("\"Mac: Base\":\n  B: mac\n", "Base:\n  A: base\n")
+        let values = try profiles.resolve("Mac")
+        #expect(values["A"]?.text == "base")
+        #expect(values["B"]?.text == "mac")
+    }
+
+    @Test func `A cycle through a later file's parents is an error`() throws {
+        let profiles = try documents("\"Base: Mac\":\n  X: 1\nMac:\n  Y: 2\n", "\"Mac: Base\":\n  Z: 3\n")
+        #expect(error { () throws(BundlerError) in try profiles.resolve("Mac") }
+            == "the profiles inherit in a cycle: Mac → Base → Mac")
+    }
+
+    @Test func `A concrete profile can get its format from a later file`() throws {
+        let profiles = try documents("Mac:\n  AppID: org.example.app\n", "Mac:\n  MacOSAppBundle:\n")
+        #expect(profiles.concreteProfileNames() == ["Mac"])
+    }
+
     @Test func `A profile with nothing in it is empty`() throws {
         #expect(try document("Base:\n").resolve("Base").isEmpty)
     }

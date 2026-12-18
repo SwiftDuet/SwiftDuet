@@ -137,7 +137,31 @@ Keys are in `PascalCase`, with acronyms in capitals (`AppID`). The words a key c
 sd-cli bundle: warning: Mac.MacOSAppBundle.Architecture isn't a key that sd-cli bundle knows, and is ignored; did you mean Architectures?
 ```
 
-A value of the wrong type, such as text where `true` or `false` goes, is an error. Paths are relative to the configuration file's directory.
+A value of the wrong type, such as text where `true` or `false` goes, is an error. Paths are relative to the configuration file's directory, or to the first one's when there are several (section 3.4).
+
+### 3.4 Several configuration files
+
+sd-cli bundle can read more than one configuration file, one after the other, in the order the command line gives them:
+
+```bash
+swift run sd-cli bundle Package.swift Distribute.yaml Distribute2.yaml -p Mac -o Distributables
+```
+
+A later file can declare new profiles, which can inherit from those of earlier files and the other way round, and it can declare again a profile that an earlier file has. That profile keeps what the earlier files give it, and the later declaration applies over it as inheritance does: its parents first, then its own keys, merged key by key (section 3.1). So a later file adds or changes keys, or adds parents, but takes none away:
+
+```yaml
+# Distribute.yaml
+"Mac: Base":
+  MacOSAppBundle:
+    Category: public.app-category.developer-tools
+
+# Distribute2.yaml
+Mac:
+  MacOSAppBundle:
+    Architectures: [arm64]      # Mac keeps Base and its Category
+```
+
+Within one file, a profile is still declared only once.
 
 ## 4. The keys of a profile
 
@@ -515,12 +539,12 @@ Its header says that sd-cli bundle generated it and that it shouldn't be changed
 ### 9.1 The command line
 
 ```text
-sd-cli bundle [Package.swift] [Distribute.yaml] -p <profile> -o <directory> [-f|--force] [-c|--clean]
+sd-cli bundle [Package.swift] [Distribute.yaml...] -p <profile> -o <directory> [-f|--force] [-c|--clean]
 ```
 
 | Option | Meaning |
 |---|---|
-| `Package.swift`, `Distribute.yaml` | The package's manifest and the configuration file, in either order, told apart by their extensions (`.swift`, and `.yaml` or `.yml`). The defaults are `Package.swift` and `Distribute.yaml` in the current directory. |
+| `Package.swift`, `Distribute.yaml` | The package's manifest and one or more configuration files, in any order, told apart by their extensions (`.swift`, and `.yaml` or `.yml`); the configuration files apply in the order they're given (section 3.4). The defaults are `Package.swift` and `Distribute.yaml` in the current directory. |
 | `-p`, `--profile` | The profile to make. |
 | `-o`, `--output` | The directory the distributable goes into, created if needed: `Distributables/UUIDBar.app` on macOS. On Windows and Linux, the folder is the directory itself: sd-cli bundle writes its files there, and leaves the others. With an archive, the directory gets only the archive (section 4.7). |
 | `-f`, `--force` | Replaces the distributable if it's already there; without it, that's an error, checked before building. On Windows, a distributable is there when the output directory has its `<ExecutableName>.exe`, and on Linux its `<AppID>.desktop`; its files are replaced, and those that the new one doesn't make, such as Swift's libraries after a change to `Packaging: static`, stay. With an archive, it's there when the output directory has a file of its `FileName`. |
@@ -535,7 +559,7 @@ It exits with status 0 when it has made the distributable, and 1 at the first er
 In a package that depends on SwiftDuet:
 
 ```text
-swift package --allow-writing-to-package-directory sd-cli bundle [Distribute.yaml] -p <profile> -o <directory> [-f] [-c]
+swift package --allow-writing-to-package-directory sd-cli bundle [Distribute.yaml...] -p <profile> -o <directory> [-f] [-c]
 ```
 
 The options are those of the command line, and relative paths are relative to the package's directory. `--allow-writing-to-package-directory` gives the plugin the permission to write the distributable; on macOS, SwiftPM's sandbox lets it write only inside the package's directory, so the output directory must be there.

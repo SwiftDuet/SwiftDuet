@@ -8,7 +8,7 @@ import PackagePlugin
 ///
 /// sd-cli generate [--target <name>]... [-e ts|js] [-r <dir>] [-w]
 /// sd-cli cassette [pack] [--target <name>]... [--mime <ext>=<type>]...
-/// sd-cli bundle [Distribute.yaml] -p <profile> -o <dir> [-f] [-c]
+/// sd-cli bundle [Distribute.yaml...] -p <profile> -o <dir> [-f] [-c]
 /// ```
 ///
 /// `generate` writes the code of the package's `@Exposed` windows where their paths say, `cassette` packs each

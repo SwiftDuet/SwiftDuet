@@ -65,7 +65,7 @@ struct AssemblyContext {
 /// ```swift
 /// let bundler = Bundler(options: Bundler.Options(
 ///     manifest: "Package.swift",
-///     configuration: "Distribute.yaml",
+///     configurations: ["Distribute.yaml"],
 ///     profile: "Mac",
 ///     output: "Distributables"
 /// )) { print($0) }
@@ -76,8 +76,9 @@ public struct Bundler {
     public struct Options: Sendable {
         /// Absolute path to the package's `Package.swift`.
         public var manifest: String
-        /// Absolute path to the `Distribute.yaml` configuration file.
-        public var configuration: String
+        /// Absolute paths to the configuration files, such as `Distribute.yaml`, in the order they apply; relative
+        /// paths in the profiles are relative to the first one's directory.
+        public var configurations: [String]
         /// Selected profile name, or `nil` to auto-select if unambiguous.
         public var profile: String?
         /// Absolute path to the output directory receiving the distributable or archive.
@@ -97,12 +98,13 @@ public struct Bundler {
         ///
         /// - Parameters:
         ///   - manifest: Path to `Package.swift`.
-        ///   - configuration: Path to the YAML configuration file.
+        ///   - configurations: Paths to the YAML configuration files, in the order they apply (see
+        ///     ``ProfileDocument/layering(_:)``).
         ///   - profile: Profile name, or `nil`.
         ///   - output: Output directory path.
-        public init(manifest: String, configuration: String, profile: String?, output: String) {
+        public init(manifest: String, configurations: [String], profile: String?, output: String) {
             self.manifest = Paths.absolute(manifest)
-            self.configuration = Paths.absolute(configuration)
+            self.configurations = configurations.map { Paths.absolute($0) }
             self.profile = profile
             self.output = Paths.absolute(output)
         }
@@ -171,16 +173,20 @@ public struct Bundler {
         guard FileSystem.exists(options.manifest) else {
             throw BundlerError("\(options.manifest) doesn't exist")
         }
-        let text: String
-        do {
-            text = try String(contentsOf: Paths.url(options.configuration), encoding: .utf8)
+        var documents: [ProfileDocument] = []
+        for configuration in options.configurations {
+            let text: String
+            do {
+                text = try String(contentsOf: Paths.url(configuration), encoding: .utf8)
+            }
+            catch {
+                throw BundlerError("\(configuration) can't be read: \(error.localizedDescription)")
+            }
+            try documents.append(ProfileDocument(
+                ConfigMapping.parsing(yaml: text, file: configuration.lastPathComponent ?? "")
+            ))
         }
-        catch {
-            throw BundlerError("\(options.configuration) can't be read: \(error.localizedDescription)")
-        }
-        let document = try ProfileDocument(
-            ConfigMapping.parsing(yaml: text, file: options.configuration.lastPathComponent ?? "")
-        )
+        let document = ProfileDocument.layering(documents)
         var warnings: [String] = []
         let profile = try document.profile(
             named: options.profile,
@@ -201,7 +207,7 @@ public struct Bundler {
 
     /// Returns the ``DistributableFormat`` implementation corresponding to `profile`.
     private func format(of profile: Profile) throws(BundlerError) -> any DistributableFormat {
-        let configurationDirectory = options.configuration.removingLastPathComponent
+        let configurationDirectory = options.configurations.first?.removingLastPathComponent ?? packageDirectory
         switch profile.format {
         case let .macOSAppBundle(macOSOptions):
             return MacOSAppBundle(
