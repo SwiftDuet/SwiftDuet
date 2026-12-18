@@ -30,7 +30,7 @@ struct ParentProcess {
                 return nil
             }
             defer { CloseHandle(snapshot) }
-            let current = GetCurrentProcessId()
+            let current = GetCurrentProcessID()
             var entry = PROCESSENTRY32W()
             entry.dwSize = DWORD(MemoryLayout<PROCESSENTRY32W>.size)
             var isFound = Process32FirstW(snapshot, &entry)

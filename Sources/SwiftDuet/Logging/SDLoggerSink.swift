@@ -54,7 +54,7 @@ public enum SDLoggerSink: Sendable {
     /// immediately available in `log` when the logging method returns.
     ///
     /// - Parameter log: Shared ``SDLoggerLogArray`` that receives each logged entry. Multiple loggers can share one
-    ///   instance.
+    /// instance.
     case array(SDLoggerLogArray)
 }
 
@@ -126,8 +126,8 @@ public struct SDLoggerLogEntry: Sendable, Hashable {
     /// Rendered message text.
     public let message: String
 
-    /// Combined `"<subsystem>.<category>"` label used in console and file output, or just ``subsystem`` when ``category``
-    /// is empty.
+    /// Combined `"<subsystem>.<category>"` label used in console and file output, or just ``subsystem`` when
+    /// ``category`` is empty.
     public var label: String {
         category.isEmpty ? subsystem : "\(subsystem).\(category)"
     }

@@ -69,7 +69,8 @@ public struct SDLogger: Sendable {
     /// Destinations where this logger writes its messages. Defaults to ``SDLoggerSink/console``.
     public let sinks: [SDLoggerSink]
 
-    /// Console logging backend selected at build time for ``SDLoggerSink/console`` based on platform and package traits.
+    /// Console logging backend selected at build time for ``SDLoggerSink/console`` based on platform and package
+    /// traits.
     public var destination: Destination {
         #if canImport(os)
             .systemLog
@@ -98,8 +99,9 @@ public struct SDLogger: Sendable {
     ///   - subsystem: Application or library identifier (reverse-DNS recommended, such as `com.example.Clicker`).
     ///   - category: Component name within the subsystem, such as `Counter` or `Network`.
     ///   - minimumLevel: Minimum severity level written by this logger. Defaults to ``defaultMinimumLevel``.
-    ///   - sinks: Destinations where the logger writes each message (``SDLoggerSink/console``, ``SDLoggerSink/file(_:)``,
-    ///     or ``SDLoggerSink/array(_:)``). Defaults to `[.console]`. Pass an empty array to discard all messages.
+    ///   - sinks: Destinations where the logger writes each message (``SDLoggerSink/console``,
+    /// ``SDLoggerSink/file(_:)``, or ``SDLoggerSink/array(_:)``). Defaults to `[.console]`. Pass an empty array to
+    /// discard all messages.
     public init(
         subsystem: String,
         category: String,
