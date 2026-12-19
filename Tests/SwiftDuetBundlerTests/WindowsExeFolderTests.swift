@@ -7,8 +7,11 @@ import Testing
 /// version that wrappe unpacks into.
 struct WindowsExeFolderTests {
     /// A profile `Windows` with the given lines, indented by four spaces, in its `WindowsExeFolder`.
-    private func profile(folder lines: String, profileLines: String = "  Icon: Icon.png")
-    throws(BundlerError) -> (Profile, WindowsExeFolderOptions) {
+    private func profile(
+        folder lines: String,
+        profileLines: String = "  Icon: Icon.png",
+        environment: [String: String] = [:]
+    ) throws(BundlerError) -> (Profile, WindowsExeFolderOptions) {
         var warnings: [String] = []
         let profile = try ProfileDocument(ConfigMapping.parsing(yaml: """
         Windows:
@@ -17,7 +20,7 @@ struct WindowsExeFolderTests {
           Version: "1.2.3"
         \(profileLines)
           WindowsExeFolder:\(lines.isEmpty ? " {}" : "\n" + lines)
-        """, file: "Distribute.yaml")).profile(named: "Windows", warnings: &warnings)
+        """, file: "Distribute.yaml")).profile(named: "Windows", warnings: &warnings, environment: environment)
         guard case let .windowsExeFolder(options) = profile.format else {
             throw BundlerError("the format isn't WindowsExeFolder")
         }
@@ -141,7 +144,7 @@ struct WindowsExeFolderTests {
         let format = WindowsExeFolder(profile: profile, options: options, configurationDirectory: "/Package")
         #expect(format.requiredTools == [.objdump, .rc, .magick, .signtool])
         #expect(format.namedFiles.map(\.key) == ["Icon"])
-        #expect(try format.signingArguments(#require(options.signature), password: nil) == [
+        #expect(try format.signingArguments(#require(options.signature)) == [
             "sign",
             "/fd",
             "SHA256",
@@ -162,7 +165,7 @@ struct WindowsExeFolderTests {
               TimestampServer: https://timestamp.example.com/rfc3161
         """)
         let format = WindowsExeFolder(profile: profile, options: options, configurationDirectory: "/Package")
-        #expect(try format.signingArguments(#require(options.signature), password: nil) == [
+        #expect(try format.signingArguments(#require(options.signature)) == [
             "sign",
             "/fd",
             "SHA256",
@@ -176,25 +179,26 @@ struct WindowsExeFolderTests {
         ])
     }
 
-    @Test func `A PFX takes its password from the environment, and must exist before building`() throws {
-        let (profile, options) = try profile(folder: """
+    @Test func `A PFX has its password, such as one from the environment, and must exist before building`() throws {
+        let lines = """
             Signature:
               File: Signing/Example.pfx
-              PasswordVariable: EXAMPLE_PFX_PASSWORD
+              Password: ($EXAMPLE_PFX_PASSWORD)
               Timestamp: false
-        """)
+        """
+        let (profile, options) = try profile(folder: lines, environment: ["EXAMPLE_PFX_PASSWORD": "s3cret"])
+        #expect(options.signature?.certificate == .file("Signing/Example.pfx", password: "s3cret"))
         let format = WindowsExeFolder(profile: profile, options: options, configurationDirectory: "/Package")
         #expect(format.namedFiles.map(\.key) == ["Icon", "WindowsExeFolder.Signature.File"])
-        #expect(try format.password(in: ["EXAMPLE_PFX_PASSWORD": "s3cret"]) == "s3cret")
         #expect(error { () throws(BundlerError) in
-            try format.password(in: [:])
-        } == """
-        Windows.WindowsExeFolder.Signature.PasswordVariable is EXAMPLE_PFX_PASSWORD, which isn't set: set it to the \
-        PFX's password
-        """)
+            try self.profile(folder: lines)
+        } == "($EXAMPLE_PFX_PASSWORD) needs the environment variable EXAMPLE_PFX_PASSWORD, which isn't set")
+        #expect(error { () throws(BundlerError) in
+            try self.profile(folder: lines, environment: ["EXAMPLE_PFX_PASSWORD": ""])
+        } == "Windows.WindowsExeFolder.Signature.Password is empty: give it the PFX's password, or remove it")
         let file = WindowsExeFolder.windowsPath(format.resolve("Signing/Example.pfx"))
         #expect(!file.contains("/"))
-        #expect(try format.signingArguments(#require(options.signature), password: "s3cret") == [
+        #expect(try format.signingArguments(#require(options.signature)) == [
             "sign",
             "/fd",
             "SHA256",
@@ -218,8 +222,7 @@ struct WindowsExeFolderTests {
             "WindowsExeFolder.Signature.ArtifactSigning.Metadata",
             "WindowsExeFolder.Signature.ArtifactSigning.Dlib",
         ])
-        #expect(try format.password() == nil)
-        #expect(try format.signingArguments(#require(options.signature), password: nil) == [
+        #expect(try format.signingArguments(#require(options.signature)) == [
             "sign",
             "/fd",
             "SHA256",
@@ -261,8 +264,8 @@ struct WindowsExeFolderTests {
         #expect(signatureError("      File: Example.pfx\n      MachineStore: true")
             == "Windows.WindowsExeFolder.Signature.MachineStore goes only with Thumbprint or Subject, a certificate "
             + "in a store")
-        #expect(signatureError("      Subject: Example\n      PasswordVariable: PASSWORD")
-            == "Windows.WindowsExeFolder.Signature.PasswordVariable goes only with File, a PFX")
+        #expect(signatureError("      Subject: Example\n      Password: s3cret")
+            == "Windows.WindowsExeFolder.Signature.Password goes only with File, a PFX")
         #expect(signatureError("      Thumbprint: 1a2b3c")?.hasPrefix(
             "Windows.WindowsExeFolder.Signature.Thumbprint must be the certificate's SHA-1 thumbprint"
         ) == true)

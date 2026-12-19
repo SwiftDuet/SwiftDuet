@@ -124,37 +124,14 @@ struct WindowsExeFolder: DistributableFormat {
         output
     }
 
-    /// Validates that version numbers and build number fit in Windows 16-bit version fields (`<= 65535`), and that the
-    /// environment variable with the PFX's password is set.
+    /// Validates that version numbers and build number fit in Windows 16-bit version fields (`<= 65535`).
     ///
     /// - Parameters:
     ///   - toolbox: Resolved CLI tools (unused by this format).
     ///   - version: Expanded application version.
-    /// - Throws: ``BundlerError`` if any component exceeds 65535, or the password's variable isn't set.
+    /// - Throws: ``BundlerError`` if any component exceeds 65535.
     func checkBeforeBuilding(toolbox _: Toolbox, version: AppVersion) throws(BundlerError) {
         _ = try Self.fileVersion(version, buildNumber: profile.buildNumber)
-        _ = try password()
-    }
-
-    /// The PFX's password, from the environment variable that `Signature.PasswordVariable` names, or `nil` without
-    /// one.
-    ///
-    /// - Parameter environment: Environment variables (defaults to the current process's).
-    /// - Returns: The password, or `nil`.
-    /// - Throws: ``BundlerError`` if the variable isn't set, or is empty.
-    func password(
-        in environment: [String: String] = ProcessInfo.processInfo.environment
-    ) throws(BundlerError) -> String? {
-        guard case let .file(_, variable?) = options.signature?.certificate else {
-            return nil
-        }
-        guard let password = Toolbox.environmentVariable(variable, in: environment), !password.isEmpty else {
-            throw BundlerError("""
-            \(profile.name).\(FormatKey.windowsExeFolder.rawValue).Signature.PasswordVariable is \(variable), which \
-            isn't set: set it to the PFX's password
-            """)
-        }
-        return password
     }
 
     /// Base executable file name inside the folder (without `.exe`).
@@ -460,11 +437,14 @@ struct WindowsExeFolder: DistributableFormat {
         guard !unsigned.isEmpty else {
             return
         }
-        let password = try password()
+        var secrets: [String] = []
+        if case let .file(_, password?) = signature.certificate {
+            secrets.append(password)
+        }
         try Subprocess.run(
             context.toolbox.path(of: .signtool),
-            signingArguments(signature, password: password) + unsigned.map(Self.windowsPath),
-            hiding: password.map { [$0] } ?? []
+            signingArguments(signature) + unsigned.map(Self.windowsPath),
+            hiding: secrets
         )
         let names = unsigned.map { $0.lastPathComponent ?? $0 }.joined(separator: ", ")
         let timestamp = signature.timestampServer.map { ", timestamped by \($0)" } ?? ", without a timestamp"
@@ -473,18 +453,16 @@ struct WindowsExeFolder: DistributableFormat {
 
     /// `signtool`'s arguments before the files: `sign` with SHA-256, the certificate, and the RFC 3161 timestamp.
     ///
-    /// - Parameters:
-    ///   - signature: The profile's signature.
-    ///   - password: The PFX's password, or `nil`.
+    /// - Parameter signature: The profile's signature.
     /// - Returns: The arguments.
-    func signingArguments(_ signature: WindowsExeFolderOptions.Signature, password: String?) -> [String] {
+    func signingArguments(_ signature: WindowsExeFolderOptions.Signature) -> [String] {
         var arguments = ["sign", "/fd", "SHA256"]
         switch signature.certificate {
         case let .thumbprint(thumbprint, machineStore):
             arguments += ["/sha1", thumbprint] + (machineStore ? ["/sm"] : [])
         case let .subject(subject, machineStore):
             arguments += ["/n", subject] + (machineStore ? ["/sm"] : [])
-        case let .file(file, _):
+        case let .file(file, password):
             arguments += ["/f", Self.windowsPath(resolve(file))] + (password.map { ["/p", $0] } ?? [])
         case let .artifactSigning(metadata, dlib):
             arguments += ["/dlib", Self.windowsPath(resolve(dlib)), "/dmdf", Self.windowsPath(resolve(metadata))]

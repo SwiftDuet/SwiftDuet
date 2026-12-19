@@ -1,3 +1,5 @@
+import Foundation
+
 // MARK: - Platform
 
 /// Target platform supported by SwiftDuet and generated distributables.
@@ -360,9 +362,9 @@ public struct WindowsExeFolderOptions: Equatable, Sendable {
             /// A certificate in a store, chosen by its subject's name or part of it (`/n`), in the machine's store
             /// (`/sm`) instead of the user's when `machineStore` is `true`.
             case subject(String, machineStore: Bool)
-            /// A PFX file (`/f`, relative to the configuration file), with its password (`/p`) in the environment
-            /// variable named `passwordVariable`, or `nil` for a file without a password.
-            case file(String, passwordVariable: String?)
+            /// A PFX file (`/f`, relative to the configuration file), with its password (`/p`), or `nil` for a file
+            /// without one.
+            case file(String, password: String?)
             /// Microsoft's Artifact Signing, formerly Trusted Signing: the account's metadata JSON file (`/dmdf`) and
             /// the `Azure.CodeSigning.Dlib.dll` that signs with it (`/dlib`), both relative to the configuration
             /// file.
@@ -501,26 +503,28 @@ public extension ProfileDocument {
 
     /// Resolves, expands macros, and validates the profile named `name`.
     ///
-    /// `#GitTag` and `#GitCommit` placeholders are expanded across all string values after inheritance so downstream
-    /// checks validate final resolved values (such as archive names containing a tag).
+    /// `#GitTag`, `#GitCommit` and `($VAR)` placeholders are expanded across all string values after inheritance so
+    /// downstream checks validate final resolved values (such as archive names containing a tag).
     ///
     /// - Parameters:
     ///   - name: Selected profile name, or `nil` if omitted.
     ///   - warnings: Array populated with warnings for unknown keys.
-    ///   - git: Git repository metadata source (queried only when macros are present).
+    ///   - git: Git repository metadata source (queried only when its macros are present).
+    ///   - environment: Environment variables that `($VAR)` reads (defaults to the current process's).
     /// - Returns: Resolved and validated ``Profile``.
     /// - Throws: ``BundlerError`` if `name` is missing/unknown/virtual, macro expansion fails, or validation fails.
     func profile(
         named name: String?,
         warnings: inout [String],
-        git: any GitRepository = NoGitRepository()
+        git: any GitRepository = NoGitRepository(),
+        environment: [String: String] = ProcessInfo.processInfo.environment
     ) throws(BundlerError) -> Profile {
         guard let name, declaration(named: name) != nil else {
             throw BundlerError("profile not selected or not found" + listOfProfiles)
         }
         var values = try resolve(name)
         try Schema.check(values, fields: Schema.profile, path: name, warnings: &warnings)
-        var macros = GitMacros(repository: git)
+        var macros = ProfileMacros(repository: git, environment: environment)
         values = try macros.replacing(in: values)
 
         let formats = FormatKey.allCases.filter { values[$0.rawValue] != nil }
@@ -841,9 +845,9 @@ extension WindowsExeFolderOptions.Signature {
         guard machineStore == nil || isInStore else {
             throw BundlerError("\(path).MachineStore goes only with Thumbprint or Subject, a certificate in a store")
         }
-        let passwordVariable = values["PasswordVariable"]?.text
-        guard passwordVariable == nil || kind == "File" else {
-            throw BundlerError("\(path).PasswordVariable goes only with File, a PFX")
+        let password = values["Password"]?.text
+        guard password == nil || kind == "File" else {
+            throw BundlerError("\(path).Password goes only with File, a PFX")
         }
         switch kind {
         case "Thumbprint":
@@ -865,10 +869,10 @@ extension WindowsExeFolderOptions.Signature {
             guard let file = values["File"]?.text, !file.isEmpty else {
                 throw BundlerError("\(path).File must be the path of a PFX file")
             }
-            guard passwordVariable?.isEmpty != true else {
-                throw BundlerError("\(path).PasswordVariable must be the name of an environment variable")
+            guard password?.isEmpty != true else {
+                throw BundlerError("\(path).Password is empty: give it the PFX's password, or remove it")
             }
-            certificate = .file(file, passwordVariable: passwordVariable)
+            certificate = .file(file, password: password)
         default:
             let artifactSigning = values["ArtifactSigning"]?.mapping ?? ConfigMapping()
             guard let metadata = artifactSigning["Metadata"]?.text, !metadata.isEmpty,

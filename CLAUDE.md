@@ -78,7 +78,7 @@ swift run --package-path <SwiftDuet> sd-cli bundle mailbox [Package.swift] [Dist
 - `Sources/LoopbackRedirect`: optional `LoopbackRedirect` module (`LoopbackRedirectListener`), a minimal HTTP server on `127.0.0.1` over BSD sockets and Winsock (`Socket`) for browser OAuth redirects. Independent of `SwiftDuet`.
 - `Sources/SwiftDuetGenerator`: generates typed TypeScript or JavaScript (JSDoc) for `@Exposed("path")` windows; run by `sd-cli generate`.
 - `Sources/SwiftDuetBundler`: the bundler behind `sd-cli bundle`:
-  - `Configuration`: YAML profiles (Yams), inheritance, schema, git macros, `AppVersion`, `BuildOptions`, `MacOSCapabilities`, `MacOSDistribution`.
+  - `Configuration`: YAML profiles (Yams), inheritance, schema, macros (git's and `($VAR)`), `AppVersion`, `BuildOptions`, `MacOSCapabilities`, `MacOSDistribution`.
   - `Package`: `PackageGraph` (from `swift package describe`, `dump-package`, `show-dependencies`), `Licences`, `PrivacyManifest`, and the `SDBundlerMailbox` convention (`Mailbox`).
   - `Tools`: system-tool wrappers (`Toolbox`, `Subprocess`, `Git`, `FileSystem`, `Paths`, `SHA256`, `WindowsSystem`).
   - `Formats`: `DistributableFormat` (`MacOSAppBundle`, `WindowsExeFolder`, `LinuxElfFolder`), `MacOSCompliance`, `MacOSContainers` (DMG/PKG), `ProvisioningProfile`, `Wrappe`, and `Archive`.

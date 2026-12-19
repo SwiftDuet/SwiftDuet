@@ -118,7 +118,7 @@ enum Schema {
             SchemaField("Subject", .string),
             SchemaField("MachineStore", .bool),
             SchemaField("File", .string),
-            SchemaField("PasswordVariable", .string),
+            SchemaField("Password", .string),
             SchemaField("ArtifactSigning", .dictionary([
                 SchemaField("Metadata", .string),
                 SchemaField("Dlib", .string),

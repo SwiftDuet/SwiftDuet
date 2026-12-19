@@ -12,7 +12,7 @@ This annex to the [user manual of sd-cli bundle](BundlerManual.md) is about what
 | `Subject` | | The name of the subject of a certificate in a store, or part of it, such as `Example Ltd`. |
 | `MachineStore` | `false` | With `Thumbprint` or `Subject`, whether the certificate is in the machine's store instead of the user's. |
 | `File` | | A PFX file, with the certificate and its private key. |
-| `PasswordVariable` | | With `File`, the name of the environment variable that has the PFX's password. The password itself never goes in the configuration file, and sd-cli bundle hides it in its messages. |
+| `Password` | | With `File`, the PFX's password, which sd-cli bundle hides in its messages. Take it from an environment variable, with `($VAR)` (section 5 of the manual), so that it isn't in the configuration file. |
 | `ArtifactSigning` | | Microsoft's Artifact Signing, formerly Trusted Signing: `Metadata`, the JSON file with the account's `Endpoint`, `CodeSigningAccountName` and `CertificateProfileName`, and `Dlib`, the path of `Azure.CodeSigning.Dlib.dll`, from the `Microsoft.ArtifactSigning.Client` package, for the architecture of `signtool`. |
 | `Timestamp` | `true` | Whether a timestamp server countersigns the signature, so that it stays valid after the certificate expires. `ArtifactSigning` needs one, because its certificates last three days. |
 | `TimestampServer` | DigiCert's, `http://timestamp.digicert.com`; with `ArtifactSigning`, Microsoft's, `http://timestamp.acs.microsoft.com` | The URL of the RFC 3161 timestamp server, such as the one of the authority that issued the certificate. |
@@ -29,7 +29,7 @@ This annex to the [user manual of sd-cli bundle](BundlerManual.md) is about what
   WindowsExeFolder:
     Signature:
       File: Signing/Example.pfx
-      PasswordVariable: EXAMPLE_PFX_PASSWORD
+      Password: ($EXAMPLE_PFX_PASSWORD)
 ```
 
 ```yaml
@@ -56,8 +56,8 @@ Besides those that section 10 of the manual lists, sd-cli bundle needs this one 
 | Error | What to do |
 |---|---|
 | `… Signature needs one certificate` | Give one of `Thumbprint`, `Subject`, `File` and `ArtifactSigning` (section 1). |
-| `… MachineStore goes only with Thumbprint or Subject`, `… PasswordVariable goes only with File, a PFX`, `… TimestampServer can't go with Timestamp: false` | Remove the key, which the certificate you chose doesn't use. |
+| `… MachineStore goes only with Thumbprint or Subject`, `… Password goes only with File, a PFX`, `… TimestampServer can't go with Timestamp: false` | Remove the key, which the certificate you chose doesn't use. |
 | `… Thumbprint must be the certificate's SHA-1 thumbprint` | Copy the 40 hexadecimal digits of the certificate's thumbprint, as `Get-ChildItem Cert:\CurrentUser\My` lists them. |
 | `… needs a timestamp with ArtifactSigning` | Remove `Timestamp: false`: Artifact Signing's certificates last three days. |
-| `… PasswordVariable is …, which isn't set` | Set the environment variable to the PFX's password before running sd-cli bundle. |
+| `… Password is empty` | Give it the PFX's password, or remove it if the PFX has none. With `($VAR)`, the variable is set, but empty. |
 | `signtool sign … failed` | `signtool` says why: often a certificate that isn't in the store, or a wrong password; with Artifact Signing, an `Endpoint` of another region than the account's, which gives `403 Forbidden`. |

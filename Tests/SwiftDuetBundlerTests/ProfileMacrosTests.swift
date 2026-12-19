@@ -1,8 +1,8 @@
 @testable import SwiftDuetBundler
 import Testing
 
-/// The macros of git, `#GitTag` and `#GitCommit`, in every string of a profile.
-struct GitMacrosTests {
+/// The macros of git, `#GitTag` and `#GitCommit`, and of the environment, `($VAR)`, in every string of a profile.
+struct ProfileMacrosTests {
     /// A repository with a tag, or none, and a commit, which counts how many times git is asked.
     private final class FakeGit: GitRepository {
         /// The latest tag, or `nil` for a repository without tags.
@@ -36,7 +36,11 @@ struct GitMacrosTests {
     }
 
     /// The profile `Mac`, which inherits from `Base` and has the given lines, indented by two spaces.
-    private func profile(_ lines: String, git: FakeGit) throws(BundlerError) -> Profile {
+    private func profile(
+        _ lines: String,
+        git: FakeGit,
+        environment: [String: String] = [:]
+    ) throws(BundlerError) -> Profile {
         var warnings: [String] = []
         return try ProfileDocument(ConfigMapping.parsing(yaml: """
         Base:
@@ -47,7 +51,7 @@ struct GitMacrosTests {
         
         "Mac: Base":
         \(lines)
-        """, file: "Distribute.yaml")).profile(named: "Mac", warnings: &warnings, git: git)
+        """, file: "Distribute.yaml")).profile(named: "Mac", warnings: &warnings, git: git, environment: environment)
     }
 
     // MARK: Replacing
@@ -69,20 +73,61 @@ struct GitMacrosTests {
         tag: String,
         expected: String
     ) throws {
-        var macros = GitMacros(repository: FakeGit(tag: tag))
+        var macros = ProfileMacros(repository: FakeGit(tag: tag), environment: [:])
         #expect(try macros.replacing(in: text) == expected)
     }
 
-    @Test func `Whether a text has a macro`() {
-        #expect(GitMacros.used(in: "#GitTag"))
-        #expect(GitMacros.used(in: "1.0.0-#GitCommit"))
-        #expect(!GitMacros.used(in: "1.0.0"))
-        #expect(!GitMacros.used(in: "#gittag"))
+    @Test(arguments: [
+        ("($CHANNEL)", "beta"),
+        ("Example-($CHANNEL)-($_N2).zip", "Example-beta-7.zip"),
+        ("#GitTag-($CHANNEL)", "3.5.2-beta"),
+        ("(($CHANNEL))", "(beta)"),
+        ("[($EMPTY)]", "[]"),
+        ("($SECRET)", "a#GitTag($CHANNEL)"),
+    ])
+    func `An environment variable's value replaces its macro, and isn't searched for macros`(
+        text: String,
+        expected: String
+    ) throws {
+        var macros = ProfileMacros(repository: FakeGit(), environment: [
+            "CHANNEL": "beta",
+            "_N2": "7",
+            "EMPTY": "",
+            "SECRET": "a#GitTag($CHANNEL)",
+        ])
+        #expect(try macros.replacing(in: text) == expected)
+    }
+
+    @Test(arguments: [
+        "#gittag",
+        "$CHANNEL",
+        "${CHANNEL}",
+        "$(CHANNEL)",
+        "(CHANNEL)",
+        "($CHANNEL",
+        "($)",
+        "($2)",
+        "($A-B)",
+        "($ A)",
+        "(",
+        "#",
+        "-Wl,-rpath,$ORIGIN",
+    ])
+    func `What isn't exactly a macro stays as it is`(text: String) throws {
+        var macros = ProfileMacros(repository: NoGitRepository(), environment: [:])
+        #expect(try macros.replacing(in: text) == text)
+    }
+
+    @Test func `A variable that isn't set is an error`() {
+        var macros = ProfileMacros(repository: FakeGit(), environment: [:])
+        #expect(throws: BundlerError("($CHANNEL) needs the environment variable CHANNEL, which isn't set")) {
+            try macros.replacing(in: "Example-($CHANNEL)")
+        }
     }
 
     @Test func `git is asked about each macro once, and not at all without macros`() throws {
         let git = FakeGit()
-        var macros = GitMacros(repository: git)
+        var macros = ProfileMacros(repository: git, environment: [:])
         _ = try macros.replacing(in: "plain")
         #expect(git.tagRequests == 0)
         #expect(git.commitRequests == 0)
@@ -94,11 +139,11 @@ struct GitMacrosTests {
     }
 
     @Test func `A repository without tags is an error, and without a repository too`() {
-        var macros = GitMacros(repository: FakeGit(tag: nil))
+        var macros = ProfileMacros(repository: FakeGit(tag: nil), environment: [:])
         #expect(throws: BundlerError("no tag")) {
             try macros.replacing(in: "#GitTag")
         }
-        var withoutRepository = GitMacros(repository: NoGitRepository())
+        var withoutRepository = ProfileMacros(repository: NoGitRepository(), environment: [:])
         #expect(throws: BundlerError(
             "#GitCommit needs the package's git repository, which sd-cli bundle wasn't given"
         )) {
@@ -119,8 +164,9 @@ struct GitMacrosTests {
             InfoPlist:
               "#GitTag": "built from #GitCommit"
               Nested: { Tags: ["#GitTag", 7] }
-            ZipArchive: { FileName: Example-#GitTag.zip }
-        """, git: git)
+              "($CHANNEL)": ($CHANNEL)
+            ZipArchive: { FileName: Example-#GitTag-($CHANNEL).zip }
+        """, git: git, environment: ["CHANNEL": "beta"])
         #expect(profile.version == "3.5.2-d5487fbb2c65")
         #expect(profile.copyright == "© 3.5.2 Example")
         #expect(profile.swiftBuildFlags == ["-DCOMMIT=d5487fbb2c65"])
@@ -128,12 +174,13 @@ struct GitMacrosTests {
             Issue.record("the format isn't MacOSAppBundle")
             return
         }
-        #expect(options.infoPlist.keys == ["#GitTag", "Nested"])
+        #expect(options.infoPlist.keys == ["#GitTag", "Nested", "($CHANNEL)"])
+        #expect(options.infoPlist["($CHANNEL)"]?.text == "beta")
         #expect(options.infoPlist["#GitTag"]?.text == "built from d5487fbb2c65")
         #expect(options.infoPlist["Nested"] == .mapping(ConfigMapping([
             "Tags": .sequence([.scalar(ConfigScalar("3.5.2")), .scalar(ConfigScalar("7", kind: .int))]),
         ])))
-        #expect(options.zipArchive?.fileName == "Example-3.5.2.zip")
+        #expect(options.zipArchive?.fileName == "Example-3.5.2-beta.zip")
         #expect(git.tagRequests == 1)
         #expect(git.commitRequests == 1)
     }

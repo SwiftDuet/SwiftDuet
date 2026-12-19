@@ -169,7 +169,7 @@ Within one file, a profile is still declared only once.
 |---|---|---|---|
 | `AppID` | yes | | The application's identifier, in reverse DNS: `org.example.Editor`. On macOS, `CFBundleIdentifier`, which also names the domain of the user defaults. On Windows and Linux, with `Packaging: wrappe`, the name of the directory the executable unpacks into. On Linux, the name of the `.desktop` file and of the icons. |
 | `Name` | yes | | The name people see. On macOS, the bundle's name, `Name.app`, and `CFBundleName`. On Windows, the executable's `ProductName` and, by default, its `FileDescription`, which the taskbar and the Task Manager show. On Linux, the `.desktop` file's `Name`. |
-| `Version` | yes | | The version, which must start with three numbers, `X.Y.Z`, and can have git's macros (section 5). |
+| `Version` | yes | | The version, which must start with three numbers, `X.Y.Z`, and can have macros (section 5). |
 | `BuildNumber` | no | | An integer. On macOS, `CFBundleVersion`; without it, `CFBundleVersion` is the whole version. On Windows, the fourth number of the executable's version, 0 without it. |
 | `Product` | when the package has more than one executable | the package's only executable | The executable product to build. |
 | `Configuration` | no | `release` | `release` or `debug`. |
@@ -410,25 +410,28 @@ Platform-specific building blocks:
 | `WindowsBuilding` | `StackSize` | | Reserved stack size in bytes (`/STACK:<bytes>`), at least 65,536 (64 KiB); warns if not a multiple of 4096. |
 | `WindowsBuilding` | `SwiftFlags`, `CFlags`, `CxxFlags`, `LinkerFlags` | | Windows-specific pass-through flags appended after the profile's. |
 
-## 5. The version and git's macros
+## 5. The version and the macros
 
 `Version` must start with three numbers separated by full stops, `X.Y.Z`; anything can follow, such as `-beta.1`. The fields of the system that take only numbers, such as `CFBundleShortVersionString`, get the `X.Y.Z`, and the others the whole version.
 
-Two macros read from git, in the package's directory, wherever they appear in any string of the profile: `Version`, and every other, such as `Name`, `Copyright`, an archive's `FileName`, the values of `InfoPlist` and `DesktopEntry`, at any depth, and the elements of lists, such as `SwiftBuildFlags`. Keys, such as those of `InfoPlist`, keep them as they are.
+Two macros read from git, in the package's directory, and one from the environment, wherever they appear in any string of the profile: `Version`, and every other, such as `Name`, `Copyright`, an archive's `FileName`, the values of `InfoPlist` and `DesktopEntry`, at any depth, and the elements of lists, such as `SwiftBuildFlags`. Keys, such as those of `InfoPlist`, keep them as they are.
 
 | Macro | Replaced by |
 |---|---|
 | `#GitTag` | The latest tag reachable from the current commit, from `git describe --tags --abbrev=0`, without the `v` before its first number: `v3.5.2` gives `3.5.2`, and `release-3` stays as it is. In `Version`, the result must start with `X.Y.Z`. |
 | `#GitCommit` | The short hash of the current commit, 12 characters, from `git rev-parse --short=12 HEAD`. |
+| `($VAR)` | The value of the environment variable `VAR`, whose name has ASCII letters, digits and `_`, and doesn't start with a digit. It's an error if the variable isn't set; if it's empty, so is what replaces the macro. `$VAR`, `${VAR}` and `$(VAR)` aren't macros, and stay as they are. |
 
 ```yaml
 Version: "#GitTag-#GitCommit"         # 3.5.2-d5487fbb2c65
 MacOSAppBundle:
   ZipArchive:
-    FileName: UUIDBar-#GitTag.zip     # UUIDBar-3.5.2.zip
+    FileName: UUIDBar-#GitTag-($CHANNEL).zip     # UUIDBar-3.5.2-beta.zip, with CHANNEL=beta
 ```
 
-A value that starts with a macro, or has one after a space, needs quotes, because there YAML's `#` starts a comment: `"#GitTag-#GitCommit"` and `"Built from #GitCommit"` need them, and `UUIDBar-#GitTag.zip` doesn't. The macros are replaced after inheritance and before the values are checked, so a value that the tag makes wrong, such as a `FileName` with the `/` of `release/3`, is an error. git is asked about each macro once, and is needed only when a string of the profile has one.
+A value that starts with a macro of git's, or has one after a space, needs quotes, because there YAML's `#` starts a comment: `"#GitTag-#GitCommit"` and `"Built from #GitCommit"` need them, and `UUIDBar-#GitTag.zip` doesn't. `($VAR)` needs none. The macros are replaced after inheritance and before the values are checked, so a value that the tag makes wrong, such as a `FileName` with the `/` of `release/3`, is an error. What replaces a macro isn't searched for macros again. git is asked about each of its macros once, and is needed only when a string of the profile has one.
+
+Only the variables of the chosen profile and its parents need to be set, for `sd-cli bundle mailbox` too. sd-cli bundle hides only the value of `Password` (see [BundlerManual-MicrosoftCompliance.md](BundlerManual-MicrosoftCompliance.md)) in its messages, so don't put a secret in another key.
 
 ## 6. The icon
 
@@ -636,6 +639,7 @@ The errors of signing, notarisation, the provisioning profile, `Distribution`, `
 | `the package has no SDBundlerMailbox, SDBundleMailbox or SDMailbox target` | With `sd-cli bundle mailbox`: declare one of them (section 8). |
 | `… already exists: remove it, or replace it with --force`, `… already holds a distributable: replace it with --force` | Add `--force`, or choose another output directory. |
 | `#GitTag needs a git tag` | Tag the commit, as in `git tag v1.0.0`. |
+| `($VAR) needs the environment variable VAR, which isn't set` | Set the variable before running sd-cli bundle, or correct its name in the profile (section 5). |
 | `the version, …, doesn't start with X.Y.Z` | Give `Version` three numbers, such as `1.0.0`; with `#GitTag`, give them to the tag, as in `git tag v1.0.0`. |
 | `the package … has more than one executable, …: choose one with Product` | Add `Product` to the profile. |
 | `Package.swift declares no macOS platform, and the package doesn't depend on a SwiftDuet whose manifest does` | Declare one in the package's `platforms`, such as `.macOS(.v12)`, or give the profile `MinimumSystemVersion`. |
