@@ -18,6 +18,15 @@ enum ConsoleStyle {
         case error
     }
 
+    /// Prints a message of sd-cli's own to `stream`, in its colours if `stream` shows them.
+    static func print(_ text: String, to stream: Stream = .output) {
+        let line = styled(text, for: stream)
+        switch stream {
+        case .output: Swift.print(line)
+        case .error: FileHandle.standardError.write(Data((line + "\n").utf8))
+        }
+    }
+
     /// Returns `text` in sd-cli's colours if `stream` shows them, and as it is otherwise.
     ///
     /// Each line is coloured on its own, so that the background doesn't run past its end.

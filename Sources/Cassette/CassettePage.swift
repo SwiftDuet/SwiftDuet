@@ -34,9 +34,6 @@ import SwiftDuet
 /// when ``PageRequest/range`` is set). Because closures cannot be compared, pages that differ only in `overrides` are
 /// equal, so ``Window/updatePage()`` keeps the page that is already loaded.
 public struct CassettePage: Page {
-    /// Maximum bytes returned per range response; media players request subsequent chunks on demand.
-    static let partLimit = 1 << 20
-
     /// Backing cassette, or `nil` if ``init(embedded:index:)`` could not find the named cassette.
     public let cassette: Cassette?
     /// Relative path to the index file inside the cassette (such as `index.html` or `settings/index.html`).
@@ -180,28 +177,9 @@ public struct CassettePage: Page {
         guard let cassette, let entry = cassette.entry(at: path) else {
             return .notFound
         }
-        guard let range = request.range else {
-            if request.method == .head {
-                return .init(Data(), mimeType: entry.mimeType)
-            }
-            guard let body = cassette.contents(of: entry, in: 0 ..< entry.length) else {
-                return .init(status: 500)
-            }
-            return .init(body, mimeType: entry.mimeType)
-        }
-        guard let bytes = range.bytes(in: entry.length) else {
-            return .rangeNotSatisfiable(length: entry.length)
-        }
-        let part = bytes.prefix(Self.partLimit)
-        guard let body = cassette.contents(of: entry, in: part) else {
-            return .init(status: 500)
-        }
-        return .part(
-            body,
-            at: part.lowerBound,
-            of: entry.length,
-            mimeType: entry.mimeType
-        )
+        return .file(for: request, length: entry.length, mimeType: entry.mimeType) { bytes in
+            cassette.contents(of: entry, in: bytes)
+        } ?? .init(status: 500)
     }
 
     /// Resolves `request`'s path inside the cassette, returning `nil` if traversal (`..`, encoded `/`, or NUL) escapes

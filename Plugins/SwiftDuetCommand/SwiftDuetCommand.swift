@@ -40,6 +40,26 @@ struct SwiftDuetCommand: CommandPlugin {
     private static let usage = "generate, cassette or bundle"
 }
 
+extension Process {
+    /// Starts `sd-cli`, at `tool`, with `arguments`, in `directory` if it's given.
+    static func start(_ tool: URL, _ arguments: [String], in directory: URL? = nil) throws -> Process {
+        let process = Process()
+        process.executableURL = tool
+        process.arguments = arguments
+        if let directory {
+            process.currentDirectoryURL = directory
+        }
+        try process.run()
+        return process
+    }
+
+    /// Waits for the process to end, and returns whether it succeeded.
+    func waitForSuccess() -> Bool {
+        waitUntilExit()
+        return terminationReason == .exit && terminationStatus == 0
+    }
+}
+
 /// An error that stops the command, with its message.
 struct SwiftDuetCommandError: Error, CustomStringConvertible {
     /// The message.

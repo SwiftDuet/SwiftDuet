@@ -255,22 +255,15 @@ public struct Bundler {
 
         let destination = format.destination(in: output)
         let isMadeInOutput = destination == output
-        if let file = archive?.fileName ?? container {
-            let path = output.appendingPathComponent(file)
-            if FileSystem.exists(path), !options.force {
-                throw BundlerError("\(path) already exists: remove it, or replace it with --force")
-            }
-        }
-        else if !isMadeInOutput, FileSystem.exists(destination), !options.force {
-            throw BundlerError("\(destination) already exists: remove it, or replace it with --force")
+        let result = (archive?.fileName ?? container).map { output.appendingPathComponent($0) } ?? destination
+        if result != output, FileSystem.exists(result), !options.force {
+            throw BundlerError("\(result) already exists: remove it, or replace it with --force")
         }
         for (key, path) in format.namedFiles where !FileSystem.exists(format.resolve(path)) {
             throw BundlerError("\(profile.name).\(key) names \(format.resolve(path)), which doesn't exist")
         }
-        try Licences.checkNoClash(
-            Licences.copiedFiles(of: profile.licences.copy.map(format.resolve)),
-            key: "\(profile.name).Licenses.Copy"
-        )
+        let (licences, licencesKey) = format.licencesToCopy
+        try Licences.checkNoClash(Licences.copiedFiles(of: licences), key: licencesKey)
 
         let toolbox = try Toolbox(
             finding: [Tool.swift] + format.requiredTools + profile.requiredBuildTools + (archive?.requiredTools ?? [])
@@ -279,13 +272,7 @@ public struct Bundler {
         try format.checkBeforeBuilding(toolbox: toolbox, version: version)
 
         let swift = toolbox.path(of: .swift)
-        try seedScratchDirectory()
-        let package = try PackageGraph.load(
-            directory: packageDirectory,
-            swift: swift,
-            extraArguments: swiftPMArguments,
-            traitArguments: profile.traits.arguments
-        )
+        let package = try loadPackage(for: profile, swift: swift)
         let product = try package.executableProduct(named: profile.product)
         try format.checkPackage(package, product: product)
         for warning in CassetteBuildCheck.warnings(
@@ -380,14 +367,7 @@ public struct Bundler {
     public func writeMailbox() throws(BundlerError) {
         let profile = try mergedProfile()
         let version = try AppVersion(profile.version)
-        let swift = try Toolbox(finding: [Tool.swift]).path(of: .swift)
-        try seedScratchDirectory()
-        let package = try PackageGraph.load(
-            directory: packageDirectory,
-            swift: swift,
-            extraArguments: swiftPMArguments,
-            traitArguments: profile.traits.arguments
-        )
+        let package = try loadPackage(for: profile, swift: Toolbox(finding: [Tool.swift]).path(of: .swift))
         guard Mailbox.target(in: package) != nil else {
             throw BundlerError("the package has no \(Mailbox.targetNamesText) target")
         }
@@ -398,6 +378,18 @@ public struct Bundler {
             profile: profile,
             version: version,
             report: report
+        )
+    }
+
+    /// Loads the package's graph, with the profile's traits, after giving a fresh `.bundlerBuild` the dependencies of
+    /// `.build`.
+    private func loadPackage(for profile: Profile, swift: String) throws(BundlerError) -> PackageGraph {
+        try seedScratchDirectory()
+        return try PackageGraph.load(
+            directory: packageDirectory,
+            swift: swift,
+            extraArguments: swiftPMArguments,
+            traitArguments: profile.traits.arguments
         )
     }
 

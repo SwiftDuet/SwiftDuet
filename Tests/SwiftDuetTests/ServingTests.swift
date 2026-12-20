@@ -909,12 +909,12 @@ struct ServingTests {
 
     @Test func partsOfFilesInDirectoriesHaveALimit() async throws {
         let fixture = try Fixture()
-        let size = 3 * LocalPage.partLimit
+        let size = 3 * PageResponse.partLimit
         try Data(count: size).write(to: fixture.root.appending(path: "movie.mp4"))
         let part = try await respond(to: "/movie.mp4", range: "bytes=100-", content: fixture.content)
         #expect(part.statusCode == 206)
-        #expect(part.body.count == LocalPage.partLimit)
-        #expect(part.headers["Content-Range"] == "bytes 100-\(100 + LocalPage.partLimit - 1)/\(size)")
+        #expect(part.body.count == PageResponse.partLimit)
+        #expect(part.headers["Content-Range"] == "bytes 100-\(100 + PageResponse.partLimit - 1)/\(size)")
     }
 
     @Test func filesInDirectoriesStayOpenUntilAnotherIsAskedFor() async throws {

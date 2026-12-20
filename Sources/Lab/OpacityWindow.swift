@@ -16,7 +16,7 @@ final class OpacityWindow: Window {
 
     /// HTML page with the slider and the button.
     override var page: any Page {
-        LocalPage(index: Bundle.module.url(forResource: "opacity", withExtension: "html")!)
+        LocalPage(lab: "opacity")
     }
 
     /// Creates the window positioned beside `window`.
@@ -36,11 +36,6 @@ final class OpacityWindow: Window {
 
     /// Attaches the faded window if unattached, or raises it if already attached.
     @Invocable func showFaded() {
-        if faded.isAttached {
-            faded.show()
-        }
-        else {
-            Desktop.shared.attach(faded)
-        }
+        faded.open()
     }
 }

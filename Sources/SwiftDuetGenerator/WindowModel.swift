@@ -158,44 +158,48 @@ struct WindowModelBuilder {
         var invocableOwners: [String: String] = [:]
         var questionOwners: [String: String] = [:]
 
-        /// Appends a type resolution diagnostic.
-        func report(_ error: ResolutionError) {
-            diagnostics.append(error.diagnostic)
-        }
-
-        /// Claims `name` for `owner`, reporting a collision if an ancestor already defined it.
-        func claim(
+        /// Adds to `members` the member of `owner` that `resolve` makes, if any, reporting a type that can't be
+        /// resolved,
+        /// or a collision if an ancestor already uses `name` in JavaScript.
+        func add<Member>(
             _ name: String,
             kind: String,
-            owner: ExposedClass,
-            at node: some SyntaxProtocol,
-            in owners: inout [String: String]
-        ) -> Bool {
+            of owner: ExposedClass,
+            at attribute: AttributeSyntax,
+            claimedIn owners: inout [String: String],
+            to members: inout [Member],
+            resolve: () throws(ResolutionError) -> Member?
+        ) {
             if let other = owners[name] {
                 diagnostics.append(owner.file.diagnostic(
-                    at: node,
+                    at: attribute,
                     "the JavaScript name '\(name)' of this \(kind) is already used by \(other)"
                 ))
-                return false
+                return
             }
             owners[name] = owner.declaration.name
-            return true
+            do {
+                if let member = try resolve() {
+                    members.append(member)
+                }
+            }
+            catch {
+                diagnostics.append(error.diagnostic)
+            }
         }
 
         for owner in chain {
             let scope = Scope(path: owner.qualifiedName)
             let file = owner.file
             for tell in owner.declaration.tells {
-                guard claim(
+                add(
                     tell.javaScriptName,
                     kind: "@Tell property",
-                    owner: owner,
+                    of: owner,
                     at: tell.attribute,
-                    in: &tellOwners
-                ) else {
-                    continue
-                }
-                do {
+                    claimedIn: &tellOwners,
+                    to: &tells
+                ) { () throws(ResolutionError) -> WindowModel.Tell? in
                     let type: ScriptType
                     if let annotation = tell.binding.typeAnnotation?.type {
                         type = try resolver.resolve(annotation, in: scope, file: file)
@@ -209,69 +213,54 @@ struct WindowModelBuilder {
                         )
                     }
                     else {
-                        continue
+                        return nil
                     }
-                    tells.append(WindowModel.Tell(
+                    return WindowModel.Tell(
                         name: tell.javaScriptName,
                         type: type,
                         documentation: Documentation.of(tell.variable)
-                    ))
-                }
-                catch {
-                    report(error)
+                    )
                 }
             }
             for invocable in owner.declaration.invocables {
-                guard claim(
+                add(
                     invocable.javaScriptName,
                     kind: "@Invocable method",
-                    owner: owner,
+                    of: owner,
                     at: invocable.attribute,
-                    in: &invocableOwners
-                ) else {
-                    continue
-                }
-                do {
+                    claimedIn: &invocableOwners,
+                    to: &invocables
+                ) { () throws(ResolutionError) -> WindowModel.Invocable? in
                     let parameters = try resolve(invocable.parameters, in: scope, file: file)
                     var result: ScriptType?
                     if let returnType = invocable.returnType {
                         result = try resolver.resolve(returnType, in: scope, file: file)
                     }
-                    invocables.append(WindowModel.Invocable(
+                    return WindowModel.Invocable(
                         name: invocable.javaScriptName,
                         parameters: parameters,
                         style: invocable.style,
                         result: result,
                         documentation: Documentation.of(invocable.function)
-                    ))
-                }
-                catch {
-                    report(error)
+                    )
                 }
             }
             for ask in owner.declaration.asks {
-                guard claim(
+                add(
                     ask.javaScriptName,
                     kind: "@Ask method",
-                    owner: owner,
+                    of: owner,
                     at: ask.attribute,
-                    in: &questionOwners
-                ) else {
-                    continue
-                }
-                do {
-                    let parameters = try resolve(ask.parameters, in: scope, file: file)
-                    let answer = try resolver.resolve(ask.answerType, in: scope, file: file)
-                    questions.append(WindowModel.Question(
+                    claimedIn: &questionOwners,
+                    to: &questions
+                ) { () throws(ResolutionError) -> WindowModel.Question? in
+                    try WindowModel.Question(
                         name: ask.javaScriptName,
-                        parameters: parameters,
+                        parameters: resolve(ask.parameters, in: scope, file: file),
                         style: ask.style,
-                        answer: answer,
+                        answer: resolver.resolve(ask.answerType, in: scope, file: file),
                         documentation: Documentation.of(ask.function)
-                    ))
-                }
-                catch {
-                    report(error)
+                    )
                 }
             }
         }

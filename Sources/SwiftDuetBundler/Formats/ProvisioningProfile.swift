@@ -54,7 +54,7 @@ struct ProvisioningProfile {
     ///   - path: The profile's path, for the messages.
     /// - Throws: ``BundlerError`` if it isn't a provisioning profile.
     init(decoded data: Data, path: String) throws(BundlerError) {
-        guard let plist = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any],
+        guard let plist = PropertyList.dictionary(in: data),
               let entitlements = plist["Entitlements"] as? [String: Any],
               let expirationDate = plist["ExpirationDate"] as? Date else {
             throw BundlerError("\(path) isn't a provisioning profile")

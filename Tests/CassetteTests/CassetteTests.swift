@@ -622,11 +622,11 @@ struct CassettePageTests {
 
     @Test func partsHaveALimit() async throws {
         let fixture = try Fixture()
-        let size = 3 * CassettePage.partLimit
+        let size = 3 * PageResponse.partLimit
         try Data(repeating: 7, count: size).write(to: fixture.page.appending(path: "movie.mp4"))
         let page = try CassettePage(Cassette(contentsOf: fixture.pack()))
         let part = try await respond(page, "/movie.mp4", range: .from(100))
-        #expect(part.body.count == CassettePage.partLimit)
+        #expect(part.body.count == PageResponse.partLimit)
         #expect(part.contentRange == .part(offset: 100, length: size))
         #expect(part.mimeType == "video/mp4")
     }

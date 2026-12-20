@@ -15,9 +15,7 @@ struct LabField: Codable {
 ///
 /// Events such as actions running or ignored dialogs are appended to ``events`` and shown on the page.
 @Exposed("Web/DialogsWindow.js")
-final class DialogsWindow: Window {
-    /// Logged events in chronological order.
-    @Tell var events: [String] = []
+final class DialogsWindow: LogWindow {
     /// Fallback title used for modal dialogs with an empty title (`StandardTexts/dialogTitle`).
     @Tell var dialogTitle = ""
     /// Whether ``Desktop/standardTexts`` currently uses the lab's Portuguese strings instead of the platform's English
@@ -26,27 +24,13 @@ final class DialogsWindow: Window {
 
     /// HTML page hosting the dialog controls and event log.
     override var page: any Page {
-        LocalPage(index: Bundle.module.url(forResource: "index", withExtension: "html")!)
+        LocalPage(lab: "index")
     }
 
     /// Creates the window.
     init() {
         super.init(title: "SwiftDuet Lab: Dialogs", size: Size(width: 760, height: 720))
         dialogTitle = Desktop.shared.standardTexts.dialogTitle
-    }
-
-    /// Appends a timestamped event, retaining only the most recent 200 entries.
-    private func log(_ event: String) {
-        let time = Date.now.formatted(date: .omitted, time: .standard)
-        events.append("\(time)  \(event)")
-        if events.count > 200 {
-            events.removeFirst(events.count - 200)
-        }
-    }
-
-    /// Clears the event log.
-    @Invocable func clearEvents() {
-        events = []
     }
 
     // MARK: Modal dialogs

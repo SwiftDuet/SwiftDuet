@@ -179,9 +179,7 @@ final class PrintWebView2: LayerWebViewOwner {
 
     /// Invokes `completion` once with `loaded` and clears it.
     private func end(loaded: Bool) {
-        let completion = completion
-        self.completion = nil
-        completion?(loaded)
+        completion.take()?(loaded)
     }
 }
 

@@ -4,13 +4,12 @@
 // and PNG images are converted to `BITMAPV5HEADER` DIBs so applications that do not support PNG (such as Paint) can
 // still paste them.
 
-#include "Internal.h"
+#include "Image.h"
 #include <shellapi.h>
 #include <shlobj.h>
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
-#include <wincodec.h>
 
 /// Retry count and delay when another application holds the clipboard lock.
 #define OPEN_ATTEMPTS 10
@@ -40,17 +39,6 @@ static HRESULT openClipboard(void) {
     return result;
 }
 
-/// Creates a Windows Imaging Component factory.
-static HRESULT makeFactory(IWICImagingFactory **factory) {
-    return CoCreateInstance(
-        &CLSID_WICImagingFactory,
-        NULL,
-        CLSCTX_INPROC_SERVER,
-        &IID_IWICImagingFactory,
-        (void **)factory
-    );
-}
-
 // PNG
 
 /// Encodes `source` as a 32-bit BGRA PNG into `png`.
@@ -60,19 +48,7 @@ static HRESULT encodePNG(IWICImagingFactory *factory, IWICBitmapSource *source, 
     IWICBitmapEncoder *encoder = NULL;
     IWICBitmapFrameEncode *frame = NULL;
     IPropertyBag2 *options = NULL;
-    HRESULT result = IWICImagingFactory_CreateFormatConverter(factory, &converter);
-    if (FAILED(result)) {
-        goto finish;
-    }
-    result = IWICFormatConverter_Initialize(
-        converter,
-        source,
-        &GUID_WICPixelFormat32bppBGRA,
-        WICBitmapDitherTypeNone,
-        NULL,
-        0.0,
-        WICBitmapPaletteTypeCustom
-    );
+    HRESULT result = WLImageConvert(factory, source, &GUID_WICPixelFormat32bppBGRA, &converter);
     if (FAILED(result)) {
         goto finish;
     }
@@ -279,42 +255,12 @@ static HRESULT pngFromOtherBitmap(
     };
     memcpy(file, &header, sizeof(header));
     memcpy(file + sizeof(header), dib, size);
-    IWICStream *stream = NULL;
-    IWICBitmapDecoder *decoder = NULL;
-    IWICBitmapFrameDecode *frame = NULL;
-    HRESULT result = IWICImagingFactory_CreateStream(factory, &stream);
-    if (FAILED(result)) {
-        goto finish;
+    WLImage image = {0};
+    HRESULT result = WLImageOpen(factory, file, fileSize, &GUID_VendorMicrosoft, NULL, &image);
+    if (SUCCEEDED(result)) {
+        result = encodePNG(factory, (IWICBitmapSource *)image.frame, png);
     }
-    result = IWICStream_InitializeFromMemory(stream, file, (DWORD)fileSize);
-    if (FAILED(result)) {
-        goto finish;
-    }
-    result = IWICImagingFactory_CreateDecoderFromStream(
-        factory,
-        (IStream *)stream,
-        &GUID_VendorMicrosoft,
-        WICDecodeMetadataCacheOnDemand,
-        &decoder
-    );
-    if (FAILED(result)) {
-        goto finish;
-    }
-    result = IWICBitmapDecoder_GetFrame(decoder, 0, &frame);
-    if (FAILED(result)) {
-        goto finish;
-    }
-    result = encodePNG(factory, (IWICBitmapSource *)frame, png);
-finish:
-    if (frame) {
-        IWICBitmapFrameDecode_Release(frame);
-    }
-    if (decoder) {
-        IWICBitmapDecoder_Release(decoder);
-    }
-    if (stream) {
-        IWICStream_Release(stream);
-    }
+    WLImageClose(&image);
     free(file);
     return result;
 }
@@ -327,7 +273,7 @@ static HRESULT pngFromBitmap(const BYTE *dib, size_t size, Bytes *png) {
         return result;
     }
     IWICImagingFactory *factory = NULL;
-    result = makeFactory(&factory);
+    result = WLImagingFactoryCreate(&factory);
     if (FAILED(result)) {
         return result;
     }
@@ -339,63 +285,23 @@ static HRESULT pngFromBitmap(const BYTE *dib, size_t size, Bytes *png) {
 
 /// Decodes a PNG image into a bottom-up 32-bit non-premultiplied `BITMAPV5HEADER` DIB for maximum app compatibility.
 static HRESULT bitmapFromPNG(const BYTE *png, size_t length, Bytes *dib) {
-    if (length > MAXDWORD) {
-        return E_INVALIDARG;
-    }
     IWICImagingFactory *factory = NULL;
-    IWICStream *stream = NULL;
-    IWICBitmapDecoder *decoder = NULL;
-    IWICBitmapFrameDecode *frame = NULL;
+    WLImage image = {0};
     IWICFormatConverter *converter = NULL;
     BYTE *pixels = NULL;
-    HRESULT result = makeFactory(&factory);
+    HRESULT result = WLImagingFactoryCreate(&factory);
     if (FAILED(result)) {
         goto finish;
     }
-    result = IWICImagingFactory_CreateStream(factory, &stream);
+    result = WLImageOpen(factory, png, length, NULL, &GUID_ContainerFormatPng, &image);
     if (FAILED(result)) {
         goto finish;
     }
-    // `InitializeFromMemory` borrows `png` without copying; `png` remains valid for the duration of this call.
-    result = IWICStream_InitializeFromMemory(stream, (BYTE *)png, (DWORD)length);
-    if (FAILED(result)) {
-        goto finish;
-    }
-    result = IWICImagingFactory_CreateDecoderFromStream(
+    result = WLImageConvert(
         factory,
-        (IStream *)stream,
-        NULL,
-        WICDecodeMetadataCacheOnDemand,
-        &decoder
-    );
-    if (FAILED(result)) {
-        goto finish;
-    }
-    GUID format;
-    result = IWICBitmapDecoder_GetContainerFormat(decoder, &format);
-    if (FAILED(result)) {
-        goto finish;
-    }
-    if (!IsEqualGUID(&format, &GUID_ContainerFormatPng)) {
-        result = WINCODEC_ERR_UNKNOWNIMAGEFORMAT;
-        goto finish;
-    }
-    result = IWICBitmapDecoder_GetFrame(decoder, 0, &frame);
-    if (FAILED(result)) {
-        goto finish;
-    }
-    result = IWICImagingFactory_CreateFormatConverter(factory, &converter);
-    if (FAILED(result)) {
-        goto finish;
-    }
-    result = IWICFormatConverter_Initialize(
-        converter,
-        (IWICBitmapSource *)frame,
+        (IWICBitmapSource *)image.frame,
         &GUID_WICPixelFormat32bppBGRA,
-        WICBitmapDitherTypeNone,
-        NULL,
-        0.0,
-        WICBitmapPaletteTypeCustom
+        &converter
     );
     if (FAILED(result)) {
         goto finish;
@@ -444,15 +350,7 @@ finish:
     if (converter) {
         IWICFormatConverter_Release(converter);
     }
-    if (frame) {
-        IWICBitmapFrameDecode_Release(frame);
-    }
-    if (decoder) {
-        IWICBitmapDecoder_Release(decoder);
-    }
-    if (stream) {
-        IWICStream_Release(stream);
-    }
+    WLImageClose(&image);
     if (factory) {
         IWICImagingFactory_Release(factory);
     }

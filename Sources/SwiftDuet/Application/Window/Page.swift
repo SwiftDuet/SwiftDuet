@@ -320,4 +320,35 @@ public struct PageResponse: Sendable, Hashable {
         response.contentRange = .unsatisfiable(length: length)
         return response
     }
+
+    /// Maximum bytes that ``file(for:length:mimeType:read:)`` returns per range response; media players request
+    /// subsequent chunks on demand.
+    package static let partLimit = 1 << 20
+
+    /// Responds to `request` with a file, whole or the byte range it asks for, capped at ``partLimit``, for the pages
+    /// that serve files.
+    ///
+    /// - Parameters:
+    ///   - request: The request for the file.
+    ///   - length: The file's length in bytes.
+    ///   - mimeType: The file's MIME type.
+    ///   - read: Reads the given bytes of the file, only those that the response has (none for `HEAD` requests), or
+    ///     returns `nil` if they can't be read.
+    /// - Returns: The file's response, or `nil` if `read` returned `nil`.
+    package static func file(
+        for request: PageRequest,
+        length: Int,
+        mimeType: String,
+        read: (Range<Int>) throws -> Data?
+    ) rethrows -> PageResponse? {
+        guard let range = request.range else {
+            let body = request.method == .head ? Data() : try read(0 ..< length)
+            return body.map { PageResponse($0, mimeType: mimeType) }
+        }
+        guard let bytes = range.bytes(in: length) else {
+            return .rangeNotSatisfiable(length: length)
+        }
+        let part = bytes.prefix(partLimit)
+        return try read(part).map { PageResponse.part($0, at: part.lowerBound, of: length, mimeType: mimeType) }
+    }
 }

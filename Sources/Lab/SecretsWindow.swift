@@ -7,9 +7,7 @@ import SwiftDuet
 /// Stored secrets reside in the platform credential store (Keychain Access on macOS, Credential Manager on Windows,
 /// Seahorse on Linux). Every operation and its return value or thrown error is appended to ``events``.
 @Exposed("Web/SecretsWindow.js")
-final class SecretsWindow: Window {
-    /// Logged events in chronological order.
-    @Tell var events: [String] = []
+final class SecretsWindow: LogWindow {
     /// Currently stored secret keys as of the most recent listing.
     @Tell var keys: [String] = []
 
@@ -20,7 +18,7 @@ final class SecretsWindow: Window {
 
     /// HTML page hosting the secret controls and event log.
     override var page: any Page {
-        LocalPage(index: Bundle.module.url(forResource: "secrets", withExtension: "html")!)
+        LocalPage(lab: "secrets")
     }
 
     /// Creates the window positioned beside `window`.
@@ -36,20 +34,6 @@ final class SecretsWindow: Window {
     override func didLoad() {
         super.didLoad()
         listKeys()
-    }
-
-    /// Appends a timestamped event, retaining only the most recent 200 entries.
-    private func log(_ event: String) {
-        let time = Date.now.formatted(date: .omitted, time: .standard)
-        events.append("\(time)  \(event)")
-        if events.count > 200 {
-            events.removeFirst(events.count - 200)
-        }
-    }
-
-    /// Clears the event log.
-    @Invocable func clearEvents() {
-        events = []
     }
 
     /// Stores a string secret under `key`.

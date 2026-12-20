@@ -31,6 +31,14 @@ extension MacroExpansionContext {
         }
     }
 
+    /// Runs `read`, which parses a declaration, reports the problems that it adds, and returns its result.
+    func reportingProblems<Declaration>(_ read: (inout [SyntaxProblem]) -> Declaration) -> Declaration {
+        var problems: [SyntaxProblem] = []
+        let declaration = read(&problems)
+        report(problems)
+        return declaration
+    }
+
     /// Whether the expanding declaration is nested directly inside an `@Exposed` class.
     ///
     /// Skips the innermost context when it is the declaration itself (as happens for body macros).

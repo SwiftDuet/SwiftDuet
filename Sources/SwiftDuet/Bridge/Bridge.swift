@@ -101,11 +101,10 @@ final class Bridge {
 
     /// Sends the updated value of a `@Tell` property.
     func tell(name: String, property: String, value: some Encodable) {
-        guard isReady,
-              let json = JSON.encode(value, with: encoder, subject: "property '\(property)' of \(windowName)") else {
+        guard isReady, let member = member(name, property: property, of: windowName, value: value) else {
             return
         }
-        send(#"{"t":"tell","values":{"# + JSON.string(name, with: encoder) + ":" + json + "}}")
+        sendTell(member)
     }
 
     /// Sends a `tell` snapshot containing every `@Tell` property.
@@ -113,14 +112,23 @@ final class Bridge {
         guard let window else {
             return
         }
-        var values: [String] = []
-        for tell in exposure.tells {
-            let subject = "property '\(tell.property)' of \(tell.owner)"
-            if let json = JSON.encode(tell.value(window), with: encoder, subject: subject) {
-                values.append(JSON.string(tell.name, with: encoder) + ":" + json)
-            }
+        let members = exposure.tells.compactMap { tell in
+            member(tell.name, property: tell.property, of: tell.owner, value: tell.value(window))
         }
-        send(#"{"t":"tell","values":{"# + values.joined(separator: ",") + "}}")
+        sendTell(members.joined(separator: ","))
+    }
+
+    /// Returns the member of a `tell` message for the property `property` of `owner`, or `nil`, after a programming
+    /// error, if `value` can't be represented in JSON.
+    private func member(_ name: String, property: String, of owner: String, value: some Encodable) -> String? {
+        JSON.encode(value, with: encoder, subject: "property '\(property)' of \(owner)").map { json in
+            JSON.string(name, with: encoder) + ":" + json
+        }
+    }
+
+    /// Sends a `tell` message with `members`, separated by commas.
+    private func sendTell(_ members: String) {
+        send(#"{"t":"tell","values":{"# + members + "}}")
     }
 
     /// Sends a question to the page and awaits its answer (section 5.10 of the design).

@@ -104,23 +104,7 @@ final class NativeStatusItem {
             }
             owner.didClick()
         case let .menuItemChosen(id):
-            menuItemChosen(id)
-        }
-    }
-
-    /// Executes the chosen menu item, ignoring stale IDs if the menu has since updated.
-    private func menuItemChosen(_ id: MenuItemID) {
-        guard let menu, let item = menu.item(id), item.isEnabled else {
-            return
-        }
-        switch item.kind {
-        case .action:
-            menu.performAction(of: id)
-        case .standard(.quit):
-            Desktop.shared.terminate()
-        case .standard, .submenu, .separator:
-            // Remaining standard commands target a window or page, neither of which applies to a status item menu.
-            break
+            menu?.choose(id)
         }
     }
 }

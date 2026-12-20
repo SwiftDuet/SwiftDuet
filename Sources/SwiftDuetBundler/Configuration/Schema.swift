@@ -232,19 +232,12 @@ enum Schema {
                 throw BundlerError("\(path) must be an integer of zero or more")
             }
         case .stringList:
-            guard case let .sequence(elements) = value, elements.allSatisfy({ $0.text != nil }) else {
+            guard value.isStringList else {
                 throw BundlerError("\(path) must be a list of strings")
             }
         case let .stringListOr(words):
-            if let text = value.text {
-                guard words.contains(text) else {
-                    throw BundlerError("\(path) must be a list of strings, or \(words.joined(separator: " or "))")
-                }
-            }
-            else {
-                guard case let .sequence(elements) = value, elements.allSatisfy({ $0.text != nil }) else {
-                    throw BundlerError("\(path) must be a list of strings, or \(words.joined(separator: " or "))")
-                }
+            guard value.text.map(words.contains) ?? value.isStringList else {
+                throw BundlerError("\(path) must be a list of strings, or \(words.joined(separator: " or "))")
             }
         case let .choice(choices):
             guard let text = value.text, choices.contains(text) else {
@@ -316,5 +309,15 @@ enum Schema {
             previous = current
         }
         return previous[second.count]
+    }
+}
+
+private extension ConfigValue {
+    /// Whether this value is a sequence of scalars with text.
+    var isStringList: Bool {
+        guard case let .sequence(elements) = self else {
+            return false
+        }
+        return elements.allSatisfy { $0.text != nil }
     }
 }

@@ -13,11 +13,3 @@ struct SwiftDuetCLI: ParsableCommand {
         subcommands: [GenerateCommand.self, CassetteCommand.self, BundleCommand.self]
     )
 }
-
-/// `TextOutputStream` writing to `stderr`.
-struct StandardError: TextOutputStream {
-    /// Writes `text` to standard error.
-    mutating func write(_ text: String) {
-        FileHandle.standardError.write(Data(text.utf8))
-    }
-}

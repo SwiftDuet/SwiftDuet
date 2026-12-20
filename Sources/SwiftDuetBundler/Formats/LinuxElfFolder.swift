@@ -153,7 +153,19 @@ struct LinuxElfFolder: DistributableFormat {
         let executable = folder.appendingPathComponent(executableName)
         try FileSystem.copy(built, to: executable)
         let copiedBuildLibraries = try copyLibraries(of: built, to: folder, context: context)
-        try processDebugSymbols(of: [executable] + copiedBuildLibraries, context: context)
+        try context.processDebugSymbols(
+            of: [executable] + copiedBuildLibraries,
+            mode: profile.build.debugSymbols,
+            fileExtension: ".debug",
+            strippingWith: "--strip-unneeded",
+            in: "the build",
+            extract: { binary, debugFile throws(BundlerError) in
+                try Subprocess.run(context.toolbox.path(of: .objcopy), ["--only-keep-debug", binary, debugFile])
+            },
+            link: { binary, debugFile throws(BundlerError) in
+                try Subprocess.run(context.toolbox.path(of: .objcopy), ["--add-gnu-debuglink=\(debugFile)", binary])
+            }
+        )
         try context.copyResourceBundles(to: folder)
         if isPacked {
             try Wrappe.pack(
@@ -251,25 +263,29 @@ struct LinuxElfFolder: DistributableFormat {
     /// Installs the icons into `icons/hicolor` in `folder`: `PNGIcons` and `SVGIcon` as they are, and the other
     /// standard sizes made from the profile's `Icon`.
     private func installIcons(in folder: String, context: AssemblyContext) throws(BundlerError) {
-        let fileName = profile.appID + ".png"
         for size in options.pngIcons.keys.sorted() {
-            let directory = folder.appendingPathComponents(["icons", "hicolor", "\(size)x\(size)", "apps"])
-            try FileSystem.createDirectory(directory)
-            try FileSystem.copy(resolve(options.pngIcons[size] ?? ""), to: directory.appendingPathComponent(fileName))
+            let icon = try iconPath(in: folder, size: "\(size)x\(size)", fileExtension: ".png")
+            try FileSystem.copy(resolve(options.pngIcons[size] ?? ""), to: icon)
         }
         if !options.pngIcons.isEmpty {
             let sizes = options.pngIcons.keys.sorted().map(String.init).joined(separator: ", ")
             context.report(.progress("Copied the icons of PNGIcons, of sizes \(sizes)"))
         }
         if let svg = options.svgIcon {
-            let directory = folder.appendingPathComponents(["icons", "hicolor", "scalable", "apps"])
-            try FileSystem.createDirectory(directory)
-            try FileSystem.copy(resolve(svg), to: directory.appendingPathComponent(profile.appID + ".svg"))
-            context.report(.progress("Copied the scalable icon from \(svg.lastPathComponent ?? svg)"))
+            try FileSystem.copy(resolve(svg), to: iconPath(in: folder, size: "scalable", fileExtension: ".svg"))
+            context.report(.progress("Copied the scalable icon from \(svg.fileName)"))
         }
         if let icon = profile.icon, !madeIconSizes.isEmpty {
             try makeIcons(from: resolve(icon), sizes: madeIconSizes, in: folder, context: context)
         }
+    }
+
+    /// Returns the path of the application's icon of `size`, such as `64x64` or `scalable`, in the `icons/hicolor` of
+    /// `folder`, after making its directory.
+    private func iconPath(in folder: String, size: String, fileExtension: String) throws(BundlerError) -> String {
+        let directory = folder.appendingPathComponents(["icons", "hicolor", size, "apps"])
+        try FileSystem.createDirectory(directory)
+        return directory.appendingPathComponent(profile.appID + fileExtension)
     }
 
     /// Renders hicolor PNG icons of `sizes` from the profile's source PNG into `icons/hicolor` using `magick`.
@@ -281,8 +297,6 @@ struct LinuxElfFolder: DistributableFormat {
     ) throws(BundlerError) {
         let magick = context.toolbox.path(of: .magick)
         for size in sizes {
-            let directory = folder.appendingPathComponents(["icons", "hicolor", "\(size)x\(size)", "apps"])
-            try FileSystem.createDirectory(directory)
             let pixels = "\(size)x\(size)"
             try Subprocess.run(magick, [
                 png,
@@ -294,11 +308,10 @@ struct LinuxElfFolder: DistributableFormat {
                 "center",
                 "-extent",
                 pixels,
-                "PNG32:" + directory.appendingPathComponent(profile.appID + ".png"),
+                "PNG32:" + iconPath(in: folder, size: pixels, fileExtension: ".png"),
             ])
         }
-        let name = png.lastPathComponent ?? png
-        context.report(.progress("Made the icons of \(sizes.count) sizes from \(name)"))
+        context.report(.progress("Made the icons of \(sizes.count) sizes from \(png.fileName)"))
     }
 
     // MARK: Libraries
@@ -340,7 +353,7 @@ struct LinuxElfFolder: DistributableFormat {
         )
         for name in selection.missing {
             context.report(.warning("""
-            \(binary.lastPathComponent ?? binary) loads \(name), which ldd doesn't find, and must come with the system
+            \(binary.fileName) loads \(name), which ldd doesn't find, and must come with the system
             """))
         }
         var copiedBuild: [String] = []
@@ -350,8 +363,7 @@ struct LinuxElfFolder: DistributableFormat {
             }
             let destination = folder.appendingPathComponent(library.name)
             try FileSystem.copy(path, to: destination)
-            let directory = path.removingLastPathComponent
-            if directory == resolvedBin || directory.hasPrefix(resolvedBin + "/") {
+            if Self.isBuilt(path, in: resolvedBin) {
                 copiedBuild.append(destination)
             }
         }
@@ -361,49 +373,10 @@ struct LinuxElfFolder: DistributableFormat {
         return copiedBuild
     }
 
-    /// Extracts `.debug` files into `context.outputDirectory` and/or strips unneeded symbols from `binaries` according
-    /// to `profile.build.debugSymbols`, before packing with `wrappe` or archiving.
-    private func processDebugSymbols(of binaries: [String], context: AssemblyContext) throws(BundlerError) {
-        guard let mode = profile.build.debugSymbols else {
-            return
-        }
-        switch mode {
-        case .embedded:
-            return
-        case .separate:
-            try FileSystem.createDirectory(context.outputDirectory)
-            let objcopy = context.toolbox.path(of: .objcopy)
-            let strip = context.toolbox.path(of: .strip)
-            var extracted: [String] = []
-            for binary in binaries {
-                let name = binary.lastPathComponent ?? binary
-                let debugName = name + ".debug"
-                let debugFile = context.outputDirectory.appendingPathComponent(debugName)
-                if FileSystem.exists(debugFile) {
-                    try FileSystem.remove(debugFile)
-                }
-                try Subprocess.run(objcopy, ["--only-keep-debug", binary, debugFile])
-                try Subprocess.run(strip, ["--strip-unneeded", binary])
-                try Subprocess.run(objcopy, ["--add-gnu-debuglink=\(debugFile)", binary])
-                extracted.append(debugName)
-            }
-            if !extracted.isEmpty {
-                context
-                    .report(
-                        .progress(
-                            "Extracted debug symbols (\(extracted.joined(separator: ", "))) and stripped binaries"
-                        )
-                    )
-            }
-        case .none:
-            let strip = context.toolbox.path(of: .strip)
-            for binary in binaries {
-                try Subprocess.run(strip, ["--strip-unneeded", binary])
-            }
-            if !binaries.isEmpty {
-                context.report(.progress("Stripped debug symbols from the build's binaries"))
-            }
-        }
+    /// Whether the library at `path` is the build's, in `binDirectory` or below it.
+    private static func isBuilt(_ path: String, in binDirectory: String) -> Bool {
+        let directory = path.removingLastPathComponent
+        return directory == binDirectory || directory.hasPrefix(binDirectory + "/")
     }
 
     /// Parses shared library entries from `ldd` output, skipping lines without `=>` (such as `linux-vdso.so.1` and the
@@ -457,10 +430,8 @@ struct LinuxElfFolder: DistributableFormat {
                 }
                 continue
             }
-            let directory = path.removingLastPathComponent
-            let isBuilt = directory == binDirectory || directory.hasPrefix(binDirectory + "/")
-            let isSwift = directory == runtimeDirectory && copiesSwiftLibraries
-            if isBuilt || isSwift, !copied.contains(where: { $0.name == library.name }) {
+            let isSwift = path.removingLastPathComponent == runtimeDirectory && copiesSwiftLibraries
+            if isBuilt(path, in: binDirectory) || isSwift, !copied.contains(where: { $0.name == library.name }) {
                 copied.append(library)
             }
         }

@@ -26,7 +26,7 @@ final class StartWindow: Window {
 
     /// HTML page containing the launcher buttons.
     override var page: any Page {
-        LocalPage(index: Bundle.module.url(forResource: "start", withExtension: "html")!)
+        LocalPage(lab: "start")
     }
 
     /// Creates the launcher window.
@@ -36,53 +36,43 @@ final class StartWindow: Window {
 
     /// Opens the dialogs demonstration window.
     @Invocable func openDialogs() {
-        open(dialogs)
+        dialogs.open()
     }
 
     /// Opens the browser and loopback redirect demonstration window.
     @Invocable func openBrowser() {
-        open(browser)
+        browser.open()
     }
 
     /// Opens the frameless window demonstration.
     @Invocable func openFrameless() {
-        open(frameless)
+        frameless.open()
     }
 
     /// Opens the secrets demonstration window.
     @Invocable func openSecrets() {
-        open(secrets)
+        secrets.open()
     }
 
     /// Opens the window shapes demonstration.
     @Invocable func openShapes() {
-        open(shapes)
+        shapes.open()
     }
 
     /// Opens the native overlays demonstration window.
     @Invocable func openOverlays() {
-        open(overlays)
+        overlays.open()
     }
 
     /// Opens the webview opacity demonstration window.
     @Invocable func openOpacity() {
-        open(opacity)
+        opacity.open()
     }
 
     /// Shows the status item that opens a document window, unless it's already shown.
     @Invocable func openStatusItem() {
         if !documentStatus.isAttached {
             Desktop.shared.attach(documentStatus)
-        }
-    }
-
-    /// Attaches `window` if unattached, or raises it if already attached.
-    private func open(_ window: Window) {
-        if window.isAttached {
-            window.show()
-        }
-        else {
-            Desktop.shared.attach(window)
         }
     }
 }

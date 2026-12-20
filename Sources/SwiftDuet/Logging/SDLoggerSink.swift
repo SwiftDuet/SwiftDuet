@@ -129,7 +129,7 @@ public struct SDLoggerLogEntry: Sendable, Hashable {
     /// Combined `"<subsystem>.<category>"` label used in console and file output, or just ``subsystem`` when
     /// ``category`` is empty.
     public var label: String {
-        category.isEmpty ? subsystem : "\(subsystem).\(category)"
+        SDLogger.label(subsystem: subsystem, category: category)
     }
 
     /// Creates a log entry.

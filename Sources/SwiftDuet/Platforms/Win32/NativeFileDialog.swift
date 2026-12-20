@@ -39,18 +39,14 @@ final class NativeFileDialog: PlatformFileDialog {
     ) -> Result {
         let settings = request.win32
         let isSaving = request.kind == .saveFile
-        var folder: String?
-        if let url = settings.folder {
-            if url.isFileURL {
-                folder = url.windowsPath
-            }
-            else {
-                programmingError("a file dialog needs a file URL for its directory, but received \(url)")
-            }
-        }
+        let folder = FileDialogRequest.startingDirectory(settings.folder)?.windowsPath
         let memory = LayerMemory()
-        let types = fileTypes(of: request)
-            .map { WLFileType(name: memory.text($0.name), pattern: memory.text($0.pattern)) }
+        let filters = request.filters(for: settings.fileTypes)
+        let types = filters.map { type in
+            // Semicolon-separated glob patterns, such as `*.png;*.jpg`.
+            let pattern = type.extensions.map { "*." + $0 }.joined(separator: ";")
+            return WLFileType(name: memory.text(type.name), pattern: memory.text(pattern))
+        }
         let identifier = settings.clientGUID.map { withUnsafeBytes(of: $0.uuid) { Data($0) } }
         return withExtendedLifetime(memory) {
             types.withUnsafeBufferPointer { types in
@@ -67,10 +63,7 @@ final class NativeFileDialog: PlatformFileDialog {
                     folder: memory.text(folder),
                     fileName: isSaving && !settings.fileName.isEmpty ? memory.text(settings.fileName) : nil,
                     fileNameLabel: isSaving ? memory.text(settings.fileNameLabel) : nil,
-                    // The first type that the dialog lists: one without extensions isn't listed.
-                    defaultExtension: isSaving
-                        ? memory.text(settings.fileTypes.first { !$0.extensions.isEmpty }?.extensions.first)
-                        : nil,
+                    defaultExtension: isSaving ? memory.text(filters.first?.extensions.first) : nil,
                     identifier: identifier.flatMap { memory.bytes($0) },
                     fileTypes: types.baseAddress,
                     fileTypeCount: types.count
@@ -78,26 +71,6 @@ final class NativeFileDialog: PlatformFileDialog {
                 return body(&options)
             }
         }
-    }
-
-    /// Builds file-type filter entries (`name` and semicolon-separated glob patterns such as `*.png;*.jpg`).
-    ///
-    /// When opening files with multiple file types, a combined filter covering all types is prepended.
-    private static func fileTypes(of request: FileDialogRequest) -> [(name: String, pattern: String)] {
-        let types = request.win32.fileTypes.filter { !$0.extensions.isEmpty }
-        guard !request.kind.choosesDirectories else {
-            return []
-        }
-        /// Formats a filter entry from a display name and extension list.
-        func type(_ name: String, _ extensions: [String]) -> (name: String, pattern: String) {
-            (name, extensions.map { "*." + $0 }.joined(separator: ";"))
-        }
-        var listed = types.map { type($0.name, $0.extensions) }
-        if request.kind != .saveFile, types.count > 1 {
-            let names = types.map(\.name).joined(separator: ", ")
-            listed.insert(type(names, types.flatMap(\.extensions)), at: 0)
-        }
-        return listed
     }
 
     // MARK: Display
@@ -135,9 +108,7 @@ final class NativeFileDialog: PlatformFileDialog {
 
     /// Invokes `completion` once with `urls` and clears it.
     private func end(with urls: [URL]) {
-        let completion = completion
-        self.completion = nil
-        completion?(urls)
+        completion.take()?(urls)
     }
 }
 

@@ -85,11 +85,8 @@ public final class GTKOverlay {
     public var isHidden = false {
         didSet {
             if isHidden != oldValue {
-                let host = host
                 let isHidden = isHidden
-                GTKThread.post {
-                    host.setHidden(isHidden)
-                }
+                GTKThread.post(to: host) { $0.setHidden(isHidden) }
             }
         }
     }
@@ -103,10 +100,7 @@ public final class GTKOverlay {
     }
 
     isolated deinit {
-        let host = host
-        GTKThread.post {
-            host.destroy()
-        }
+        GTKThread.post(to: host) { $0.destroy() }
     }
 
     /// Executes a closure with the host widget on the GTK thread after all previously queued GTK work completes.
@@ -122,9 +116,8 @@ public final class GTKOverlay {
     ///
     /// - Parameter work: The closure to run with the vertical `GtkBox` host. Must not block waiting on the main actor.
     public func perform(_ work: @escaping @Sendable (OpaquePointer) -> Void) {
-        let host = host
-        GTKThread.post {
-            if let widget = host.widget {
+        GTKThread.post(to: host) {
+            if let widget = $0.widget {
                 work(OpaquePointer(widget))
             }
         }
@@ -143,11 +136,8 @@ public final class GTKOverlay {
     ///   - width: The width, in points.
     ///   - height: The height, in points.
     public func setFrame(x: Double, y: Double, width: Double, height: Double) {
-        let host = host
         let frame = Rect(origin: Point(x: x, y: y), size: Size(width: width, height: height))
-        GTKThread.post {
-            host.setFrame(frame)
-        }
+        GTKThread.post(to: host) { $0.setFrame(frame) }
     }
 
     /// Attaches the overlay to `native` above the web page and existing overlays, detaching it from any previous
@@ -157,20 +147,14 @@ public final class GTKOverlay {
             self.native?.forgetOverlay(self)
         }
         self.native = native
-        let host = host
         let window = native.window
-        GTKThread.post {
-            window.addOverlay(host)
-        }
+        GTKThread.post(to: host) { window.addOverlay($0) }
     }
 
     /// Detaches the overlay from its current native window.
     func remove() {
         native = nil
-        let host = host
-        GTKThread.post {
-            host.window?.removeOverlay(host)
-        }
+        GTKThread.post(to: host) { $0.window?.removeOverlay($0) }
     }
 }
 

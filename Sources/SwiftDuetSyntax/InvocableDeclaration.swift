@@ -62,16 +62,15 @@ package struct InvocableDeclaration {
                 "@Invocable methods must be synchronous; change the state and start a 'Task' for asynchronous work"
             ))
         }
-        if isInExposedClass == false {
-            problems.append(SyntaxProblem(
-                attribute,
-                "invocableOutsideExposed",
-                "@Invocable can only be used in the body of an @Exposed class"
-            ))
-        }
-        let javaScriptName = MethodRules.javaScriptName(
-            of: function,
-            attribute: attribute,
+        MemberRules.checkPlace(
+            of: attribute,
+            macro: "Invocable",
+            isInExposedClass: isInExposedClass,
+            problems: &problems
+        )
+        let javaScriptName = JavaScriptName.read(
+            from: attribute,
+            default: function.name.bareName,
             macro: "Invocable",
             problems: &problems
         )
@@ -87,9 +86,6 @@ package struct InvocableDeclaration {
         self.parameters = parameters
         self.style = style
         isThrowing = effects?.throwsClause != nil
-        returnType = function.signature.returnClause.flatMap { clause in
-            let text = clause.type.trimmedDescription
-            return text == "Void" || text == "()" ? nil : clause.type
-        }
+        returnType = function.valueType
     }
 }

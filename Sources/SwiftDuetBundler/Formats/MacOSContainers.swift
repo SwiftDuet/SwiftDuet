@@ -49,7 +49,7 @@ extension MacOSAppBundle {
     ) throws(BundlerError) {
         let staging = context.temporaryDirectory.appendingPathComponent("DiskImage")
         try FileSystem.createDirectory(staging)
-        let name = bundle.lastPathComponent ?? bundle
+        let name = bundle.fileName
         // ditto keeps the signature, the stapled ticket and the bundle's symbolic links as they are.
         try Subprocess.run(context.toolbox.path(of: .ditto), [bundle, staging.appendingPathComponent(name)])
         if diskImage.applicationsLink {
@@ -66,11 +66,7 @@ extension MacOSAppBundle {
         // diskutil leaves .DS_Store out of an image made from a folder, so the Finder's layouts go in afterwards.
         let copies = try diskImageCopies(diskImage)
         let layouts = copies.filter(Self.isFinderLayout)
-        for file in copies where !Self.isFinderLayout(file) {
-            let destination = staging.appendingPathComponent(file.destination)
-            try FileSystem.createDirectory(destination.removingLastPathComponent)
-            try FileSystem.copy(file.source, to: destination)
-        }
+        try Self.place(copies.filter { !Self.isFinderLayout($0) }, in: staging)
         if !diskImage.copy.isEmpty {
             context.report(.progress("Copied \(diskImage.copy.joined(separator: ", ")) into the disk image"))
         }
@@ -85,9 +81,7 @@ extension MacOSAppBundle {
         context.report(.progress("Made the disk image \(diskImage.fileName)"))
 
         if let signature = options.signature, !signature.isAdHoc {
-            var arguments = ["--force", "--sign", signature.identity]
-            arguments.append(signature.timestamp ? "--timestamp" : "--timestamp=none")
-            try Subprocess.run(context.toolbox.path(of: .codesign), arguments + [path])
+            try Subprocess.run(context.toolbox.path(of: .codesign), Self.codesignArguments(signature) + [path])
             try Subprocess.run(context.toolbox.path(of: .codesign), ["--verify", "--strict", path])
             context.report(.progress("Signed \(diskImage.fileName) with \(signature.identity)"))
         }
@@ -128,11 +122,7 @@ extension MacOSAppBundle {
         )
         var failure: BundlerError?
         do {
-            for file in layouts {
-                let destination = volume.appendingPathComponent(file.destination)
-                try FileSystem.createDirectory(destination.removingLastPathComponent)
-                try FileSystem.copy(file.source, to: destination)
-            }
+            try Self.place(layouts, in: volume)
         }
         catch {
             failure = error
@@ -151,10 +141,22 @@ extension MacOSAppBundle {
             )
     }
 
+    /// Copies `files` to their places in `folder`, making the directories that they need.
+    private static func place(
+        _ files: [(destination: String, source: String)],
+        in folder: String
+    ) throws(BundlerError) {
+        for file in files {
+            let destination = folder.appendingPathComponent(file.destination)
+            try FileSystem.createDirectory(destination.removingLastPathComponent)
+            try FileSystem.copy(file.source, to: destination)
+        }
+    }
+
     /// Whether a file of `Copy` is a Finder's layout, a `.DS_Store`, which `diskutil` leaves out of an image made from
     /// a folder.
     static func isFinderLayout(_ file: (destination: String, source: String)) -> Bool {
-        (file.destination.lastPathComponent ?? file.destination) == ".DS_Store"
+        file.destination.fileName == ".DS_Store"
     }
 
     /// The files of `DiskImage.Copy`, each with its path in the image: a file under its own name, and a directory's

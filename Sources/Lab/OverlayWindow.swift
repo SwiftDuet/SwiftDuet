@@ -67,7 +67,7 @@ final class OverlayWindow: Window {
 
     /// HTML page hosting the overlay placeholders and toggle control.
     override var page: any Page {
-        LocalPage(index: Bundle.module.url(forResource: "overlay", withExtension: "html")!)
+        LocalPage(lab: "overlay")
     }
 
     /// Creates the window and, on macOS, sizes the calendar immediately (on Windows, its size is determined once

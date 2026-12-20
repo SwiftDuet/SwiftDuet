@@ -1044,6 +1044,7 @@ enum ArchiveKeys {
     /// Parses the required `FileName` field using ``name(_:of:path:platform:)``.
     ///
     /// - Parameters:
+    ///   - what: What the name is of, for the message when it's missing.
     ///   - values: Archive configuration mapping.
     ///   - path: Dot-separated path prefix for diagnostics.
     ///   - platform: Target platform whose file name rules apply.
@@ -1051,37 +1052,40 @@ enum ArchiveKeys {
     /// - Returns: Validated file name.
     /// - Throws: ``BundlerError`` if missing or invalid.
     static func fileName(
+        ofThe what: String = "archive",
         of values: ConfigMapping,
         path: String,
         platform: Platform,
         example: String
     ) throws(BundlerError) -> String {
         guard let name = try name("FileName", of: values, path: path, platform: platform) else {
-            throw BundlerError("\(path) needs FileName, the archive's name, such as \(example)")
+            throw BundlerError("\(path) needs FileName, the \(what)'s name, such as \(example)")
         }
         return name
     }
 
-    /// Parses `Level`, defaulting to `levels.upperBound` when omitted.
+    /// Parses `Level`, or another key of a compression level, defaulting to `levels.upperBound` when omitted.
     ///
     /// - Parameters:
+    ///   - key: Mapping key name.
     ///   - values: Configuration mapping.
     ///   - levels: Permitted compression level range.
     ///   - path: Dot-separated path prefix for diagnostics.
     ///   - condition: Optional qualifier appended to range error messages (such as `" with Compressor: gz"`).
     /// - Returns: Validated compression level.
-    /// - Throws: ``BundlerError`` if `Level` lies outside `levels`.
+    /// - Throws: ``BundlerError`` if the level lies outside `levels`.
     static func level(
+        _ key: String = "Level",
         of values: ConfigMapping,
         in levels: ClosedRange<Int>,
         path: String,
         condition: String = ""
     ) throws(BundlerError) -> Int {
-        guard let level = values["Level"]?.text.flatMap({ Int($0) }) else {
+        guard let level = values[key]?.text.flatMap({ Int($0) }) else {
             return levels.upperBound
         }
         guard levels.contains(level) else {
-            throw BundlerError("\(path).Level must be from \(levels.lowerBound) to \(levels.upperBound)\(condition)")
+            throw BundlerError("\(path).\(key) must be from \(levels.lowerBound) to \(levels.upperBound)\(condition)")
         }
         return level
     }
@@ -1096,16 +1100,7 @@ extension Packaging {
     /// - Returns: Validated compression level.
     /// - Throws: ``BundlerError`` if out of ``wrappeCompressionLevels``.
     static func wrappeCompressionLevel(_ values: ConfigMapping, path: String) throws(BundlerError) -> Int {
-        guard let level = values["WrappeCompressionLevel"]?.text.flatMap({ Int($0) }) else {
-            return wrappeCompressionLevels.upperBound
-        }
-        guard wrappeCompressionLevels.contains(level) else {
-            throw BundlerError("""
-            \(path).WrappeCompressionLevel must be from \(wrappeCompressionLevels.lowerBound) to \
-            \(wrappeCompressionLevels.upperBound)
-            """)
-        }
-        return level
+        try ArchiveKeys.level("WrappeCompressionLevel", of: values, in: wrappeCompressionLevels, path: path)
     }
 }
 

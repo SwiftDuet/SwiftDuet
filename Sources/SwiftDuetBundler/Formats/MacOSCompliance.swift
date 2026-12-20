@@ -279,7 +279,7 @@ enum MacOSCompliance {
             --apple-compliance-check false skips these checks
             """)
         }
-        let name = bundle.lastPathComponent ?? bundle
+        let name = bundle.fileName
         context.report(.progress(
             "Checked \(name) against Apple's rules: \(findings.isEmpty ? "nothing to report" : "see the warnings")"
         ))

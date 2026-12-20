@@ -19,6 +19,38 @@ package struct ParameterDeclaration {
     }
 }
 
+// MARK: - MemberRules
+
+/// Validation rules shared by `@Tell`, `@Invocable` and `@Ask` members.
+enum MemberRules {
+    /// The start of the identifiers of `macro`'s diagnostics: its name in lower camel case, such as `tell`.
+    static func idPrefix(of macro: String) -> String {
+        macro.prefix(1).lowercased() + macro.dropFirst()
+    }
+
+    /// Checks that the member with `attribute` is in the body of an `@Exposed` class, unless `isInExposedClass` is
+    /// `nil`, which skips the check.
+    ///
+    /// - Returns: `false` if it isn't (a diagnostic is appended to `problems`).
+    @discardableResult
+    static func checkPlace(
+        of attribute: AttributeSyntax,
+        macro: String,
+        isInExposedClass: Bool?,
+        problems: inout [SyntaxProblem]
+    ) -> Bool {
+        guard isInExposedClass == false else {
+            return true
+        }
+        problems.append(SyntaxProblem(
+            attribute,
+            idPrefix(of: macro) + "OutsideExposed",
+            "@\(macro) can only be used in the body of an @Exposed class"
+        ))
+        return false
+    }
+}
+
 // MARK: - MethodRules
 
 /// Validation rules shared by `@Invocable` and `@Ask` methods.
@@ -35,7 +67,7 @@ enum MethodRules {
         macro: String,
         problems: inout [SyntaxProblem]
     ) -> [ParameterDeclaration] {
-        let prefix = macro.prefix(1).lowercased() + macro.dropFirst()
+        let prefix = MemberRules.idPrefix(of: macro)
         if function.modifiers.contains(.static) || function.modifiers.contains(.class) {
             problems.append(SyntaxProblem(
                 function.name,
@@ -110,29 +142,6 @@ enum MethodRules {
     /// Formats a method signature with its parameter labels, such as `click(direction:)`.
     static func signature(name: String, parameters: [ParameterDeclaration]) -> String {
         name.trimmingBackticks + "(" + parameters.map { ($0.label?.trimmingBackticks ?? "_") + ":" }.joined() + ")"
-    }
-
-    /// Resolves the method's JavaScript name from `attribute`, defaulting to the Swift method name.
-    ///
-    /// - Returns: The resolved name, or `nil` if invalid (a diagnostic is appended to `problems`).
-    static func javaScriptName(
-        of function: FunctionDeclSyntax,
-        attribute: AttributeSyntax,
-        macro: String,
-        problems: inout [SyntaxProblem]
-    ) -> String? {
-        let prefix = macro.prefix(1).lowercased() + macro.dropFirst()
-        let argument = StringArgument(attribute, subject: "the JavaScript name", problems: &problems)
-        guard argument.isValid else {
-            return nil
-        }
-        let name = argument.value ?? function.name.bareName
-        if let problem = JavaScriptName.problem(with: name) {
-            let hint = argument.value == nil ? "; give it another name with @\(macro)(\"name\")" : ""
-            problems.append(SyntaxProblem(argument.node ?? Syntax(attribute), prefix + "Name", problem + hint))
-            return nil
-        }
-        return name
     }
 }
 

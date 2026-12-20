@@ -510,6 +510,14 @@ final class NativeWindow: NSObject {
         }
     }
 
+    /// Updates the shape after the window's size or full-screen state changed, if the window is of those that can have
+    /// one.
+    private func updateShapeIfShapeable() {
+        if shaper != nil {
+            updateShape()
+        }
+    }
+
     // MARK: Page
 
     /// Loads `page` into the webview.
@@ -525,13 +533,13 @@ final class NativeWindow: NSObject {
     /// Measures a content size fitting the loaded page, clamped to the visible screen area and `largest`.
     func measurePage(minimum: Size, maximum largest: Size?, completion: @escaping @MainActor (Size?) -> Void) {
         let screen = (window.screen ?? NSScreen.main)?.visibleFrame ?? .zero
-        let available = window.contentRect(forFrameRect: screen).size
-        var maximum = Size(width: available.width, height: available.height)
-        if let largest {
-            maximum.width = min(maximum.width, largest.width)
-            maximum.height = min(maximum.height, largest.height)
-        }
-        webView.measurePage(minimum: minimum, maximum: maximum, completion: completion)
+        let content = window.contentRect(forFrameRect: screen).size
+        let available = Size(width: content.width, height: content.height)
+        webView.measurePage(
+            minimum: minimum,
+            maximum: Window.clamp(available, minimum: nil, maximum: largest),
+            completion: completion
+        )
     }
 
     // MARK: Drag regions
@@ -672,9 +680,7 @@ extension NativeWindow: NSWindowDelegate {
     /// Reapplies the window shape mask, notifies the owner of size changes, and updates maximised state outside live
     /// resizes.
     func windowDidResize(_ notification: Notification) {
-        if shaper != nil {
-            updateShape()
-        }
+        updateShapeIfShapeable()
         let size = contentSize
         if size != reportedSize {
             reportedSize = size
@@ -707,33 +713,25 @@ extension NativeWindow: NSWindowDelegate {
     /// Resets the window shape to rectangular before entering full screen.
     func windowWillEnterFullScreen(_ notification: Notification) {
         isEnteringFullScreen = true
-        if shaper != nil {
-            updateShape()
-        }
+        updateShapeIfShapeable()
     }
 
     /// Gives the window its shape back when it couldn't go into full screen.
     func windowDidFailToEnterFullScreen(_ window: NSWindow) {
         isEnteringFullScreen = false
-        if shaper != nil {
-            updateShape()
-        }
+        updateShapeIfShapeable()
     }
 
     /// Re-evaluates shape and maximised state upon entering full screen.
     func windowDidEnterFullScreen(_ notification: Notification) {
         isEnteringFullScreen = false
-        if shaper != nil {
-            updateShape()
-        }
+        updateShapeIfShapeable()
         updateMaximized()
     }
 
     /// Restores the window shape and updates maximised state after exiting full screen.
     func windowDidExitFullScreen(_ notification: Notification) {
-        if shaper != nil {
-            updateShape()
-        }
+        updateShapeIfShapeable()
         updateMaximized()
     }
 

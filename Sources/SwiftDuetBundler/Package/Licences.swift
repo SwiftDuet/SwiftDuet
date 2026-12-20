@@ -110,7 +110,7 @@ public enum Licences {
                 }
             }
             else {
-                files.append((item.lastPathComponent ?? item, item))
+                files.append((item.fileName, item))
             }
         }
         return files

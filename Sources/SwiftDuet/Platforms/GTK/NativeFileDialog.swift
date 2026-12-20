@@ -37,33 +37,14 @@ final class NativeFileDialog: PlatformFileDialog {
         options.title = settings.title
         options.acceptLabel = settings.acceptLabel
         options.isModal = settings.isModal
-        if let folder = settings.initialFolder {
-            if folder.isFileURL {
-                options.initialFolder = folder.path(percentEncoded: false)
-            }
-            else {
-                programmingError("a file dialog needs a file URL for its directory, but received \(folder)")
-            }
-        }
+        options.initialFolder = FileDialogRequest.startingDirectory(settings.initialFolder)?.path(percentEncoded: false)
         if request.kind == .saveFile, !settings.initialName.isEmpty {
             options.initialName = settings.initialName
         }
-        options.filters = filters(of: request)
+        options.filters = request.filters(for: settings.filters).map {
+            GTKFileDialog.Filter(name: $0.name, extensions: $0.extensions)
+        }
         return options
-    }
-
-    /// Builds GTK file type filters from `request`, prepending a combined filter when opening multiple file types.
-    private static func filters(of request: FileDialogRequest) -> [GTKFileDialog.Filter] {
-        guard !request.kind.choosesDirectories else {
-            return []
-        }
-        let types = request.gtk.filters.filter { !$0.extensions.isEmpty }
-        var filters = types.map { GTKFileDialog.Filter(name: $0.name, extensions: $0.extensions) }
-        if request.kind != .saveFile, types.count > 1 {
-            let names = types.map(\.name).joined(separator: ", ")
-            filters.insert(GTKFileDialog.Filter(name: names, extensions: types.flatMap(\.extensions)), at: 0)
-        }
-        return filters
     }
 
     // MARK: Showing
@@ -71,10 +52,9 @@ final class NativeFileDialog: PlatformFileDialog {
     /// Presents the dialog over `window` (if currently on screen) or standalone.
     func run(on window: NativeWindow?, completion: @escaping @MainActor ([URL]) -> Void) {
         self.completion = completion
-        let dialog = dialog
         let parent = window.flatMap { $0.isShown ? $0.window : nil }
-        GTKThread.post { [weak self] in
-            dialog.show(over: parent) { result in
+        GTKThread.post(to: dialog) { [weak self] in
+            $0.show(over: parent) { result in
                 Task { @MainActor in
                     self?.finished(with: result)
                 }
@@ -99,16 +79,11 @@ final class NativeFileDialog: PlatformFileDialog {
             return
         }
         end(with: [])
-        let dialog = dialog
-        GTKThread.post {
-            dialog.cancel()
-        }
+        GTKThread.post(to: dialog) { $0.cancel() }
     }
 
     /// Invokes the completion callback on first call and clears it afterwards.
     private func end(with urls: [URL]) {
-        let completion = completion
-        self.completion = nil
-        completion?(urls)
+        completion.take()?(urls)
     }
 }

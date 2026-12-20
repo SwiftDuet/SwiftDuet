@@ -70,16 +70,7 @@ final class GTKFileDialog: @unchecked Sendable {
 
     /// Releases `dialog` and `cancellable` on ``GTKThread``.
     deinit {
-        let dialog = Int(bitPattern: dialog)
-        let cancellable = Int(bitPattern: cancellable)
-        GTKThread.post {
-            if let pointer = UnsafeMutableRawPointer(bitPattern: dialog) {
-                g_object_unref(pointer)
-            }
-            if let pointer = UnsafeMutableRawPointer(bitPattern: cancellable) {
-                g_object_unref(pointer)
-            }
-        }
+        releaseOnGTKThread(UnsafeMutableRawPointer(dialog), cancellable)
     }
 
     /// Populates the dialog's file filters, selecting the first as the default.
@@ -116,12 +107,12 @@ final class GTKFileDialog: @unchecked Sendable {
         let parent = window?.window
         let data = box.retainedData()
         switch kind {
-        case .openFile: gtk_file_dialog_open(dialog, parent, cancellable, handleFileDialog, data)
-        case .openFiles: gtk_file_dialog_open_multiple(dialog, parent, cancellable, handleFileDialog, data)
-        case .saveFile: gtk_file_dialog_save(dialog, parent, cancellable, handleFileDialog, data)
-        case .selectFolder: gtk_file_dialog_select_folder(dialog, parent, cancellable, handleFileDialog, data)
+        case .openFile: gtk_file_dialog_open(dialog, parent, cancellable, handleAsyncResult, data)
+        case .openFiles: gtk_file_dialog_open_multiple(dialog, parent, cancellable, handleAsyncResult, data)
+        case .saveFile: gtk_file_dialog_save(dialog, parent, cancellable, handleAsyncResult, data)
+        case .selectFolder: gtk_file_dialog_select_folder(dialog, parent, cancellable, handleAsyncResult, data)
         case .selectFolders:
-            gtk_file_dialog_select_multiple_folders(dialog, parent, cancellable, handleFileDialog, data)
+            gtk_file_dialog_select_multiple_folders(dialog, parent, cancellable, handleAsyncResult, data)
         }
     }
 
@@ -152,19 +143,28 @@ final class GTKFileDialog: @unchecked Sendable {
                 : gtk_file_dialog_select_multiple_folders_finish(dialog, result, &error)
             urls = files.map(takeURLs) ?? []
         }
-        guard let error else {
-            return .success(urls)
-        }
-        let isDialogError = error.pointee.domain == gtk_dialog_error_quark()
-        let isFailure = !isDialogError || error.pointee.code == Int32(GTK_DIALOG_ERROR_FAILED.rawValue)
-        let message = takeMessage(of: error) ?? "unknown error"
-        return isFailure ? .failure(DialogFailure(message: message)) : .success([])
+        // A dismissed dialog has an error too, and no files.
+        return DialogFailure(error).map(Result.failure) ?? .success(urls)
     }
 }
 
-/// Error reported when a `GtkFileDialog` fails.
+/// Error reported when a GTK dialog fails.
 struct DialogFailure: Error, CustomStringConvertible {
     let message: String
+
+    /// Reads and frees the error that a GTK dialog's operation ended with, returning `nil` if there's none, or if it
+    /// only says that the dialog was cancelled or dismissed.
+    init?(_ error: UnsafeMutablePointer<GError>?) {
+        guard let error else {
+            return nil
+        }
+        let isDismissal = error.pointee.domain == gtk_dialog_error_quark()
+            && error.pointee.code != Int32(GTK_DIALOG_ERROR_FAILED.rawValue)
+        guard let message = takeMessage(of: error), !isDismissal else {
+            return nil
+        }
+        self.message = message
+    }
 
     var description: String {
         message
@@ -174,15 +174,7 @@ struct DialogFailure: Error, CustomStringConvertible {
 /// Converts a `GFile` to a `URL` (preferring a local file path) and releases it.
 private func takeURL(_ file: OpaquePointer) -> URL? {
     defer { g_object_unref(UnsafeMutableRawPointer(file)) }
-    if let path = g_file_get_path(file) {
-        defer { g_free(path) }
-        return URL(fileURLWithPath: String(cString: path))
-    }
-    guard let uri = g_file_get_uri(file) else {
-        return nil
-    }
-    defer { g_free(uri) }
-    return URL(string: String(cString: uri))
+    return url(ofFile: file)
 }
 
 /// Converts a `GListModel` of `GFile`s to `[URL]` and releases it.
@@ -191,9 +183,4 @@ private func takeURLs(_ files: OpaquePointer) -> [URL] {
     return (0 ..< g_list_model_get_n_items(files)).compactMap { index in
         g_list_model_get_item(files, index).flatMap { takeURL(OpaquePointer($0)) }
     }
-}
-
-/// `GAsyncReadyCallback` for `GtkFileDialog` operations.
-private func handleFileDialog(_ source: UnsafeMutablePointer<GObject>?, _ result: OpaquePointer?, _ data: gpointer?) {
-    CallbackBox<OpaquePointer?>.call(data, with: result)
 }

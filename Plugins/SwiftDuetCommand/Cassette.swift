@@ -76,13 +76,8 @@ enum Cassette {
             }
             for directory in directories {
                 let cassette = root.appending(path: directory.lastPathComponent + ".cassette")
-                let process = Process()
-                process.executableURL = tool
                 let packing = ["cassette", "pack", directory.path, "--output", cassette.path, "--c-source"]
-                process.arguments = packing + options
-                try process.run()
-                process.waitUntilExit()
-                guard process.terminationReason == .exit, process.terminationStatus == 0 else {
+                guard try Process.start(tool, packing + options).waitForSuccess() else {
                     throw SwiftDuetCommandError("sd-cli couldn't pack \(directory.path)")
                 }
             }

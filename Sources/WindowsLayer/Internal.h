@@ -90,6 +90,13 @@ void WLMenuBarFree(WLMenuBar *bar);
 /// destroyed with `DestroyMenu`.
 HMENU WLPopupMenuCreate(const WLMenuItem *items, size_t count);
 
+/// Returns a heap-allocated copy of `items` with their titles, for the windows thread to build a menu from, or `NULL`
+/// if `count` is `0`. Must be freed with ``WLMenuItemsFree``.
+WLMenuItem *WLMenuItemsCopy(const WLMenuItem *items, size_t count);
+
+/// Frees `items`, which ``WLMenuItemsCopy`` made, and their titles.
+void WLMenuItemsFree(WLMenuItem *items, size_t count);
+
 // Windows
 
 /// Tracked display state of a window.
@@ -215,6 +222,11 @@ bool WLHandleShortcutMessage(const MSG *message);
 
 /// Frees a window's menu bar metadata (the `HMENU` itself is destroyed automatically with the window).
 void WLWindowFreeMenuBar(WLWindow *window);
+
+// Dialogs
+
+/// Result returned when a file or print dialog is cancelled by the user or programmatically.
+#define WL_CANCELLED HRESULT_FROM_WIN32(ERROR_CANCELLED)
 
 // Modal dialogs
 

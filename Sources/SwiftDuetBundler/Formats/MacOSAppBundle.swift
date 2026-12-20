@@ -100,33 +100,34 @@ struct MacOSAppBundle: DistributableFormat {
 
     /// Profile-referenced files that must exist before building.
     var namedFiles: [(key: String, path: String)] {
+        let key = FormatKey.macOSAppBundle.rawValue
         var files: [(String, String)] = []
         if let appIcon = options.appIcon {
-            files.append(("\(FormatKey.macOSAppBundle.rawValue).AppIcon", appIcon))
+            files.append(("\(key).AppIcon", appIcon))
         }
         else if let icns = options.icns {
-            files.append(("\(FormatKey.macOSAppBundle.rawValue).Icns", icns))
+            files.append(("\(key).Icns", icns))
         }
         else if let icon = profile.icon {
             files.append(("Icon", icon))
         }
         if let entitlements = options.signature?.entitlements {
-            files.append(("\(FormatKey.macOSAppBundle.rawValue).Signature.Entitlements", entitlements))
+            files.append(("\(key).Signature.Entitlements", entitlements))
         }
         if let provisioningProfile = options.signature?.provisioningProfile {
-            files.append(("\(FormatKey.macOSAppBundle.rawValue).Signature.ProvisioningProfile", provisioningProfile))
+            files.append(("\(key).Signature.ProvisioningProfile", provisioningProfile))
         }
         if case let .file(manifest)? = options.privacyManifest {
-            files.append(("\(FormatKey.macOSAppBundle.rawValue).PrivacyManifest", manifest))
+            files.append(("\(key).PrivacyManifest", manifest))
         }
         for item in options.diskImage?.copy ?? [] {
-            files.append(("\(FormatKey.macOSAppBundle.rawValue).DiskImage.Copy", item))
+            files.append(("\(key).DiskImage.Copy", item))
         }
         switch options.notarization?.credentials {
         case let .keychainProfile(_, keychain?):
-            files.append(("\(FormatKey.macOSAppBundle.rawValue).Notarization.Keychain", keychain))
+            files.append(("\(key).Notarization.Keychain", keychain))
         case let .apiKey(path, _, _):
-            files.append(("\(FormatKey.macOSAppBundle.rawValue).Notarization.APIKey", path))
+            files.append(("\(key).Notarization.APIKey", path))
         default:
             break
         }
@@ -250,7 +251,7 @@ struct MacOSAppBundle: DistributableFormat {
         if let file = options.signature?.entitlements {
             let path = resolve(file)
             guard let data = FileManager.default.contents(atPath: path),
-                  let own = (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any] else {
+                  let own = PropertyList.dictionary(in: data) else {
                 throw BundlerError(
                     "\(self.path).Signature.Entitlements, \(path), isn't a property list of entitlements"
                 )
@@ -288,7 +289,16 @@ struct MacOSAppBundle: DistributableFormat {
         try FileSystem.copy(context.binDirectory.appendingPathComponent(context.product.name), to: executable)
         try copyLibraries(of: executable, to: contents.appendingPathComponent("Frameworks"), context: context)
         let bundleBinaries = try [executable] + (Self.binaries(in: contents.appendingPathComponent("Frameworks")))
-        try processDebugSymbols(of: bundleBinaries, context: context)
+        try context.processDebugSymbols(
+            of: bundleBinaries,
+            mode: profile.build.debugSymbols,
+            fileExtension: ".dSYM",
+            strippingWith: "-x",
+            in: "the bundle",
+            extract: { binary, dsym throws(BundlerError) in
+                try Subprocess.run(context.toolbox.path(of: .dsymutil), [binary, "-o", dsym])
+            }
+        )
 
         try context.copyResourceBundles(to: resources)
 
@@ -331,7 +341,7 @@ struct MacOSAppBundle: DistributableFormat {
             iconKeys: iconKeys
         )
         let infoPlist = contents.appendingPathComponent("Info.plist")
-        try FileSystem.write(Self.encode(plist), to: infoPlist)
+        try FileSystem.write(PropertyList.data(plist, of: "the Info.plist"), to: infoPlist)
         plists.append(infoPlist)
         try FileSystem.write(Data("APPL????".utf8), to: contents.appendingPathComponent("PkgInfo"))
 
@@ -348,7 +358,7 @@ struct MacOSAppBundle: DistributableFormat {
         var entitlementsFile: String?
         if !entitlements.isEmpty {
             let file = context.temporaryDirectory.appendingPathComponent("App.entitlements")
-            try FileSystem.write(Self.encode(entitlements, what: "the entitlements"), to: file)
+            try FileSystem.write(PropertyList.data(entitlements, of: "the entitlements"), to: file)
             plists.append(file)
             entitlementsFile = file
         }
@@ -368,8 +378,7 @@ struct MacOSAppBundle: DistributableFormat {
 
         if let signature = options.signature {
             try sign(destination, with: signature, entitlements: entitlementsFile, toolbox: context.toolbox)
-            context
-                .report(.progress("Signed \(destination.lastPathComponent ?? destination) with \(signature.identity)"))
+            context.report(.progress("Signed \(destination.fileName) with \(signature.identity)"))
         }
         if let notarization = options.notarization {
             try notarize(destination, with: notarization, context: context)
@@ -384,56 +393,15 @@ struct MacOSAppBundle: DistributableFormat {
         guard FileSystem.exists(frameworks) else {
             return []
         }
-        return try FileSystem.contents(of: frameworks).map { name in
-            let library = frameworks.appendingPathComponent(name)
-            return name.hasSuffix(".framework")
-                ? library.appendingPathComponent(String(name.dropLast(".framework".count)))
-                : library
-        }
+        return try FileSystem.contents(of: frameworks).map { binary(of: frameworks.appendingPathComponent($0)) }
     }
 
-    /// Extracts `.dSYM` bundles into `context.outputDirectory` and/or strips non-global symbols from `binaries`
-    /// according to `profile.build.debugSymbols`, before signing.
-    private func processDebugSymbols(of binaries: [String], context: AssemblyContext) throws(BundlerError) {
-        guard let mode = profile.build.debugSymbols else {
-            return
-        }
-        switch mode {
-        case .embedded:
-            return
-        case .separate:
-            try FileSystem.createDirectory(context.outputDirectory)
-            let dsymutil = context.toolbox.path(of: .dsymutil)
-            let strip = context.toolbox.path(of: .strip)
-            var extracted: [String] = []
-            for binary in binaries {
-                let name = binary.lastPathComponent ?? binary
-                let dsymName = name + ".dSYM"
-                let dsym = context.outputDirectory.appendingPathComponent(dsymName)
-                if FileSystem.exists(dsym) {
-                    try FileSystem.remove(dsym)
-                }
-                try Subprocess.run(dsymutil, [binary, "-o", dsym])
-                try Subprocess.run(strip, ["-x", binary])
-                extracted.append(dsymName)
-            }
-            if !extracted.isEmpty {
-                context
-                    .report(
-                        .progress(
-                            "Extracted debug symbols (\(extracted.joined(separator: ", "))) and stripped binaries"
-                        )
-                    )
-            }
-        case .none:
-            let strip = context.toolbox.path(of: .strip)
-            for binary in binaries {
-                try Subprocess.run(strip, ["-x", binary])
-            }
-            if !binaries.isEmpty {
-                context.report(.progress("Stripped debug symbols from the bundle's binaries"))
-            }
-        }
+    /// The binary of a library in `Contents/Frameworks`: the `.dylib` itself, or the executable of a framework.
+    private static func binary(of library: String) -> String {
+        let name = library.fileName
+        return name.hasSuffix(".framework")
+            ? library.appendingPathComponent(String(name.dropLast(".framework".count)))
+            : library
     }
 
     // MARK: Info.plist
@@ -607,20 +575,6 @@ struct MacOSAppBundle: DistributableFormat {
         }
     }
 
-    /// Serialises a property list dictionary as XML data.
-    ///
-    /// - Parameters:
-    ///   - plist: The dictionary.
-    ///   - what: What it is, for the message if it can't be written.
-    private static func encode(_ plist: [String: Any], what: String = "the Info.plist") throws(BundlerError) -> Data {
-        do {
-            return try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
-        }
-        catch {
-            throw BundlerError("\(what) can't be written: \(error.localizedDescription)")
-        }
-    }
-
     // MARK: Icon
 
     /// Populates the app icon in `Resources` from `AppIcon`, `Icns`, or `Icon`, returning `Info.plist` keys referencing
@@ -653,9 +607,9 @@ struct MacOSAppBundle: DistributableFormat {
                 "--errors",
                 "--warnings",
             ])
-            context.report(.progress("Compiled the icon \(source.lastPathComponent ?? source)"))
+            context.report(.progress("Compiled the icon \(source.fileName)"))
             guard let data = FileManager.default.contents(atPath: partial),
-                  let keys = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
+                  let keys = PropertyList.dictionary(in: data) else {
                 throw BundlerError("actool didn't write the icon's keys for the Info.plist")
             }
             return keys
@@ -719,9 +673,7 @@ struct MacOSAppBundle: DistributableFormat {
                     context.binDirectory.appendingPathComponents(["PackageFrameworks", library]),
                 ].first(where: FileSystem.exists) else {
                     context.report(.warning("""
-                    \(binary
-                        .lastPathComponent ??
-                        binary) links @rpath/\(library), which isn't among the build's products, and \
+                    \(binary.fileName) links @rpath/\(library), which isn't among the build's products, and \
                     must come with the system
                     """))
                     copied.insert(library)
@@ -732,11 +684,7 @@ struct MacOSAppBundle: DistributableFormat {
                 try FileSystem.copy(source, to: destination)
                 copied.insert(library)
                 context.report(.progress("Copied the library \(library)"))
-                pending.append(
-                    library.hasSuffix(".framework")
-                        ? destination.appendingPathComponent(String(library.dropLast(".framework".count)))
-                        : destination
-                )
+                pending.append(Self.binary(of: destination))
             }
         }
     }
@@ -777,6 +725,15 @@ struct MacOSAppBundle: DistributableFormat {
 
     // MARK: Signature
 
+    /// `codesign` arguments, before the path, that sign with `signature`, replacing any signature there is.
+    static func codesignArguments(
+        _ signature: MacOSAppBundleOptions.Signature,
+        hardenedRuntime: Bool = false
+    ) -> [String] {
+        ["--force", "--sign", signature.identity] + (hardenedRuntime ? ["--options", "runtime"] : [])
+            + [signature.timestamp ? "--timestamp" : "--timestamp=none"]
+    }
+
     /// Signs bundled libraries in `Contents/Frameworks` and then signs and strictly verifies the app bundle via
     /// `codesign`, with the entitlements of `entitlements`, a property list file, if there are any.
     private func sign(
@@ -785,11 +742,7 @@ struct MacOSAppBundle: DistributableFormat {
         entitlements: String?,
         toolbox: Toolbox
     ) throws(BundlerError) {
-        var arguments = ["--force", "--sign", signature.identity]
-        if signature.hardenedRuntime {
-            arguments += ["--options", "runtime"]
-        }
-        arguments.append(signature.timestamp ? "--timestamp" : "--timestamp=none")
+        var arguments = Self.codesignArguments(signature, hardenedRuntime: signature.hardenedRuntime)
         let codesign = toolbox.path(of: .codesign)
         // Code inside a bundle is signed before the bundle, which seals it; entitlements are the executable's only.
         let frameworks = bundle.appendingPathComponents(["Contents", "Frameworks"])
@@ -845,7 +798,7 @@ struct MacOSAppBundle: DistributableFormat {
     ) throws(BundlerError) {
         let notarytool = context.toolbox.path(of: .notarytool)
         let credentials = notarization.credentials.arguments(resolve: resolve)
-        let name = bundle.lastPathComponent ?? bundle
+        let name = bundle.fileName
         let archive: String
         if FileSystem.isDirectory(bundle) {
             archive = context.temporaryDirectory.appendingPathComponent(name.separateExtension.base + ".zip")

@@ -197,7 +197,7 @@ final class WindowShaper {
 
     /// Computes the 9-slice `contentsCenter` unit rectangle (with macOS bottom-left layer origin).
     static func contentsCenter(of image: ShapeImage, scale: Double, insets: EdgeInsets) -> CGRect {
-        let size = Size(width: Double(image.width) / scale, height: Double(image.height) / scale)
+        let size = image.size(atScale: scale)
         let insets = NineSlice.clamped(insets, to: size)
         return .init(
             x: insets.left / size.width,
@@ -234,9 +234,9 @@ final class WindowShaper {
             guard let image else {
                 return
             }
-            let size = NSSize(width: Double(image.width) / scale, height: Double(image.height) / scale)
-            let mask = NSImage(cgImage: image.image, size: size)
-            let clamped = NineSlice.clamped(insets, to: Size(width: size.width, height: size.height))
+            let size = image.size(atScale: scale)
+            let mask = NSImage(cgImage: image.image, size: NSSize(width: size.width, height: size.height))
+            let clamped = NineSlice.clamped(insets, to: size)
             mask.capInsets = NSEdgeInsets(
                 top: clamped.top,
                 left: clamped.left,
@@ -302,6 +302,11 @@ final class WindowShaper {
 
     // MARK: Mouse
 
+    /// Converts a point in `view`'s coordinate system into top-left content coordinates.
+    private func contentPoint(atViewPoint point: NSPoint) -> Point {
+        Point(x: point.x, y: view.isFlipped ? point.y : view.bounds.height - point.y)
+    }
+
     /// Converts a window-space coordinate into top-left content coordinates, returning `nil` if outside the content
     /// area.
     private func contentPoint(atWindowLocation location: NSPoint) -> Point? {
@@ -309,7 +314,7 @@ final class WindowShaper {
         guard view.bounds.contains(local) else {
             return nil
         }
-        return Point(x: local.x, y: view.isFlipped ? local.y : view.bounds.height - local.y)
+        return contentPoint(atViewPoint: local)
     }
 
     /// Whether the active shape contains `location` in window coordinates.
@@ -322,7 +327,7 @@ final class WindowShaper {
 
     /// Whether the active shape contains `point` in `view`'s coordinate system.
     private func covers(viewPoint point: NSPoint) -> Bool {
-        hitTest.contains(Point(x: point.x, y: view.isFlipped ? point.y : view.bounds.height - point.y))
+        hitTest.contains(contentPoint(atViewPoint: point))
     }
 
     /// Whether the window should accept pointer events at `point` (either inside the shape, or within the resize border

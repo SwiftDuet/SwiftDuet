@@ -68,7 +68,7 @@ struct GenerateCommand: ParsableCommand {
                 throw ExitCode.failure
             }
             for url in try Generator.write(result.files) {
-                print(ConsoleStyle.styled("Wrote \(generator.displayPath(url))", for: .output))
+                ConsoleStyle.print("Wrote \(generator.displayPath(url))")
             }
             return
         }
@@ -100,10 +100,7 @@ struct GenerateCommand: ParsableCommand {
             watcher?.refresh()
         }
         watcher?.start()
-        print(ConsoleStyle.styled(
-            "Watching \(inputs.joined(separator: ", ")) for changes. Press Ctrl+C to stop.",
-            for: .output
-        ))
+        ConsoleStyle.print("Watching \(inputs.joined(separator: ", ")) for changes. Press Ctrl+C to stop.")
         regenerate(with: generator)
 
         let sources = makeStopSources()
@@ -165,27 +162,21 @@ struct GenerateCommand: ParsableCommand {
         do {
             let written = try Generator.write(result.files)
             if written.isEmpty {
-                print(ConsoleStyle.styled("\(Self.timestamp()) Up to date", for: .output))
+                ConsoleStyle.print("\(Self.timestamp()) Up to date")
             }
             for url in written {
-                print(ConsoleStyle.styled("\(Self.timestamp()) Wrote \(generator.displayPath(url))", for: .output))
+                ConsoleStyle.print("\(Self.timestamp()) Wrote \(generator.displayPath(url))")
             }
         }
         catch {
-            var standardError = StandardError()
-            print(
-                ConsoleStyle.styled("\(Self.timestamp()) error: \(error.localizedDescription)", for: .error),
-                to: &standardError
-            )
+            ConsoleStyle.print("\(Self.timestamp()) error: \(error.localizedDescription)", to: .error)
         }
     }
 
     /// Prints `diagnostics` to standard error, optionally prefixed with timestamps.
     private func report(_ diagnostics: [GeneratorDiagnostic], timestamped: Bool) {
-        var standardError = StandardError()
         for diagnostic in diagnostics {
-            let line = (timestamped ? Self.timestamp() + " " : "") + diagnostic.description
-            print(ConsoleStyle.styled(line, for: .error), to: &standardError)
+            ConsoleStyle.print((timestamped ? Self.timestamp() + " " : "") + diagnostic.description, to: .error)
         }
     }
 

@@ -19,14 +19,14 @@ public struct InvocableMacro: PeerMacro {
         providingPeersOf declaration: some DeclSyntaxProtocol,
         in context: some MacroExpansionContext
     ) throws -> [DeclSyntax] {
-        var problems: [SyntaxProblem] = []
-        _ = InvocableDeclaration(
-            declaration,
-            attribute: node,
-            isInExposedClass: context.isInsideExposedClass,
-            problems: &problems
-        )
-        context.report(problems)
+        _ = context.reportingProblems { problems in
+            InvocableDeclaration(
+                declaration,
+                attribute: node,
+                isInExposedClass: context.isInsideExposedClass,
+                problems: &problems
+            )
+        }
         return []
     }
 }

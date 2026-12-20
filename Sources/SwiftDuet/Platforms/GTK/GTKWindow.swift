@@ -880,7 +880,7 @@ final class GTKWindow: @unchecked Sendable {
 
     /// Decodes PNG bytes into a retained `GdkTexture` (caller must unref), or returns `nil` if invalid.
     static func texture(fromPNG png: Data) -> OpaquePointer? {
-        guard png.starts(with: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) else {
+        guard png.starts(with: Clipboard.pngSignature) else {
             return nil
         }
         let bytes = png.withUnsafeBytes { g_bytes_new($0.baseAddress, gsize($0.count)) }
@@ -904,18 +904,8 @@ final class GTKWindow: @unchecked Sendable {
     }
 
     /// Whether the transparent window CSS provider has been installed on the default display.
-    private static let isTransparencyPrepared: Bool = {
-        guard let display = gdk_display_get_default(), let provider = gtk_css_provider_new() else {
-            return false
-        }
-        gtk_css_provider_load_from_string(provider, "window.\(transparentClass) { background: transparent; }")
-        gtk_style_context_add_provider_for_display(
-            display,
-            OpaquePointer(provider),
-            guint(GTK_STYLE_PROVIDER_PRIORITY_APPLICATION)
-        )
-        return true
-    }()
+    private static let isTransparencyPrepared =
+        GTKStyle.add("window.\(transparentClass) { background: transparent; }")
 
     /// Colours, as `RRGGBB`, whose window CSS rule is installed on the default display.
     private nonisolated(unsafe) static var backgroundColors: Set<String> = []
@@ -925,17 +915,9 @@ final class GTKWindow: @unchecked Sendable {
     private static func backgroundClass(of color: Color) -> String {
         let digits = String(color.hexWithoutAlpha.dropFirst())
         let name = "swiftduet-background-\(digits)"
-        guard !backgroundColors.contains(digits), let display = gdk_display_get_default(),
-              let provider = gtk_css_provider_new() else {
-            return name
+        if !backgroundColors.contains(digits), GTKStyle.add("window.\(name) { background: #\(digits); }") {
+            backgroundColors.insert(digits)
         }
-        backgroundColors.insert(digits)
-        gtk_css_provider_load_from_string(provider, "window.\(name) { background: #\(digits); }")
-        gtk_style_context_add_provider_for_display(
-            display,
-            OpaquePointer(provider),
-            guint(GTK_STYLE_PROVIDER_PRIORITY_APPLICATION)
-        )
         return name
     }
 

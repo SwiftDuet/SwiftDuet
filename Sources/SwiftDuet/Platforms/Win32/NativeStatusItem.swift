@@ -139,24 +139,8 @@ final class NativeStatusItem {
             }
             owner?.didClick()
         case .menuItemChosen:
-            menuItemChosen(event.item)
+            menu?.choose(event.item)
         case .destroyed:
-            break
-        }
-    }
-
-    /// Executes the action for menu item `id` if it is still present and enabled.
-    private func menuItemChosen(_ id: UInt16) {
-        guard let menu, let item = menu.item(id), item.isEnabled else {
-            return
-        }
-        switch item.kind {
-        case .action:
-            menu.performAction(of: id)
-        case .standard(.quit):
-            Desktop.shared.terminate()
-        case .standard, .submenu, .separator:
-            // Standard window/page commands do not apply to a status item's standalone menu.
             break
         }
     }

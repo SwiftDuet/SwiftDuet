@@ -226,6 +226,11 @@ final class ShapeImage {
         image.height
     }
 
+    /// Image size in points when drawn at `scale` pixels per point.
+    func size(atScale scale: Double) -> Size {
+        Size(width: Double(width) / scale, height: Double(height) / scale)
+    }
+
     /// Decodes `png` into an image and alpha table, returning `nil` if the data is not a valid PNG.
     init?(png: Data) {
         guard let source = CGImageSourceCreateWithData(png as CFData, nil),
@@ -305,7 +310,7 @@ enum ShapeHitTest {
         case let .path(path):
             return path.contains(point.cgPoint, using: .winding)
         case let .image(image, scale, insets, size):
-            let imageSize = Size(width: Double(image.width) / scale, height: Double(image.height) / scale)
+            let imageSize = image.size(atScale: scale)
             let inImage = NineSlice.imagePoint(
                 of: point,
                 in: size,

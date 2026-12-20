@@ -203,6 +203,14 @@ public enum PrintDocument: Sendable, Hashable {
             hasher.combine(url)
         }
     }
+
+    /// Returns whether `url`, of a ``pdfFile(_:)``, is a file URL, logging a programming error of `windowName` if not.
+    static func isFile(_ url: URL, windowName: String) -> Bool {
+        if !url.isFileURL {
+            programmingError("\(windowName): a PDF document to print needs a file URL, but received \(url)")
+        }
+        return url.isFileURL
+    }
 }
 
 // MARK: - PrintOutcome

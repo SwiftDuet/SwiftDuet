@@ -39,9 +39,6 @@ import MIMETypes
 ///
 /// Passing a non-file URL for `index` is a programming error and leaves the window blank in release builds.
 public struct LocalPage: Page {
-    /// Maximum byte size returned per range response; media players request subsequent chunks on demand.
-    static let partLimit = 1 << 20
-
     /// File URL of the index document, such as `index.html`.
     public let index: URL
     /// Initial query items appended when opening the window, such as `tab=general` in `/index.html?tab=general`.
@@ -132,7 +129,8 @@ actor LastFile {
         try? handle?.close()
     }
 
-    /// Responds to a request inside `directory` with the whole file or a byte range capped at ``LocalPage/partLimit``.
+    /// Responds to a request inside `directory` with the whole file or a byte range capped at
+    /// ``PageResponse/partLimit``.
     ///
     /// Reads only the requested slice (or nothing for `HEAD` requests) and returns `notFound` if the file cannot be
     /// read.
@@ -146,19 +144,11 @@ actor LastFile {
         case .forbidden:
             return .init(status: 403)
         }
-        let type = MIMEType.forExtension(file.pathExtension)
         do {
             let handle = try open(file)
             let length = try Int(handle.seekToEnd())
-            guard let range = request.range else {
-                let body = request.method == .head ? Data() : try read(0 ..< length, from: handle)
-                return .init(body, mimeType: type)
-            }
-            guard let bytes = range.bytes(in: length) else {
-                return .rangeNotSatisfiable(length: length)
-            }
-            let part = bytes.prefix(LocalPage.partLimit)
-            return try .part(read(part, from: handle), at: part.lowerBound, of: length, mimeType: type)
+            let type = MIMEType.forExtension(file.pathExtension)
+            return try .file(for: request, length: length, mimeType: type) { try read($0, from: handle) } ?? .notFound
         }
         catch {
             close()

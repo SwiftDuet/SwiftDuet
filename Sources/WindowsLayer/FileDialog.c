@@ -19,9 +19,6 @@ struct WLFileDialog {
     volatile LONG isCancelled;
 };
 
-/// Result returned when a dialog is cancelled by the user or programmatically.
-#define CANCELLED HRESULT_FROM_WIN32(ERROR_CANCELLED)
-
 // Creation
 
 /// Calls a string setter on `dialog` when `text` is non-`NULL`.
@@ -237,7 +234,7 @@ static void show(void *payload) {
     free(payload);
     WLFileDialog *dialog = showing.dialog;
     if (dialog->isCancelled) {
-        finish(&showing, CANCELLED, NULL, 0);
+        finish(&showing, WL_CANCELLED, NULL, 0);
         release(dialog);
         return;
     }
@@ -285,7 +282,7 @@ static void cancel(void *payload) {
         // `IFileDialog::Close` can be ignored outside dialog event callbacks, so also post `IDCANCEL` to its `HWND`
         // (harmless if the dialog already closed).
         HWND window = windowOf(dialog);
-        HRESULT result = IFileDialog_Close(dialog->dialog, CANCELLED);
+        HRESULT result = IFileDialog_Close(dialog->dialog, WL_CANCELLED);
         if (FAILED(result)) {
             WLReport(WLProblemDebug, L"IFileDialog.Close failed: 0x%08X", (unsigned)result);
         }

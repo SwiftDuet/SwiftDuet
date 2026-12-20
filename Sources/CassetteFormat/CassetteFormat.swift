@@ -262,6 +262,12 @@ package struct CassetteFormatError: Error, Hashable, CustomStringConvertible {
         self.message = message
     }
 
+    /// Creates a ``Kind/files`` error that says `problem` and why, from what `error` says, unless `error` is already a
+    /// ``CassetteFormatError``, which stays as it is.
+    package init(_ problem: String, from error: any Error) {
+        self = error as? CassetteFormatError ?? .init(.files, "\(problem): \(error.localizedDescription)")
+    }
+
     /// Human-readable description matching ``message``.
     package var description: String {
         message

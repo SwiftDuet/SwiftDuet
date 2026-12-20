@@ -107,8 +107,7 @@ extension PageSource {
                 content: .page(LiteralPage(data, mimeType: MIMEType.forExtension("pdf")))
             )
         case let .pdfFile(file):
-            guard file.isFileURL else {
-                programmingError("\(windowName): a PDF document to print needs a file URL, but received \(file)")
+            guard PrintDocument.isFile(file, windowName: windowName) else {
                 return nil
             }
             self.init(LocalPage(index: file), windowName: windowName)

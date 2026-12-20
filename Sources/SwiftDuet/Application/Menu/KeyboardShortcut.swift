@@ -137,6 +137,18 @@ public struct KeyboardShortcut: Sendable, Hashable, ExpressibleByExtendedGraphem
         self.init(value)
     }
 
+    /// The shortcut as Windows and Linux tell it apart from others: ``Modifiers/command`` and ``Modifiers/control`` are
+    /// both Ctrl, and ``Key/delete`` and ``Key/forwardDelete`` are both Delete, so two items with such shortcuts are
+    /// caught as having the same one.
+    var withControlForCommand: KeyboardShortcut {
+        var modifiers = self.modifiers
+        if !modifiers.isDisjoint(with: [.command, .control]) {
+            modifiers.subtract(.control)
+            modifiers.insert(.command)
+        }
+        return .init(key == .forwardDelete ? .delete : key, modifiers: modifiers)
+    }
+
     /// Diagnostic string representation (such as `"command+shift+s"`).
     var text: String {
         var names: [String] = []

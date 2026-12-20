@@ -97,7 +97,7 @@ enum Subprocess {
             }
         }
         let shown = arguments.map { !$0.isEmpty && secrets.contains($0) ? Self.hidden : $0 }
-        let command = ([executable.lastPathComponent ?? executable] + shown).joined(separator: " ")
+        let command = ([executable.fileName] + shown).joined(separator: " ")
         do {
             try process.run()
         }

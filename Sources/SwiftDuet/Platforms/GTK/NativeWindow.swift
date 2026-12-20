@@ -71,7 +71,7 @@ final class NativeWindow {
             self?.pass(event)
         }
         if !isStatusItemWindow {
-            Desktop.shared.platform.windowWillAttach(owner)
+            Desktop.shared.platform.menuBar.windowWillAttach(owner)
             showMenuBar()
         }
         _ = place(self)
@@ -138,41 +138,26 @@ final class NativeWindow {
     /// Applies the window's own menu bar, the application menu bar (if this window hosts it), or none. Borderless
     /// windows hide the menu bar visually while preserving its keyboard shortcuts.
     func showMenuBar() {
-        let platform = Desktop.shared.platform
-        let bar = ownMenuBar ?? owner.flatMap { platform.showsMenuBar(in: $0) ? platform.menuBar : nil }
+        let bar = ownMenuBar ?? owner.flatMap { Desktop.shared.platform.menuBar.bar(in: $0) }
         shownMenuBar = bar
         let menus = bar?.menus.map { GTKMenuItem($0, canClose: canClose) } ?? []
         guard menus != shownMenus else {
             return
         }
         shownMenus = menus
-        let window = window
         let showsBar = hasFrame
-        GTKThread.post {
-            window.setMenuBar(menus, showsBar: showsBar)
-        }
+        GTKThread.post(to: window) { $0.setMenuBar(menus, showsBar: showsBar) }
     }
 
     /// Executes the chosen menu bar item, ignoring stale IDs if the menu has changed.
     private func menuItemChosen(_ id: MenuItemID) {
-        guard let bar = shownMenuBar, let item = bar.item(id), item.isEnabled else {
-            return
-        }
-        switch item.kind {
-        case .action:
-            bar.performAction(of: id)
-        case .standard(.quit):
-            Desktop.shared.terminate()
-        case .standard(.close):
-            if canClose {
+        shownMenuBar?.choose(id) { standard in
+            if standard == .close, canClose {
                 owner?.requestClose()
             }
-        case let .standard(standard):
-            if let command = standard.editCommand {
+            else if let command = standard.editCommand {
                 webView.performEdit(command)
             }
-        case .submenu, .separator:
-            break
         }
     }
 
@@ -219,18 +204,12 @@ final class NativeWindow {
 
     /// Updates the window title bar text.
     func setTitle(_ title: String) {
-        let window = window
-        GTKThread.post {
-            window.setTitle(title)
-        }
+        GTKThread.post(to: window) { $0.setTitle(title) }
     }
 
     /// Resizes the window's content area.
     func setContentSize(_ size: Size) {
-        let window = window
-        GTKThread.post {
-            window.setContentSize(size)
-        }
+        GTKThread.post(to: window) { $0.setContentSize(size) }
     }
 
     /// No-op on Linux because GTK 4 does not allow applications to position windows explicitly.
@@ -239,32 +218,18 @@ final class NativeWindow {
 
     /// Displays the window and attempts to make it active.
     func show() {
-        isShown = true
-        let window = window
-        if owner?.statusItem != nil {
-            GTKThread.post {
-                window.presentForStatusItem()
-            }
-            return
-        }
-        GTKThread.post {
-            window.present()
-        }
+        present { $0.present() }
     }
 
     /// Shows and unminimises the window, attempting to activate it.
     func activate() {
+        present { $0.activate() }
+    }
+
+    /// Shows the window with `presentOrdinary`, or as a panel icon's window if it's a status item's.
+    private func present(_ presentOrdinary: @escaping @Sendable (GTKWindow) -> Void) {
         isShown = true
-        let window = window
-        if owner?.statusItem != nil {
-            GTKThread.post {
-                window.presentForStatusItem()
-            }
-            return
-        }
-        GTKThread.post {
-            window.activate()
-        }
+        GTKThread.post(to: window, owner?.statusItem == nil ? presentOrdinary : { $0.presentForStatusItem() })
     }
 
     /// Hides a status item popover window on focus loss and records the timestamp in case focus was stolen by clicking
@@ -280,34 +245,22 @@ final class NativeWindow {
     /// Hides the window without closing or destroying it.
     func hide() {
         isShown = false
-        let window = window
-        GTKThread.post {
-            window.hide()
-        }
+        GTKThread.post(to: window) { $0.hide() }
     }
 
     /// Requests that the desktop environment minimise the window.
     func minimize() {
-        let window = window
-        GTKThread.post {
-            window.minimize()
-        }
+        GTKThread.post(to: window) { $0.minimize() }
     }
 
     /// Requests that the desktop environment maximise the window (if resizable).
     func maximize() {
-        let window = window
-        GTKThread.post {
-            window.maximize()
-        }
+        GTKThread.post(to: window) { $0.maximize() }
     }
 
     /// Unminimises or unmaximises the window back to its normal state.
     func restore() {
-        let window = window
-        GTKThread.post {
-            window.restore()
-        }
+        GTKThread.post(to: window) { $0.restore() }
     }
 
     /// No-op: GTK 4 offers no cross-desktop user attention request API.
@@ -325,10 +278,7 @@ final class NativeWindow {
         events.handle = nil
         removeOverlays { _ in true }
         webView.tearDown()
-        let window = window
-        GTKThread.post {
-            window.destroy()
-        }
+        GTKThread.post(to: window) { $0.destroy() }
     }
 
     // MARK: Overlays
@@ -362,10 +312,7 @@ final class NativeWindow {
 
     /// Sets the webview opacity (`0` to `1`).
     func setWebViewOpacity(_ opacity: Double) {
-        let view = webView.view
-        GTKThread.post {
-            view.setOpacity(opacity)
-        }
+        GTKThread.post(to: webView.view) { $0.setOpacity(opacity) }
     }
 
     /// Measures a content size fitting the loaded page, clamped to the current monitor area and `largest`.
@@ -373,20 +320,17 @@ final class NativeWindow {
         let geometry = geometry
         let screen = geometry.screenArea.size
         let decoration = geometry.decorationSize
-        var maximum = Size(width: screen.width - decoration.width, height: screen.height - decoration.height)
-        if let largest {
-            maximum.width = min(maximum.width, largest.width)
-            maximum.height = min(maximum.height, largest.height)
-        }
-        webView.measurePage(minimum: minimum, maximum: maximum, completion: completion)
+        let available = Size(width: screen.width - decoration.width, height: screen.height - decoration.height)
+        webView.measurePage(
+            minimum: minimum,
+            maximum: Window.clamp(available, minimum: nil, maximum: largest),
+            completion: completion
+        )
     }
 
     /// Begins a window drag (one click) or title-bar double-click action triggered from a real pointer press in an HTML
     /// drag region.
     func dragRegionPressed(clicks: Int) {
-        let window = window
-        GTKThread.post {
-            window.pressTitleBar(clicks: clicks)
-        }
+        GTKThread.post(to: window) { $0.pressTitleBar(clicks: clicks) }
     }
 }

@@ -140,9 +140,9 @@ enum LayerWebViewEvent: Sendable {
 // MARK: - ResourceRequest
 
 /// An intercepted resource request awaiting a response. Abandoned automatically on deallocation if unanswered.
-final class ResourceRequest: Sendable {
-    /// Requested URL.
-    let url: String?
+final class ResourceRequest: AnswerableRequest {
+    /// Requested URL, or `nil` if unparseable.
+    let url: URL?
     /// HTTP method (e.g. `GET`).
     let method: String?
     /// `Range` header value (e.g. `bytes=0-1023`), if present.
@@ -152,7 +152,7 @@ final class ResourceRequest: Sendable {
 
     /// Wraps a `WLResourceRequest` pointer.
     fileprivate init(_ request: OpaquePointer, url: String?, method: String?, range: String?) {
-        self.url = url
+        self.url = url.flatMap { URL(string: $0) }
         self.method = method
         self.range = range
         layerRequest = request
@@ -164,27 +164,24 @@ final class ResourceRequest: Sendable {
         }
     }
 
+    /// Does nothing: a request is abandoned when it's deallocated, once the task that would have answered it ends.
+    func abandon() {
+    }
+
     /// Sends the HTTP response for this request. Subsequent calls are ignored.
-    ///
-    /// - Parameters:
-    ///   - status: HTTP status code (e.g. `200`).
-    ///   - reason: HTTP status reason phrase.
-    ///   - headers: Response headers.
-    ///   - body: Response body bytes.
-    @MainActor
-    func respond(status: Int, reason: String, headers: [String: String], body: Data) {
+    func answer(with response: SchemeResponse) {
         guard let request = layerRequest else {
             return
         }
         layerRequest = nil
-        let lines = headers.map { "\($0): \($1)" }.joined(separator: "\r\n")
+        let lines = response.headers.map { "\($0): \($1)" }.joined(separator: "\r\n")
         let memory = LayerMemory()
         withExtendedLifetime(memory) {
-            body.withUnsafeBytes { bytes in
+            response.body.withUnsafeBytes { bytes in
                 WLResourceRequestRespond(
                     request,
-                    Int32(clamping: status),
-                    memory.text(reason),
+                    Int32(clamping: response.statusCode),
+                    memory.text(response.reason),
                     memory.text(lines),
                     bytes.bindMemory(to: UInt8.self).baseAddress,
                     bytes.count

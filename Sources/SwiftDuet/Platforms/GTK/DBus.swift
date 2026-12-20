@@ -9,6 +9,13 @@ import Foundation
 /// Although GDBus connections are thread-safe, SwiftDuet registers exported objects on ``GTKThread`` so GLib invokes
 /// their method handlers there.
 enum DBus {
+    /// The bus's own name, which its interface has too.
+    static let busName = "org.freedesktop.DBus"
+    /// The object path of the bus itself.
+    static let busPath = "/org/freedesktop/DBus"
+    /// The interface that reads any object's properties, and tells of their changes.
+    static let propertiesInterface = "org.freedesktop.DBus.Properties"
+
     /// Shared process-wide connection to the D-Bus session bus, or `nil` if D-Bus is unavailable.
     ///
     /// GLib only holds a weak reference to the shared connection and frees it when the last caller releases it.
@@ -73,6 +80,23 @@ enum DBus {
         )
         _ = takeMessage(of: error)
         return answer
+    }
+
+    /// Synchronously invokes a method of the bus itself, such as `NameHasOwner`, as
+    /// ``callAndWait(_:destination:path:interface:method:parameters:timeout:)`` does.
+    static func callBus(
+        _ connection: OpaquePointer,
+        _ method: String,
+        _ parameters: OpaquePointer?
+    ) -> OpaquePointer? {
+        callAndWait(
+            connection,
+            destination: busName,
+            path: busPath,
+            interface: busName,
+            method: method,
+            parameters: parameters
+        )
     }
 
     /// Broadcasts a D-Bus signal from an exported object on `connection`.

@@ -9,9 +9,7 @@ import SwiftDuet
 /// URI with a custom query string (or any client such as `curl` can issue a request). Events are logged to ``events``
 /// for display on the page.
 @Exposed("Web/BrowserWindow.js")
-final class BrowserWindow: Window {
-    /// Logged events in chronological order.
-    @Tell var events: [String] = []
+final class BrowserWindow: LogWindow {
     /// Redirect URI of the currently active listener, or `nil` when idle.
     @Tell var redirectURI: String?
 
@@ -20,7 +18,7 @@ final class BrowserWindow: Window {
 
     /// HTML page hosting the controls and event log.
     override var page: any Page {
-        LocalPage(index: Bundle.module.url(forResource: "browser", withExtension: "html")!)
+        LocalPage(lab: "browser")
     }
 
     /// Creates the window positioned beside `window`.
@@ -30,20 +28,6 @@ final class BrowserWindow: Window {
             size: Size(width: 560, height: 640),
             position: .beside(window, .rightTop, spacing: 16)
         )
-    }
-
-    /// Appends a timestamped event, retaining only the most recent 200 entries.
-    private func log(_ event: String) {
-        let time = Date.now.formatted(date: .omitted, time: .standard)
-        events.append("\(time)  \(event)")
-        if events.count > 200 {
-            events.removeFirst(events.count - 200)
-        }
-    }
-
-    /// Clears the event log.
-    @Invocable func clearEvents() {
-        events = []
     }
 
     // MARK: Opening URLs

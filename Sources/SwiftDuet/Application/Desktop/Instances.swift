@@ -5,6 +5,14 @@ import Foundation
 /// Parses command-line files and URLs on Windows and Linux, where the OS launches the executable with arguments when
 /// opening items.
 enum LaunchArguments {
+    /// The files and URLs on this process's own command line.
+    static var urls: [URL] {
+        urls(
+            fromArguments: Array(CommandLine.arguments.dropFirst()),
+            currentDirectory: URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+        )
+    }
+
     /// Extracts URLs and resolved file paths from command-line `arguments` (excluding executable path).
     ///
     /// Arguments starting with `<scheme>://` (such as `https://`, `file://`, or `myapp://`) are treated as URLs; other
@@ -55,6 +63,11 @@ enum ApplicationIdentifier {
             }
             return element.allSatisfy { $0.isASCIILetterOrDigit || $0 == "_" || $0 == "-" }
         }
+    }
+
+    /// Says, for a message, why `identifier`, which is `nil` or not valid, can't be used.
+    static func problem(with identifier: String?) -> String {
+        identifier.map { "\"\($0)\" isn't an identifier in reverse DNS" } ?? "it's nil"
     }
 }
 

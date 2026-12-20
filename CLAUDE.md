@@ -80,7 +80,7 @@ swift run --package-path <SwiftDuet> sd-cli bundle mailbox [Package.swift] [Dist
 - `Sources/SwiftDuetBundler`: the bundler behind `sd-cli bundle`:
   - `Configuration`: YAML profiles (Yams), inheritance, schema, macros (git's and `($VAR)`), `AppVersion`, `BuildOptions`, `MacOSCapabilities`, `MacOSDistribution`.
   - `Package`: `PackageGraph` (from `swift package describe`, `dump-package`, `show-dependencies`), `Licences`, `PrivacyManifest`, and the `SDBundlerMailbox` convention (`Mailbox`).
-  - `Tools`: system-tool wrappers (`Toolbox`, `Subprocess`, `Git`, `FileSystem`, `Paths`, `SHA256`, `WindowsSystem`).
+  - `Tools`: system-tool wrappers (`Toolbox`, `Subprocess`, `Git`, `FileSystem`, `Paths`, `PropertyList`, `SHA256`, `WindowsSystem`).
   - `Formats`: `DistributableFormat` (`MacOSAppBundle`, `WindowsExeFolder`, `LinuxElfFolder`), `MacOSCompliance`, `MacOSContainers` (DMG/PKG), `ProvisioningProfile`, `Wrappe`, and `Archive`.
 - `Sources/SwiftDuetVersion`: `swiftDuetVersion`, printed by `sd-cli --version`.
 - `Sources/SwiftDuetCLI`: `sd-cli` executable (`SwiftDuetCLI.swift`, `GenerateCommand.swift`, `CassetteCommand.swift`, `BundleCommand.swift`, `ParentProcess.swift`, and `ConsoleStyle.swift`, which colours its own messages #5CCABF on #1F0D04 in a terminal).

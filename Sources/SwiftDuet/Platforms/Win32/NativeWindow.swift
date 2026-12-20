@@ -119,7 +119,7 @@ final class NativeWindow {
         context.window = self
         if owner.statusItem == nil {
             // Set the menu bar before placing the window because it increases the outer frame height.
-            Desktop.shared.platform.windowWillAttach(owner)
+            Desktop.shared.platform.menuBar.windowWillAttach(owner)
             showMenuBar()
             setPosition(place(self))
         }
@@ -237,8 +237,7 @@ final class NativeWindow {
 
     /// Displays the window's own menu bar, the application menu bar (if this window hosts it), or removes it.
     func showMenuBar() {
-        let platform = Desktop.shared.platform
-        let bar = ownMenuBar ?? owner.flatMap { platform.showsMenuBar(in: $0) ? platform.menuBar : nil }
+        let bar = ownMenuBar ?? owner.flatMap { Desktop.shared.platform.menuBar.bar(in: $0) }
         shownMenuBar = bar
         let menus = bar?.menus ?? []
         guard menus != shownMenus, let layerWindow else {
@@ -254,25 +253,14 @@ final class NativeWindow {
     }
 
     /// Executes the action for menu item `id` if it is still present in the active menu bar and enabled.
-    private func menuItemChosen(_ id: UInt16) {
-        guard let bar = shownMenuBar, let item = bar.item(id), item.isEnabled else {
-            return
-        }
-        switch item.kind {
-        case .action:
-            bar.performAction(of: id)
-        case .standard(.quit):
-            Desktop.shared.terminate()
-        case .standard(.close):
-            if canClose {
+    private func menuItemChosen(_ id: MenuItemID) {
+        shownMenuBar?.choose(id) { standard in
+            if standard == .close, canClose {
                 owner?.requestClose()
             }
-        case let .standard(standard):
-            if let command = standard.editCommand {
+            else if let command = standard.editCommand {
                 webView.performEdit(command)
             }
-        case .submenu, .separator:
-            break
         }
     }
 
@@ -463,12 +451,12 @@ final class NativeWindow {
 
     /// Measures the content size that best fits the page within the screen work area and `largest`.
     func measurePage(minimum: Size, maximum largest: Size?, completion: @escaping @MainActor (Size?) -> Void) {
-        var maximum = Size(geometry.largestContentSize)
-        if let largest {
-            maximum.width = min(maximum.width, largest.width)
-            maximum.height = min(maximum.height, largest.height)
-        }
-        webView.measurePage(minimum: minimum, maximum: maximum, completion: completion)
+        let available = Size(geometry.largestContentSize)
+        webView.measurePage(
+            minimum: minimum,
+            maximum: Window.clamp(available, minimum: nil, maximum: largest),
+            completion: completion
+        )
     }
 
     /// Handles a drag or double-click on a `data-be-drag` region; requires an active physical mouse press inside this

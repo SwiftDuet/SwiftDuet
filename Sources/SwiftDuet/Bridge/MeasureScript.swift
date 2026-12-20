@@ -1,3 +1,5 @@
+import Foundation
+
 /// JavaScript snippet that measures a page's natural size for fit-to-content window sizing.
 ///
 /// Width is the page's intrinsic `max-content` width clamped between minimum and maximum bounds; height is the page's
@@ -27,5 +29,14 @@ enum MeasureScript {
             return nil
         }
         return Size(width: numbers[0], height: min(max(numbers[1], minimum.height), maximum.height))
+    }
+
+    /// Converts the script's result as JSON text into a `Size`, or returns `nil` if the script failed (`json` is `nil`)
+    /// or its result is invalid.
+    static func size(fromJSON json: String?, minimum: Size, maximum: Size) -> Size? {
+        guard let json, let numbers = try? JSONDecoder().decode([Double].self, from: Data(json.utf8)) else {
+            return nil
+        }
+        return size(from: numbers, minimum: minimum, maximum: maximum)
     }
 }

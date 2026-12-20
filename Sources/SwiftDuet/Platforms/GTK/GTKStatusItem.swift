@@ -57,12 +57,11 @@ final class GTKStatusItem: @unchecked Sendable {
     /// D-Bus object path for the status item interface.
     private static let itemPath = "/StatusNotifierItem"
     /// D-Bus object path for the exported menu interface.
-    private static let menuPath = "/MenuBar"
+    fileprivate static let menuPath = "/MenuBar"
     /// Sentinel object path indicating the absence of a menu, recognised by KDE and GNOME's AppIndicator extension.
     private static let noMenuPath = "/NO_DBUSMENU"
     private static let itemInterface = "org.kde.StatusNotifierItem"
     private static let menuInterface = "com.canonical.dbusmenu"
-    private static let propertiesInterface = "org.freedesktop.DBus.Properties"
     /// Bus name and object path of the StatusNotifierWatcher service.
     private static let watcherName = "org.kde.StatusNotifierWatcher"
     private static let watcherPath = "/StatusNotifierWatcher"
@@ -192,13 +191,10 @@ final class GTKStatusItem: @unchecked Sendable {
     /// panels provide one out of the box.
     static var isAvailable: Bool {
         guard let connection = DBus.sessionBus,
-              let hasOwner = DBus.callAndWait(
+              let hasOwner = DBus.callBus(
                   connection,
-                  destination: "org.freedesktop.DBus",
-                  path: "/org/freedesktop/DBus",
-                  interface: "org.freedesktop.DBus",
-                  method: "NameHasOwner",
-                  parameters: DBusValue.tuple([DBusValue.string(watcherName)])
+                  "NameHasOwner",
+                  DBusValue.tuple([DBusValue.string(watcherName)])
               ) else {
             return false
         }
@@ -210,7 +206,7 @@ final class GTKStatusItem: @unchecked Sendable {
             connection,
             destination: watcherName,
             path: watcherPath,
-            interface: propertiesInterface,
+            interface: DBus.propertiesInterface,
             method: "Get",
             parameters: DBusValue.tuple([
                 DBusValue.string(watcherName),
@@ -232,8 +228,7 @@ final class GTKStatusItem: @unchecked Sendable {
     /// Returns and clears the activation token sent by the panel for the most recent icon click, so the window shown in
     /// response can receive focus on Wayland.
     static func takeActivationToken() -> String? {
-        defer { activationToken = nil }
-        return activationToken
+        activationToken.take()
     }
 
     // MARK: Changes
@@ -279,7 +274,7 @@ final class GTKStatusItem: @unchecked Sendable {
             DBus.emit(
                 connection,
                 path: Self.itemPath,
-                interface: Self.propertiesInterface,
+                interface: DBus.propertiesInterface,
                 signal: "PropertiesChanged",
                 parameters: DBusValue.tuple([
                     DBusValue.string(Self.itemInterface),
@@ -899,7 +894,7 @@ private func handleGetProperty(
         return nil
     }
     let name = String(cString: property)
-    return String(cString: path) == "/MenuBar" ? item.menuProperty(name) : item.itemProperty(name)
+    return String(cString: path) == GTKStatusItem.menuPath ? item.menuProperty(name) : item.itemProperty(name)
 }
 
 /// `GBusNameAcquiredCallback` invoked when the status item claims its D-Bus name.

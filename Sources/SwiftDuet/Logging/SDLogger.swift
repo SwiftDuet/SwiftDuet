@@ -167,7 +167,7 @@ public struct SDLogger: Sendable {
     }
 
     /// Builds the combined logger label `"<subsystem>.<category>"`, omitting the dot when `category` is empty.
-    private static func label(subsystem: String, category: String) -> String {
+    static func label(subsystem: String, category: String) -> String {
         category.isEmpty ? subsystem : "\(subsystem).\(category)"
     }
 

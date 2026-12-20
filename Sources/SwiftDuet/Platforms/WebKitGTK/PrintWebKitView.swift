@@ -43,11 +43,8 @@ final class PrintWebKitView {
     /// Loads the document and calls `completion` once with whether loading succeeded.
     func load(completion: @escaping @MainActor (Bool) -> Void) {
         self.completion = completion
-        let view = view
         let source = source
-        GTKThread.post {
-            view.load(source.url, rules: source.rules, page: 1, hasBridge: false)
-        }
+        GTKThread.post(to: view) { $0.load(source.url, rules: source.rules, page: 1, hasBridge: false) }
     }
 
     /// Cancels pending requests and tears down the webview.
@@ -55,10 +52,7 @@ final class PrintWebKitView {
         completion = nil
         events.handle = nil
         requests.cancelAll()
-        let view = view
-        GTKThread.post {
-            view.tearDown()
-        }
+        GTKThread.post(to: view) { $0.tearDown() }
     }
 
     /// Handles a webview event delivered on the main actor.
@@ -91,8 +85,6 @@ final class PrintWebKitView {
 
     /// Invokes `completion` once with `loaded` and clears it.
     private func end(loaded: Bool) {
-        let completion = completion
-        self.completion = nil
-        completion?(loaded)
+        completion.take()?(loaded)
     }
 }

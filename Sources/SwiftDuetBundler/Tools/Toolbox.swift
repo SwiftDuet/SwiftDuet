@@ -86,10 +86,10 @@ public enum Tool: String, CaseIterable, Sendable {
         switch self {
         case .swift: "install Swift from swift.org, and put it on the PATH"
         case .git: "a string of the profile uses #GitTag or #GitCommit; install git, and put it on the PATH"
-        case .sips, .iconutil: "it comes with macOS, in /usr/bin"
+        case .sips, .iconutil, .codesign, .security, .ditto, .plutil, .productbuild:
+            "it comes with macOS, in /usr/bin"
         case .actool:
             "AppIcon needs Xcode, not only the Command Line Tools: install Xcode and choose it with xcode-select"
-        case .codesign, .security, .ditto: "it comes with macOS, in /usr/bin"
         case .notarytool, .stapler:
             "Notarization needs it, from Xcode or its Command Line Tools: install them with xcode-select --install"
         case .otool, .nm, .dsymutil:
@@ -108,7 +108,6 @@ public enum Tool: String, CaseIterable, Sendable {
             "LinuxBuilding.Linker: mold needs mold: install your distribution's mold package"
         case .gold:
             "LinuxBuilding.Linker: gold needs GNU gold: install your distribution's binutils package"
-        case .plutil, .productbuild: "it comes with macOS, in /usr/bin"
         case .diskutil: "it comes with macOS, in /usr/sbin"
         case .ldd: "it comes with the GNU C Library: install your distribution's package of it, such as libc-bin"
         case .magick:

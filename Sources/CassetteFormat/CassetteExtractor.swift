@@ -51,6 +51,7 @@ package enum CassetteExtractor {
                 }
                 let output = try FileHandle(forWritingTo: partial)
                 defer { try? output.close() }
+                let damage = CassetteFormatError(.malformed, "the content of \(entry.path) is damaged")
                 switch entry.method {
                 case .stored:
                     var crc = CRC32()
@@ -58,34 +59,26 @@ package enum CassetteExtractor {
                     while start < entry.storedRange.upperBound {
                         let end = min(start + chunkLength, entry.storedRange.upperBound)
                         let chunk = data[data.startIndex + start ..< data.startIndex + end]
-                        chunk.withUnsafeBytes { crc.update($0) }
+                        crc.update(chunk)
                         try output.write(contentsOf: chunk)
                         start = end
                     }
                     guard crc.value == entry.checksum else {
-                        throw CassetteFormatError(.malformed, "the content of \(entry.path) is damaged")
+                        throw damage
                     }
                 case .lz4:
-                    guard let content = reader.decompress(entry, in: data) else {
-                        throw CassetteFormatError(.malformed, "the content of \(entry.path) is damaged")
-                    }
-                    var crc = CRC32()
-                    content.withUnsafeBytes { crc.update($0) }
-                    guard crc.value == entry.checksum else {
-                        throw CassetteFormatError(.malformed, "the content of \(entry.path) is damaged")
+                    guard let content = reader.decompress(entry, in: data),
+                          CRC32.checksum(of: content) == entry.checksum else {
+                        throw damage
                     }
                     try output.write(contentsOf: content)
                 }
                 try output.close()
                 try FileReplacement.move(partial, to: file)
             }
-            catch let error as CassetteFormatError {
-                try? FileManager.default.removeItem(at: partial)
-                throw error
-            }
             catch {
                 try? FileManager.default.removeItem(at: partial)
-                throw CassetteFormatError(.files, "\(file.path) can't be written: \(error.localizedDescription)")
+                throw CassetteFormatError("\(file.path) can't be written", from: error)
             }
         }
     }

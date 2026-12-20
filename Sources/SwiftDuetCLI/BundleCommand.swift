@@ -13,7 +13,7 @@ import SwiftDuetBundler
 struct BundleCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "bundle",
-        abstract: "Builds a SwiftDuet application and packages a distributable according to a profile.",
+        abstract: MakeCommand.configuration.abstract,
         subcommands: [MakeCommand.self, MailboxCommand.self],
         defaultSubcommand: MakeCommand.self
     )
@@ -133,8 +133,7 @@ struct MakeCommand: ParsableCommand {
                 // Unbuffered, so that it comes in order with the output of swift build.
                 FileHandle.standardOutput.write(Data((ConsoleStyle.styled(text, for: .output) + "\n").utf8))
             case let .warning(text):
-                let line = ConsoleStyle.styled("sd-cli bundle: warning: \(text)", for: .error)
-                FileHandle.standardError.write(Data((line + "\n").utf8))
+                ConsoleStyle.print("sd-cli bundle: warning: \(text)", to: .error)
             }
         }
     }
@@ -145,8 +144,7 @@ struct MakeCommand: ParsableCommand {
             _ = try work(bundler)
         }
         catch {
-            let line = ConsoleStyle.styled("sd-cli bundle: \(error.message)", for: .error)
-            FileHandle.standardError.write(Data((line + "\n").utf8))
+            ConsoleStyle.print("sd-cli bundle: \(error.message)", to: .error)
             throw ExitCode.failure
         }
     }

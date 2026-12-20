@@ -12,7 +12,7 @@ final class FramelessWindow: Window {
 
     /// HTML page containing the drag region and live size display.
     override var page: any Page {
-        LocalPage(index: Bundle.module.url(forResource: "frameless", withExtension: "html")!)
+        LocalPage(lab: "frameless")
     }
 
     /// Creates the frameless window positioned in the bottom-right corner of the screen.

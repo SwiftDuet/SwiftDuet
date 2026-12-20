@@ -156,8 +156,7 @@ final class NativePrintDialog: PlatformPrintDialog {
 
     /// Tears down the hidden print webview and invokes `completion` once with `outcome`.
     private func end(with outcome: PrintOutcome) {
-        let completion = completion
-        self.completion = nil
+        let completion = completion.take()
         webView?.tearDown()
         webView = nil
         completion?(outcome)

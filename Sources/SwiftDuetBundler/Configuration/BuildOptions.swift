@@ -650,30 +650,25 @@ extension Profile {
         var tools: [Tool] = []
         switch format.key.platform {
         case .macOS:
-            switch build.debugSymbols {
-            case .separate?:
-                tools += [.dsymutil, .strip]
-            case .none?:
-                tools.append(.strip)
-            case .embedded?, nil:
-                break
-            }
+            tools += debugSymbolsTools(extractingWith: .dsymutil)
         case .linux:
             if let linkerTool = linuxBuilding.linker.requiredTool {
                 tools.append(linkerTool)
             }
-            switch build.debugSymbols {
-            case .separate?:
-                tools += [.objcopy, .strip]
-            case .none?:
-                tools.append(.strip)
-            case .embedded?, nil:
-                break
-            }
+            tools += debugSymbolsTools(extractingWith: .objcopy)
         case .windows:
             break
         }
         return tools
+    }
+
+    /// The tools that `DebugSymbols` needs: `strip` to remove the symbols, after `extractor` if they're kept apart.
+    private func debugSymbolsTools(extractingWith extractor: Tool) -> [Tool] {
+        switch build.debugSymbols {
+        case .separate?: [extractor, .strip]
+        case .none?: [.strip]
+        case .embedded?, nil: []
+        }
     }
 
     /// `swift build` arguments generated from the profile's cross-platform build options and the active platform's

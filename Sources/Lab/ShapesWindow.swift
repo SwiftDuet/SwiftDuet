@@ -37,7 +37,7 @@ final class ShapesWindow: Window {
 
     /// HTML page hosting shape controls and live dimensions.
     override var page: any Page {
-        LocalPage(index: Bundle.module.url(forResource: "shapes", withExtension: "html")!)
+        LocalPage(lab: "shapes")
     }
 
     /// Creates the frameless window positioned in the bottom-left corner of the screen.

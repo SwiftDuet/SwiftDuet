@@ -81,10 +81,13 @@ extension MacOSAppBundleOptions.InstallerPackage {
     ///   - path: Dot-separated path of the key for diagnostics.
     /// - Throws: ``BundlerError`` if `FileName` is missing or isn't a file's name, or `Identity` is empty.
     init(_ values: ConfigMapping, path: String) throws(BundlerError) {
-        guard let name = try ArchiveKeys.name("FileName", of: values, path: path, platform: .macOS) else {
-            throw BundlerError("\(path) needs FileName, the package's name, such as MyApp.pkg")
-        }
-        fileName = name
+        fileName = try ArchiveKeys.fileName(
+            ofThe: "package",
+            of: values,
+            path: path,
+            platform: .macOS,
+            example: "MyApp.pkg"
+        )
         identity = values["Identity"]?.text
         if identity?.isEmpty == true {
             throw BundlerError("\(path).Identity can't be empty: give an installer certificate, or leave it out")
@@ -101,10 +104,13 @@ extension MacOSAppBundleOptions.DiskImage {
     /// - Throws: ``BundlerError`` if `FileName` is missing or isn't a file's name, `VolumeName` is invalid, or an
     /// element of `Copy` is empty.
     init(_ values: ConfigMapping, path: String) throws(BundlerError) {
-        guard let name = try ArchiveKeys.name("FileName", of: values, path: path, platform: .macOS) else {
-            throw BundlerError("\(path) needs FileName, the image's name, such as MyApp.dmg")
-        }
-        fileName = name
+        fileName = try ArchiveKeys.fileName(
+            ofThe: "image",
+            of: values,
+            path: path,
+            platform: .macOS,
+            example: "MyApp.dmg"
+        )
         volumeName = try ArchiveKeys.name("VolumeName", of: values, path: path, platform: .macOS)
         applicationsLink = values["ApplicationsLink"]?.bool ?? true
         copy = values["Copy"]?.texts ?? []

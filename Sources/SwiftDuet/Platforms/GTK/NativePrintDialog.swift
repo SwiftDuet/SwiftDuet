@@ -105,8 +105,7 @@ final class NativePrintDialog: PlatformPrintDialog {
             file = (url.path(percentEncoded: false), true)
             isLoaded = true
         case let .pdfFile(url):
-            guard url.isFileURL else {
-                programmingError("\(ownerName): a PDF document to print needs a file URL, but received \(url)")
+            guard PrintDocument.isFile(url, windowName: ownerName) else {
                 return false
             }
             file = (url.path(percentEncoded: false), false)
@@ -203,8 +202,7 @@ final class NativePrintDialog: PlatformPrintDialog {
 
     /// Completes the print operation on first call, tears down any hidden webview, and deletes temporary PDF files.
     private func end(with outcome: PrintOutcome) {
-        let completion = completion
-        self.completion = nil
+        let completion = completion.take()
         webView?.tearDown()
         webView = nil
         if let file, file.isTemporary {

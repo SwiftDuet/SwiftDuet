@@ -216,7 +216,7 @@ struct WindowsExeFolder: DistributableFormat {
                 "icon:auto-resize=" + Self.iconSizes.map(String.init).joined(separator: ","),
                 ico,
             ])
-            context.report(.progress("Made Icon.ico from \(png.lastPathComponent ?? png)"))
+            context.report(.progress("Made Icon.ico from \(png.fileName)"))
             icon = ico
         }
 
@@ -227,7 +227,7 @@ struct WindowsExeFolder: DistributableFormat {
             profile: profile,
             options: options,
             version: context.version,
-            originalFilename: executable.lastPathComponent ?? executable,
+            originalFilename: executable.fileName,
             icon: icon,
             manifest: manifest
         )
@@ -247,7 +247,7 @@ struct WindowsExeFolder: DistributableFormat {
             described.append("the graphical subsystem")
         }
         let list = described.dropLast().joined(separator: ", ") + " and " + (described.last ?? "")
-        context.report(.progress("Gave \(executable.lastPathComponent ?? executable) \(list)"))
+        context.report(.progress("Gave \(executable.fileName) \(list)"))
     }
 
     /// Returns the four 16-bit version components (`major`, `minor`, `patch`, and `buildNumber ?? 0`).
@@ -425,7 +425,7 @@ struct WindowsExeFolder: DistributableFormat {
         var alreadySigned: [String] = []
         for binary in binaries {
             if try PortableExecutable.hasSignature(FileSystem.read(binary)) {
-                alreadySigned.append(binary.lastPathComponent ?? binary)
+                alreadySigned.append(binary.fileName)
             }
             else {
                 unsigned.append(binary)
@@ -446,7 +446,7 @@ struct WindowsExeFolder: DistributableFormat {
             signingArguments(signature) + unsigned.map(Self.windowsPath),
             hiding: secrets
         )
-        let names = unsigned.map { $0.lastPathComponent ?? $0 }.joined(separator: ", ")
+        let names = unsigned.map(\.fileName).joined(separator: ", ")
         let timestamp = signature.timestampServer.map { ", timestamped by \($0)" } ?? ", without a timestamp"
         context.report(.progress("Signed \(names) with \(Self.describe(signature.certificate))\(timestamp)"))
     }
@@ -483,7 +483,7 @@ struct WindowsExeFolder: DistributableFormat {
         switch certificate {
         case let .thumbprint(thumbprint, _): "the certificate \(thumbprint)"
         case let .subject(subject, _): "the certificate of \(subject)"
-        case let .file(file, _): file.lastPathComponent ?? file
+        case let .file(file, _): file.fileName
         case .artifactSigning: "Artifact Signing"
         }
     }
@@ -542,7 +542,7 @@ struct WindowsExeFolder: DistributableFormat {
         )
         for name in selection.missing {
             context.report(.warning("""
-            \(executable.lastPathComponent ?? executable) imports \(name), which isn't in the build, the toolchain or \
+            \(executable.fileName) imports \(name), which isn't in the build, the toolchain or \
             the system's directory, and must come with the system
             """))
         }

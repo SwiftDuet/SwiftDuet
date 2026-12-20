@@ -11,13 +11,24 @@ import AppKit
 /// main screen, where the sheet looks like a panel of its own.
 @MainActor
 enum SheetHost {
-    /// Whether a dialog's sheet can go to `window`: it's on the screen, or minimised, which the dialog restores.
-    static func canHoldSheet(_ window: NSWindow) -> Bool {
-        window.isVisible || window.isMiniaturized
+    /// Returns the window that the sheet of a dialog of `window` goes to: `window` itself, after restoring it if it's
+    /// minimised, or a host if it isn't on the screen.
+    ///
+    /// - Returns: The window for the sheet, and the host again if one was made, which the caller closes when the sheet
+    /// ends.
+    static func place(for window: NSWindow) -> (sheetWindow: NSWindow, host: NSWindow?) {
+        guard window.isVisible || window.isMiniaturized else {
+            let host = make()
+            return (host, host)
+        }
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
+        }
+        return (window, nil)
     }
 
-    /// Makes a window, on the screen, to hold a sheet; the caller closes it when the sheet ends.
-    static func make() -> NSWindow {
+    /// Makes a window, on the screen, to hold a sheet.
+    private static func make() -> NSWindow {
         let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1024, height: 768)
         let size = NSSize(width: 480, height: 1)
         let frame = NSRect(

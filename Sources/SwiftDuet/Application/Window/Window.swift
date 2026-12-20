@@ -329,8 +329,7 @@ open class Window {
     /// terminated while hidden, calling this reloads the page. The window of a ``StatusItem`` whose
     /// ``StatusItem/keepsWindowLoaded`` is `false` is attached only while a click has opened it.
     public func show() {
-        guard let native else {
-            programmingError("\(type(of: self)).show() was called on a window that is not attached")
+        guard let native = attachedNative() else {
             return
         }
         native.show()
@@ -359,8 +358,7 @@ open class Window {
     /// Calls ``didGainFocus()`` once keyboard focus arrives. The window must be attached. Like ``show()``, reloads the
     /// page if its web process died while hidden.
     public func activate() {
-        guard let native else {
-            programmingError("\(type(of: self)).activate() was called on a window that is not attached")
+        guard let native = attachedNative() else {
             return
         }
         native.activate()
@@ -390,11 +388,7 @@ open class Window {
     ///
     /// - Parameter request: Urgency level; defaults to ``AttentionRequest/informational``.
     public func requestAttention(_ request: AttentionRequest = .informational) {
-        guard let native else {
-            programmingError("\(type(of: self)).requestAttention(_:) was called on a window that is not attached")
-            return
-        }
-        guard native.isShown else {
+        guard let native = attachedNative(), native.isShown else {
             return
         }
         native.requestAttention(request)
@@ -450,11 +444,7 @@ open class Window {
     /// ``WindowConfiguration/minimizable(_:)`` set to `false` (borderless windows keep minimisation enabled). The
     /// window must be attached.
     public func minimize() {
-        guard let native else {
-            programmingError("\(type(of: self)).minimize() was called on a window that is not attached")
-            return
-        }
-        guard native.isShown, statusItem == nil else {
+        guard let native = attachedNative(), native.isShown, statusItem == nil else {
             return
         }
         native.minimize()
@@ -473,11 +463,7 @@ open class Window {
     /// Has no effect if already maximised, hidden, attached to a ``StatusItem``, or configured with
     /// ``WindowConfiguration/resizable(_:)`` set to `false`. The window must be attached.
     public func maximize() {
-        guard let native else {
-            programmingError("\(type(of: self)).maximize() was called on a window that is not attached")
-            return
-        }
-        guard native.isShown, statusItem == nil else {
+        guard let native = attachedNative(), native.isShown, statusItem == nil else {
             return
         }
         native.maximize()
@@ -496,11 +482,7 @@ open class Window {
     /// Has no effect if neither minimised nor maximised, hidden, or attached to a ``StatusItem``. The window must be
     /// attached.
     public func restore() {
-        guard let native else {
-            programmingError("\(type(of: self)).restore() was called on a window that is not attached")
-            return
-        }
-        guard native.isShown, statusItem == nil else {
+        guard let native = attachedNative(), native.isShown, statusItem == nil else {
             return
         }
         native.restore()
@@ -581,9 +563,7 @@ open class Window {
     /// - Returns: Whether printing succeeded, was cancelled, or failed.
     @discardableResult
     public func present(_ dialog: PrintDialog) async -> PrintOutcome {
-        guard let native, native.isShown else {
-            let reason = isAttached ? "the window is hidden" : "the window is not attached"
-            programmingError("\(type(of: self)) can't print: \(reason)")
+        guard let native = shownNative(to: "print") else {
             return .cancelled
         }
         return await dialogs.present(dialog, on: native, owner: self)
@@ -622,9 +602,7 @@ open class Window {
     /// - Parameter dialog: The modal dialog to present, such as
     /// ``ModalDialog/acknowledgement(title:message:okButtonTitle:)``.
     public func present(_ dialog: ModalDialog) async {
-        guard let native, native.isShown else {
-            let reason = isAttached ? "the window is hidden" : "the window is not attached"
-            programmingError("\(type(of: self)) can't present a modal dialog: \(reason)")
+        guard let native = shownNative(to: "present a modal dialog") else {
             await dialog.respond(to: .dismissed, cancelIndex: dialog.cancelIndex)
             return
         }
@@ -1041,6 +1019,30 @@ open class Window {
         return Desktop.shared.windows.first { $0 !== self && $0.webProcessGroup === group && $0.isAttached }?.native
     }
 
+    /// Returns the native window for a method that needs the window to be attached, or `nil`, after a programming
+    /// error, if it isn't.
+    ///
+    /// - Parameter method: The calling method, as the message names it, such as `requestAttention(_:)`.
+    func attachedNative(for method: String = #function) -> NativeWindow? {
+        if native == nil {
+            programmingError("\(type(of: self)).\(method) was called on a window that is not attached")
+        }
+        return native
+    }
+
+    /// Returns the native window for a dialog that needs the window to be shown, or `nil`, after a programming error,
+    /// if it isn't.
+    ///
+    /// - Parameter action: What the window can't do while it isn't shown, as the message says it, such as `print`.
+    private func shownNative(to action: String) -> NativeWindow? {
+        guard let native, native.isShown else {
+            let reason = isAttached ? "the window is hidden" : "the window is not attached"
+            programmingError("\(type(of: self)) can't \(action): \(reason)")
+            return nil
+        }
+        return native
+    }
+
     /// Creates the native window and webview, applies ``webViewOpacity``, starts loading the page, and calls
     /// ``didAttach()``.
     func attachNative() {
@@ -1364,5 +1366,15 @@ open class Window {
             height = max(height, minimum.height)
         }
         return Size(width: width, height: height)
+    }
+}
+
+// MARK: - Window? + Log messages
+
+@MainActor
+extension Window? {
+    /// The window's class name for log messages, or `Window` if the window no longer exists.
+    var logName: String {
+        map { String(describing: type(of: $0)) } ?? "Window"
     }
 }

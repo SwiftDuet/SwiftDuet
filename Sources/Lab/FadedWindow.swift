@@ -7,7 +7,7 @@ import SwiftDuet
 final class FadedWindow: Window {
     /// HTML page with a coloured background.
     override var page: any Page {
-        LocalPage(index: Bundle.module.url(forResource: "faded", withExtension: "html")!)
+        LocalPage(lab: "faded")
     }
 
     /// Creates the window positioned below `window`.

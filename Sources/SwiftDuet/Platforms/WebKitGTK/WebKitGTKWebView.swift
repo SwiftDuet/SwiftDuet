@@ -26,7 +26,7 @@ final class WebKitGTKWebView {
 
     /// Owning window class name for log messages.
     private var ownerName: String {
-        owner.map { String(describing: type(of: $0)) } ?? "Window"
+        owner.logName
     }
 
     /// Creates the webview for `owner`, optionally painting a background (in `backgroundColor` if it's given) and
@@ -52,10 +52,7 @@ final class WebKitGTKWebView {
     func tearDown() {
         events.handle = nil
         requests.cancelAll()
-        let view = view
-        GTKThread.post {
-            view.tearDown()
-        }
+        GTKThread.post(to: view) { $0.tearDown() }
     }
 
     // MARK: Page
@@ -77,28 +74,22 @@ final class WebKitGTKWebView {
                 self?.deliver(message)
             }
         }
-        let view = view
         let number = self.page
-        GTKThread.post {
-            view.load(source.url, rules: source.rules, page: number, hasBridge: source.hasBridge)
+        GTKThread.post(to: view) {
+            $0.load(source.url, rules: source.rules, page: number, hasBridge: source.hasBridge)
         }
     }
 
     /// Measures the content size that fits the page using ``MeasureScript``, passing `nil` if measurement fails.
     func measurePage(minimum: Size, maximum: Size, completion: @escaping @MainActor (Size?) -> Void) {
-        let view = view
         let arguments: [String: WebKitView.Argument] = [
             "minimumWidth": .number(minimum.width),
             "maximumWidth": .number(maximum.width),
         ]
-        GTKThread.post {
-            view.call(MeasureScript.body, arguments: arguments) { json in
+        GTKThread.post(to: view) {
+            $0.call(MeasureScript.body, arguments: arguments) { json in
                 Task { @MainActor in
-                    guard let json, let numbers = try? JSONDecoder().decode([Double].self, from: Data(json.utf8)) else {
-                        completion(nil)
-                        return
-                    }
-                    completion(MeasureScript.size(from: numbers, minimum: minimum, maximum: maximum))
+                    completion(MeasureScript.size(fromJSON: json, minimum: minimum, maximum: maximum))
                 }
             }
         }
@@ -106,18 +97,12 @@ final class WebKitGTKWebView {
 
     /// Executes a WebKit editing command (such as `Copy`) in the page.
     func performEdit(_ command: String) {
-        let view = view
-        GTKThread.post {
-            view.performEdit(command)
-        }
+        GTKThread.post(to: view) { $0.performEdit(command) }
     }
 
     /// Delivers a JSON bridge message to `be.js` in the page.
     private func deliver(_ message: String) {
-        let view = view
-        GTKThread.post {
-            view.deliver(message)
-        }
+        GTKThread.post(to: view) { $0.deliver(message) }
     }
 
     // MARK: Events

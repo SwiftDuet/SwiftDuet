@@ -158,6 +158,59 @@ extension DistributableFormat {
 // MARK: - Shared steps
 
 extension AssemblyContext {
+    /// Separates or strips the debug symbols of `binaries`, before they're signed or packed.
+    ///
+    /// - Parameters:
+    ///   - binaries: Absolute paths of the binaries.
+    ///   - mode: The profile's `Build.DebugSymbols`; `nil` and `embedded` leave the binaries as they are.
+    ///   - fileExtension: The extension added to a binary's name for its separate symbols, which go into
+    ///     ``outputDirectory``, such as `.dSYM`.
+    ///   - option: The option with which `strip` removes the symbols.
+    ///   - place: Where the binaries are, for the message, such as `the bundle`.
+    ///   - extract: Writes the symbols of a binary, the first path, to the second, before it's stripped.
+    ///   - link: Tells a binary, once stripped, where its symbols are. Does nothing by default.
+    /// - Throws: ``BundlerError`` if a tool fails.
+    func processDebugSymbols(
+        of binaries: [String],
+        mode: DebugSymbolsMode?,
+        fileExtension: String,
+        strippingWith option: String,
+        in place: String,
+        extract: (_ binary: String, _ symbols: String) throws(BundlerError) -> Void,
+        link: (_ binary: String, _ symbols: String) throws(BundlerError) -> Void = { _, _ in }
+    ) throws(BundlerError) {
+        guard let mode, mode != .embedded else {
+            return
+        }
+        let strip = toolbox.path(of: .strip)
+        guard mode == .separate else {
+            for binary in binaries {
+                try Subprocess.run(strip, [option, binary])
+            }
+            if !binaries.isEmpty {
+                report(.progress("Stripped debug symbols from \(place)'s binaries"))
+            }
+            return
+        }
+        try FileSystem.createDirectory(outputDirectory)
+        var extracted: [String] = []
+        for binary in binaries {
+            let name = binary.fileName + fileExtension
+            let symbols = outputDirectory.appendingPathComponent(name)
+            if FileSystem.exists(symbols) {
+                try FileSystem.remove(symbols)
+            }
+            try extract(binary, symbols)
+            try Subprocess.run(strip, [option, binary])
+            try link(binary, symbols)
+            extracted.append(name)
+        }
+        if !extracted.isEmpty {
+            let names = extracted.joined(separator: ", ")
+            report(.progress("Extracted debug symbols (\(names)) and stripped binaries"))
+        }
+    }
+
     /// Copies the product's SwiftPM resource bundles into `directory` so `Bundle.module` finds them, stripping
     /// `.gitignore` files included by `.copy` resources.
     ///
@@ -229,7 +282,7 @@ extension AssemblyContext {
                 }
             }
             else {
-                try FileSystem.copy(item, to: directory.appendingPathComponent(item.lastPathComponent ?? item))
+                try FileSystem.copy(item, to: directory.appendingPathComponent(item.fileName))
             }
             report(.progress("Copied \(item) into the licences"))
         }

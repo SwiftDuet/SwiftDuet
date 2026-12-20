@@ -359,7 +359,7 @@ final class WebKitView: @unchecked Sendable {
             nil,
             nil,
             nil,
-            handleScriptResult,
+            handleAsyncResult,
             box.retainedData()
         )
     }
@@ -562,9 +562,4 @@ private func handleProcessTermination(
     _ data: gpointer?
 ) {
     SignalReceiver.object(from: data, as: WebKitView.self)?.processTerminated()
-}
-
-/// `GAsyncReadyCallback` completing `webkit_web_view_call_async_javascript_function`.
-private func handleScriptResult(_ source: UnsafeMutablePointer<GObject>?, _ result: OpaquePointer?, _ data: gpointer?) {
-    CallbackBox<OpaquePointer?>.call(data, with: result)
 }

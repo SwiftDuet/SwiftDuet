@@ -99,8 +99,7 @@ public final class Secrets {
     /// denied, or ``SecretsError/failed(_:)`` on store failure.
     public func data(for key: String) async throws(SecretsError) -> Data? {
         let service = try check(key)
-        let store = store
-        return try await Self.perform { () throws(SecretsError) in
+        return try await perform { store throws(SecretsError) in
             try store.read(service: service, key: key)
         }
     }
@@ -127,8 +126,7 @@ public final class Secrets {
     /// - Throws: Same errors as ``data(for:)``.
     public func keys() async throws(SecretsError) -> [String] {
         let service = try checkService()
-        let store = store
-        return try await Self.perform { () throws(SecretsError) in
+        return try await perform { store throws(SecretsError) in
             try Self.validKeys(of: service, in: store)
         }
     }
@@ -171,8 +169,7 @@ public final class Secrets {
     /// - Throws: Same errors as ``data(for:)``.
     public func remove(_ key: String) async throws(SecretsError) {
         let service = try check(key)
-        let store = store
-        try await Self.perform { () throws(SecretsError) in
+        try await perform { store throws(SecretsError) in
             try store.delete(service: service, key: key)
         }
     }
@@ -182,8 +179,7 @@ public final class Secrets {
     /// - Throws: Same errors as ``data(for:)``. Deletions completed before an error remain deleted.
     public func removeAll() async throws(SecretsError) {
         let service = try checkService()
-        let store = store
-        try await Self.perform { () throws(SecretsError) in
+        try await perform { store throws(SecretsError) in
             for key in try Self.validKeys(of: service, in: store) {
                 try store.delete(service: service, key: key)
             }
@@ -196,8 +192,7 @@ public final class Secrets {
         guard value.count <= Self.maximumSize else {
             throw .tooLarge
         }
-        let store = store
-        try await Self.perform { () throws(SecretsError) in
+        try await perform { store throws(SecretsError) in
             try store.write(value, contentType: contentType, service: service, key: key)
         }
     }
@@ -217,9 +212,8 @@ public final class Secrets {
     /// Validates and returns the service identifier, logging a programming error and throwing if missing or invalid.
     private func checkService() throws(SecretsError) -> String {
         guard let service = service(), ApplicationIdentifier.isValid(service) else {
-            let reason = service().map { "\"\($0)\" isn't an identifier in reverse DNS" } ?? "it's nil"
             let message = "Desktop.shared.secrets was used, but Desktop.shared.applicationID can't name the "
-                + "application's secrets: \(reason)"
+                + "application's secrets: \(ApplicationIdentifier.problem(with: service()))"
             programmingError(message)
             throw .invalidName(message)
         }
@@ -251,14 +245,15 @@ public final class Secrets {
     /// Serial queue serialising all calls to the secret store.
     private nonisolated static let queue = DispatchQueue(label: "org.swiftduet.Secrets")
 
-    /// Executes `work` asynchronously on the serial secrets queue without blocking the main actor, logging store
-    /// failures.
-    private nonisolated static func perform<Value: Sendable>(
-        _ work: @escaping @Sendable () throws(SecretsError) -> Value
+    /// Executes `work` with the store, asynchronously on the serial secrets queue without blocking the main actor,
+    /// logging store failures.
+    private func perform<Value: Sendable>(
+        _ work: @escaping @Sendable (any SecretStore) throws(SecretsError) -> Value
     ) async throws(SecretsError) -> Value {
+        let store = store
         let outcome: Result<Value, SecretsError> = await withCheckedContinuation { continuation in
-            queue.async {
-                continuation.resume(returning: Result { () throws(SecretsError) in try work() })
+            Self.queue.async {
+                continuation.resume(returning: Result { () throws(SecretsError) in try work(store) })
             }
         }
         if case let .failure(.failed(message)) = outcome {

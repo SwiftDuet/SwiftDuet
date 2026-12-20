@@ -95,3 +95,28 @@ enum NavigationPolicy {
         return prefix.isEmpty || path == prefix || path.hasPrefix(prefix + "/")
     }
 }
+
+// MARK: - NavigationPolicy.Decision + Window
+
+@MainActor
+extension NavigationPolicy.Decision {
+    /// Executes the decision on a navigation to `url` in `window`'s webview: opens it externally, logs why it's
+    /// ignored, or forwards the callback. Allowing or cancelling the navigation itself is the webview's part.
+    ///
+    /// - Parameters:
+    ///   - url: Where the navigation goes.
+    ///   - window: The window whose page navigates, if it still exists.
+    ///   - openExternally: Opens a URL in the system browser or mail client.
+    func apply(to url: URL, in window: Window?, openExternally: (URL) -> Void) {
+        switch self {
+        case .allow:
+            break
+        case .openExternally:
+            openExternally(url)
+        case let .ignore(reason):
+            SDLogger.swiftDuet.warning("\(window.logName): \(reason)")
+        case .intercept:
+            window?.callbackReached(url)
+        }
+    }
+}

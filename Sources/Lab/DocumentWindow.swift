@@ -8,7 +8,7 @@ import SwiftDuet
 final class DocumentWindow: Window {
     /// HTML page with the document's text.
     override var page: any Page {
-        LocalPage(index: Bundle.module.url(forResource: "document", withExtension: "html")!)
+        LocalPage(lab: "document")
     }
 
     /// Creates the document window.

@@ -227,49 +227,25 @@ public struct Color: Sendable, Hashable, Codable, CustomStringConvertible {
     ///     alpha encoded in `hex`, or `255` if `hex` has no alpha channel.
     ///   - hex: A three-, four-, six- or eight-digit hexadecimal CSS colour string, with or without a leading `#`.
     public init?(alpha: UInt8? = nil, hex: String) {
-        let digits = hex.hasPrefix("#") ? hex.dropFirst() : hex[...]
+        var digits = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
         guard digits.allSatisfy({ $0.isASCII && $0.isHexDigit }) else {
             return nil
         }
-
-        switch digits.count {
-        case 3:
-            guard let value = UInt16(digits, radix: 16) else {
-                return nil
-            }
-            let red = UInt8((value >> 8) & 0xF) * 17
-            let green = UInt8((value >> 4) & 0xF) * 17
-            let blue = UInt8(value & 0xF) * 17
-            self.init(alpha: alpha ?? 255, red: red, green: green, blue: blue)
-        case 4:
-            guard let value = UInt16(digits, radix: 16) else {
-                return nil
-            }
-            let red = UInt8((value >> 12) & 0xF) * 17
-            let green = UInt8((value >> 8) & 0xF) * 17
-            let blue = UInt8((value >> 4) & 0xF) * 17
-            let hexAlpha = UInt8(value & 0xF) * 17
-            self.init(alpha: alpha ?? hexAlpha, red: red, green: green, blue: blue)
-        case 6:
-            guard let value = UInt32(digits, radix: 16) else {
-                return nil
-            }
-            let red = UInt8((value >> 16) & 0xFF)
-            let green = UInt8((value >> 8) & 0xFF)
-            let blue = UInt8(value & 0xFF)
-            self.init(alpha: alpha ?? 255, red: red, green: green, blue: blue)
-        case 8:
-            guard let value = UInt32(digits, radix: 16) else {
-                return nil
-            }
-            let red = UInt8((value >> 24) & 0xFF)
-            let green = UInt8((value >> 16) & 0xFF)
-            let blue = UInt8((value >> 8) & 0xFF)
-            let hexAlpha = UInt8(value & 0xFF)
-            self.init(alpha: alpha ?? hexAlpha, red: red, green: green, blue: blue)
-        default:
+        if digits.count == 3 || digits.count == 4 {
+            digits = String(digits.flatMap { [$0, $0] })
+        }
+        if digits.count == 6 {
+            digits += "FF"
+        }
+        guard digits.count == 8, let rgba = UInt32(digits, radix: 16) else {
             return nil
         }
+        self.init(
+            alpha: alpha ?? UInt8(truncatingIfNeeded: rgba),
+            red: UInt8(truncatingIfNeeded: rgba >> 24),
+            green: UInt8(truncatingIfNeeded: rgba >> 16),
+            blue: UInt8(truncatingIfNeeded: rgba >> 8)
+        )
     }
 
     /// Decodes a colour from a hexadecimal CSS string in a single-value container.

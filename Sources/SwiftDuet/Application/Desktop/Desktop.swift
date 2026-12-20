@@ -474,6 +474,14 @@ public final class Desktop {
         platform.run()
     }
 
+    /// Cancels every open dialog, standalone or over a window, when the application terminates.
+    func cancelDialogs() {
+        dialogs.cancel()
+        for window in windows {
+            window.dialogs.cancel()
+        }
+    }
+
     // MARK: Instances
 
     /// Single-instance identifier derived from ``applicationID``, or `nil` if single-instance mode is disabled. Logs a
@@ -483,9 +491,9 @@ public final class Desktop {
             return nil
         }
         guard let applicationID, ApplicationIdentifier.isValid(applicationID) else {
-            let reason = applicationID.map { "\"\($0)\" isn't an identifier in reverse DNS" } ?? "it's nil"
             programmingError(
-                "The delegate asks for a single instance, but Desktop.shared.applicationID can't name it: \(reason)"
+                "The delegate asks for a single instance, but Desktop.shared.applicationID can't name it: "
+                    + ApplicationIdentifier.problem(with: applicationID)
             )
             return nil
         }

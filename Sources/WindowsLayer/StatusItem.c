@@ -530,10 +530,7 @@ static void setMenu(void *payload) {
     MenuCall *call = payload;
     WLStatusItem *item = call->item;
     HMENU menu = call->count > 0 ? WLPopupMenuCreate(call->items, call->count) : NULL;
-    for (size_t index = 0; index < call->count; index++) {
-        free((void *)call->items[index].title);
-    }
-    free(call->items);
+    WLMenuItemsFree(call->items, call->count);
     free(call);
     if (item->isMenuOpen) {
         if (item->hasPendingMenu && item->pendingMenu) {
@@ -550,13 +547,7 @@ void WLStatusItemSetMenu(WLStatusItem *item, const WLMenuItem *items, size_t cou
     MenuCall *call = WLNew(MenuCall);
     call->item = item;
     call->count = items ? count : 0;
-    if (call->count > 0) {
-        call->items = WLAllocate(count * sizeof(WLMenuItem));
-        memcpy(call->items, items, count * sizeof(WLMenuItem));
-        for (size_t index = 0; index < count; index++) {
-            call->items[index].title = WLCopy(items[index].title);
-        }
-    }
+    call->items = WLMenuItemsCopy(items, call->count);
     WLPost(setMenu, call);
 }
 

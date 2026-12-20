@@ -73,6 +73,16 @@ package struct ExposedDeclaration {
         var invocableNames: Set<String> = []
         var askNames: Set<String> = []
 
+        /// The problem of a method whose JavaScript name another one exposed with the same macro already has.
+        func repeatedMethodName(_ name: String, macro: String, at attribute: AttributeSyntax) -> SyntaxProblem {
+            SyntaxProblem(
+                attribute,
+                "repeated\(macro)Name",
+                "another @\(macro) method of '\(className)' already has the JavaScript name '\(name)'; give one of "
+                    + "them its own name with @\(macro)(\"name\")"
+            )
+        }
+
         for member in classDecl.memberBlock.members {
             var memberProblems: [SyntaxProblem] = []
             defer {
@@ -112,12 +122,7 @@ package struct ExposedDeclaration {
                     continue
                 }
                 guard invocableNames.insert(invocable.javaScriptName).inserted else {
-                    problems.append(SyntaxProblem(
-                        attribute,
-                        "repeatedInvocableName",
-                        "another @Invocable method of '\(className)' already has the JavaScript name "
-                            + "'\(invocable.javaScriptName)'; give one of them its own name with @Invocable(\"name\")"
-                    ))
+                    problems.append(repeatedMethodName(invocable.javaScriptName, macro: "Invocable", at: attribute))
                     continue
                 }
                 invocables.append(invocable)
@@ -133,12 +138,7 @@ package struct ExposedDeclaration {
                     continue
                 }
                 guard askNames.insert(ask.javaScriptName).inserted else {
-                    problems.append(SyntaxProblem(
-                        attribute,
-                        "repeatedAskName",
-                        "another @Ask method of '\(className)' already has the JavaScript name "
-                            + "'\(ask.javaScriptName)'; give one of them its own name with @Ask(\"name\")"
-                    ))
+                    problems.append(repeatedMethodName(ask.javaScriptName, macro: "Ask", at: attribute))
                     continue
                 }
                 asks.append(ask)

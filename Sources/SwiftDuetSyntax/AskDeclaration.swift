@@ -57,30 +57,28 @@ package struct AskDeclaration {
                 "@Ask methods must be 'async throws(AskError)'"
             ))
         }
-        let returnType = function.signature.returnClause?.type
-        let returnText = returnType?.trimmedDescription
-        if returnText == nil || returnText == "Void" || returnText == "()" {
+        let answerType = function.valueType
+        if answerType == nil {
             problems.append(SyntaxProblem(
                 function.signature,
                 "askNoAnswer",
                 "@Ask methods must return the type of the answer"
             ))
         }
-        if isInExposedClass == false {
-            problems.append(SyntaxProblem(
-                attribute,
-                "askOutsideExposed",
-                "@Ask can only be used in the body of an @Exposed class"
-            ))
-        }
-        let javaScriptName = MethodRules.javaScriptName(
-            of: function,
-            attribute: attribute,
+        MemberRules.checkPlace(
+            of: attribute,
+            macro: "Ask",
+            isInExposedClass: isInExposedClass,
+            problems: &problems
+        )
+        let javaScriptName = JavaScriptName.read(
+            from: attribute,
+            default: function.name.bareName,
             macro: "Ask",
             problems: &problems
         )
         let style = JavaScriptArgumentsStyle.read(from: attribute, problems: &problems)
-        guard problems.count == count, let javaScriptName, let style, let returnType else {
+        guard problems.count == count, let javaScriptName, let style, let answerType else {
             return nil
         }
 
@@ -90,7 +88,7 @@ package struct AskDeclaration {
         self.javaScriptName = javaScriptName
         self.parameters = parameters
         self.style = style
-        answerType = returnType
+        self.answerType = answerType
         timeout = attribute.argument(labelled: "timeout")?.expression.trimmed
     }
 }

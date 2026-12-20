@@ -14,6 +14,28 @@ package extension String {
     }
 }
 
+package extension ExprSyntaxProtocol {
+    /// The text of a string literal on a single line and without interpolation, as it's written, or `nil` if this is
+    /// any other expression.
+    var plainStringLiteral: String? {
+        guard let literal = self.as(StringLiteralExprSyntax.self), literal.segments.count == 1,
+              case let .stringSegment(segment) = literal.segments.first else {
+            return nil
+        }
+        return segment.content.text
+    }
+}
+
+package extension FunctionDeclSyntax {
+    /// The type of the value that the function returns, or `nil` if it returns none (`Void`).
+    var valueType: TypeSyntax? {
+        guard let type = signature.returnClause?.type, !["Void", "()"].contains(type.trimmedDescription) else {
+            return nil
+        }
+        return type
+    }
+}
+
 package extension AttributeSyntax {
     /// Attribute name stripped of any module qualifier (such as `Tell` for `@SwiftDuet.Tell`).
     var simpleName: String {

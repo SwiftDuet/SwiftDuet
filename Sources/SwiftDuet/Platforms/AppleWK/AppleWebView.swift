@@ -33,7 +33,7 @@ final class AppleWebView: NSObject {
 
     /// Owner's type name for diagnostic log messages.
     private var ownerName: String {
-        owner.map { String(describing: type(of: $0)) } ?? "Window"
+        owner.logName
     }
 
     /// Creates the webview of `owner`, with the given initial size, drawing a background under the page or not,
@@ -255,21 +255,6 @@ final class AppleWebView: NSObject {
     }
 
     // MARK: Navigation
-
-    /// Executes a ``NavigationPolicy`` decision (opening externally, logging ignored URLs, or notifying the owner of
-    /// intercepted callbacks).
-    private func apply(_ decision: NavigationPolicy.Decision, to url: URL) {
-        switch decision {
-        case .allow:
-            break
-        case .openExternally:
-            openExternally(url)
-        case let .ignore(reason):
-            SDLogger.swiftDuet.warning("\(ownerName): \(reason)")
-        case .intercept:
-            owner?.callbackReached(url)
-        }
-    }
 }
 
 // MARK: - WKNavigationDelegate
@@ -294,7 +279,7 @@ extension AppleWebView: WKNavigationDelegate {
             }
         let decision = NavigationPolicy.decide(url, target: target, rules: rules)
         decisionHandler(decision == .allow ? .allow : .cancel)
-        apply(decision, to: url)
+        decision.apply(to: url, in: owner, openExternally: openExternally)
     }
 
     /// Informs the bridge that navigation began so outbound updates wait for the new page's `hello`.
@@ -350,7 +335,8 @@ extension AppleWebView: WKUIDelegate {
         windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
         if let url = navigationAction.request.url {
-            apply(NavigationPolicy.decide(url, target: .newWindow, rules: rules), to: url)
+            NavigationPolicy.decide(url, target: .newWindow, rules: rules)
+                .apply(to: url, in: owner, openExternally: openExternally)
         }
         return nil
     }

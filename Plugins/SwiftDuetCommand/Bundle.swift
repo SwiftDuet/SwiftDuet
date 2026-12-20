@@ -22,13 +22,8 @@ enum Bundle {
             // After `mailbox`, which must come first to be taken for the subcommand.
             arguments.insert(directory.appending(path: "Package.swift").path, at: arguments.first == "mailbox" ? 1 : 0)
         }
-        let process = Process()
-        process.executableURL = tool
-        process.arguments = ["bundle"] + arguments + ["--in-plugin"]
-        process.currentDirectoryURL = directory
-        try process.run()
-        process.waitUntilExit()
-        guard process.terminationReason == .exit, process.terminationStatus == 0 else {
+        let process = try Process.start(tool, ["bundle"] + arguments + ["--in-plugin"], in: directory)
+        guard process.waitForSuccess() else {
             throw SwiftDuetCommandError("sd-cli bundle failed")
         }
     }

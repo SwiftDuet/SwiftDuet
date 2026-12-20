@@ -19,9 +19,6 @@ struct WLPrintDialog {
     volatile LONG isCancelled;
 };
 
-/// Result returned when a dialog is cancelled by the user or programmatically.
-#define CANCELLED HRESULT_FROM_WIN32(ERROR_CANCELLED)
-
 /// Upper bound on page numbers accepted in the dialog's page-range field.
 #define MAXIMUM_PAGE 9999
 
@@ -174,7 +171,7 @@ static void show(void *payload) {
     free(payload);
     WLPrintDialog *dialog = showing.dialog;
     if (dialog->isCancelled) {
-        showing.completion(showing.context, CANCELLED, NULL);
+        showing.completion(showing.context, WL_CANCELLED, NULL);
         release(dialog);
         return;
     }
@@ -205,7 +202,7 @@ static void show(void *payload) {
         freeSettings(&settings);
     }
     else {
-        showing.completion(showing.context, FAILED(result) ? result : CANCELLED, NULL);
+        showing.completion(showing.context, FAILED(result) ? result : WL_CANCELLED, NULL);
     }
     if (options.hDevMode) {
         GlobalFree(options.hDevMode);

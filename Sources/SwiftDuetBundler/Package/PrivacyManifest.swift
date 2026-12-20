@@ -156,12 +156,7 @@ public struct PrivacyManifest: Equatable, Sendable {
     ///
     /// - Throws: ``BundlerError`` if the property list can't be written.
     func data() throws(BundlerError) -> Data {
-        do {
-            return try PropertyListSerialization.data(fromPropertyList: propertyList, format: .xml, options: 0)
-        }
-        catch {
-            throw BundlerError("the privacy manifest can't be written: \(error.localizedDescription)")
-        }
+        try PropertyList.data(propertyList, of: "the privacy manifest")
     }
 
     /// Reads a manifest from the property list of a `PrivacyInfo.xcprivacy` file.
