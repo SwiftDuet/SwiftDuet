@@ -162,7 +162,8 @@ final class WebView2: LayerWebViewOwner {
     /// Channel script bridging `be.js` to `window.chrome.webview`. WebView2 injects document-start scripts into every
     /// frame, so subframes bail out immediately. In a window that accepts file drops, `postFiles` sends a `drop`
     /// message with the dropped `File` objects, whose paths the layer reads; a runtime without
-    /// `postMessageWithAdditionalObjects` sends it alone, and the bridge asks the page for the bytes of every file.
+    /// `postMessageWithAdditionalObjects`, or one that refuses the files, sends it alone, and the bridge asks the page
+    /// for the bytes of every file.
     private static func channel(acceptsFileDrops: Bool) -> String {
         #"""
         if (window.top !== window) return;
@@ -174,10 +175,14 @@ final class WebView2: LayerWebViewOwner {
         """# + "\n" + (acceptsFileDrops ? #"""
         const postFiles = (text, files) => {
           if (typeof channel.postMessageWithAdditionalObjects === "function") {
-            channel.postMessageWithAdditionalObjects(text, files);
-          } else {
-            postMessage(text);
+            try {
+              channel.postMessageWithAdditionalObjects(text, files);
+              return;
+            } catch (error) {
+              console.warn("SwiftDuet: the dropped files were sent without their paths:", error);
+            }
           }
+          postMessage(text);
         };
         """# : "const postFiles = null;")
     }
