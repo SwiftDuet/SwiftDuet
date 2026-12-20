@@ -322,12 +322,13 @@ public struct WindowConfiguration: Sendable {
             .gtk { $0.webViewIsInspectable = isInspectable }
     }
 
-    /// Returns a copy setting whether files dropped on the page reach the window.
+    /// Returns a copy setting whether files and non-file images dropped on the page reach the window.
     ///
-    /// The page marks its drop zones with `data-be-drop`, whose value names the zone. While files are dragged over
-    /// the window, the zone under the pointer has the attribute `data-be-drop-active`, for the page's CSS to highlight
-    /// it. When the user drops them on a zone, the window's ``Window/didDropFiles(_:on:)`` receives their URLs and the
-    /// zone's name; files dropped anywhere else are ignored. The paths never reach the page:
+    /// Mark drop zones in HTML with `data-be-drop`, whose value names the zone. While a drag carrying files or an image
+    /// hovers over the window, the zone under the pointer receives the `data-be-drop-active` attribute for CSS
+    /// highlighting. Dropping files on a zone calls ``Window/didDropFiles(_:on:)`` with their URLs and the zone name;
+    /// dropping a non-file image (such as one dragged from a browser) calls ``Window/didDropImage(_:type:on:)``.
+    /// Anything dropped outside a zone is ignored, and file paths never reach the page:
     ///
     /// ```html
     /// <section data-be-drop="attachments">Drop the attachments here</section>
@@ -338,17 +339,17 @@ public struct WindowConfiguration: Sendable {
     /// configuration: .normal.acceptsFileDrops(true)
     /// ```
     ///
-    /// An image that isn't a file, such as one dragged from a browser, reaches ``Window/didDropImage(_:type:on:)`` the
-    /// same way. Drags that carry neither, such as text, and drags that start in the application, such as of one of the
-    /// page's images, reach the page as before. On macOS and Linux, SwiftDuet takes a drag that carries files or an
-    /// image before the web engine, so the page no longer receives HTML5 drag events for it; on Windows, it still
-    /// does.
+    /// Drags carrying neither files nor an image (such as text), as well as drags originating inside the application
+    /// (such as dragging one of the page's own images), stay with the page. On macOS and Linux, SwiftDuet intercepts
+    /// external file and image drags before the web engine, so the page does not receive HTML5 drag events for them;
+    /// on Windows, HTML5 drag events remain active.
     ///
     /// Sets ``AppKitWindowConfiguration/webViewAcceptsFileDrops`` on macOS,
     /// ``Win32WindowConfiguration/webViewAcceptsFileDrops`` on Windows and
     /// ``GTK4WindowConfiguration/webViewAcceptsFileDrops`` on Linux.
     ///
-    /// - Parameter acceptsFileDrops: Whether files dropped on the page reach the window. The default is `false`.
+    /// - Parameter acceptsFileDrops: Whether files and non-file images dropped on the page reach the window. Defaults
+    ///   to `false`.
     /// - Returns: The updated configuration.
     public func acceptsFileDrops(_ acceptsFileDrops: Bool) -> WindowConfiguration {
         appKit { $0.webViewAcceptsFileDrops = acceptsFileDrops }

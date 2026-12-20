@@ -83,12 +83,13 @@ public struct Win32WindowConfiguration: Sendable {
     /// developer tools in a window of their own.
     public var webViewIsInspectable = isDebugBuild
 
-    /// A Boolean value indicating whether files dropped on the page reach the window's
-    /// ``Window/didDropFiles(_:on:)``, through the page's elements marked with `data-be-drop`. Defaults to `false`.
+    /// A Boolean value indicating whether files and non-file images dropped on `data-be-drop` elements reach the
+    /// window. Defaults to `false`.
     ///
-    /// When `true`, the page receives the drag's HTML5 events as before, and `be.js` sends the dropped files to Swift
-    /// with WebView2's `postMessageWithAdditionalObjects`, which gives their paths, and the bytes of an image without a
-    /// path, such as one from a browser, which ``Window/didDropImage(_:type:on:)`` receives.
+    /// When `true`, the page keeps its HTML5 drag events, and `be.js` posts dropped files to Swift via WebView2's
+    /// `postMessageWithAdditionalObjects`. Files with a path reach ``Window/didDropFiles(_:on:)``; for a pathless file
+    /// such as a browser image, Swift requests its bytes from the page and delivers images to
+    /// ``Window/didDropImage(_:type:on:)``.
     public var webViewAcceptsFileDrops = false
 
     /// The colour shown until the page paints, instead of white, or `nil` for the system default. Defaults to `nil`.

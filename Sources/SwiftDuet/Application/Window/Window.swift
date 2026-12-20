@@ -902,11 +902,12 @@ open class Window {
 
     /// Tells the window that the user dropped files on one of the page's drop zones.
     ///
-    /// Only a window whose configuration has ``WindowConfiguration/acceptsFileDrops(_:)`` receives dropped files. The
-    /// page marks its drop zones with `data-be-drop`, whose value is the zone's name; while files are dragged over the
-    /// window, the zone under the pointer has the attribute `data-be-drop-active`. Files dropped anywhere else are
-    /// ignored. The URLs never reach the page: the window keeps them and publishes what the page should show, as
-    /// with any other state:
+    /// Only windows configured with ``WindowConfiguration/acceptsFileDrops(_:)`` receive dropped files. Mark drop zones
+    /// in HTML with `data-be-drop`, whose value names the zone; while files hover over the window, the zone under the
+    /// pointer receives the `data-be-drop-active` attribute so CSS can highlight it. Files dropped outside a drop zone
+    /// are ignored.
+    ///
+    /// File URLs never reach the page. Keep them in Swift and publish only the state the page should display:
     ///
     /// ```html
     /// <section data-be-drop="attachments">Drop the attachments here</section>
@@ -923,22 +924,24 @@ open class Window {
     /// }
     /// ```
     ///
-    /// The URLs are file URLs, of files or directories, in the order the system gives them. A sandboxed application
-    /// on macOS may read them. The default implementation does nothing.
+    /// The URLs are file URLs (files or directories) in the order provided by the system. Sandboxed macOS applications
+    /// may read them. The default implementation does nothing.
     ///
     /// - Parameters:
     ///   - urls: The dropped files and directories; never empty.
-    ///   - zone: The value of the `data-be-drop` attribute of the zone they were dropped on.
+    ///   - zone: The value of the `data-be-drop` attribute on the zone that received the drop.
     open func didDropFiles(_ urls: [URL], on zone: String) {
     }
 
-    /// Tells the window that the user dropped an image that isn't a file, such as one from a web page in a browser, on
-    /// one of the page's drop zones.
+    /// Tells the window that the user dropped a non-file image (such as one dragged from a web page) on one of the
+    /// page's drop zones.
     ///
-    /// Only a window whose configuration has ``WindowConfiguration/acceptsFileDrops(_:)`` receives dropped images, on
-    /// the zones that the page marks with `data-be-drop`, as for files (``didDropFiles(_:on:)``). An image that is a
-    /// file, such as one from the file manager, is a file. The bytes are the image's as the other application gives
-    /// them, without conversion, and the type says their format:
+    /// Only windows configured with ``WindowConfiguration/acceptsFileDrops(_:)`` receive dropped images, using the same
+    /// `data-be-drop` zones as ``didDropFiles(_:on:)``. An image that is already a file on disk (such as one dragged
+    /// from the file manager) is delivered to ``didDropFiles(_:on:)`` instead.
+    ///
+    /// The bytes are delivered exactly as supplied by the source application, without format conversion, along with
+    /// their MIME type:
     ///
     /// ```swift
     /// override func didDropImage(_ data: Data, type: String, on zone: String) {
@@ -948,15 +951,18 @@ open class Window {
     /// }
     /// ```
     ///
-    /// On macOS, the image is the first of the drag's that is an image, such as WebP or TIFF from Safari. On Windows,
-    /// the page reads it, from a file that came without a path. On Linux, it's the first `image/` format the drag
-    /// offers, or, as Chromium gives it, `application/octet-stream`, whose format SwiftDuet recognises from its first
-    /// bytes (PNG, JPEG, GIF, WebP or BMP), ignoring anything else. The default implementation does nothing.
+    /// Platform behaviour:
+    /// - **macOS:** selects the drag's first image type (such as WebP or TIFF from Safari).
+    /// - **Windows:** reads the bytes from the pathless `File` object in the page.
+    /// - **Linux:** selects the first `image/` format offered by the drag, or infers the format of Chromium's
+    ///   `application/octet-stream` from its leading bytes (PNG, JPEG, GIF, WebP or BMP); unrecognised data is ignored.
+    ///
+    /// The default implementation does nothing.
     ///
     /// - Parameters:
-    ///   - data: The image's bytes; never empty.
+    ///   - data: The raw image bytes; never empty.
     ///   - type: The image's MIME type, such as `image/png` or `image/webp`.
-    ///   - zone: The value of the `data-be-drop` attribute of the zone it was dropped on.
+    ///   - zone: The value of the `data-be-drop` attribute on the zone that received the drop.
     open func didDropImage(_ data: Data, type: String, on zone: String) {
     }
 
