@@ -61,6 +61,7 @@ final class NativeWindow {
         )
         var options = isStatusItemWindow ? Self.statusItemWindowOptions : Self.options(of: settings)
         options.title = owner.title
+        options.acceptsFileDrops = settings.webViewAcceptsFileDrops
         options.contentSize = size
         let view = webView.view
         let send = events.sink()
@@ -125,6 +126,8 @@ final class NativeWindow {
         case .mouseEntered: owner.mouseDidEnter()
         case .mouseLeft: owner.mouseDidLeave()
         case let .menuItemChosen(id): menuItemChosen(id)
+        case let .fileDragMoved(point): owner.fileDragMoved(to: point)
+        case let .filesDropped(urls, point): owner.filesDropped(urls, at: point)
         }
     }
 

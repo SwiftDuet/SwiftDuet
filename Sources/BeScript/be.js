@@ -11,11 +11,13 @@
  * const unanswer = be.answer("canClose", async args => …)  // answers a question from Swift
  * ```
  *
- * Also enables window dragging on elements marked with `data-be-drag`.
+ * Also enables window dragging on elements marked with `data-be-drag`, and, in a window that accepts file drops, the
+ * drop zones marked with `data-be-drop`: the zone under a drag carrying files has the attribute `data-be-drop-active`,
+ * and files dropped on it reach Swift with the zone's name.
  *
  * Compiled into `Sources/SwiftDuet/Bridge/BeScript.swift` by `Sources/BeScript/Sync.py` (which strips comments and wraps
- * the script after the platform channel snippet declaring `postMessage` ({@link PostMessage}) and `connect`
- * ({@link Connect})). Re-run `Sync.py` after editing this file.
+ * the script after the platform channel snippet declaring `postMessage` ({@link PostMessage}), `connect`
+ * ({@link Connect}) and `postFiles` ({@link PostFiles})). Re-run `Sync.py` after editing this file.
  *
  * Message formats follow appendix A.8 of `Documentation/ArchitectureDesign.md`.
  */
@@ -34,6 +36,19 @@
  *
  * @callback Connect
  * @param {(message: IncomingMessage) => void} receive - Handler invoked for each incoming message from Swift.
+ * @returns {void}
+ */
+
+/**
+ * Sends a JSON-encoded `drop` message to Swift with the dropped `File` objects, whose paths the platform adds, or is
+ * `null`. Declared by the platform channel snippet prepended at runtime: a function on Windows, where the page receives
+ * the drag's events and WebView2's `postMessageWithAdditionalObjects` gives the files' paths, in a window that accepts
+ * file drops; `null` on macOS and Linux, where Swift takes the drag before the page and sends `fileDrag` and
+ * `fileDrop` messages instead, and in a window that doesn't accept file drops.
+ *
+ * @callback PostFiles
+ * @param {string} text - Serialised JSON `drop` message.
+ * @param {File[]} files - The dropped files.
  * @returns {void}
  */
 
@@ -75,7 +90,28 @@
  * @property {ErrorFields} [error] - Error details on failure.
  */
 
-/** @typedef {TellMessage | AskMessage | ReplyMessage} IncomingMessage */
+/**
+ * A drag carrying files, which Swift took before the page, moved over the page (`{"t":"fileDrag","x":12,"y":40}`) or
+ * left it (`{"t":"fileDrag"}`). Sent on macOS and Linux.
+ *
+ * @typedef {object} FileDragMessage
+ * @property {"fileDrag"} t
+ * @property {number} [x] - Horizontal position in the viewport, in CSS pixels; absent when the drag left.
+ * @property {number} [y] - Vertical position in the viewport, in CSS pixels; absent when the drag left.
+ */
+
+/**
+ * Files dropped at a point, which Swift keeps until the page replies with the drop zone there:
+ * `{"t":"fileDrop","id":4,"x":12,"y":40}`. Sent on macOS and Linux.
+ *
+ * @typedef {object} FileDropMessage
+ * @property {"fileDrop"} t
+ * @property {number} id - Drop ID assigned by Swift and echoed in the `drop` reply.
+ * @property {number} x - Horizontal position in the viewport, in CSS pixels.
+ * @property {number} y - Vertical position in the viewport, in CSS pixels.
+ */
+
+/** @typedef {TellMessage | AskMessage | ReplyMessage | FileDragMessage | FileDropMessage} IncomingMessage */
 
 /**
  * In-flight `be.invoke` call awaiting its reply.
@@ -311,8 +347,8 @@ const answerQuestion = async ({ id, name, args }) => {
 };
 
 /**
- * Processes an incoming message from Swift (`ask`, `tell` storing all updated values before notifying listeners, or
- * `invoke` reply). Replies to unknown invocation IDs are ignored.
+ * Processes an incoming message from Swift (`ask`, `tell` storing all updated values before notifying listeners,
+ * `fileDrag`, `fileDrop`, or `invoke` reply). Replies to unknown invocation IDs are ignored.
  *
  * @param {IncomingMessage} message - Parsed message from the platform channel.
  * @returns {void}
@@ -330,6 +366,16 @@ const receive = message => {
       isReady = true;
       markReady();
     }
+    return;
+  }
+  if (message.t === "fileDrag") {
+    highlight("x" in message ? dropZoneAt(message.x, message.y) : null);
+    return;
+  }
+  if (message.t === "fileDrop") {
+    const zone = dropZoneAt(message.x, message.y);
+    highlight(null);
+    send({ t: "drop", id: message.id, zone: zone === null ? null : zone.getAttribute("data-be-drop") });
     return;
   }
   const call = pending.get(message.id);
@@ -476,6 +522,82 @@ document.addEventListener("mousedown", event => {
   event.preventDefault();
   send({ t: "drag", clicks: event.detail });
 }, true);
+
+/**
+ * The drop zone highlighted with `data-be-drop-active`, under a drag carrying files, or `null`.
+ *
+ * @type {Element | null}
+ */
+let activeZone = null;
+
+/**
+ * Returns the drop zone, the nearest element marked with `data-be-drop`, at a point of the viewport, or `null`.
+ *
+ * @param {number} x - Horizontal position in the viewport, in CSS pixels.
+ * @param {number} y - Vertical position in the viewport, in CSS pixels.
+ * @returns {Element | null} The drop zone there.
+ */
+const dropZoneAt = (x, y) => {
+  const element = document.elementFromPoint(x, y);
+  return element === null ? null : element.closest("[data-be-drop]");
+};
+
+/**
+ * Moves `data-be-drop-active` to `zone`, or removes it when `zone` is `null`. An attribute rather than a class, which
+ * frameworks that set `className` would remove.
+ *
+ * @param {Element | null} zone - The drop zone under the drag, or `null`.
+ * @returns {void}
+ */
+const highlight = zone => {
+  if (zone === activeZone) return;
+  if (activeZone !== null) activeZone.removeAttribute("data-be-drop-active");
+  activeZone = zone;
+  if (zone !== null) zone.setAttribute("data-be-drop-active", "");
+};
+
+if (postFiles !== null) {
+  /**
+   * Whether a drag event carries files, which other drags, such as text or an element of the page, don't.
+   *
+   * @param {DragEvent} event - The drag event.
+   * @returns {boolean} Whether its data has files.
+   */
+  const carriesFiles = event => event.dataTransfer !== null && event.dataTransfer.types.includes("Files");
+
+  /**
+   * Highlights the drop zone under a drag carrying files and shows whether it can be dropped there, keeping the web
+   * engine from opening the files. Capture listeners, so a page's handlers can't hide the drag from them.
+   *
+   * @param {DragEvent} event - A `dragenter` or `dragover` event.
+   * @returns {void}
+   */
+  const dragOver = event => {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    const zone = dropZoneAt(event.clientX, event.clientY);
+    highlight(zone);
+    event.dataTransfer.dropEffect = zone === null ? "none" : "copy";
+  };
+  document.addEventListener("dragenter", dragOver, true);
+  document.addEventListener("dragover", dragOver, true);
+
+  /** Removes the highlight when a drag carrying files leaves the page, which leaves no element as its target. */
+  document.addEventListener("dragleave", event => {
+    if (carriesFiles(event) && event.relatedTarget === null) highlight(null);
+  }, true);
+
+  /** Sends the files dropped on a drop zone to Swift, which receives their paths. */
+  document.addEventListener("drop", event => {
+    if (!carriesFiles(event)) return;
+    event.preventDefault();
+    const zone = dropZoneAt(event.clientX, event.clientY);
+    highlight(null);
+    const files = [...event.dataTransfer.files];
+    if (zone === null || files.length === 0) return;
+    postFiles(JSON.stringify({ t: "drop", zone: zone.getAttribute("data-be-drop") }), files);
+  }, true);
+}
 
 Object.defineProperty(window, "be", { value: be, enumerable: true });
 connect(receive);

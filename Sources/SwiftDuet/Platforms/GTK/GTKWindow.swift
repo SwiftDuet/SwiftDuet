@@ -25,6 +25,10 @@ final class GTKWindow: @unchecked Sendable {
         case mouseLeft
         /// User activated a menu bar item or pressed its keyboard shortcut.
         case menuItemChosen(MenuItemID)
+        /// A drag that carries files moved over the page to the given point, in CSS pixels, or left it when `nil`.
+        case fileDragMoved(Point?)
+        /// Files were dropped on the page at the given point, in CSS pixels.
+        case filesDropped([URL], Point)
     }
 
     /// Initial configuration options for constructing a GTK window.
@@ -49,6 +53,8 @@ final class GTKWindow: @unchecked Sendable {
         var backgroundColor: Color?
         /// PNG image data for the window icon, or `nil` to use the system default.
         var pngIcon: Data?
+        /// Whether the window takes drags that carry files before WebKitGTK, to give their files to Swift.
+        var acceptsFileDrops = false
     }
 
     /// Window geometry reported by GTK.
@@ -204,6 +210,9 @@ final class GTKWindow: @unchecked Sendable {
         gtk_widget_add_controller(content, motion)
         gtk_event_controller_set_propagation_phase(presses, GTK_PHASE_CAPTURE)
         gtk_widget_add_controller(content, presses)
+        if options.acceptsFileDrops {
+            takeFileDrops()
+        }
         if options.isResizable, !options.isDecorated {
             edges = GTKResizeEdges(overlay: overlay, surface: surface)
         }
@@ -254,6 +263,56 @@ final class GTKWindow: @unchecked Sendable {
     /// The underlying `GtkWindow` cast to `GtkWidget`.
     private var widget: UnsafeMutablePointer<GtkWidget> {
         gObject(window)
+    }
+
+    /// Adds a drop target for file lists to the webview, in the capture phase, so that it takes drags that carry files
+    /// before WebKitGTK's own drop target, which is in the bubble phase: GTK propagates drag and drop events as it does
+    /// the others. Other drags, which it doesn't accept, go on to WebKitGTK and the page.
+    private func takeFileDrops() {
+        guard let target = gtk_drop_target_new(gdk_file_list_get_type(), GDK_ACTION_COPY) else {
+            SDLogger.swiftDuet.error("Could not prepare a window to take dropped files")
+            return
+        }
+        gtk_event_controller_set_propagation_phase(target, GTK_PHASE_CAPTURE)
+        gtk_widget_add_controller(content, target)
+        let controller = UnsafeMutableRawPointer(target)
+        let moved = handleFileDragMotion as @convention(c) (gpointer?, Double, Double, gpointer?) -> GdkDragAction
+        signals.connect(controller, "enter", moved)
+        signals.connect(controller, "motion", moved)
+        signals.connect(controller, "leave", handleFileDragLeave as @convention(c) (gpointer?, gpointer?) -> Void)
+        signals.connect(
+            controller,
+            "drop",
+            handleFileDrop as @convention(c) (gpointer?, UnsafePointer<GValue>?, Double, Double, gpointer?) -> gboolean
+        )
+    }
+
+    /// Tells Swift where a drag that carries files is over the page, or that it left, when `point` is `nil`.
+    fileprivate func fileDragMoved(to point: Point?) {
+        send(.fileDragMoved(point))
+    }
+
+    /// Gives Swift the files of a file list dropped on the page at `point`.
+    fileprivate func filesDropped(_ value: UnsafePointer<GValue>, at point: Point) -> Bool {
+        guard let boxed = g_value_get_boxed(value) else {
+            return false
+        }
+        // Only the GSList container needs freeing; its GFile elements belong to the GValue.
+        let files = gdk_file_list_get_files(OpaquePointer(boxed))
+        defer { g_slist_free(files) }
+        var urls: [URL] = []
+        var node = files
+        while let current = node {
+            if let file = current.pointee.data, let url = url(ofFile: OpaquePointer(file)) {
+                urls.append(url)
+            }
+            node = current.pointee.next
+        }
+        guard !urls.isEmpty else {
+            return false
+        }
+        send(.filesDropped(urls, point))
+        return true
     }
 
     // MARK: Geometry
@@ -1121,6 +1180,32 @@ private func handlePaint(_ clock: gpointer?, _ data: gpointer?) {
 /// `GtkEventControllerMotion::enter` handler.
 private func handleMouseEnter(_ controller: gpointer?, _ x: Double, _ y: Double, _ data: gpointer?) {
     SignalReceiver.object(from: data, as: GTKWindow.self)?.updateMouse(isInside: true)
+}
+
+/// `GtkDropTarget::enter` and `GtkDropTarget::motion` handler: tells Swift where a drag that carries files is, and
+/// offers to copy them; GTK's thread never waits for Swift, so a page that can't take them yet ignores the drop.
+private func handleFileDragMotion(_ target: gpointer?, _ x: Double, _ y: Double, _ data: gpointer?) -> GdkDragAction {
+    SignalReceiver.object(from: data, as: GTKWindow.self)?.fileDragMoved(to: Point(x: x, y: y))
+    return GDK_ACTION_COPY
+}
+
+/// `GtkDropTarget::leave` handler: tells Swift that a drag that carries files left the page.
+private func handleFileDragLeave(_ target: gpointer?, _ data: gpointer?) {
+    SignalReceiver.object(from: data, as: GTKWindow.self)?.fileDragMoved(to: nil)
+}
+
+/// `GtkDropTarget::drop` handler: gives Swift the files dropped on the page.
+private func handleFileDrop(
+    _ target: gpointer?,
+    _ value: UnsafePointer<GValue>?,
+    _ x: Double,
+    _ y: Double,
+    _ data: gpointer?
+) -> gboolean {
+    guard let value, let window = SignalReceiver.object(from: data, as: GTKWindow.self) else {
+        return 0
+    }
+    return window.filesDropped(value, at: Point(x: x, y: y)) ? 1 : 0
 }
 
 /// `GSourceOnceFunc` callback that checks whether a requested window resize took effect.

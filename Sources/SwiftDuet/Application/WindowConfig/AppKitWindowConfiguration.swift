@@ -236,6 +236,14 @@ public struct AppKitWindowConfiguration: Sendable {
     /// - Note: `isInspectable` needs macOS 13.3 or later. On earlier versions, this setting has no effect.
     public var webViewIsInspectable = isDebugBuild
 
+    /// A Boolean value indicating whether files dropped on the page reach the window's
+    /// ``Window/didDropFiles(_:on:)``, through the page's elements marked with `data-be-drop`. Defaults to `false`.
+    ///
+    /// When `true`, the webview takes a drag that carries files itself, before WebKit: the page highlights the drop
+    /// zone under the pointer, but no longer receives HTML5 `dragenter`, `dragover` or `drop` events for such a drag.
+    /// Other drags, such as text or an element of the page, reach the page as before.
+    public var webViewAcceptsFileDrops = false
+
     /// A blurred, translucent material behind the page, or `nil` for none. The default is `nil`.
     ///
     /// A visual effect needs ``webViewDrawsBackground`` set to `false`, or the page covers it; that's a programming

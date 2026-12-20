@@ -37,14 +37,15 @@ final class AppleWebView: NSObject {
     }
 
     /// Creates the webview of `owner`, with the given initial size, drawing a background under the page or not,
-    /// inspectable with Safari's Web Inspector or not, invisible until its first page loads or not, letting the click
-    /// that activates the window reach the page or not, and sharing the web process of `peer` if it's given and WebKit
-    /// can.
+    /// inspectable with Safari's Web Inspector or not, taking drags that carry files before WebKit or not, invisible
+    /// until its first page loads or not, letting the click that activates the window reach the page or not, and
+    /// sharing the web process of `peer` if it's given and WebKit can.
     init(
         owner: Window,
         size: Size,
         drawsBackground: Bool,
         isInspectable: Bool,
+        acceptsFileDrops: Bool,
         concealsUntilLoaded: Bool,
         acceptsFirstMouse: Bool,
         sharingProcessWith peer: AppleWebView?
@@ -62,6 +63,7 @@ final class AppleWebView: NSObject {
             configuration: configuration
         )
         webView.acceptsFirstClick = acceptsFirstMouse
+        webView.fileDropOwner = acceptsFileDrops ? owner : nil
         if #available(macOS 13.3, *) {
             webView.isInspectable = isInspectable
         }
@@ -154,10 +156,12 @@ final class AppleWebView: NSObject {
         #endif
     }
 
-    /// Channel script connecting `be.js` to WebKit's script message handler and ``deliver(_:)``.
+    /// Channel script connecting `be.js` to WebKit's script message handler and ``deliver(_:)``. `postFiles` is `null`:
+    /// ``PageWebView`` takes drags that carry files before the page.
     private static let channel = #"""
     const channel = window.webkit.messageHandlers.be;
     const postMessage = channel.postMessage.bind(channel);
+    const postFiles = null;
     const connect = receive => {
       Object.defineProperty(window, "__swiftDuetReceive", { value: text => receive(JSON.parse(text)) });
     };
@@ -379,11 +383,85 @@ private final class ScriptMessageHandler: NSObject, WKScriptMessageHandler {
 
 // MARK: - PageWebView
 
-/// `WKWebView` subclass that optionally allows click-through activation and intercepts menu-first shortcuts before the
-/// page handles them.
+/// `WKWebView` subclass that optionally allows click-through activation, intercepts menu-first shortcuts before the
+/// page handles them, and takes drags that carry files before WebKit in a window that accepts file drops.
 final class PageWebView: WKWebView {
     /// Whether the click that activates an inactive window should also be delivered to the web page.
     var acceptsFirstClick = false
+    /// The window that receives the files dropped on the page, or `nil` if it doesn't accept file drops, so that WebKit
+    /// handles every drag.
+    weak var fileDropOwner: Window?
+    /// Whether this view, not WebKit, handles the current drag, which carries files, from its entrance to its end.
+    private var isTakingFileDrag = false
+
+    /// Takes a drag that carries files, in a window that accepts them, and tells the page where it is; passes any
+    /// other drag to WebKit.
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        isTakingFileDrag = fileDropOwner != nil && sender.draggingPasteboard.canReadObject(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        )
+        guard isTakingFileDrag else {
+            return super.draggingEntered(sender)
+        }
+        return moveFileDrag(sender)
+    }
+
+    /// Tells the page where a drag that carries files is, or passes any other drag to WebKit.
+    override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        guard isTakingFileDrag else {
+            return super.draggingUpdated(sender)
+        }
+        return moveFileDrag(sender)
+    }
+
+    /// Tells the page that a drag that carries files left, or passes any other drag to WebKit.
+    override func draggingExited(_ sender: any NSDraggingInfo?) {
+        guard isTakingFileDrag else {
+            super.draggingExited(sender)
+            return
+        }
+        isTakingFileDrag = false
+        fileDropOwner?.fileDragMoved(to: nil)
+    }
+
+    /// Accepts the drop of a drag that carries files, or lets WebKit decide for any other drag.
+    override func prepareForDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        isTakingFileDrag || super.prepareForDragOperation(sender)
+    }
+
+    /// Gives the files of a drag that carries them to the window, which asks the page for the drop zone where they
+    /// were dropped, or passes any other drag to WebKit.
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        guard isTakingFileDrag else {
+            return super.performDragOperation(sender)
+        }
+        let urls = sender.draggingPasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        ) as? [URL] ?? []
+        return fileDropOwner?.filesDropped(urls, at: pagePoint(of: sender)) ?? false
+    }
+
+    /// Ends a drag that carries files, or passes the end of any other drag to WebKit.
+    override func concludeDragOperation(_ sender: any NSDraggingInfo?) {
+        guard isTakingFileDrag else {
+            super.concludeDragOperation(sender)
+            return
+        }
+        isTakingFileDrag = false
+    }
+
+    /// Tells the page where a drag that carries files is, and returns the copy operation if the page can take them.
+    private func moveFileDrag(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        fileDropOwner?.fileDragMoved(to: pagePoint(of: sender)) == true ? .copy : []
+    }
+
+    /// The drag's location in the page's CSS pixels, from the view's top-left corner.
+    private func pagePoint(of sender: any NSDraggingInfo) -> Point {
+        let point = convert(sender.draggingLocation, from: nil)
+        return Point(x: point.x, y: isFlipped ? point.y : bounds.height - point.y)
+    }
 
     /// Allows the initial activating click to reach the page when ``acceptsFirstClick`` is `true`.
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {

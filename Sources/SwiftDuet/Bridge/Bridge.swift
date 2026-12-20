@@ -52,6 +52,10 @@ final class Bridge {
     private(set) var isReady = false
     /// Whether the page was ready before the current navigation began, allowing failed navigations to restore state.
     private var wasReadyBeforeNavigation = false
+    /// Files dropped on the page, keyed by the ID of the `fileDrop` message that asks the page for their drop zone.
+    private var pendingDrops: [Int: [URL]] = [:]
+    /// Next ID of a `fileDrop` message.
+    private var nextDropID = 1
 
     /// Creates a bridge for `window` that delivers outgoing messages sequentially through `send`.
     init(window: Window, send: @escaping (String) -> Void) {
@@ -72,6 +76,7 @@ final class Bridge {
     func navigationStarted() {
         wasReadyBeforeNavigation = wasReadyBeforeNavigation || isReady
         isReady = false
+        pendingDrops = [:]
         for (id, question) in questions where question.isSent {
             finish(id, with: .failure(.cancelled))
         }
@@ -80,6 +85,7 @@ final class Bridge {
     /// Tears down the bridge when the window closes or changes pages, cancelling all pending questions.
     func close() {
         isReady = false
+        pendingDrops = [:]
         for id in questions.keys {
             finish(id, with: .failure(.cancelled))
         }
@@ -129,6 +135,46 @@ final class Bridge {
     /// Sends a `tell` message with `members`, separated by commas.
     private func sendTell(_ members: String) {
         send(#"{"t":"tell","values":{"# + members + "}}")
+    }
+
+    /// Tells the page that a drag carrying files moved to `point`, in CSS pixels, so it highlights the drop zone there,
+    /// or that the drag left the page, when `point` is `nil`.
+    ///
+    /// - Returns: Whether the page has said `hello`, so that the message was sent.
+    func fileDragMoved(to point: Point?) -> Bool {
+        guard isReady else {
+            return false
+        }
+        if let point {
+            send(#"{"t":"fileDrag","x":"# + Self.coordinate(point.x) + #","y":"# + Self.coordinate(point.y) + "}")
+        }
+        else {
+            send(#"{"t":"fileDrag"}"#)
+        }
+        return true
+    }
+
+    /// Keeps `urls`, dropped on the page at `point`, in CSS pixels, and asks the page which drop zone is there; its
+    /// `drop` reply gives them to the window.
+    ///
+    /// - Returns: Whether the page has said `hello`, so that the message was sent.
+    func filesDropped(_ urls: [URL], at point: Point) -> Bool {
+        guard isReady, !urls.isEmpty else {
+            return false
+        }
+        let id = nextDropID
+        nextDropID += 1
+        pendingDrops[id] = urls
+        send(
+            #"{"t":"fileDrop","id":\#(id),"x":"# + Self.coordinate(point.x) + #","y":"# + Self.coordinate(point.y)
+                + "}"
+        )
+        return true
+    }
+
+    /// Formats a coordinate as a JSON number, `0` if it isn't finite.
+    private static func coordinate(_ value: Double) -> String {
+        value.isFinite ? String(value) : "0"
     }
 
     /// Sends a question to the page and awaits its answer (section 5.10 of the design).
@@ -239,7 +285,12 @@ final class Bridge {
     // MARK: JavaScript → Swift
 
     /// Processes an incoming JSON message from the page, decoding its envelope and typed payload in one pass.
-    func receive(_ text: String) {
+    ///
+    /// - Parameters:
+    ///   - text: The message's JSON text.
+    ///   - files: The paths of the files that came with the message, as WebView2's `postMessageWithAdditionalObjects`
+    ///     gives them on Windows, or `nil` where nothing can come with a message.
+    func receive(_ text: String, files: [URL]? = nil) {
         let data = Data(text.utf8)
         let message: IncomingMessage
         do {
@@ -277,6 +328,45 @@ final class Bridge {
             finish(id, with: .failure(type == "NoAnswer" ? .noAnswer : .failed(type: type, message: message)))
         case let .drag(clicks):
             window?.dragRegionPressed(clicks: clicks)
+        case let .drop(id, zone):
+            drop(id: id, zone: zone, files: files, text: text)
+        }
+    }
+
+    /// Gives the window the files of a `drop` message: those kept for its `id`, on macOS and Linux, or those that came
+    /// with it, on Windows; when `zone` is `nil`, they were dropped outside the page's drop zones, and are ignored.
+    private func drop(id: Int?, zone: String?, files: [URL]?, text: String) {
+        guard let window else {
+            return
+        }
+        guard window.configuration.platformAcceptsFileDrops else {
+            fail(
+                nil,
+                "the page dropped files, but the window doesn't accept them: give its configuration "
+                    + "acceptsFileDrops(true). JSON received: \(text)"
+            )
+            return
+        }
+        let urls: [URL]
+        if let id {
+            guard let kept = pendingDrops.removeValue(forKey: id) else {
+                fail(nil, "the page answered a drop that wasn't asked for, \(id). JSON received: \(text)")
+                return
+            }
+            urls = kept
+        }
+        else {
+            guard let files, !files.isEmpty else {
+                SDLogger.swiftDuet.warning(
+                    "\(windowName): files dropped on the page arrived without their paths, which on Windows only a "
+                        + "WebView2 Runtime with postMessageWithAdditionalObjects gives"
+                )
+                return
+            }
+            urls = files
+        }
+        if let zone {
+            window.didDropFiles(urls, on: zone)
         }
     }
 
@@ -413,7 +503,7 @@ private final class MessageContents: @unchecked Sendable {
 // MARK: - IncomingMessage
 
 /// Message envelope sent from JavaScript: `{"t":"hello"}`, `{"t":"invoke","id":7,"name":"click","args":{…}}`,
-/// `{"t":"answer","id":3,"ok":…}`, or `{"t":"drag","clicks":1}`.
+/// `{"t":"answer","id":3,"ok":…}`, `{"t":"drag","clicks":1}`, or `{"t":"drop","id":4,"zone":"attachments"}`.
 ///
 /// Requires `MessageContents` in the decoder's `userInfo`.
 private enum IncomingMessage: Decodable {
@@ -426,6 +516,9 @@ private enum IncomingMessage: Decodable {
     case failedAnswer(id: Int, type: String, message: String)
     /// Pointer down on a page drag region with `clicks` consecutive clicks.
     case drag(clicks: Int)
+    /// Files dropped on the drop zone named `zone`, or outside the drop zones when `nil`: the reply to the `fileDrop`
+    /// message `id`, or, without `id`, a drop whose files came with the message.
+    case drop(id: Int?, zone: String?)
 
     /// Decodes a message while rejecting unknown types and unexpected keys.
     init(from decoder: any Decoder) throws {
@@ -475,6 +568,12 @@ private enum IncomingMessage: Decodable {
         case "drag":
             try Self.checkKeys(of: container, allowed: ["t", "clicks"])
             self = try .drag(clicks: container.decode(Int.self, forKey: StringKey("clicks")))
+        case "drop":
+            try Self.checkKeys(of: container, allowed: ["t", "id", "zone"])
+            self = try .drop(
+                id: container.decodeIfPresent(Int.self, forKey: StringKey("id")),
+                zone: container.decode(String?.self, forKey: StringKey("zone"))
+            )
         default:
             throw DecodingError.dataCorruptedError(
                 forKey: StringKey("t"),

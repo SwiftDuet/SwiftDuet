@@ -13,6 +13,11 @@ extension WindowConfiguration {
         appKit.contentMaxSize
     }
 
+    /// Whether files dropped on the page reach ``Window/didDropFiles(_:on:)`` on macOS.
+    var platformAcceptsFileDrops: Bool {
+        appKit.webViewAcceptsFileDrops
+    }
+
     /// Owner window on macOS, or `nil` for none.
     var platformOwner: Window? {
         appKit.owner

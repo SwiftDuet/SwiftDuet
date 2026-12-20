@@ -900,6 +900,38 @@ open class Window {
     open func didReachCallback(_ url: URL) {
     }
 
+    /// Tells the window that the user dropped files on one of the page's drop zones.
+    ///
+    /// Only a window whose configuration has ``WindowConfiguration/acceptsFileDrops(_:)`` receives dropped files. The
+    /// page marks its drop zones with `data-be-drop`, whose value is the zone's name; while files are dragged over the
+    /// window, the zone under the pointer has the attribute `data-be-drop-active`. Files dropped anywhere else are
+    /// ignored. The URLs never reach the page: the window keeps them and publishes what the page should show, as
+    /// with any other state:
+    ///
+    /// ```html
+    /// <section data-be-drop="attachments">Drop the attachments here</section>
+    /// ```
+    ///
+    /// ```swift
+    /// @Tell var attachments: [String] = []
+    /// private var files: [URL] = []
+    ///
+    /// override func didDropFiles(_ urls: [URL], on zone: String) {
+    ///     guard zone == "attachments" else { return }
+    ///     files += urls
+    ///     attachments = files.map(\.lastPathComponent)
+    /// }
+    /// ```
+    ///
+    /// The URLs are file URLs, of files or directories, in the order the system gives them. A sandboxed application
+    /// on macOS may read them. The default implementation does nothing.
+    ///
+    /// - Parameters:
+    ///   - urls: The dropped files and directories; never empty.
+    ///   - zone: The value of the `data-be-drop` attribute of the zone they were dropped on.
+    open func didDropFiles(_ urls: [URL], on zone: String) {
+    }
+
     /// Asks the window whether it should close.
     ///
     /// SwiftDuet calls this method when the user clicks the close button or presses ⌘W, and before the application
@@ -1330,6 +1362,32 @@ open class Window {
     /// clicks.
     func dragRegionPressed(clicks: Int) {
         native?.dragRegionPressed(clicks: clicks)
+    }
+
+    /// A drag that carries files, which the port took before the web engine, moved over the page to `point`, in the
+    /// page's CSS pixels, or left it when `point` is `nil`; the page highlights the drop zone under it.
+    ///
+    /// - Returns: Whether the page can take the files: `false` while it hasn't said `hello`, or if the window doesn't
+    ///   accept file drops.
+    @discardableResult
+    func fileDragMoved(to point: Point?) -> Bool {
+        guard configuration.platformAcceptsFileDrops, let bridge else {
+            return false
+        }
+        return bridge.fileDragMoved(to: point)
+    }
+
+    /// The user dropped `urls` on the page at `point`, in the page's CSS pixels, in a drag that the port took before
+    /// the web engine; the page says which drop zone is there, and ``didDropFiles(_:on:)`` receives them.
+    ///
+    /// - Returns: Whether the page can take the files: `false` while it hasn't said `hello`, or if the window doesn't
+    ///   accept file drops.
+    @discardableResult
+    func filesDropped(_ urls: [URL], at point: Point) -> Bool {
+        guard configuration.platformAcceptsFileDrops, let bridge else {
+            return false
+        }
+        return bridge.filesDropped(urls, at: point)
     }
 
     /// Presents a file/directory picker for an `<input type="file">` element and returns the selected URLs.

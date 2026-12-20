@@ -86,8 +86,9 @@ enum LayerWebViewEvent: Sendable {
     case navigationCompleted(navigation: UInt64, isSuccess: Bool, isCancelled: Bool, code: Int)
     /// The page requested opening `url` in a new window (always suppressed).
     case newWindowRequested(url: String)
-    /// The main frame posted a bridge message from `sender` URL.
-    case messageReceived(Message, sender: String?)
+    /// The main frame posted a bridge message from `sender` URL, with the paths of the files that came with it, or
+    /// `nil` if none came.
+    case messageReceived(Message, sender: String?, files: [URL]?)
     /// The page requested an intercepted resource that is awaiting a response.
     case resourceRequested(ResourceRequest)
     /// A WebView2 browser or render process exited (`code` holds `COREWEBVIEW2_PROCESS_FAILED_KIND`).
@@ -121,7 +122,11 @@ enum LayerWebViewEvent: Sendable {
             self = .newWindowRequested(url: url ?? "")
         case .messageReceived:
             let message = String(utf16: event.text).map { Message.text($0) }
-            self = .messageReceived(message ?? .json(String(utf16: event.json) ?? "nothing"), sender: url)
+            self = .messageReceived(
+                message ?? .json(String(utf16: event.json) ?? "nothing"),
+                sender: url,
+                files: Self.files(event.files)
+            )
         case .resourceRequested:
             guard let request = event.request else {
                 return nil
@@ -137,6 +142,26 @@ enum LayerWebViewEvent: Sendable {
         case .sourceChanged:
             self = .sourceChanged(url: url)
         }
+    }
+
+    /// Decodes the null-separated paths, terminated by an extra null, of the files that came with a message, or returns
+    /// `nil` if none came.
+    private static func files(_ list: UnsafePointer<UInt16>?) -> [URL]? {
+        guard let list else {
+            return nil
+        }
+        var urls: [URL] = []
+        var start = list
+        while start.pointee != 0 {
+            var end = start
+            while end.pointee != 0 {
+                end += 1
+            }
+            let path = String(decoding: UnsafeBufferPointer(start: start, count: end - start), as: UTF16.self)
+            urls.append(URL(fileURLWithPath: path))
+            start = end + 1
+        }
+        return urls
     }
 }
 

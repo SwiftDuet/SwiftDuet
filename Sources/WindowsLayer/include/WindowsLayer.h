@@ -529,6 +529,9 @@ typedef struct {
     const uint16_t *_Nullable text;
     /// Message payload when sent as JSON.
     const uint16_t *_Nullable json;
+    /// Paths of the files that came with a message, as `File` objects passed to `postMessageWithAdditionalObjects`,
+    /// null-separated and terminated by an extra null, or `NULL` if none came.
+    const uint16_t *_Nullable files;
     /// HTTP method for resource requests (e.g. `GET`).
     const uint16_t *_Nullable method;
     /// `Range` header value for resource requests, if present.

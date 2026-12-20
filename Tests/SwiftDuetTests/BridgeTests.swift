@@ -356,3 +356,144 @@ struct BridgeTests {
         #expect(connection.messages.last?.contains(#""count":3"#) == true)
     }
 }
+
+// MARK: - File drops
+
+/// A window that records the files dropped on its page.
+final class DropWindow: Window {
+    var drops: [(urls: [URL], zone: String)] = []
+
+    init(acceptsFileDrops: Bool = true) {
+        super.init(configuration: .normal.acceptsFileDrops(acceptsFileDrops))
+    }
+
+    override var page: any Page {
+        LiteralPage(html: "")
+    }
+
+    override func didDropFiles(_ urls: [URL], on zone: String) {
+        drops.append((urls, zone))
+    }
+}
+
+@MainActor
+struct FileDropTests {
+    let urls = [URL(fileURLWithPath: "/tmp/a.txt"), URL(fileURLWithPath: "/tmp/b")]
+
+    /// A connection to a ``DropWindow`` whose page has said `hello`, with nothing sent yet.
+    func readyConnection(acceptsFileDrops: Bool = true) -> Connection<DropWindow> {
+        let connection = Connection(DropWindow(acceptsFileDrops: acceptsFileDrops))
+        connection.receive(#"{"t":"hello"}"#)
+        connection.clear()
+        return connection
+    }
+
+    @Test func dragsReachThePageOnlyAfterHello() {
+        let connection = Connection(DropWindow())
+        #expect(!connection.window.fileDragMoved(to: Point(x: 1, y: 2)))
+        #expect(!connection.window.filesDropped(urls, at: Point(x: 1, y: 2)))
+        connection.receive(#"{"t":"hello"}"#)
+        connection.clear()
+        #expect(connection.window.fileDragMoved(to: Point(x: 12, y: 40.5)))
+        #expect(connection.window.fileDragMoved(to: nil))
+        #expect(connection.messages == [#"{"t":"fileDrag","x":12.0,"y":40.5}"#, #"{"t":"fileDrag"}"#])
+    }
+
+    @Test func droppedFilesReachTheZoneThatThePageNames() {
+        let connection = readyConnection()
+        let errors = recordingProgrammingErrors {
+            #expect(connection.window.filesDropped(urls, at: Point(x: 3, y: 4)))
+            #expect(connection.messages == [#"{"t":"fileDrop","id":1,"x":3.0,"y":4.0}"#])
+            connection.receive(#"{"t":"drop","id":1,"zone":"attachments"}"#)
+        }
+        #expect(errors.isEmpty)
+        #expect(connection.window.drops.map(\.urls) == [urls])
+        #expect(connection.window.drops.map(\.zone) == ["attachments"])
+        #expect(connection.messages.count == 1)
+    }
+
+    @Test func filesDroppedOutsideTheZonesAreIgnored() {
+        let connection = readyConnection()
+        let errors = recordingProgrammingErrors {
+            connection.window.filesDropped(urls, at: Point(x: 3, y: 4))
+            connection.receive(#"{"t":"drop","id":1,"zone":null}"#)
+        }
+        #expect(errors.isEmpty)
+        #expect(connection.window.drops.isEmpty)
+    }
+
+    @Test func eachDropIsAnsweredOnce() {
+        let connection = readyConnection()
+        let errors = recordingProgrammingErrors {
+            connection.window.filesDropped(urls, at: Point(x: 3, y: 4))
+            connection.receive(#"{"t":"drop","id":1,"zone":"a"}"#)
+            connection.receive(#"{"t":"drop","id":1,"zone":"a"}"#)
+            connection.receive(#"{"t":"drop","id":7,"zone":"a"}"#)
+        }
+        #expect(errors.count == 2)
+        #expect(errors.first?.contains("wasn't asked for") == true)
+        #expect(connection.window.drops.count == 1)
+        #expect(connection.messages.count == 1)
+    }
+
+    @Test func filesCanComeWithTheMessage() {
+        let connection = readyConnection()
+        let errors = recordingProgrammingErrors {
+            connection.bridge.receive(#"{"t":"drop","zone":"photos"}"#, files: urls)
+        }
+        #expect(errors.isEmpty)
+        #expect(connection.window.drops.map(\.urls) == [urls])
+        #expect(connection.window.drops.map(\.zone) == ["photos"])
+    }
+
+    @Test func aDropWithoutPathsIsIgnored() {
+        let connection = readyConnection()
+        let errors = recordingProgrammingErrors {
+            connection.receive(#"{"t":"drop","zone":"photos"}"#)
+            connection.bridge.receive(#"{"t":"drop","zone":"photos"}"#, files: [])
+        }
+        #expect(errors.isEmpty)
+        #expect(connection.window.drops.isEmpty)
+        #expect(connection.messages.isEmpty)
+    }
+
+    @Test func aWindowThatDoesntAcceptDropsRefusesThem() {
+        let connection = readyConnection(acceptsFileDrops: false)
+        #expect(!connection.window.fileDragMoved(to: Point(x: 1, y: 2)))
+        #expect(!connection.window.filesDropped(urls, at: Point(x: 1, y: 2)))
+        let errors = recordingProgrammingErrors {
+            connection.bridge.receive(#"{"t":"drop","zone":"photos"}"#, files: urls)
+        }
+        #expect(errors.first?.contains("acceptsFileDrops(true)") == true)
+        #expect(connection.window.drops.isEmpty)
+        #expect(connection.messages.isEmpty)
+    }
+
+    @Test func aNavigationForgetsTheDrops() {
+        let connection = readyConnection()
+        connection.window.filesDropped(urls, at: Point(x: 3, y: 4))
+        connection.bridge.navigationStarted()
+        connection.receive(#"{"t":"hello"}"#)
+        let errors = recordingProgrammingErrors {
+            connection.receive(#"{"t":"drop","id":1,"zone":"a"}"#)
+        }
+        #expect(errors.count == 1)
+        #expect(connection.window.drops.isEmpty)
+    }
+
+    @Test(arguments: [
+        #"{"t":"drop"}"#,
+        #"{"t":"drop","zone":3}"#,
+        #"{"t":"drop","id":"1","zone":"a"}"#,
+        #"{"t":"drop","zone":"a","x":1}"#,
+    ])
+    func invalidDropMessagesAreDiscarded(message: String) {
+        let connection = readyConnection()
+        let errors = recordingProgrammingErrors {
+            connection.bridge.receive(message, files: urls)
+        }
+        #expect(errors.count == 1)
+        #expect(connection.window.drops.isEmpty)
+        #expect(connection.messages.isEmpty)
+    }
+}

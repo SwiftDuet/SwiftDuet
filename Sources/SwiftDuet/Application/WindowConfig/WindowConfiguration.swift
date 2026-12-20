@@ -322,6 +322,38 @@ public struct WindowConfiguration: Sendable {
             .gtk { $0.webViewIsInspectable = isInspectable }
     }
 
+    /// Returns a copy setting whether files dropped on the page reach the window.
+    ///
+    /// The page marks its drop zones with `data-be-drop`, whose value names the zone. While files are dragged over
+    /// the window, the zone under the pointer has the attribute `data-be-drop-active`, for the page's CSS to highlight
+    /// it. When the user drops them on a zone, the window's ``Window/didDropFiles(_:on:)`` receives their URLs and the
+    /// zone's name; files dropped anywhere else are ignored. The paths never reach the page:
+    ///
+    /// ```html
+    /// <section data-be-drop="attachments">Drop the attachments here</section>
+    /// <style>[data-be-drop-active] { outline: 2px dashed; }</style>
+    /// ```
+    ///
+    /// ```swift
+    /// configuration: .normal.acceptsFileDrops(true)
+    /// ```
+    ///
+    /// Drags that carry no files, such as text or an element of the page, reach the page as before. On macOS and
+    /// Linux, SwiftDuet takes a drag that carries files before the web engine, so the page no longer receives HTML5
+    /// drag events for it; on Windows, it still does.
+    ///
+    /// Sets ``AppKitWindowConfiguration/webViewAcceptsFileDrops`` on macOS,
+    /// ``Win32WindowConfiguration/webViewAcceptsFileDrops`` on Windows and
+    /// ``GTK4WindowConfiguration/webViewAcceptsFileDrops`` on Linux.
+    ///
+    /// - Parameter acceptsFileDrops: Whether files dropped on the page reach the window. The default is `false`.
+    /// - Returns: The updated configuration.
+    public func acceptsFileDrops(_ acceptsFileDrops: Bool) -> WindowConfiguration {
+        appKit { $0.webViewAcceptsFileDrops = acceptsFileDrops }
+            .win32 { $0.webViewAcceptsFileDrops = acceptsFileDrops }
+            .gtk { $0.webViewAcceptsFileDrops = acceptsFileDrops }
+    }
+
     /// Returns a copy setting whether the window omits its frame and title bar.
     ///
     /// A frameless window shows only the page. Users move it by dragging elements marked with `data-be-drag`, and

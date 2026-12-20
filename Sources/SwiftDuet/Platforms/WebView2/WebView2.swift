@@ -63,6 +63,8 @@ final class WebView2: LayerWebViewOwner {
 
     /// Owning window.
     private weak var owner: Window?
+    /// Whether `be.js` sends the files dropped on the page's drop zones to Swift.
+    private let acceptsFileDrops: Bool
     /// Underlying `WLWebView` pointer, or `nil` if creation failed or torn down.
     private(set) var layerView: OpaquePointer?
     /// Sequence number of the most recently loaded page, used to discard stale events from earlier pages.
@@ -85,9 +87,18 @@ final class WebView2: LayerWebViewOwner {
     }
 
     /// Creates the WebView2 instance inside `window` (`WLWindow`), optionally painting an opaque background, in
-    /// `backgroundColor` if it's given, and letting the user open the developer tools or not.
-    init(owner: Window, window: OpaquePointer, drawsBackground: Bool, backgroundColor: Color?, isInspectable: Bool) {
+    /// `backgroundColor` if it's given, letting the user open the developer tools or not, and sending the files dropped
+    /// on the page's drop zones to Swift or not.
+    init(
+        owner: Window,
+        window: OpaquePointer,
+        drawsBackground: Bool,
+        backgroundColor: Color?,
+        isInspectable: Bool,
+        acceptsFileDrops: Bool
+    ) {
         self.owner = owner
+        self.acceptsFileDrops = acceptsFileDrops
         let gate = gate
         layerView = createLayerView(
             in: window,
@@ -112,8 +123,8 @@ final class WebView2: LayerWebViewOwner {
             navigationCompleted(id, isExpected: isSuccess || isCancelled, code: code)
         case let .newWindowRequested(url):
             newWindowRequested(url)
-        case let .messageReceived(message, sender):
-            messageReceived(message, from: sender)
+        case let .messageReceived(message, sender, files):
+            messageReceived(message, from: sender, files: files)
         case let .resourceRequested(request):
             resourceRequested(request)
         case let .processFailed(code, isPageLost):
@@ -149,15 +160,27 @@ final class WebView2: LayerWebViewOwner {
     // MARK: Page
 
     /// Channel script bridging `be.js` to `window.chrome.webview`. WebView2 injects document-start scripts into every
-    /// frame, so subframes bail out immediately.
-    private static let channel = #"""
-    if (window.top !== window) return;
-    const channel = window.chrome.webview;
-    const postMessage = channel.postMessage.bind(channel);
-    const connect = receive => {
-      channel.addEventListener("message", event => receive(event.data));
-    };
-    """#
+    /// frame, so subframes bail out immediately. In a window that accepts file drops, `postFiles` sends a `drop`
+    /// message with the dropped `File` objects, whose paths the layer reads; a runtime without
+    /// `postMessageWithAdditionalObjects` sends it alone, and the bridge logs that the paths didn't arrive.
+    private static func channel(acceptsFileDrops: Bool) -> String {
+        #"""
+        if (window.top !== window) return;
+        const channel = window.chrome.webview;
+        const postMessage = channel.postMessage.bind(channel);
+        const connect = receive => {
+          channel.addEventListener("message", event => receive(event.data));
+        };
+        """# + "\n" + (acceptsFileDrops ? #"""
+        const postFiles = (text, files) => {
+          if (typeof channel.postMessageWithAdditionalObjects === "function") {
+            channel.postMessageWithAdditionalObjects(text, files);
+          } else {
+            postMessage(text);
+          }
+        };
+        """# : "const postFiles = null;")
+    }
 
     /// Loads `page`, configuring the bridge for local/external origins (``WebSitePage`` has no bridge).
     func load(_ page: any Page) {
@@ -183,7 +206,7 @@ final class WebView2: LayerWebViewOwner {
                 message.withUTF16Text { WLWebViewPostMessage(view, $0) }
             }
         }
-        load(source.url, script: BeScript.source(channel: Self.channel))
+        load(source.url, script: BeScript.source(channel: Self.channel(acceptsFileDrops: acceptsFileDrops)))
     }
 
     /// Loads `url` in the webview, optionally injecting `script` at document creation across all frames.
@@ -232,8 +255,9 @@ final class WebView2: LayerWebViewOwner {
         }
     }
 
-    /// Forwards a message from JavaScript to the bridge if its sender matches the loaded page's origin.
-    private func messageReceived(_ message: LayerWebViewEvent.Message, from sender: String?) {
+    /// Forwards a message from JavaScript, with the paths of the files that came with it, to the bridge if its sender
+    /// matches the loaded page's origin.
+    private func messageReceived(_ message: LayerWebViewEvent.Message, from sender: String?, files: [URL]?) {
         let sender = sender.flatMap { URL(string: $0) }.flatMap { Origin($0) }
         guard let sender, sender == source?.origin, let bridge = owner?.bridge else {
             let name = sender.map { String(describing: $0) } ?? "an unknown origin"
@@ -241,7 +265,7 @@ final class WebView2: LayerWebViewOwner {
             return
         }
         switch message {
-        case let .text(text): bridge.receive(text)
+        case let .text(text): bridge.receive(text, files: files)
         case let .json(json): bridge.receiveInvalidBody(json)
         }
     }
