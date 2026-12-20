@@ -7,7 +7,7 @@
           {
             "type": "command",
             "if": "Bash(git *)",
-            "command": "cd \"$CLAUDE_PROJECT_DIR\" && if [ -n \"$(git status --porcelain -- '*.swift')\" ]; then Scripts/Format.sh > /dev/null 2>&1 || true; fi",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/Scripts/Hooks/format-before-git.py\"",
             "timeout": 60
           }
         ]

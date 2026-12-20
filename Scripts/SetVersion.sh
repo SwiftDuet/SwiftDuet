@@ -68,6 +68,9 @@ else
     substitute README.md 's#(`from: ")[^"]*("` accepts any version before `)[0-9]+\.0\.0(`)#$1$ENV{SD_VERSION}$2$ENV{SD_NEXT_MAJOR}$3#g'
     substitute Documentation/GeneratorManual.md $dependency
     substitute Sources/SwiftDuet/Application/WindowConfig/WindowConfiguration.swift $dependency
+    substitute skills/swiftduet-project/SKILL.md $dependency
+    # The version of the plugin that offers the skills, which keeps users on what they installed until it changes.
+    substitute .claude-plugin/marketplace.json 's#("version":\s*")[^"]*(")#$1$ENV{SD_VERSION}$2#g'
 
     # The site, with the examples whose packages its lessons show.
     learn=../Learn

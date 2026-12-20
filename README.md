@@ -73,6 +73,34 @@ Add these lines to your `Package.swift`:
 .product(name: "SwiftDuet", package: "SwiftDuet"),
 ```
 
+### Teach your AI agent
+
+SwiftDuet's [agent skills](skills) teach AI coding agents how to lay out, write, test, package and troubleshoot SwiftDuet applications. Install them with [skills.sh](https://skills.sh), which works with most agents, such as Codex, Cursor or GitHub Copilot:
+
+```bash
+npx skills add SwiftDuet/SwiftDuet
+```
+
+To update them later:
+
+```bash
+npx skills update
+```
+
+In Claude Code, you can also install them as a plugin:
+
+```text
+/plugin marketplace add SwiftDuet/SwiftDuet
+/plugin install swiftduet@swiftduet
+```
+
+The plugin takes the skills' changes with each SwiftDuet release. To update it, run these in a terminal, then restart Claude Code:
+
+```bash
+claude plugin marketplace update swiftduet
+claude plugin update swiftduet@swiftduet
+```
+
 ## What are cassettes?
 
 A **cassette** is an archive format—like `tar` or `zip`, but designed specifically to hold web frontends:

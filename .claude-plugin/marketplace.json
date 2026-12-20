@@ -1,0 +1,28 @@
+{
+  "name": "swiftduet",
+  "description": "Agent skills for developers building desktop applications with SwiftDuet.",
+  "owner": {
+    "name": "Rui Nelson Carneiro",
+    "url": "https://swiftduet.github.io"
+  },
+  "plugins": [
+    {
+      "name": "swiftduet",
+      "source": "./",
+      "description": "Skills for laying out, writing, testing, packaging and troubleshooting SwiftDuet applications.",
+      "version": "1.2.0",
+      "author": {
+        "name": "Rui Nelson Carneiro"
+      },
+      "homepage": "https://swiftduet.github.io",
+      "repository": "https://github.com/SwiftDuet/SwiftDuet",
+      "license": "MIT",
+      "keywords": ["swift", "swiftduet", "desktop", "webview"],
+      "skills": [
+        "./skills/swiftduet-authoring",
+        "./skills/swiftduet-project",
+        "./skills/swiftduet-troubleshoot"
+      ]
+    }
+  ]
+}
