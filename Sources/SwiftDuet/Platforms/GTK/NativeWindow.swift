@@ -56,6 +56,7 @@ final class NativeWindow {
             owner: owner,
             drawsBackground: settings.webViewDrawsBackground,
             backgroundColor: settings.backgroundColor,
+            isInspectable: settings.webViewIsInspectable,
             sharingProcessWith: peer?.webView
         )
         var options = isStatusItemWindow ? Self.statusItemWindowOptions : Self.options(of: settings)

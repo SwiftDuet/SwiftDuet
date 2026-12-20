@@ -486,6 +486,8 @@ typedef struct {
     bool hasBackgroundColor;
     /// Colour of the background behind the page, as `0xRRGGBB`, used only when `hasBackgroundColor` is `true`.
     uint32_t backgroundColor;
+    /// Whether the user can open the developer tools, with their keyboard shortcuts or the page's context menu.
+    bool isInspectable;
 } WLWebViewOptions;
 
 /// Kinds of events emitted by a webview.

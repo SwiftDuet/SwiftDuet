@@ -1174,6 +1174,18 @@ struct WebViewTests {
         #endif
     }
 
+    @Test(arguments: [true, false])
+    func theWebViewIsInspectableAsTheConfigurationSays(isInspectable: Bool) throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = LoggingWindow("inspected", log: CloseLog(), configuration: .normal.inspectable(isInspectable))
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        let webView = try #require(window.native?.webView.webView)
+        if #available(macOS 13.3, *) {
+            #expect(webView.isInspectable == isInspectable)
+        }
+    }
+
     // MARK: Overlays
 
     @Test func overlaysAreAboveThePageInTheOrderTheyWereAdded() throws {

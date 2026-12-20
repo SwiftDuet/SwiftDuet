@@ -65,6 +65,7 @@ final class NativeWindow: NSObject {
             owner: owner,
             size: size,
             drawsBackground: settings.webViewDrawsBackground,
+            isInspectable: settings.webViewIsInspectable,
             concealsUntilLoaded: settings.webViewDrawsBackground && settings.backgroundColor.isColor,
             acceptsFirstMouse: settings.acceptsFirstMouse,
             sharingProcessWith: peer?.webView

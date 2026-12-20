@@ -26,6 +26,7 @@ extension LayerWebViewOwner {
     ///   - window: Native `WLWindow` pointer.
     ///   - drawsBackground: Whether WebView2 paints an opaque background behind transparent page content.
     ///   - backgroundColor: The colour of that background, or `nil` for WebView2's white.
+    ///   - isInspectable: Whether the user can open WebView2's developer tools.
     ///   - allowsNavigation: Synchronous predicate invoked on the windows thread; WebView2 blocks on it, so it must not
     /// hop to or wait on the main actor.
     /// - Returns: The `WLWebView` pointer, or `nil` if creation failed.
@@ -33,6 +34,7 @@ extension LayerWebViewOwner {
         in window: OpaquePointer,
         drawsBackground: Bool,
         backgroundColor: Color? = nil,
+        isInspectable: Bool = false,
         allowsNavigation: @escaping @Sendable (String) -> Bool
     ) -> OpaquePointer? {
         let context = WebViewContext(allowsNavigation: allowsNavigation)
@@ -44,7 +46,8 @@ extension LayerWebViewOwner {
             servedURLs: memory.text("\(Origin.app)/*"),
             drawsBackground: drawsBackground,
             hasBackgroundColor: backgroundColor != nil,
-            backgroundColor: backgroundColor?.rgb ?? 0
+            backgroundColor: backgroundColor?.rgb ?? 0,
+            isInspectable: isInspectable
         )
         var handlers = WLWebViewHandlers(
             receive: receiveWebViewEvent,

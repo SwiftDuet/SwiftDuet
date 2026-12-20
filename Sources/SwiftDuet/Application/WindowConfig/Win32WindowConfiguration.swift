@@ -76,6 +76,13 @@ public struct Win32WindowConfiguration: Sendable {
     /// `body` elements must have transparent backgrounds.
     public var webViewDrawsBackground = true
 
+    /// A Boolean value indicating whether the user can open WebView2's developer tools, matching its settings'
+    /// `AreDevToolsEnabled`. Defaults to `true` in debug builds and `false` in release builds.
+    ///
+    /// When `true`, the keyboard shortcuts F12 and Ctrl+Shift+I, and Inspect in the page's context menu, open the
+    /// developer tools in a window of their own.
+    public var webViewIsInspectable = isDebugBuild
+
     /// The colour shown until the page paints, instead of white, or `nil` for the system default. Defaults to `nil`.
     ///
     /// Paints the window before WebView2 is ready, and becomes WebView2's `DefaultBackgroundColor`, which also shows

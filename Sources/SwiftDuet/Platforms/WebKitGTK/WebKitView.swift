@@ -96,11 +96,11 @@ final class WebKitView: @unchecked Sendable {
     }
 
     /// Creates a `WebKitWebView` on ``GTKThread``, optionally transparent or with an opaque `backgroundColor` instead
-    /// of
-    /// white, and/or sharing a web process with `related`.
+    /// of white, inspectable with Web Inspector or not, and/or sharing a web process with `related`.
     init(
         drawsBackground: Bool,
         backgroundColor: Color? = nil,
+        isInspectable: Bool = false,
         relatedTo related: WebKitView?,
         send: @escaping @Sendable (Event) -> Void
     ) {
@@ -162,6 +162,7 @@ final class WebKitView: @unchecked Sendable {
             "web-process-terminated",
             handleProcessTermination as @convention(c) (gpointer?, WebKitWebProcessTerminationReason, gpointer?) -> Void
         )
+        webkit_settings_set_enable_developer_extras(webkit_web_view_get_settings(view), isInspectable ? 1 : 0)
         if !drawsBackground {
             var clear = GdkRGBA(red: 0, green: 0, blue: 0, alpha: 0)
             webkit_web_view_set_background_color(view, &clear)

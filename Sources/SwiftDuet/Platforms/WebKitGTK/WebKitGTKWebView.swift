@@ -29,9 +29,15 @@ final class WebKitGTKWebView {
         owner.logName
     }
 
-    /// Creates the webview for `owner`, optionally painting a background (in `backgroundColor` if it's given) and
-    /// sharing the web process of `peer`.
-    init(owner: Window, drawsBackground: Bool, backgroundColor: Color?, sharingProcessWith peer: WebKitGTKWebView?) {
+    /// Creates the webview for `owner`, optionally painting a background (in `backgroundColor` if it's given),
+    /// inspectable with Web Inspector or not, and sharing the web process of `peer`.
+    init(
+        owner: Window,
+        drawsBackground: Bool,
+        backgroundColor: Color?,
+        isInspectable: Bool,
+        sharingProcessWith peer: WebKitGTKWebView?
+    ) {
         self.owner = owner
         let send = events.sink()
         let related = peer?.view
@@ -39,6 +45,7 @@ final class WebKitGTKWebView {
             WebKitView(
                 drawsBackground: drawsBackground,
                 backgroundColor: backgroundColor,
+                isInspectable: isInspectable,
                 relatedTo: related,
                 send: send
             )

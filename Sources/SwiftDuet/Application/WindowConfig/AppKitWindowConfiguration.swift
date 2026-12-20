@@ -227,6 +227,15 @@ public struct AppKitWindowConfiguration: Sendable {
     /// Without the trait, `false` logs a warning in debug builds and is ignored in release builds.
     public var webViewDrawsBackground = true
 
+    /// A Boolean value indicating whether Safari's Web Inspector can inspect the page, matching `WKWebView`'s
+    /// `isInspectable`. Defaults to `true` in debug builds and `false` in release builds.
+    ///
+    /// When `true`, the page appears in Safari's Develop menu, under this Mac, from which Web Inspector opens on it.
+    /// Safari shows the Develop menu once Show features for web developers is on in its Advanced settings.
+    ///
+    /// - Note: `isInspectable` needs macOS 13.3 or later. On earlier versions, this setting has no effect.
+    public var webViewIsInspectable = isDebugBuild
+
     /// A blurred, translucent material behind the page, or `nil` for none. The default is `nil`.
     ///
     /// A visual effect needs ``webViewDrawsBackground`` set to `false`, or the page covers it; that's a programming

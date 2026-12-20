@@ -85,11 +85,16 @@ final class WebView2: LayerWebViewOwner {
     }
 
     /// Creates the WebView2 instance inside `window` (`WLWindow`), optionally painting an opaque background, in
-    /// `backgroundColor` if it's given.
-    init(owner: Window, window: OpaquePointer, drawsBackground: Bool, backgroundColor: Color?) {
+    /// `backgroundColor` if it's given, and letting the user open the developer tools or not.
+    init(owner: Window, window: OpaquePointer, drawsBackground: Bool, backgroundColor: Color?, isInspectable: Bool) {
         self.owner = owner
         let gate = gate
-        layerView = createLayerView(in: window, drawsBackground: drawsBackground, backgroundColor: backgroundColor) {
+        layerView = createLayerView(
+            in: window,
+            drawsBackground: drawsBackground,
+            backgroundColor: backgroundColor,
+            isInspectable: isInspectable
+        ) {
             gate.allows($0)
         }
     }

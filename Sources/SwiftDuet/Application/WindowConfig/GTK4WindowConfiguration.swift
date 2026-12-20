@@ -44,6 +44,12 @@ public struct GTK4WindowConfiguration: Sendable {
     /// `body` elements must have transparent backgrounds.
     public var webViewDrawsBackground = true
 
+    /// A Boolean value indicating whether the user can open WebKit's Web Inspector, matching WebKitGTK's
+    /// `enable-developer-extras` setting. Defaults to `true` in debug builds and `false` in release builds.
+    ///
+    /// When `true`, Inspect Element in the page's context menu opens Web Inspector on the page.
+    public var webViewIsInspectable = isDebugBuild
+
     /// The colour shown until the page paints, instead of white, or `nil` for the system default. Defaults to `nil`.
     ///
     /// Paints the window behind the webview, and becomes the webview's background colour, which also shows wherever a
