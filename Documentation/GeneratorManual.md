@@ -413,7 +413,7 @@ The build-tool plugin generates JavaScript on every build in which the target's 
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/SwiftDuet/SwiftDuet.git", from: "1.0.1"),
+    .package(url: "https://github.com/SwiftDuet/SwiftDuet.git", from: "1.1.0"),
 ],
 targets: [
     .executableTarget(
