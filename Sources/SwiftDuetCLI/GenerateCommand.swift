@@ -14,6 +14,10 @@ struct GenerateCommand: ParsableCommand {
         Each class annotated with @Exposed("path") emits a file at that path containing its typed state, methods, and \
         questions. Paths are resolved relative to the declaring Swift file, or relative to --emit-root when starting \
         with "/". Extensions are replaced to match the target language. Classes without a path emit nothing.
+        
+        With --emit swift, generates SwiftDuetTesting TestPage extensions for every @Exposed window (with or without a \
+        path) in the module specified by --module, writing a single file <module>TestPages.swift into \
+        --output-directory (or the current directory). In test targets, SwiftDuetTestPagePlugin runs this automatically.
         """
     )
 
@@ -22,8 +26,20 @@ struct GenerateCommand: ParsableCommand {
     )
     var inputs: [String]
 
-    @Option(name: [.short, .long], help: "Target language: ts (TypeScript) or js (JavaScript with JSDoc types).")
-    var emit: OutputLanguage = .typeScript
+    @Option(
+        name: [.short, .long],
+        help: """
+        Output format: ts (TypeScript bindings), js (JavaScript bindings with JSDoc types), or swift (TestPage \
+        extensions for SwiftDuetTesting; requires --module).
+        """
+    )
+    var emit: Emission = .ts
+
+    @Option(help: "Module declaring the windows (required with --emit swift; names <module>TestPages.swift).")
+    var module: String?
+
+    @Flag(help: "With --emit swift: emit @testable import <module> for test targets.")
+    var testable = false
 
     @Option(
         name: [.customShort("r"), .long],
@@ -49,18 +65,30 @@ struct GenerateCommand: ParsableCommand {
     ))
     var expectedFile: [String] = []
 
-    /// Validates that at least one input path was supplied.
+    /// Validates that at least one input path was supplied, and that `--module` and `--testable` come with
+    /// `--emit swift`, which needs the first.
     mutating func validate() throws {
         guard !inputs.isEmpty else {
             throw ValidationError("Give at least one Swift file or directory.")
+        }
+        if emit == .swift {
+            guard let module, !module.isEmpty else {
+                throw ValidationError("--emit swift needs --module, the module that declares the windows.")
+            }
+        }
+        else if module != nil || testable {
+            throw ValidationError("--module and --testable are for --emit swift.")
         }
     }
 
     /// Generates the files, or prints errors and exits with failure.
     func run() throws {
-        var generator = Generator(language: emit, emitRoot: emitRoot)
+        var generator = Generator(language: emit.language ?? .typeScript, emitRoot: emitRoot)
         generator.outputDirectory = outputDirectory
         generator.expectedFileNames = expectedFile.isEmpty ? nil : expectedFile
+        if emit == .swift, let module {
+            generator.testPages = TestPageOptions(module: module, isTestable: testable)
+        }
         guard watch else {
             let result = generator.generate(inputs)
             report(result.diagnostics, timestamped: false)
@@ -189,5 +217,23 @@ struct GenerateCommand: ParsableCommand {
     }
 }
 
-extension OutputLanguage: ExpressibleByArgument {
+// MARK: - Emission
+
+/// What `sd-cli generate` writes: the bindings, in a language, or the `TestPage` members, in Swift.
+enum Emission: String, CaseIterable, ExpressibleByArgument {
+    /// TypeScript bindings.
+    case ts
+    /// JavaScript bindings, with JSDoc types.
+    case js
+    /// The `TestPage` members of the windows, for SwiftDuetTesting.
+    case swift
+
+    /// The language of the bindings, or `nil` for the `TestPage` members.
+    var language: OutputLanguage? {
+        switch self {
+        case .ts: .typeScript
+        case .js: .javaScript
+        case .swift: nil
+        }
+    }
 }

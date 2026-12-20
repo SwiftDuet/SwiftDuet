@@ -346,6 +346,47 @@ final class Bridge {
     }
 }
 
+#if DEBUG
+
+    // MARK: - Bridge + Testing
+
+    /// The outcome of ``Bridge/expire(_:)`` for a given `@Ask` question.
+    package enum QuestionExpiry: Equatable, Sendable {
+        /// The question was ended immediately with ``AskError/timeout``.
+        case expired
+        /// The question has no timeout and therefore cannot expire.
+        case noTimeLimit
+        /// No pending question exists with the given identifier.
+        case notPending
+    }
+
+    extension Bridge {
+        /// Immediately expires the pending `@Ask` question `id` with ``AskError/timeout`` (for `SwiftDuetTesting`).
+        ///
+        /// Compiled only in debug builds.
+        ///
+        /// - Parameter id: The question's identifier from its `ask` message.
+        /// - Returns: Whether the question expired, or why it could not.
+        func expire(_ id: Int) -> QuestionExpiry {
+            guard let question = questions[id] else {
+                return .notPending
+            }
+            guard question.timeout != nil else {
+                return .noTimeLimit
+            }
+            finish(id, with: .failure(.timeout))
+            return .expired
+        }
+
+        /// Returns whether the `@Ask` question `id` is still awaiting an answer (for `SwiftDuetTesting`).
+        ///
+        /// - Parameter id: The question's identifier from its `ask` message.
+        func isPending(_ id: Int) -> Bool {
+            questions[id] != nil
+        }
+    }
+#endif
+
 // MARK: - MessageContents
 
 /// Context-dependent decoders for invocation arguments (by method name) and question answers (by question ID).

@@ -32,6 +32,8 @@ Clicker.answer("canClose", () => Clicker.state.count === 0)
 
 The generated code is a thin layer over `be`: it adds types, not state or behaviour, and the page can still use `be` directly.
 
+For unit testing, the generator can also emit Swift extensions for `SwiftDuetTesting`'s `TestPage`, exposing each window's state, methods and questions with their Swift types (section 6.5).
+
 ## 2. Getting started
 
 ### 2.1 Marking a window
@@ -368,15 +370,17 @@ These are reported as errors:
 ### 6.1 The command line
 
 ```text
-sd-cli generate <inputs>... [-e|--emit ts|js] [-r|--emit-root <directory>] [-o|--output-directory <directory>] [-w|--watch]
+sd-cli generate <inputs>... [-e|--emit ts|js|swift] [-r|--emit-root <directory>] [-o|--output-directory <directory>] [--module <name>] [--testable] [-w|--watch]
 ```
 
 | Option | Meaning |
 |---|---|
 | `<inputs>` | Swift files and directories, at least one. A directory is read recursively, following symbolic links; only `.swift` files are read, and entries whose names start with `.`, such as `.build` and `.git`, are skipped. Each real file is read once, however many paths lead to it. |
-| `-e`, `--emit` | `ts`, TypeScript (the default), or `js`, an ES module with JSDoc types. |
+| `-e`, `--emit` | `ts` for TypeScript (the default), `js` for an ES module with JSDoc types, or `swift` for `SwiftDuetTesting` `TestPage` extensions (section 6.5). |
 | `-r`, `--emit-root` | The directory that paths starting with `/` are relative to. The default is the current directory. |
-| `-o`, `--output-directory` | Writes every file into this directory, with only the file name of its path. |
+| `-o`, `--output-directory` | Writes every generated file directly into this directory using only its file name. With `--emit swift`, sets the directory for `<module>TestPages.swift` (defaults to the current directory). |
+| `--module` | Required with `--emit swift`: the Swift module declaring the windows; also sets the output file name (`<module>TestPages.swift`). |
+| `--testable` | With `--emit swift`: emits `@testable import <module>` so a test target can access `internal` windows and types. |
 | `-w`, `--watch` | Keeps running, and generates the files again whenever the inputs change (section 6.4). |
 | `-h`, `--help` | Shows the options. |
 
@@ -474,6 +478,48 @@ swift run sd-cli generate Sources -w
 npx vite
 ```
 
+### 6.5 Generating `TestPage` members for tests
+
+`SwiftDuetTesting`'s `TestPage` simulates a web page so you can test `@Exposed` windows headlessly with `swift test` ([ArchitectureDesign.md](ArchitectureDesign.md), section 3.7). Its typed members use each window's Swift names, labels and types:
+
+```swift
+let page = try TestPage(for: EditorWindow())
+try page.invoke.open(path: "notes.txt")
+#expect(try page.state.title == "notes.txt")
+```
+
+To generate these members automatically, add `SwiftDuetTesting` and the `SwiftDuetTestPagePlugin` build-tool plugin to your test target:
+
+```swift
+.testTarget(
+    name: "EditorTests",
+    dependencies: [
+        "Editor",
+        .product(name: "SwiftDuetTesting", package: "SwiftDuet"),
+    ],
+    plugins: [
+        .plugin(name: "SwiftDuetTestPagePlugin", package: "SwiftDuet"),
+    ]
+)
+```
+
+How `--emit swift` works:
+
+- **Scanned targets:** `SwiftDuetTestPagePlugin` scans the test target's own Swift files and those of every local package target it depends on. For each target that mentions `@Exposed`, it generates `<module>TestPages.swift` and compiles it into the test target. Dependent modules are imported with `@testable import`, so `internal` windows and types remain accessible in debug test builds.
+- **Included windows:** Every `@Exposed` window is included—with or without an explicit output path—unless it (or an enclosing type) is `private`, `fileprivate` or generic.
+- **Generated namespaces:** For each window, `TestPage.State` and `TestPage.History` receive its `@Tell` properties, `TestPage.Invocations` receives its `@Invocable` methods, and `TestPage.Answers` and `TestPage.Questions` receive its `@Ask` questions. Members keep their Swift names (for example, `@Tell("total") var sum` becomes `page.state.sum`). Because each extension is constrained to the window class (`extension TestPage.State where W: EditorWindow`), subclasses inherit their superclasses' generated members automatically.
+- **Type spelling:** Types nested in a window, superclass or other scanned type are qualified with their enclosing types (such as `EditorWindow.Mode`). Types declared outside the scanned files (such as `Date` or types from other modules) are written as declared alongside the window file's imports. Unlike TypeScript emission, `--emit swift` does not require types to be JavaScript-representable at generation time; `TestPage` reports a `TestPageError` at runtime if a test reads or writes a non-`Codable` value.
+- **Type inference:** A `@Tell` property without an explicit type annotation uses the same literal inference rules as section 5.4, mapped to Swift types: `Int`, `Double`, `String`, `Bool`, `[T]`, `[String: T]`, `[Int: T]`, or the type constructed by an initialiser call.
+- **Access control:** Referencing a `private` or `fileprivate` type in an exposed member fails generation with an error because the test target cannot name it.
+
+You can also invoke this mode directly from the command line:
+
+```bash
+swift run sd-cli generate --emit swift --module Editor --testable -o Generated Sources/Editor
+```
+
+This writes `Generated/EditorTestPages.swift` and also supports `--watch`.
+
 ## 7. Errors
 
 The generator is strict, as the macros are: rather than write types that might be wrong, it stops. Errors are printed to standard error in the form compilers use, with the file's full path, so terminals and editors link them to the place:
@@ -492,6 +538,8 @@ When there is any error, no file is written, not even those of the windows witho
 | `'…' is ambiguous: it's declared in … and …` | Two files declare a type with the same name; rename one, or read fewer files. |
 | `the type '…' can't be used from JavaScript` | Use a `Codable` structure, an enum with a raw value, or a standard type (section 5.1). |
 | `sd-cli generate can't infer the type of …; give it a type annotation` | Add a type annotation to the property (section 5.4). |
+| `'…' is private, so the TestPage members of '…' can't use it; make it internal` | With `--emit swift`: raise the type's visibility to `internal` so the test target can access it via `@testable import` (section 6.5). |
+| `--emit swift needs --module` | Pass `--module <name>` with the module that declares the windows (`SwiftDuetTestPagePlugin` passes it automatically). |
 | `the enum '…' needs a String or integer raw value` | Give the enum a raw value, or use a structure. |
 | `'…' has its own encode(to:)` or `init(from:)` | The generator can't know the JSON such a type writes; use another type for what the page sees. |
 | `dictionaries used from JavaScript need String or Int keys` | Change the key type, or use an array of structures. |

@@ -229,6 +229,49 @@ The generator runs in three ways. From the command line, or with the package's c
 
 With `--watch`, from the command line or the command plugin, the generator keeps running and regenerates the files whenever a Swift file, a directory or a symbolic link among its inputs is created, changed, removed or renamed; the files it writes itself, and any other file, don't wake it. It waits for a burst of changes to settle, prints the time and what it wrote or the errors it found, and stops with Ctrl+C or `SIGTERM`, with status 0, so that tools that run it alongside a frontend's development server don't take it for a failure. On macOS it learns about changes from FSEvents, which watches each root recursively; on Linux from inotify, which watches each directory alone, so the watcher adds and removes a watch for each directory that it reads, and remembers the symbolic links that it followed, because inotify doesn't say that a removed entry was one. Where they're unavailable, as in the sandbox of a SwiftPM plugin on macOS or when Linux's watches run out, and on Windows until it has its own notifications, it compares modification dates twice a second.
 
+### 3.7 Testing a window: `TestPage`
+
+A window's logic lives in Swift, but its `@Exposed` API is half of a bridge contract whose other half runs in a webview: `@Tell` state sent to the page, `@Invocable` methods called by the page, and `@Ask` questions answered by the page. Calling Swift methods directly in unit tests bypasses that contract, while webview-based tests require a graphical session.
+
+The optional `SwiftDuetTesting` module tests the bridge contract headlessly with `swift test`. A `TestPage` stands in for `be.js` on an unattached window: it sends `hello`, receives `@Tell` state, invokes `@Invocable` methods, and answers `@Ask` questions over the real JSON bridge. Everything a test observes has been encoded, decoded and validated exactly as a real page's traffic is:
+
+```swift
+@MainActor @Test func buyingWithoutCreditFails() throws {
+    let page = try TestPage(for: VendingMachine())
+    #expect(try page.state.credit == 0)
+    #expect(throws: BeError(type: "PurchaseError", message: "notEnoughMoney")) {
+        try page.invoke.buy(.cola)
+    }
+}
+```
+
+#### Generated typed members
+
+The members of `state`, `history`, `invoke`, `answer` and `question` use each window's Swift names, parameter labels and types so the compiler type-checks every test.
+
+These members cannot be synthesised by the `@Exposed` macro: generic code in `TestPage<W>` can only access members declared on `W`'s constraint (`Window`), and Swift macros cannot generate extensions on external types like `TestPage`. Instead, `sd-cli generate --emit swift` reuses the same syntax parser as the macros and TypeScript emitter to generate constrained extensions for each `@Exposed` window—for example:
+
+```swift
+extension TestPage.Invocations where W: VendingMachine { ... }
+```
+
+Because the extensions are constrained with `W: WindowClass`, subclasses automatically inherit their superclasses' members via Swift's standard overload resolution, with more specific extensions taking precedence.
+
+The `SwiftDuetTestPagePlugin` build-tool plugin runs this generator for the test target, scanning both the test target and its local package dependencies (importing the latter with `@testable import`). All generated code lives strictly inside the test target and never enters the application's debug or release builds. Nested types are emitted with their enclosing qualifiers (such as `EditorWindow.Mode`), while external types (such as `Foundation.Date`) are emitted as written alongside the window file's imports. Private or `fileprivate` types referenced in exposed members fail generation with an error because the test target cannot name them; private or generic windows are skipped.
+
+#### Runtime behaviour and scope
+
+- **Invocations (`invoke`)**: Because `@Invocable` methods are synchronous, the invocation returns immediately with its reply, and any `@Tell` updates emitted during the call have already arrived. Thrown Swift errors surface as `BeError` with the same `type` and `message` sent to JavaScript.
+- **Asynchronous state (`wait(until:)`)**: Work started by the window in a `Task` can be awaited with `wait(until:)`, which evaluates a predicate against `state` immediately and again on every incoming message until it succeeds or times out.
+- **Questions (`answer`, `question`)**: An `@Ask` question is dispatched to a handler registered on `answer` (mirroring `be.answer`), or captured by a `TestQuestion` reserved beforehand via `question`. Reserving a `TestQuestion` before triggering the window action avoids race conditions with background tasks and lets the test inspect arguments, answer on demand, inject an error, or trigger an immediate `AskError.timeout` via `expire()` (calling `expire()` on a timeout-less question records a test issue, as it would never expire in production). Unhandled questions fail with `AskError.noAnswer`, matching `be.js`.
+- **Page lifecycle**: `reload()`, `failNavigation()` and `disconnect()` mirror real webview navigation and window closure for pending questions and state resynchronisation. Native UI operations that require `Desktop.shared` or a native window—such as `show()`, `close()` and dialogs—are outside `TestPage`'s scope.
+
+#### Programming errors and debug-only compilation
+
+In normal debug builds, SwiftDuet programming errors trap immediately (section 4.6), which would abort an entire test run. Once a `TestPage` is initialised, SwiftDuet routes programming errors to `ProgrammingErrors.reporter`, which records them as swift-testing issues (`Issue.record`) on the failing test and continues along the release-build fallback path.
+
+Both `SwiftDuetTesting` and its hooks inside `SwiftDuet` (`TestingConnection`, question expiry, and `ProgrammingErrors.reporter`) are compiled only under `#if DEBUG` (the default for `swift test`). In release builds, `SwiftDuetTesting` compiles as an empty module with a compiler warning, ensuring no test support code ships in distributed applications.
+
 ## 4. How it works inside
 
 ### 4.1 Serving the frontend
@@ -1040,6 +1083,50 @@ public enum LoopbackRedirectError: Error, Equatable, Sendable, CustomStringConve
     case timedOut
 }
 
+// SwiftDuetTesting module (import SwiftDuetTesting) — debug builds only.
+// SwiftDuetTestPagePlugin generates typed extensions on State, History, Invocations, Answers and Questions.
+@MainActor public final class TestPage<W: Window> {   // simulated page connected to an unattached window
+    public let window: W
+    public private(set) var messages: [String]  // raw outgoing JSON messages, in order
+    public init(for window: W) throws           // sends hello; throws TestPageError if attached or WebSitePage
+    public var state: State                     // latest @Tell values: try page.state.credit
+    public var history: History                 // every received @Tell value: try page.history.credit
+    public var invoke: Invocations              // @Invocable methods: try page.invoke.buy(.cola)
+    public var answer: Answers                  // @Ask handlers: page.answer.wantsReceipt { soda in true }; nil removes
+    public var question: Questions              // hold next @Ask question: page.question.wantsReceipt()
+    public var isConnected: Bool
+    public var pendingQuestions: [PendingQuestion]   // unanswered questions, in order (name + JSON arguments)
+    public func reload(sourceLocation: SourceLocation = #_sourceLocation)   // cancels pending asks; re-sends hello
+    public func failNavigation(sourceLocation: SourceLocation = #_sourceLocation)   // cancels pending asks; resends state
+    public func disconnect()                    // simulates closing the window
+    public func wait(timeout: TimeInterval = 5, until condition: (State) throws -> Bool) async throws
+    @available(macOS 13, *)
+    public func wait(timeout: Duration, until condition: (State) throws -> Bool) async throws
+    public func expireAll(sourceLocation: SourceLocation = #_sourceLocation)   // records an issue for timeout-less asks
+}
+
+@MainActor public final class TestQuestion<Arguments, Answer> {   // Arguments: Void, single type, or named tuple
+    public let name: String                    // JavaScript question name
+    public var isAsked: Bool
+    public var isPending: Bool
+    @discardableResult public func asked(timeout: TimeInterval = 5) async throws -> Arguments
+    @available(macOS 13, *) @discardableResult public func asked(timeout: Duration) async throws -> Arguments
+    public func answer(_ answer: Answer, sourceLocation: SourceLocation = #_sourceLocation)
+    public func fail(type: String, message: String, sourceLocation: SourceLocation = #_sourceLocation)
+    public func expire(sourceLocation: SourceLocation = #_sourceLocation)   // immediately fails with AskError.timeout
+}
+
+public struct BeError: Error, Hashable, Sendable, CustomStringConvertible, LocalizedError {
+    public let type: String                    // e.g. Swift error type name or "ProtocolError"
+    public let message: String
+    public init(type: String, message: String)
+}
+
+public struct TestPageError: Error, Hashable, Sendable, CustomStringConvertible, LocalizedError {
+    public let description: String
+    public init(_ description: String)
+}
+
 public struct CassettePage: Page {             // serves the directory of the index file in the cassette
     public let cassette: Cassette?             // nil if no embedded cassette had the name
     public let index: String                   // such as "index.html" or "settings/index.html"
@@ -1348,13 +1435,16 @@ Error messages name the window, the method or property, the expected type and th
 ### A.14 `sd-cli generate`
 
 ```text
-sd-cli generate <inputs>... [-e|--emit ts|js] [-r|--emit-root <directory>] [-w|--watch]
+sd-cli generate <inputs>... [-e|--emit ts|js|swift] [-r|--emit-root <directory>] [-o|--output-directory <directory>]
+                [--module <name>] [--testable] [-w|--watch]
 ```
 
 | Option | Meaning |
 |---|---|
 | `<inputs>` | Swift files and directories. A directory is read recursively, following symbolic links; only `.swift` files are read, and entries whose names start with `.`, such as `.build`, are skipped. Each real file is read once. |
-| `-e`, `--emit` | `ts`, TypeScript (the default), or `js`, an ES module with JSDoc types. |
+| `-e`, `--emit` | `ts` for TypeScript (the default), `js` for an ES module with JSDoc types, or `swift` to emit `TestPage` extensions for every `@Exposed` window (with or without a path) into `<module>TestPages.swift` in the output directory (or the current directory if omitted). |
+| `--module` | Required with `--emit swift` (and invalid otherwise): the Swift module declaring the windows; also sets the output file name (`<module>TestPages.swift`). |
+| `--testable` | With `--emit swift`: emits `@testable import <module>` so a test target can access `internal` windows and types. |
 | `-r`, `--emit-root` | The directory that paths starting with `/` are relative to. The default is the current directory. |
 | `-o`, `--output-directory` | Writes every file into this directory, with only the file name of its path. The build-tool plugin uses it. |
 | `-w`, `--watch` | Keeps running, and generates the files again whenever the inputs change, until Ctrl+C, `SIGTERM`, or the end of the process that started it (the command plugin, for example). Errors don't stop it. It exits with status 0, or 1 if an input doesn't exist when it starts. |
@@ -1372,6 +1462,7 @@ Files whose contents haven't changed aren't written again. Errors are printed as
 |---|---|---|
 | `SwiftDuetGenPlugin` (build tool) | `plugins: [.plugin(name: "SwiftDuetGenPlugin", package: "SwiftDuet")]` in the target | On every build where the target's Swift files changed, generates JavaScript for its `@Exposed` classes and adds it to the root of its resource bundle, with only the file name of each path. |
 | `SwiftDuetCommand` (command) | `swift package --allow-writing-to-package-directory sd-cli generate [--target <name>]... [-e ts\|js] [-r <dir>] [-w]` | Runs the generator over the chosen targets, or every target except the tests, and writes each file where its path says. The emit root is the package's directory unless `-r` gives another. |
+| `SwiftDuetTestPagePlugin` (build tool) | `plugins: [.plugin(name: "SwiftDuetTestPagePlugin", package: "SwiftDuet")]` in a test target depending on `SwiftDuetTesting` | On every build where relevant Swift sources changed, runs `sd-cli generate -e swift` for the test target and each local package target it depends on (using `--testable` for dependencies) and compiles the generated `<module>TestPages.swift` files into the test target. |
 
 | Generated for a window `W` | Contents |
 |---|---|
