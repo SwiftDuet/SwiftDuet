@@ -222,6 +222,7 @@ final class WebKitView: @unchecked Sendable {
     const connect = receive => {
       Object.defineProperty(window, "__swiftDuetReceive", { value: text => receive(JSON.parse(text)) });
     };
+    const postFiles = null;
     """#
 
     /// Forwarder script running in the isolated `SwiftDuet` world of the main frame to relay `be.js` messages to

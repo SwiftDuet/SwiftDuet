@@ -39,12 +39,13 @@ TEMPLATE = '''\
 /// const unanswer = be.answer("canClose", async args => …)  // answers a question from Swift
 /// ```
 ///
-/// Also enables window dragging on elements marked with `data-be-drag`.
+/// Also enables window dragging on elements marked with `data-be-drag`, and the drop zones marked with `data-be-drop`.
 ///
 /// Generated from `Sources/BeScript/be.js` by `Sources/BeScript/Sync.py`; edit `be.js` and re-run `Sync.py`.
 enum BeScript {
     /// Complete script for a webview whose platform channel snippet declares `postMessage` (sends JSON strings to
-    /// Swift) and `connect` (registers the receiver called with parsed incoming messages from Swift).
+    /// Swift), `connect` (registers the receiver called with parsed incoming messages from Swift) and `postFiles`
+    /// (sends a `drop` message with the dropped `File` objects on Windows, or `null`).
     static func source(channel: String) -> String {
         "(() => {\\n\\"use strict\\";\\n\\n" + channel + "\\n\\n" + runtime + "\\n})();\\n"
     }

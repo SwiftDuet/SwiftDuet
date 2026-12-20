@@ -12,6 +12,11 @@ extension WindowConfiguration {
         win32.maximumClientSize
     }
 
+    /// Whether files dropped on the page reach ``Window/didDropFiles(_:on:)`` on Windows.
+    var platformAcceptsFileDrops: Bool {
+        win32.webViewAcceptsFileDrops
+    }
+
     /// The window that owns this one on this platform, or `nil` for none.
     var platformOwner: Window? {
         win32.owner

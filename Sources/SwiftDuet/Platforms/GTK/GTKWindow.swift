@@ -25,6 +25,10 @@ final class GTKWindow: @unchecked Sendable {
         case mouseLeft
         /// User activated a menu bar item or pressed its keyboard shortcut.
         case menuItemChosen(MenuItemID)
+        /// A drag that carries files moved over the page to the given point, in CSS pixels, or left it when `nil`.
+        case fileDragMoved(Point?)
+        /// Files or an image were dropped on the page at the given point, in CSS pixels.
+        case dropped(Dropped, Point)
     }
 
     /// Initial configuration options for constructing a GTK window.
@@ -49,6 +53,8 @@ final class GTKWindow: @unchecked Sendable {
         var backgroundColor: Color?
         /// PNG image data for the window icon, or `nil` to use the system default.
         var pngIcon: Data?
+        /// Whether the window takes drags that carry files or an image before WebKitGTK, to give them to Swift.
+        var acceptsFileDrops = false
     }
 
     /// Window geometry reported by GTK.
@@ -204,6 +210,9 @@ final class GTKWindow: @unchecked Sendable {
         gtk_widget_add_controller(content, motion)
         gtk_event_controller_set_propagation_phase(presses, GTK_PHASE_CAPTURE)
         gtk_widget_add_controller(content, presses)
+        if options.acceptsFileDrops {
+            takeFileDrops()
+        }
         if options.isResizable, !options.isDecorated {
             edges = GTKResizeEdges(overlay: overlay, surface: surface)
         }
@@ -254,6 +263,65 @@ final class GTKWindow: @unchecked Sendable {
     /// The underlying `GtkWindow` cast to `GtkWidget`.
     private var widget: UnsafeMutablePointer<GtkWidget> {
         gObject(window)
+    }
+
+    /// Adds a drop target to the webview, in the capture phase, so that it takes drags that carry files or an image
+    /// before WebKitGTK's own drop target, which is in the bubble phase: GTK propagates drag and drop events as it does
+    /// the others. Other drags, which it doesn't accept, go on to WebKitGTK and the page.
+    private func takeFileDrops() {
+        guard let target = gtk_drop_target_async_new(nil, GDK_ACTION_COPY) else {
+            SDLogger.swiftDuet.error("Could not prepare a window to take dropped files")
+            return
+        }
+        gtk_event_controller_set_propagation_phase(target, GTK_PHASE_CAPTURE)
+        gtk_widget_add_controller(content, target)
+        let controller = UnsafeMutableRawPointer(target)
+        signals.connect(
+            controller,
+            "accept",
+            handleDropAccept as @convention(c) (gpointer?, OpaquePointer?, gpointer?) -> gboolean
+        )
+        let moved = handleFileDragMotion as @convention(c) (
+            gpointer?,
+            OpaquePointer?,
+            Double,
+            Double,
+            gpointer?
+        ) -> GdkDragAction
+        signals.connect(controller, "drag-enter", moved)
+        signals.connect(controller, "drag-motion", moved)
+        signals.connect(
+            controller,
+            "drag-leave",
+            handleFileDragLeave as @convention(c) (gpointer?, OpaquePointer?, gpointer?) -> Void
+        )
+        signals.connect(
+            controller,
+            "drop",
+            handleFileDrop as @convention(c) (gpointer?, OpaquePointer?, Double, Double, gpointer?) -> gboolean
+        )
+    }
+
+    /// Tells Swift where a drag that carries files is over the page, or that it left, when `point` is `nil`.
+    fileprivate func fileDragMoved(to point: Point?) {
+        send(.fileDragMoved(point))
+    }
+
+    /// Reads what was dropped on the page at `point`, files or else an image, and gives it to Swift, finishing `drop`
+    /// once it has been read.
+    ///
+    /// - Returns: Whether the drop is being read, so that GTK waits for it to finish.
+    fileprivate func receiveDrop(_ drop: OpaquePointer, at point: Point) -> Bool {
+        guard let offer = DropOffer(drop) else {
+            return false
+        }
+        DropReading(window: self, drop: drop, point: point, offer: offer).start()
+        return true
+    }
+
+    /// Gives Swift what was dropped on the page at `point`.
+    fileprivate func dropped(_ dropped: Dropped, at point: Point) {
+        send(.dropped(dropped, point))
     }
 
     // MARK: Geometry
@@ -1121,6 +1189,246 @@ private func handlePaint(_ clock: gpointer?, _ data: gpointer?) {
 /// `GtkEventControllerMotion::enter` handler.
 private func handleMouseEnter(_ controller: gpointer?, _ x: Double, _ y: Double, _ data: gpointer?) {
     SignalReceiver.object(from: data, as: GTKWindow.self)?.updateMouse(isInside: true)
+}
+
+/// `GtkDropTargetAsync::accept` handler: accepts a drag that carries files or an image, which the window takes before
+/// WebKitGTK, and rejects any other, which goes on to WebKitGTK.
+private func handleDropAccept(_ target: gpointer?, _ drop: OpaquePointer?, _ data: gpointer?) -> gboolean {
+    guard let drop else {
+        return 0
+    }
+    return DropOffer(drop) == nil ? 0 : 1
+}
+
+/// `GtkDropTargetAsync::drag-enter` and `GtkDropTargetAsync::drag-motion` handler: tells Swift where a drag that
+/// carries
+/// files or an image is, and offers to copy them; GTK's thread never waits for Swift, so a page that can't take them
+/// yet ignores the drop.
+private func handleFileDragMotion(
+    _ target: gpointer?,
+    _ drop: OpaquePointer?,
+    _ x: Double,
+    _ y: Double,
+    _ data: gpointer?
+) -> GdkDragAction {
+    SignalReceiver.object(from: data, as: GTKWindow.self)?.fileDragMoved(to: Point(x: x, y: y))
+    return GDK_ACTION_COPY
+}
+
+/// `GtkDropTargetAsync::drag-leave` handler: tells Swift that a drag that carries files or an image left the page.
+private func handleFileDragLeave(_ target: gpointer?, _ drop: OpaquePointer?, _ data: gpointer?) {
+    SignalReceiver.object(from: data, as: GTKWindow.self)?.fileDragMoved(to: nil)
+}
+
+/// `GtkDropTargetAsync::drop` handler: reads what was dropped on the page and gives it to Swift.
+private func handleFileDrop(
+    _ target: gpointer?,
+    _ drop: OpaquePointer?,
+    _ x: Double,
+    _ y: Double,
+    _ data: gpointer?
+) -> gboolean {
+    guard let drop, let window = SignalReceiver.object(from: data, as: GTKWindow.self) else {
+        return 0
+    }
+    return window.receiveDrop(drop, at: Point(x: x, y: y)) ? 1 : 0
+}
+
+// MARK: - DropOffer
+
+/// What a drag offers that a window takes before WebKitGTK: files, and the format of an image.
+private struct DropOffer {
+    /// The MIME type of images without a type, as Chromium drags them.
+    static let octetStream = "application/octet-stream"
+
+    /// Whether the drag offers a file list, such as `text/uri-list`.
+    let hasFiles: Bool
+    /// The first `image/` format the drag offers, or else `application/octet-stream`, or `nil` for neither.
+    let imageType: String?
+
+    /// Reads what `drop` offers, or returns `nil` if it offers neither files nor an image, or if it comes from this
+    /// application, such as a drag of one of the page's own elements.
+    init?(_ drop: OpaquePointer) {
+        guard gdk_drop_get_drag(drop) == nil, let formats = gdk_drop_get_formats(drop) else {
+            return nil
+        }
+        let types = gdk_content_formats_union_deserialize_gtypes(gdk_content_formats_ref(formats))
+        defer { gdk_content_formats_unref(types) }
+        hasFiles = gdk_content_formats_contain_gtype(types, gdk_file_list_get_type()) != 0
+        var count: gsize = 0
+        var offered: [String] = []
+        if let mimeTypes = gdk_content_formats_get_mime_types(formats, &count) {
+            offered = (0 ..< Int(count)).compactMap { mimeTypes[$0].map { String(cString: $0) } }
+        }
+        imageType = offered
+            .first { $0.hasPrefix("image/") } ?? (offered.contains(Self.octetStream) ? Self.octetStream : nil)
+        if !hasFiles, imageType == nil {
+            return nil
+        }
+    }
+}
+
+// MARK: - DropReading
+
+/// Reads, on GTK's thread, what a drag dropped on a window's webview: its files, or, if it has none, as a browser's
+/// link to a web page gives none, its image. Finishes the drop once it has been read, and gives it to Swift.
+private final class DropReading {
+    /// The window whose webview the drag was dropped on.
+    private let window: GTKWindow
+    /// The drop, referenced until it finishes.
+    private let drop: OpaquePointer
+    /// Where it was dropped, in the page's CSS pixels.
+    private let point: Point
+    /// What the drag offers.
+    private let offer: DropOffer
+
+    /// Prepares to read `drop`, keeping a reference to it.
+    init(window: GTKWindow, drop: OpaquePointer, point: Point, offer: DropOffer) {
+        self.window = window
+        self.drop = drop
+        self.point = point
+        self.offer = offer
+        g_object_ref(UnsafeMutableRawPointer(drop))
+    }
+
+    /// Starts reading the files, or the image if the drag offers no files.
+    func start() {
+        if offer.hasFiles {
+            readFiles()
+        }
+        else {
+            readImage()
+        }
+    }
+
+    /// Reads the drag's file list.
+    private func readFiles() {
+        let box = CallbackBox<OpaquePointer?> { result in
+            self.filesRead(result)
+        }
+        gdk_drop_read_value_async(
+            drop,
+            gdk_file_list_get_type(),
+            G_PRIORITY_DEFAULT,
+            nil,
+            handleAsyncResult,
+            box.retainedData()
+        )
+    }
+
+    /// Gives Swift the files that are local, or reads the image if there are none, as when a browser's link offers
+    /// a web page's address as `text/uri-list`.
+    private func filesRead(_ result: OpaquePointer?) {
+        var error: UnsafeMutablePointer<GError>?
+        var urls: [URL] = []
+        if let value = gdk_drop_read_value_finish(drop, result, &error), let boxed = g_value_get_boxed(value) {
+            // Only the GSList container needs freeing; its GFile elements belong to the GValue.
+            let files = gdk_file_list_get_files(OpaquePointer(boxed))
+            defer { g_slist_free(files) }
+            var node = files
+            while let current = node {
+                if let file = current.pointee.data, let url = url(ofFile: OpaquePointer(file)), url.isFileURL {
+                    urls.append(url)
+                }
+                node = current.pointee.next
+            }
+        }
+        else if let problem = takeMessage(of: error) {
+            SDLogger.swiftDuet.warning("The files dropped on a window can't be read: \(problem)")
+        }
+        if !urls.isEmpty {
+            finish(.files(urls))
+        }
+        else {
+            readImage()
+        }
+    }
+
+    /// Opens the drag's image, in its first `image/` format or as `application/octet-stream`.
+    private func readImage() {
+        guard let imageType = offer.imageType else {
+            return finish(nil)
+        }
+        let box = CallbackBox<OpaquePointer?> { result in
+            self.imageOpened(result)
+        }
+        imageType.withCString { type in
+            var types: [UnsafePointer<CChar>?] = [type, nil]
+            types.withUnsafeMutableBufferPointer { types in
+                gdk_drop_read_async(
+                    drop,
+                    types.baseAddress,
+                    G_PRIORITY_DEFAULT,
+                    nil,
+                    handleAsyncResult,
+                    box.retainedData()
+                )
+            }
+        }
+    }
+
+    /// Reads the opened image's stream into memory, without waiting on GTK's thread, whose main loop the transfer may
+    /// need.
+    private func imageOpened(_ result: OpaquePointer?) {
+        var error: UnsafeMutablePointer<GError>?
+        guard let stream = gdk_drop_read_finish(drop, result, nil, &error) else {
+            SDLogger.swiftDuet.warning(
+                "The image dropped on a window can't be read: \(takeMessage(of: error) ?? "unknown error")"
+            )
+            return finish(nil)
+        }
+        guard let output = g_memory_output_stream_new_resizable() else {
+            g_object_unref(stream)
+            return finish(nil)
+        }
+        let box = CallbackBox<OpaquePointer?> { result in
+            self.imageRead(result, into: output)
+        }
+        g_output_stream_splice_async(
+            output,
+            stream,
+            CGTKSpliceCloseStreams,
+            G_PRIORITY_DEFAULT,
+            nil,
+            handleAsyncResult,
+            box.retainedData()
+        )
+        g_object_unref(stream)
+    }
+
+    /// Gives Swift the image read into `output`, with its type, which for `application/octet-stream` comes from its
+    /// first bytes, ignoring anything that isn't a PNG, JPEG, GIF, WebP or BMP image.
+    private func imageRead(_ result: OpaquePointer?, into output: UnsafeMutablePointer<GOutputStream>) {
+        defer { g_object_unref(output) }
+        var error: UnsafeMutablePointer<GError>?
+        guard g_output_stream_splice_finish(output, result, &error) >= 0 else {
+            SDLogger.swiftDuet.warning(
+                "The image dropped on a window can't be read: \(takeMessage(of: error) ?? "unknown error")"
+            )
+            return finish(nil)
+        }
+        guard let bytes = g_memory_output_stream_steal_as_bytes(gObject(UnsafeMutableRawPointer(output))) else {
+            return finish(nil)
+        }
+        defer { g_bytes_unref(bytes) }
+        var size: gsize = 0
+        let data = g_bytes_get_data(bytes, &size).map { Data(bytes: $0, count: Int(size)) } ?? Data()
+        let declared = offer.imageType == DropOffer.octetStream ? nil : offer.imageType
+        guard !data.isEmpty, let type = declared ?? ImageSignature.mimeType(of: data) else {
+            SDLogger.swiftDuet.warning("What was dropped on a window isn't an image that SwiftDuet recognises")
+            return finish(nil)
+        }
+        finish(.image(data, type: type))
+    }
+
+    /// Finishes the drop, as a copy if there's something to give Swift, which then receives it, or as a failure.
+    private func finish(_ dropped: Dropped?) {
+        gdk_drop_finish(drop, dropped == nil ? CGTKDragActionNone : GDK_ACTION_COPY)
+        if let dropped {
+            window.dropped(dropped, at: point)
+        }
+        g_object_unref(UnsafeMutableRawPointer(drop))
+    }
 }
 
 /// `GSourceOnceFunc` callback that checks whether a requested window resize took effect.
