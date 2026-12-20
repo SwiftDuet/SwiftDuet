@@ -900,7 +900,7 @@ private final class MessageRecorder: LayerWebViewOwner {
         switch event {
         case let .resourceRequested(request):
             requests.answer(request, content: content, contentSecurityPolicy: nil, windowName: "the recorder")
-        case let .messageReceived(message, _):
+        case let .messageReceived(message, _, _):
             messages.append(message)
         default:
             break
