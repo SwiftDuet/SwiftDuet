@@ -299,6 +299,7 @@ The documentation comments (`///` or `/** … */`) of the windows, their `@Tell`
 | `[String: T]`, `[Int: T]` | `{ readonly [key: string]: T }` |
 | An `enum` with a `String` or `Character` raw value | The union of its raw values, `"none" \| "word" \| "char"` |
 | An `enum` with an integer raw value | The union of its raw values, `0 \| 1 \| 2` |
+| An `enum` with associated values and synthesized `Codable` | A union of objects, one for each case (section 5.3) |
 | A `struct` or `class` with synthesized `Codable` | An interface with its stored properties |
 | A `typealias` | The type it stands for |
 | A nested type, `Outer.Inner` | `OuterInner` |
@@ -329,17 +330,70 @@ The interface follows what `JSONEncoder` writes:
 - With a `CodingKeys` enum, only the properties it lists are included, under the keys it gives them.
 - An optional property is optional in the interface, `savedAt?: string`, because `JSONEncoder` leaves `nil` out rather than writing `null`.
 - Generic structures keep their parameters: `struct Page<Item: Codable>` becomes `interface Page<Item>`, and a property of type `Page<Document>` has the type `Page<Document>`.
-- A property without a type annotation needs a literal or an initializer call as its initial value (section 5.4).
+- A property without a type annotation needs a literal or an initializer call as its initial value (section 5.5).
 
 A type with its own `encode(to:)` or `init(from:)`, in its declaration or in an extension, is an error: the generator can't know what JSON it writes.
 
-### 5.3 Where the types come from
+### 5.3 Enums with associated values
+
+An enum whose cases have associated values becomes a union of objects, one for each case, as the `Codable` conformance that Swift synthesizes writes them: the object's only key is the case's name, and its value is an object with the case's associated values, under their labels.
+
+```swift
+enum Soda: String, Codable { case cola, lemon }
+
+/// What the vending machine is doing.
+enum Dispenser: Codable {
+    /// Waiting for a coin.
+    case ready
+    case dispensing(Soda)
+    case jammed(reason: String, code: Int?)
+}
+
+@Exposed("../Web/VendingMachine.ts") final class VendingMachine: Window {
+    @Tell var dispenser: Dispenser = .ready
+}
+```
+
+Beside `Soda` and the window, the generated file has:
+
+```ts
+/** What the vending machine is doing. */
+export type Dispenser =
+  | {
+      /** Waiting for a coin. */
+      readonly ready: { readonly [key: string]: never }
+    }
+  | { readonly dispensing: { readonly _0: Soda } }
+  | { readonly jammed: { readonly reason: string; readonly code?: number } }
+```
+
+The page tells the cases apart with `in`, which narrows the type; after the last case, it is `never`:
+
+```ts
+VendingMachine.listen("dispenser", dispenser => {
+  if ("ready" in dispenser) showReady()
+  else if ("dispensing" in dispenser) showDispensing(dispenser.dispensing._0)
+  else showJam(dispenser.jammed.reason)
+})
+```
+
+The objects follow what `JSONEncoder` writes:
+
+- A value without a label is under `_0`, `_1`… by its position among the case's values: in `case mixed(Int, x: String, Bool)`, the keys are `_0`, `x` and `_2`. A label, as in `case dispensing(soda: Soda)`, makes the page's code clearer: `dispenser.dispensing.soda`.
+- A case without associated values has an empty object.
+- An optional value is optional in the object, `code?: number`, because `JSONEncoder` leaves `nil` out. Every other value is included, even one with a default value.
+- With a `CodingKeys` enum, only the cases it lists are included, under the keys it gives them, because `JSONEncoder` can't encode the others. A case's own coding keys, named after it with its first letter in upper case, such as `JammedCodingKeys` for `jammed`, choose and rename its values in the same way.
+- Generic enums keep their parameters, as structures do, and `indirect` enums can refer to themselves.
+
+An object with the keys of two cases isn't a value of the enum: `JSONDecoder` refuses it, so passing it to an `@Invocable` method, or answering a question with it, is a programming error. In JavaScript, the union is a JSDoc `@typedef`, without the cases' documentation, which JSDoc has nowhere to put. An enum whose cases have no associated values still needs a raw value, which makes it a union of strings or numbers.
+
+### 5.4 Where the types come from
 
 The generator reads syntax, not compiled modules, so it knows only the types declared in the files it reads. A window's types, its superclasses, and the types those refer to must all be among the inputs. Types from other modules, frameworks included, can't be followed; declare a `Codable` structure of your own for the data the page needs.
 
 The types a window uses are written in each generated file that needs them. TypeScript compares types by their structure, so the copies in two files are interchangeable.
 
-### 5.4 `@Tell` properties without a type annotation
+### 5.5 `@Tell` properties without a type annotation
 
 The type of a `@Tell` property, or of a structure's property, without an annotation comes from its initial value, when that is:
 
@@ -353,14 +407,14 @@ The type of a `@Tell` property, or of a structure's property, without an annotat
 
 Anything else, such as `.word`, `[]`, a function call or a property of another object, needs an annotation: `@Tell var wrapping: Wrapping = .word`.
 
-### 5.5 What can't be used
+### 5.6 What can't be used
 
 These are reported as errors:
 
 - Types not declared in the files read, and names declared more than once in them.
 - Protocols, `any` and `some` types, `Any`, `AnyObject`, `Void` and `Never`.
 - Tuples and function types.
-- Enums without a raw value, enums with associated values, and raw values that aren't plain literals.
+- Enums with neither a raw value nor associated values, and raw values that aren't plain literals.
 - Dictionaries whose keys aren't `String` or `Int`, which `JSONEncoder` writes as arrays of keys and values: even `Int64`, `UInt8` and the other integer types.
 - Types with their own `encode(to:)` or `init(from:)`, `lazy` properties, and generic type aliases.
 - Two types whose generated names would be the same, such as `A.Item` and a top-level `AItem`; a type that would be called `Promise`; and a window whose generated names, such as `EditorWindowState`, clash with a type or another window in the same file.
@@ -509,7 +563,7 @@ How `--emit swift` works:
 - **Included windows:** Every `@Exposed` window is included—with or without an explicit output path—unless it (or an enclosing type) is `private`, `fileprivate` or generic.
 - **Generated namespaces:** For each window, `TestPage.State` and `TestPage.History` receive its `@Tell` properties, `TestPage.Invocations` receives its `@Invocable` methods, and `TestPage.Answers` and `TestPage.Questions` receive its `@Ask` questions. Members keep their Swift names (for example, `@Tell("total") var sum` becomes `page.state.sum`). Because each extension is constrained to the window class (`extension TestPage.State where W: EditorWindow`), subclasses inherit their superclasses' generated members automatically.
 - **Type spelling:** Types nested in a window, superclass or other scanned type are qualified with their enclosing types (such as `EditorWindow.Mode`). Types declared outside the scanned files (such as `Date` or types from other modules) are written as declared alongside the window file's imports. Unlike TypeScript emission, `--emit swift` does not require types to be JavaScript-representable at generation time; `TestPage` reports a `TestPageError` at runtime if a test reads or writes a non-`Codable` value.
-- **Type inference:** A `@Tell` property without an explicit type annotation uses the same literal inference rules as section 5.4, mapped to Swift types: `Int`, `Double`, `String`, `Bool`, `[T]`, `[String: T]`, `[Int: T]`, or the type constructed by an initialiser call.
+- **Type inference:** A `@Tell` property without an explicit type annotation uses the same literal inference rules as section 5.5, mapped to Swift types: `Int`, `Double`, `String`, `Bool`, `[T]`, `[String: T]`, `[Int: T]`, or the type constructed by an initialiser call.
 - **Access control:** Referencing a `private` or `fileprivate` type in an exposed member fails generation with an error because the test target cannot name it.
 
 You can also invoke this mode directly from the command line:
@@ -534,10 +588,10 @@ When there is any error, no file is written, not even those of the windows witho
 |---|---|
 | `no such file or directory` | An input doesn't exist; check the path, which is relative to the current directory. |
 | `the superclass '…' of '…' isn't in the files read` | Add the file or directory that declares the superclass to the inputs. |
-| `can't find the type '…' in the files read` | Add the file that declares the type, or, for a type from another module, declare a structure of your own (section 5.3). |
+| `can't find the type '…' in the files read` | Add the file that declares the type, or, for a type from another module, declare a structure of your own (section 5.4). |
 | `'…' is ambiguous: it's declared in … and …` | Two files declare a type with the same name; rename one, or read fewer files. |
-| `the type '…' can't be used from JavaScript` | Use a `Codable` structure, an enum with a raw value, or a standard type (section 5.1). |
-| `sd-cli generate can't infer the type of …; give it a type annotation` | Add a type annotation to the property (section 5.4). |
+| `the type '…' can't be used from JavaScript` | Use a `Codable` structure, an enum with a raw value or with associated values, or a standard type (section 5.1). |
+| `sd-cli generate can't infer the type of …; give it a type annotation` | Add a type annotation to the property (section 5.5). |
 | `'…' is private, so the TestPage members of '…' can't use it; make it internal` | With `--emit swift`: raise the type's visibility to `internal` so the test target can access it via `@testable import` (section 6.5). |
 | `--emit swift needs --module` | Pass `--module <name>` with the module that declares the windows (`SwiftDuetTestPagePlugin` passes it automatically). |
 | `the enum '…' needs a String or integer raw value` | Give the enum a raw value, or use a structure. |

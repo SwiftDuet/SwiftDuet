@@ -58,6 +58,163 @@ struct TypeTests {
         #expect(code.contains("export type Level = -1 | 0 | 16 | 17"))
     }
 
+    @Test func enumsWithAssociatedValuesBecomeUnionsOfObjects() throws {
+        let code = try typeScript(
+            members: "@Tell var a: Dispenser = .ready",
+            types: """
+            /// What the dispenser is doing.
+            enum Dispenser: Codable, Equatable {
+                /// Waiting for a coin.
+                case ready
+                case dispensing(Soda)
+                case jammed(reason: String, code: Int?)
+                case mixed(Int, x: String, Bool)
+                case unlabelled(_ name: String)
+            }
+            enum Soda: String, Codable { case cola, lemon }
+            """
+        )
+        #expect(code.contains("""
+        /** What the dispenser is doing. */
+        export type Dispenser =
+          | {
+              /** Waiting for a coin. */
+              readonly ready: { readonly [key: string]: never }
+            }
+          | { readonly dispensing: { readonly _0: Soda } }
+          | { readonly jammed: { readonly reason: string; readonly code?: number } }
+          | { readonly mixed: { readonly _0: number; readonly x: string; readonly _2: boolean } }
+          | { readonly unlabelled: { readonly _0: string } }
+        """))
+        #expect(code.contains(#"export type Soda = "cola" | "lemon""#))
+    }
+
+    @Test func genericAndRecursiveEnumsWithAssociatedValues() throws {
+        let code = try typeScript(
+            members: "@Tell var items: Loadable<[String]> = .loading\n@Tell var expression: Expression? = nil",
+            types: """
+            enum Loadable<Value: Codable & Equatable>: Codable, Equatable {
+                case loading
+                case loaded(Value)
+            }
+            indirect enum Expression: Codable, Equatable {
+                case number(Double)
+                case sum(Expression, Expression)
+            }
+            """
+        )
+        #expect(code.contains("""
+        export type Loadable<Value> =
+          | { readonly loading: { readonly [key: string]: never } }
+          | { readonly loaded: { readonly _0: Value } }
+        """))
+        #expect(code.contains("""
+        export type Expression =
+          | { readonly number: { readonly _0: number } }
+          | { readonly sum: { readonly _0: Expression; readonly _1: Expression } }
+        """))
+        #expect(code.contains("readonly items: Loadable<readonly string[]>"))
+        #expect(code.contains("readonly expression: Expression | null"))
+    }
+
+    @Test func codingKeysChooseAndRenameCasesAndTheirValues() throws {
+        let code = try typeScript(
+            members: "@Tell var a: Command? = nil",
+            types: """
+            enum Command: Codable, Equatable {
+                case start(speed: Int, note: String = "")
+                case stop
+                case reset(Int)
+                case _private(Int)
+                case `default`(Int)
+                enum StartCodingKeys: String, CodingKey { case speed = "rpm" }
+                enum _privateCodingKeys: String, CodingKey { case _0 = "p" }
+                enum DefaultCodingKeys: String, CodingKey { case _0 = "d" }
+            }
+            extension Command {
+                enum CodingKeys: String, CodingKey { case start = "go", stop, _private, `default` }
+            }
+            """
+        )
+        #expect(code.contains("""
+        export type Command =
+          | { readonly go: { readonly rpm: number } }
+          | { readonly stop: { readonly [key: string]: never } }
+          | { readonly _private: { readonly p: number } }
+          | { readonly default: { readonly d: number } }
+        """))
+    }
+
+    /// An enum whose JSON, as `JSONEncoder` writes it, `casesMatchWhatJSONEncoderWrites` compares with the code
+    /// generated from `deliverySource`, its declaration.
+    private enum Delivery: Codable {
+        case waiting
+        case sent(Int, to: String, Bool)
+        case failed(_ reason: String, code: Int?)
+        case `default`(x: Int, y: Int = 0)
+        case Late(Int)
+        enum DefaultCodingKeys: String, CodingKey { case x }
+        enum LateCodingKeys: String, CodingKey { case _0 = "by" }
+    }
+
+    /// The declaration of ``Delivery``, which the generator reads.
+    private let deliverySource = """
+    enum Delivery: Codable {
+        case waiting
+        case sent(Int, to: String, Bool)
+        case failed(_ reason: String, code: Int?)
+        case `default`(x: Int, y: Int = 0)
+        case Late(Int)
+        enum DefaultCodingKeys: String, CodingKey { case x }
+        enum LateCodingKeys: String, CodingKey { case _0 = "by" }
+    }
+    """
+
+    @Test func casesMatchWhatJSONEncoderWrites() throws {
+        let code = try typeScript(members: "@Tell var a: Delivery? = nil", types: deliverySource)
+        let values: [Delivery] = [.waiting, .sent(1, to: "x", true), .failed("r", code: 1), .default(x: 1), .Late(2)]
+        for value in values {
+            let json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(value)) as? [String: [String: Any]]
+            let (key, object) = try #require(json?.first)
+            let member = try #require(code.components(separatedBy: "\n").first { $0.contains("{ readonly \(key): ") })
+            let expected = object.isEmpty
+                ? ["[key: string]: never"]
+                : object.keys.sorted().map { "readonly \($0)" }
+            let properties = member.components(separatedBy: "readonly ").count - 2
+            #expect(expected.allSatisfy { member.contains($0) }, "\(member)")
+            #expect(properties == max(object.count, 1), "\(member)")
+        }
+    }
+
+    @Test func enumsWithAssociatedValuesInJavaScript() throws {
+        let sandbox = try Sandbox()
+        try sandbox.write(
+            "W.swift",
+            """
+            /// What the dispenser is doing.
+            enum Dispenser<Item: Codable>: Codable {
+                /// Waiting for a coin.
+                case ready
+                case dispensing(Item)
+            }
+            @Exposed("W.ts") final class W: Window { @Tell var a: Dispenser<String>? = nil }
+            """
+        )
+        let result = sandbox.generate(language: .javaScript)
+        #expect(result.diagnostics.isEmpty, "\(result.diagnostics)")
+        #expect(sandbox.contents(result.files, "W.js")?.contains("""
+        /**
+         * What the dispenser is doing.
+         *
+         * @template Item
+         * @typedef {(
+         *   | { readonly ready: { readonly [key: string]: never } }
+         *   | { readonly dispensing: { readonly _0: Item } }
+         * )} Dispenser
+         */
+        """) == true)
+    }
+
     @Test func structuresBecomeInterfaces() throws {
         let code = try typeScript(
             members: "@Tell var a = Item(name: \"\")",

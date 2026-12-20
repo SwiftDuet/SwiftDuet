@@ -236,8 +236,8 @@ final class TypeResolver {
 
     /// Builds an unsupported-type diagnostic message for `type`.
     private func unsupported(_ type: String) -> String {
-        "the type '\(type)' can't be used from JavaScript; use a Codable structure, an enum with a raw value, or a "
-            + "standard type such as String, Int, Bool, Date, an array or a dictionary"
+        "the type '\(type)' can't be used from JavaScript; use a Codable structure, an enum with a raw value or with "
+            + "associated values, or a standard type such as String, Int, Bool, Date, an array or a dictionary"
     }
 
     /// Returns whether `name`, not declared in the sources, can be a standard type's: it has no qualifier, or a
@@ -416,10 +416,15 @@ final class TypeResolver {
         return name
     }
 
-    /// Builds a literal union declaration for a `RawRepresentable` enum (`String`, `Character`, or integer raw value).
+    /// Builds the declaration of an enum: the union of its raw values (`String`, `Character` or integer), or, when a
+    /// case has associated values, the union of the objects that its synthesized `Codable` conformance writes.
     private func enumDeclaration(_ info: TypeInfo, name: String) throws(ResolutionError) -> ScriptDeclaration {
         guard let enumDecl = info.declaration.as(EnumDeclSyntax.self) else {
             throw ResolutionError(file: info.file, node: Syntax(info.declaration), message: unsupported(info.swiftName))
+        }
+        let cases = enumDecl.memberBlock.members.compactMap { $0.decl.as(EnumCaseDeclSyntax.self) }
+        if cases.contains(where: { $0.elements.contains { $0.parameterClause != nil } }) {
+            return try caseUnionDeclaration(info, name: name, cases: cases)
         }
         let rawType = info.inheritedTypes.first.map { index.typeNameComponents($0).last ?? "" } ?? ""
         let isString = rawType == "String" || rawType == "Character"
@@ -432,19 +437,8 @@ final class TypeResolver {
         }
         var literals: [String] = []
         var next = 0
-        for member in enumDecl.memberBlock.members {
-            guard let caseDecl = member.decl.as(EnumCaseDeclSyntax.self) else {
-                continue
-            }
+        for caseDecl in cases {
             for element in caseDecl.elements {
-                if element.parameterClause != nil {
-                    throw ResolutionError(
-                        file: info.file,
-                        node: Syntax(element),
-                        message: "the case '\(element.name.bareName)' of '\(info.swiftName)' has associated values, "
-                            + "which can't be used from JavaScript"
-                    )
-                }
                 if isString {
                     let value = try rawValue(of: element, in: info.file, as: \.plainStringLiteral)
                     literals.append(ScriptLiteral.string(value ?? element.name.bareName))
@@ -457,6 +451,68 @@ final class TypeResolver {
             }
         }
         return .union(name: name, documentation: Documentation.of(info.declaration), literals: literals)
+    }
+
+    /// Builds the union of the objects that the synthesized `Codable` conformance of an enum with associated values
+    /// writes: one per case, whose only key is the case's, holding the case's associated values under their labels, or
+    /// `_0`, `_1`… by their position when they have none.
+    ///
+    /// As in Swift, the enum's `CodingKeys` renames the cases, and those it leaves out can't be encoded, so the union
+    /// leaves them out too; a case's own coding keys, such as `LoadedCodingKeys` for `loaded`, rename its associated
+    /// values, and those that they leave out aren't encoded.
+    private func caseUnionDeclaration(
+        _ info: TypeInfo,
+        name: String,
+        cases: [EnumCaseDeclSyntax]
+    ) throws(ResolutionError) -> ScriptDeclaration {
+        let keyEnums = try codingKeyEnums(of: info)
+        let caseKeys = keyEnums["CodingKeys"].map(Self.codingKeys)
+        let scope = Scope(path: info.qualifiedName, genericParameters: Set(info.genericParameters))
+        var scriptCases: [ScriptCase] = []
+        for caseDecl in cases {
+            for element in caseDecl.elements {
+                let caseName = element.name.bareName
+                if let caseKeys, caseKeys[caseName] == nil {
+                    continue
+                }
+                let valueKeys = keyEnums[Self.codingKeysName(ofCase: caseName)].map(Self.codingKeys)
+                var fields: [ScriptField] = []
+                for (position, parameter) in (element.parameterClause?.parameters ?? []).enumerated() {
+                    let label = parameter.firstName.map(\.bareName).flatMap { $0 == "_" ? nil : $0 } ?? "_\(position)"
+                    if let valueKeys, valueKeys[label] == nil {
+                        continue
+                    }
+                    let type = try resolve(parameter.type, in: scope, file: info.file).unwrapped
+                    fields.append(ScriptField(
+                        key: valueKeys?[label] ?? label,
+                        type: type.type,
+                        isOptional: type.isOptional,
+                        documentation: nil
+                    ))
+                }
+                scriptCases.append(ScriptCase(
+                    key: caseKeys?[caseName] ?? caseName,
+                    fields: fields,
+                    documentation: Documentation.of(caseDecl)
+                ))
+            }
+        }
+        return .caseUnion(
+            name: name,
+            documentation: Documentation.of(info.declaration),
+            parameters: info.genericParameters,
+            cases: scriptCases
+        )
+    }
+
+    /// The name of the enum that chooses and renames the associated values of the case `caseName`, as Swift's
+    /// synthesized `Codable` conformance looks for it: the case's name, with its first letter in upper case if it's a
+    /// lower-case ASCII letter, followed by `CodingKeys`.
+    private static func codingKeysName(ofCase caseName: String) -> String {
+        guard let first = caseName.first, first.isASCII, first.isLowercase else {
+            return caseName + "CodingKeys"
+        }
+        return first.uppercased() + caseName.dropFirst() + "CodingKeys"
     }
 
     /// Returns what `read` makes of the raw value given to an enum's case, or `nil` if it gives none.
@@ -502,21 +558,7 @@ final class TypeResolver {
 
     /// Builds an interface declaration from a struct or class's stored `Codable` properties.
     private func interfaceDeclaration(_ info: TypeInfo, name: String) throws(ResolutionError) -> ScriptDeclaration {
-        var codingKeys: [String: String]?
-        for (decl, file) in info.members {
-            if let function = decl.as(FunctionDeclSyntax.self), function.name.text == "encode",
-               function.signature.parameterClause.parameters.first?.firstName.text == "to" {
-                throw customCoding(info, method: "encode(to:)", file: file, node: Syntax(function.name))
-            }
-            if let initializer = decl.as(InitializerDeclSyntax.self),
-               initializer.signature.parameterClause.parameters.first?.firstName.text == "from" {
-                throw customCoding(info, method: "init(from:)", file: file, node: Syntax(initializer.initKeyword))
-            }
-            if let keys = decl.as(EnumDeclSyntax.self), keys.name.text == "CodingKeys" {
-                codingKeys = Self.codingKeys(keys)
-            }
-        }
-
+        let codingKeys = try codingKeyEnums(of: info)["CodingKeys"].map(Self.codingKeys)
         let scope = Scope(path: info.qualifiedName, genericParameters: Set(info.genericParameters))
         var fields: [ScriptField] = []
         for member in info.memberBlocks.first?.block.members ?? [] {
@@ -586,6 +628,26 @@ final class TypeResolver {
             parameters: info.genericParameters,
             fields: fields
         )
+    }
+
+    /// Returns the enums nested in `info`, in its declaration or its extensions, whose names end in `CodingKeys`, by
+    /// name, after checking that `info` has neither its own `encode(to:)` nor its own `init(from:)`.
+    private func codingKeyEnums(of info: TypeInfo) throws(ResolutionError) -> [String: EnumDeclSyntax] {
+        var keyEnums: [String: EnumDeclSyntax] = [:]
+        for (decl, file) in info.members {
+            if let function = decl.as(FunctionDeclSyntax.self), function.name.text == "encode",
+               function.signature.parameterClause.parameters.first?.firstName.text == "to" {
+                throw customCoding(info, method: "encode(to:)", file: file, node: Syntax(function.name))
+            }
+            if let initializer = decl.as(InitializerDeclSyntax.self),
+               initializer.signature.parameterClause.parameters.first?.firstName.text == "from" {
+                throw customCoding(info, method: "init(from:)", file: file, node: Syntax(initializer.initKeyword))
+            }
+            if let keys = decl.as(EnumDeclSyntax.self), keys.name.text.hasSuffix("CodingKeys") {
+                keyEnums[keys.name.text] = keys
+            }
+        }
+        return keyEnums
     }
 
     /// Builds a diagnostic for types with custom `Codable` conformance whose JSON structure cannot be statically

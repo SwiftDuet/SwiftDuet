@@ -132,6 +132,8 @@ struct Emitter {
             case .javaScript:
                 return comment(documentation, tags: ["@typedef {\(union)} \(name)"])
             }
+        case let .caseUnion(name, documentation, parameters, cases):
+            return caseUnion(name: name, documentation: documentation, parameters: parameters, cases: cases)
         case let .interface(name, documentation, parameters, fields):
             return interface(
                 name: name,
@@ -147,6 +149,56 @@ struct Emitter {
                 }
             )
         }
+    }
+
+    /// Renders the union of an enum with associated values: in TypeScript, one member per case, with the case's
+    /// documentation on its key; in JavaScript, a JSDoc `@typedef` of the same union, which can't hold documentation.
+    private func caseUnion(
+        name: String,
+        documentation: String?,
+        parameters: [String],
+        cases: [ScriptCase]
+    ) -> [String] {
+        // Each case's only property: its key, and the object that holds its associated values.
+        let properties = cases.map { "readonly \(ScriptLiteral.key($0.key)): \(caseObject($0.fields))" }
+        switch language {
+        case .typeScript:
+            let generics = parameters.isEmpty ? "" : "<" + parameters.joined(separator: ", ") + ">"
+            guard !cases.isEmpty else {
+                return comment(documentation) + ["export type \(name)\(generics) = never"]
+            }
+            var lines = comment(documentation) + ["export type \(name)\(generics) ="]
+            for (scriptCase, property) in zip(cases, properties) {
+                let caseComment = comment(scriptCase.documentation)
+                if caseComment.isEmpty {
+                    lines.append("  | { \(property) }")
+                }
+                else {
+                    lines.append("  | {")
+                    lines += (caseComment + [property]).map { "      " + $0 }
+                    lines.append("    }")
+                }
+            }
+            return lines
+        case .javaScript:
+            let templates = parameters.map { "@template \($0)" }
+            guard !cases.isEmpty else {
+                return comment(documentation, tags: templates + ["@typedef {never} \(name)"])
+            }
+            let union = ["@typedef {("] + properties.map { "  | { \($0) }" } + [")} \(name)"]
+            return comment(documentation, tags: templates + union)
+        }
+    }
+
+    /// The type of the object that holds a case's encoded associated values, which is empty when it has none.
+    private func caseObject(_ fields: [ScriptField]) -> String {
+        guard !fields.isEmpty else {
+            return "{ readonly [key: string]: never }"
+        }
+        let properties = fields.map { field in
+            "readonly \(ScriptLiteral.key(field.key))\(field.isOptional ? "?" : ""): \(field.type.rendered)"
+        }
+        return "{ " + properties.joined(separator: "; ") + " }"
     }
 
     /// Property descriptor for rendering an interface or object type.
