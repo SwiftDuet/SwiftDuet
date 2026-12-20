@@ -29,7 +29,7 @@ env:
   SWIFT_VERSION: "6.4.2"
   VERSION: ${{ github.event.release.tag_name || inputs.version }}
   # The public modules, each after those that it depends on, whose symbols its documentation links to.
-  MODULES: SwiftDuet Cassette CassettePacking LoopbackRedirect
+  MODULES: SwiftDuet SwiftDuetTesting Cassette CassettePacking LoopbackRedirect
 
 jobs:
   build:
@@ -132,6 +132,7 @@ jobs:
               return matches[0]
 
           swiftduet = find_ref("SwiftDuet")
+          swiftduet_testing = find_ref("SwiftDuetTesting")
           cassette = find_ref("Cassette")
           cassette_packing = find_ref("CassettePacking")
           loopback_redirect = find_ref("LoopbackRedirect")
@@ -153,6 +154,11 @@ jobs:
                   "title": "Cassette",
                   "anchor": "cassette",
                   "identifiers": [cassette, cassette_packing],
+              },
+              {
+                  "title": "Testing",
+                  "anchor": "testing",
+                  "identifiers": [swiftduet_testing],
               },
               {
                   "title": "Goodies",

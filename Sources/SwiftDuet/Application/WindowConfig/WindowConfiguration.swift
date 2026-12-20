@@ -298,6 +298,30 @@ public struct WindowConfiguration: Sendable {
             .gtk { $0.backgroundColor = color }
     }
 
+    /// Returns a copy setting whether the page can be inspected with the web engine's developer tools.
+    ///
+    /// The developer tools show the page's console, its elements and styles, its scripts and its network requests. A
+    /// page is inspectable in debug builds and not in release builds, unless this modifier says otherwise, such as to
+    /// inspect a release build:
+    ///
+    /// ```swift
+    /// configuration: .normal.inspectable(true)
+    /// ```
+    ///
+    /// Sets ``AppKitWindowConfiguration/webViewIsInspectable`` on macOS, where Web Inspector opens on the page from
+    /// Safari's Develop menu (on macOS 13.3 or later); ``Win32WindowConfiguration/webViewIsInspectable`` on Windows,
+    /// where F12, Ctrl+Shift+I or Inspect in the page's context menu opens the developer tools; and
+    /// ``GTK4WindowConfiguration/webViewIsInspectable`` on Linux, where Inspect Element in the page's context menu
+    /// opens Web Inspector.
+    ///
+    /// - Parameter isInspectable: Whether the page can be inspected.
+    /// - Returns: The updated configuration.
+    public func inspectable(_ isInspectable: Bool) -> WindowConfiguration {
+        appKit { $0.webViewIsInspectable = isInspectable }
+            .win32 { $0.webViewIsInspectable = isInspectable }
+            .gtk { $0.webViewIsInspectable = isInspectable }
+    }
+
     /// Returns a copy setting whether the window omits its frame and title bar.
     ///
     /// A frameless window shows only the page. Users move it by dragging elements marked with `data-be-drag`, and

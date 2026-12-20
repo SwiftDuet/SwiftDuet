@@ -114,7 +114,8 @@ final class NativeWindow {
             owner: owner,
             window: window,
             drawsBackground: settings.webViewDrawsBackground,
-            backgroundColor: settings.backgroundColor
+            backgroundColor: settings.backgroundColor,
+            isInspectable: settings.webViewIsInspectable
         )
         context.window = self
         if owner.statusItem == nil {

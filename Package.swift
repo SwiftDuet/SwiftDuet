@@ -45,9 +45,11 @@ let package = Package(
         .library(name: "Cassette", targets: ["Cassette"]),
         .library(name: "CassettePacking", targets: ["CassettePacking"]),
         .library(name: "LoopbackRedirect", targets: ["LoopbackRedirect"]),
+        .library(name: "SwiftDuetTesting", targets: ["SwiftDuetTesting"]),
         .executable(name: "sd-cli", targets: ["sd-cli"]),
         .plugin(name: "SwiftDuetGenPlugin", targets: ["SwiftDuetGenPlugin"]),
         .plugin(name: "SwiftDuetCommand", targets: ["SwiftDuetCommand"]),
+        .plugin(name: "SwiftDuetTestPagePlugin", targets: ["SwiftDuetTestPagePlugin"]),
     ],
     traits: [
         .trait(
@@ -150,6 +152,16 @@ let package = Package(
             swiftSettings: swiftSettings
         ),
 
+        // MARK: - Testing
+
+        // Headless testing support for @Exposed windows via TestPage. Compiled only in debug builds (the default for
+        // `swift test`) so no test support code ships in release builds.
+        .target(
+            name: "SwiftDuetTesting",
+            dependencies: ["SwiftDuet"],
+            swiftSettings: swiftSettings
+        ),
+
         // MARK: - Tools
 
         .target(
@@ -209,6 +221,13 @@ let package = Package(
                     ),
                 ]
             ),
+            dependencies: ["sd-cli"]
+        ),
+        // Generates typed TestPage extensions in a test target for @Exposed windows in the target and its local
+        // package dependencies.
+        .plugin(
+            name: "SwiftDuetTestPagePlugin",
+            capability: .buildTool(),
             dependencies: ["sd-cli"]
         ),
 
@@ -282,6 +301,20 @@ let package = Package(
             name: "SwiftDuetGeneratorTests",
             dependencies: ["SwiftDuetGenerator"],
             swiftSettings: swiftSettings
+        ),
+        // Helper target (not a product) declaring windows imported with @testable import by SwiftDuetTestingTests,
+        // mirroring how an application's test target imports its app target.
+        .target(
+            name: "TestPageWindows",
+            dependencies: ["SwiftDuet"],
+            path: "Tests/TestPageWindows",
+            swiftSettings: swiftSettings
+        ),
+        .testTarget(
+            name: "SwiftDuetTestingTests",
+            dependencies: ["SwiftDuet", "SwiftDuetTesting", "TestPageWindows"],
+            swiftSettings: swiftSettings,
+            plugins: ["SwiftDuetTestPagePlugin"]
         ),
         .testTarget(
             name: "SwiftDuetMacrosTests",

@@ -28,8 +28,13 @@ struct ErrorTests {
         ),
         (
             "@Tell var a: Shape? = nil",
-            "enum Shape: String, Codable { case dot, line(Int) }",
-            "the case 'line' of 'Shape' has associated values"
+            "enum Shape: Codable { case dot, line(Int)\nfunc encode(to encoder: Encoder) throws {} }",
+            "'Shape' has its own encode(to:)"
+        ),
+        (
+            "@Tell var a: Shape? = nil",
+            "enum Shape: Codable { case dot, line((Int, Int)) }",
+            "the type '(Int, Int)' can't be used from JavaScript"
         ),
         (
             "@Tell var a: Item? = nil",
@@ -101,8 +106,8 @@ struct ErrorTests {
             window + ":2:32: error: can't find the type 'Missing' in the files read; add the file or directory "
                 + "that declares it",
             window + ":3:30: error: the type '(Int, Int)' can't be used from JavaScript; use a Codable structure, "
-                + "an enum with a raw value, or a standard type such as String, Int, Bool, Date, an array or a "
-                + "dictionary",
+                + "an enum with a raw value or with associated values, or a standard type such as String, Int, Bool, "
+                + "Date, an array or a dictionary",
             window + ":4:49: error: dictionaries used from JavaScript need String or Int keys; JSONEncoder "
                 + "encodes 'Double' keys as an array",
         ])

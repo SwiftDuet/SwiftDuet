@@ -37,6 +37,12 @@ package struct Generator {
     ///
     /// Used by the build-tool plugin to verify its pre-declared outputs match what was actually generated.
     package var expectedFileNames: [String]?
+    /// When set, generates Swift `TestPage` extensions for the specified module instead of TypeScript/JavaScript
+    /// bindings.
+    ///
+    /// Writes ``TestPageOptions/fileName`` into ``outputDirectory`` (or ``currentDirectory`` if unset), covering every
+    /// `@Exposed` window with or without an explicit path.
+    package var testPages: TestPageOptions?
 
     /// Creates a code generator.
     ///
@@ -79,6 +85,9 @@ package struct Generator {
 
         let index = SourceIndex(files: sources)
         diagnostics += index.diagnostics
+        if let testPages {
+            return generateTestPages(testPages, index: index, diagnostics: diagnostics)
+        }
         let resolver = TypeResolver(index: index)
         let built = WindowModelBuilder(
             index: index,
@@ -115,6 +124,26 @@ package struct Generator {
             diagnostics += unexpected(files, expected: expectedFileNames)
         }
 
+        var seen: Set<GeneratorDiagnostic> = []
+        diagnostics = diagnostics.filter { seen.insert($0).inserted }
+        return (diagnostics.isEmpty ? files : [], diagnostics)
+    }
+
+    /// Generates the file of the `TestPage` members of the windows in `index`, or returns the diagnostics.
+    private func generateTestPages(
+        _ options: TestPageOptions,
+        index: SourceIndex,
+        diagnostics: [GeneratorDiagnostic]
+    ) -> (files: [GeneratedFile], diagnostics: [GeneratorDiagnostic]) {
+        var diagnostics = diagnostics
+        var files: [GeneratedFile] = []
+        let directory = Paths.canonical(Paths.url(Paths.absolute(outputDirectory ?? ".", from: currentDirectory)))
+        switch TestPageEmitter(index: index, options: options).file() {
+        case let .success(contents):
+            files.append(GeneratedFile(url: directory.appendingPathComponent(options.fileName), contents: contents))
+        case let .failure(failure):
+            diagnostics += failure.diagnostics
+        }
         var seen: Set<GeneratorDiagnostic> = []
         diagnostics = diagnostics.filter { seen.insert($0).inserted }
         return (diagnostics.isEmpty ? files : [], diagnostics)

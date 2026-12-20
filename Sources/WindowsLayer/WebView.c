@@ -33,6 +33,8 @@ struct WLWebView {
     bool hasBackgroundColor;
     /// Colour of WebView2's background, as `0xRRGGBB`.
     uint32_t backgroundColor;
+    /// Whether the user can open the developer tools.
+    bool isInspectable;
     /// Whether the parent window is shown and not minimised.
     bool isVisible;
     /// Whether the webview is hidden by ``WLWebViewSetHidden``, whatever the parent window's visibility.
@@ -742,14 +744,16 @@ static void listen(WLWebView *view) {
     WLCheck(result, L"ICoreWebView2.AddWebResourceRequestedFilter");
 }
 
-/// Disables browser-chrome UI features (status bar, zoom controls, pinch-zoom) inappropriate for desktop apps.
-static void applySettings(ICoreWebView2 *core) {
+/// Disables browser-chrome UI features (status bar, zoom controls, pinch-zoom) inappropriate for desktop apps, and
+/// enables the developer tools only if `isInspectable`.
+static void applySettings(ICoreWebView2 *core, bool isInspectable) {
     ICoreWebView2Settings *settings = NULL;
     if (!WLCheck(ICoreWebView2_get_Settings(core, &settings), L"ICoreWebView2.Settings")) {
         return;
     }
     ICoreWebView2Settings_put_IsStatusBarEnabled(settings, FALSE);
     ICoreWebView2Settings_put_IsZoomControlEnabled(settings, FALSE);
+    ICoreWebView2Settings_put_AreDevToolsEnabled(settings, isInspectable ? TRUE : FALSE);
     ICoreWebView2Settings5 *newer = NULL;
     if (SUCCEEDED(ICoreWebView2Settings_QueryInterface(settings, &IID_ICoreWebView2Settings5, (void **)&newer))) {
         ICoreWebView2Settings5_put_IsPinchZoomEnabled(newer, FALSE);
@@ -828,7 +832,7 @@ static void didCreateController(WLHandler *handler, HRESULT status, void *argume
     ICoreWebView2Controller_AddRef(controller);
     view->controller = controller;
     view->core = core;
-    applySettings(core);
+    applySettings(core, view->isInspectable);
     listen(view);
     listenToKeys(view);
     if (!view->drawsBackground) {
@@ -943,6 +947,7 @@ static void create(void *payload) {
     view->drawsBackground = creation->options->drawsBackground;
     view->hasBackgroundColor = creation->options->hasBackgroundColor;
     view->backgroundColor = creation->options->backgroundColor;
+    view->isInspectable = creation->options->isInspectable;
     // Start visible so initial page loading is not throttled while the parent window is still hidden.
     view->isVisible = true;
     window->webView = view;

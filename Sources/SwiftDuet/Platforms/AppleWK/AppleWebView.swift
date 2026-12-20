@@ -37,12 +37,14 @@ final class AppleWebView: NSObject {
     }
 
     /// Creates the webview of `owner`, with the given initial size, drawing a background under the page or not,
-    /// invisible until its first page loads or not, letting the click that activates the window reach the page or not,
-    /// and sharing the web process of `peer` if it's given and WebKit can.
+    /// inspectable with Safari's Web Inspector or not, invisible until its first page loads or not, letting the click
+    /// that activates the window reach the page or not, and sharing the web process of `peer` if it's given and WebKit
+    /// can.
     init(
         owner: Window,
         size: Size,
         drawsBackground: Bool,
+        isInspectable: Bool,
         concealsUntilLoaded: Bool,
         acceptsFirstMouse: Bool,
         sharingProcessWith peer: AppleWebView?
@@ -60,6 +62,9 @@ final class AppleWebView: NSObject {
             configuration: configuration
         )
         webView.acceptsFirstClick = acceptsFirstMouse
+        if #available(macOS 13.3, *) {
+            webView.isInspectable = isInspectable
+        }
         self.webView = webView
         isConcealed = concealsUntilLoaded
         super.init()

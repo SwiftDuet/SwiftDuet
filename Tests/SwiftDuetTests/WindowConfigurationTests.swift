@@ -173,6 +173,20 @@ struct WindowConfigurationTests {
         #expect(unpainted.gtk.backgroundColor == nil)
     }
 
+    @Test func pagesAreInspectableInDebugBuildsUnlessTheConfigurationSaysOtherwise() {
+        let normal = WindowConfiguration.normal
+        #expect(normal.appKit.webViewIsInspectable == isDebugBuild)
+        #expect(normal.win32.webViewIsInspectable == isDebugBuild)
+        #expect(normal.gtk.webViewIsInspectable == isDebugBuild)
+
+        for isInspectable in [true, false] {
+            let configuration = normal.inspectable(isInspectable)
+            #expect(configuration.appKit.webViewIsInspectable == isInspectable)
+            #expect(configuration.win32.webViewIsInspectable == isInspectable)
+            #expect(configuration.gtk.webViewIsInspectable == isInspectable)
+        }
+    }
+
     @Test func transparentReplacesTheBackgroundColor() {
         let dark = Color(red: 30, green: 30, blue: 30)
         for isTransparent in [true, false] {

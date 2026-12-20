@@ -34,8 +34,9 @@ Scripts/Documentation.sh [port]                              # builds the DocC s
 - **`sd-cli` and `SwiftDuetCommand`:** one executable (`swift run sd-cli --version`) with subcommands `generate`, `cassette` and `bundle`, mirrored by the `SwiftDuetCommand` plugin:
 
 ```bash
-# Generator (typed TS/JS bindings for @Exposed windows)
+# Generator (typed TS/JS bindings for @Exposed windows; or Swift TestPage extensions with -e swift)
 swift run sd-cli generate <Swift files or directories> [-e ts|js] [-r <emit root>] [-o <directory>] [-w]
+swift run sd-cli generate <Swift files or directories> -e swift --module <name> [--testable] [-o <directory>] [-w]
 swift package --allow-writing-to-package-directory sd-cli generate [--target <name>] [-w]
 
 # Cassettes (embedded page archives; plugin packs C targets depending on Cassette — pass --target before first C files exist)
@@ -55,7 +56,7 @@ swift run --package-path <SwiftDuet> sd-cli bundle mailbox [Package.swift] [Dist
 ## Layout
 
 - `Sources/SwiftDuet/Application`: public API for application lifecycle (`Desktop`, `DesktopDelegate`), windows (`Window`, `WindowConfiguration`, `WindowShape`, `ShapePath`, `WebProcessGroup`), dialogs (`FileDialog`, `PrintDialog`, `ModalDialog`), menus (`MenuBar`, `Menu`, `MenuItem`, `KeyboardShortcut`), status items (`StatusItem`, `StatusItemIcon`), `UserSettings`, `Secrets`, `Clipboard`, `StandardTexts`, `Page`, and geometry (`Size`, `Point`, `Rect`, `EdgeInsets`).
-- `Sources/SwiftDuet/Bridge`: message protocol, exposure tables, `@Ask` questions, and `BeScript.swift` (generated from `Sources/BeScript`).
+- `Sources/SwiftDuet/Bridge`: message protocol, exposure tables, `@Ask` questions, and `BeScript.swift` (generated from `Sources/BeScript`). Under `#if DEBUG` only, also includes `TestingConnection.swift` (connects an unattached window to `SwiftDuetTesting`'s `TestPage` and exposes bridge JSON rules) and `Bridge` question-expiry helpers.
 - `Sources/BeScript`: `be.js` (documented with JSDoc; not a SwiftPM target) and `Sync.py` (Python), which minifies `be.js` with a pinned `esbuild` via `bunx` (Bun must be on `PATH`), preserving top-level and property names, and writes `Sources/SwiftDuet/Bridge/BeScript.swift`. Never edit `BeScript.swift`; change `be.js` and run `Sources/BeScript/Sync.py` (`--check` fails if out of sync).
 - `Sources/SwiftDuet/Serving`: origins, `LocalPage`, `LiteralPage`, `ExternalPage`, `WebSitePage`, `be://` file server rules, `Range` header, and navigation policy.
 - `Sources/SwiftDuet/JSON`, `Support`: JSON settings and `programmingError()`.
@@ -76,7 +77,7 @@ swift run --package-path <SwiftDuet> sd-cli bundle mailbox [Package.swift] [Dist
   - `Sources/CassetteRegistry`: C registry for cassettes embedded via `#embed`.
   - Uses unchanged LZ4 1.11.1 from SwiftDuet's fork (https://github.com/SwiftDuet/lz4, branch `release`), which adds `Package.swift` for the `LZ4` module (`lz4.c`, `lz4hc.c`).
 - `Sources/LoopbackRedirect`: optional `LoopbackRedirect` module (`LoopbackRedirectListener`), a minimal HTTP server on `127.0.0.1` over BSD sockets and Winsock (`Socket`) for browser OAuth redirects. Independent of `SwiftDuet`.
-- `Sources/SwiftDuetGenerator`: generates typed TypeScript or JavaScript (JSDoc) for `@Exposed("path")` windows; run by `sd-cli generate`.
+- `Sources/SwiftDuetGenerator`: generates typed TypeScript or JavaScript (JSDoc) for `@Exposed("path")` windows; run by `sd-cli generate`. With `--emit swift` (`TestPageEmitter.swift`), emits constrained `TestPage` extensions for every `@Exposed` window in a module.
 - `Sources/SwiftDuetBundler`: the bundler behind `sd-cli bundle`:
   - `Configuration`: YAML profiles (Yams), inheritance, schema, macros (git's and `($VAR)`), `AppVersion`, `BuildOptions`, `MacOSCapabilities`, `MacOSDistribution`.
   - `Package`: `PackageGraph` (from `swift package describe`, `dump-package`, `show-dependencies`), `Licences`, `PrivacyManifest`, and the `SDBundlerMailbox` convention (`Mailbox`).
@@ -85,6 +86,8 @@ swift run --package-path <SwiftDuet> sd-cli bundle mailbox [Package.swift] [Dist
 - `Sources/SwiftDuetVersion`: `swiftDuetVersion`, printed by `sd-cli --version`.
 - `Sources/SwiftDuetCLI`: `sd-cli` executable (`SwiftDuetCLI.swift`, `GenerateCommand.swift`, `CassetteCommand.swift`, `BundleCommand.swift`, `ParentProcess.swift`, and `ConsoleStyle.swift`, which colours its own messages #5CCABF on #1F0D04 in a terminal).
 - `Plugins/SwiftDuetGenPlugin`: build-tool plugin running `sd-cli generate` to emit JavaScript into the target's resource bundle on every build.
+- `Plugins/SwiftDuetTestPagePlugin`: build-tool plugin for test targets using `SwiftDuetTesting`; runs `sd-cli generate --emit swift` over the test target and its local package dependencies (passing `--testable` for dependencies).
+- `Sources/SwiftDuetTesting`: optional `SwiftDuetTesting` library product for headless window tests, compiled only under `#if DEBUG` (empty with a compiler warning in release builds). Provides `TestPage` (a simulated page communicating over the real bridge for an unattached window, with typed members generated by `SwiftDuetTestPagePlugin`), `TestQuestion`, `BeError` and `TestPageError`. Imports `Testing` and installs `ProgrammingErrors.reporter` when a `TestPage` is created so programming errors record test issues instead of trapping.
 - `Plugins/SwiftDuetCommand`: command plugin (`swift package --allow-writing-to-package-directory sd-cli <generate|cassette|bundle>`) dispatching to `Generate.swift`, `Cassette.swift` and `Bundle.swift`, with `ParentProcess.swift`.
 - `Sources/LabVideo`: Windows-only C target implementing the lab's Media Foundation video player.
 - `Sources/Lab`: manual test application (executable target, not a product) demonstrating dialogs, printing, standard texts, `Desktop.openExternally(_:)` with `LoopbackRedirect`, `Desktop.shared.secrets` (`org.swiftduet.Lab`), frameless resizing, shaped windows, native overlays (calendar and video player on all three platforms), `Window.webViewOpacity` set from another window's slider, and a status item whose click opens an ordinary window (`DocumentStatusItem`). Plain HTML/JS pages live in `Web/` beside plugin-generated JS.
@@ -100,13 +103,13 @@ Only `Sources/SwiftDuet/Platforms` may import AppKit, WebKit, `WindowsLayer` or 
 - Documentation and code comments are in British English.
 - Every public declaration has Apple-quality documentation: one-sentence summary, discussion, `- Parameters:`, `- Returns:`, and examples where they help. Keep each public module's `.docc` catalogue updated when adding or renaming public symbols. Every internal or private function has at least one `///` line.
 - SwiftDuet's messages go to `SDLogger.swiftDuet`, never `print`.
-- Programming errors go through `programmingError()`: a fatal error in debug builds, a log entry in release builds, after which the code carries on in the documented way. Tests verify release behaviour with `ProgrammingErrors.$recorder`.
+- Programming errors go through `programmingError()`: a fatal error in debug builds, a log entry in release builds, after which the code carries on in the documented way. Tests verify release behaviour with `ProgrammingErrors.$recorder`. In debug builds, `ProgrammingErrors.reporter` (installed by `SwiftDuetTesting`) intercepts programming errors and records them as test issues instead of trapping.
 - **Linux threading:** use GTK and WebKitGTK only on GTK's thread via `GTKThread.post` and `GTKThread.sync` (closures are `@Sendable` so they aren't isolated to the main actor), and never wait for the main actor there. Send events back as main-actor tasks via `EventRelay`. Signal handlers must be file-level functions.
 - **Windows threading:** use only documented functions, and never wait for the main thread on the windows' thread. A closure passed to C inside a `@MainActor` method is isolated to the main actor and stops the process when called from another thread: always use a file-level function.
 - **Apple private APIs:** compile only under `#if ApplePrivateAPIs` (trait is off by default so apps can ship to the App Store). Without it, log a warning in debug builds and do nothing in release builds.
 - JSON uses Foundation's `JSONEncoder` and `JSONDecoder`; don't add a custom encoder.
 - **Tests (swift-testing):**
-  - Headless tests: `SwiftDuetTests` (all platforms), platform targets (`MacTests`, `WindowsTests`, `LinuxTests`), and module targets (`CassetteTests`, `LoopbackRedirectTests`, `SwiftDuetBundlerTests`, `SwiftDuetGeneratorTests`, `SwiftDuetMacrosTests`).
+  - Headless tests: `SwiftDuetTests` (all platforms), platform targets (`MacTests`, `WindowsTests`, `LinuxTests`), and module targets (`CassetteTests`, `LoopbackRedirectTests`, `SwiftDuetBundlerTests`, `SwiftDuetGeneratorTests`, `SwiftDuetMacrosTests`, `SwiftDuetTestingTests`). `SwiftDuetTestingTests` exercises `SwiftDuetTestPagePlugin` with both local windows and windows from `TestPageWindows` (`Tests/TestPageWindows`, a non-product helper target imported with `@testable import`).
   - Graphical-session tests and every test using `Desktop.shared` go in `DesktopTests` (platform-specific files in `macOS/`, `Windows/`, `Linux/`). `ScreenTests` serialises cross-platform, Windows and Linux suites.
   - Real webview harnesses: `WebViewTests` (hidden `WKWebView` on macOS), `WebView2Tests` (Windows, needs a screen) and `WebKitGTKTests` (Linux, needs a display).
   - CI (`.github/workflows/CI.yml`) builds and tests macOS, Windows and Linux on pushes and PRs to `main`, skipping `DesktopTests`, and builds nothing when every new commit is `docs:` or `style:`.

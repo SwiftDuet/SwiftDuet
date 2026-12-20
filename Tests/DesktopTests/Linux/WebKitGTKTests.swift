@@ -1,4 +1,5 @@
 @testable import SwiftDuet
+import CGTK
 import Foundation
 import Testing
 
@@ -96,10 +97,11 @@ extension ScreenTests {
             _ page: any Page,
             size: Size? = Size(width: 400, height: 300),
             contentSecurityPolicy: String? = nil,
+            configuration: WindowConfiguration = .normal,
             _ body: (PageWindow) async throws -> Result
         ) async throws -> Result {
             Session.prepare()
-            let window = PageWindow(page: page, size: size)
+            let window = PageWindow(page: page, size: size, configuration: configuration)
             window.contentSecurityPolicy = contentSecurityPolicy
             Desktop.shared.attach(window)
             defer { window.close() }
@@ -556,6 +558,17 @@ extension ScreenTests {
                 let text = "text/plain; charset=utf-8"
                 #expect(await report(of: window)
                     == "200 text/html; charset=utf-8; 404 \(text); 404 \(text); 404 \(text); 405")
+            }
+        }
+
+        @Test(arguments: [true, false])
+        func theWebViewIsInspectableAsTheConfigurationSays(isInspectable: Bool) async throws {
+            try await withWindow(literal("<p>"), configuration: .normal.inspectable(isInspectable)) { window in
+                let view = try #require(window.native?.webView.view)
+                let enabled = GTKThread.sync {
+                    webkit_settings_get_enable_developer_extras(webkit_web_view_get_settings(view.view)) != 0
+                }
+                #expect(enabled == isInspectable)
             }
         }
 

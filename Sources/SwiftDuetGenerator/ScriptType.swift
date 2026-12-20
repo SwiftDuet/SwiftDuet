@@ -93,17 +93,30 @@ struct ScriptField {
     let documentation: String?
 }
 
+/// A case of an enum with associated values, which `JSONEncoder` writes as an object whose only key is the case's.
+struct ScriptCase {
+    /// JSON key of the case.
+    let key: String
+    /// The associated values that are encoded, which are the properties of the object under the case's key.
+    let fields: [ScriptField]
+    /// Extracted doc comment.
+    let documentation: String?
+}
+
 /// Type declaration emitted into generated bindings from a Swift type.
 enum ScriptDeclaration {
     /// String- or integer-literal union derived from a `RawRepresentable` enum.
     case union(name: String, documentation: String?, literals: [String])
+    /// Union of single-key objects derived from an enum with associated values, as its synthesized `Codable`
+    /// conformance writes it.
+    case caseUnion(name: String, documentation: String?, parameters: [String], cases: [ScriptCase])
     /// Interface derived from a `Codable` struct or class.
     case interface(name: String, documentation: String?, parameters: [String], fields: [ScriptField])
 
     /// Declaration name.
     var name: String {
         switch self {
-        case let .union(name, _, _), let .interface(name, _, _, _): name
+        case let .union(name, _, _), let .caseUnion(name, _, _, _), let .interface(name, _, _, _): name
         }
     }
 
@@ -111,6 +124,7 @@ enum ScriptDeclaration {
     var references: [String] {
         switch self {
         case .union: []
+        case let .caseUnion(_, _, _, cases): cases.flatMap { $0.fields.flatMap(\.type.references) }
         case let .interface(_, _, _, fields): fields.flatMap(\.type.references)
         }
     }

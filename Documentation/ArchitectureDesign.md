@@ -141,6 +141,8 @@ The user closes a window with the close button or ⌘W, and the window is first 
 
 **Transparency and frames** follow the same pattern. `.transparent(true)` removes the backgrounds of both the window and the page, so the page's CSS decides what shows. A HUD panel or a material behind the page (on macOS, `NSVisualEffectView`) needs only the page's background removed, which is a setting of its own, `webViewDrawsBackground`, set explicitly; the `hud: true` of the tool presets sets it with `hudWindow`, as `.transparent(true)` sets its settings together. WebKit offers no public way to do that on macOS, so SwiftDuet uses `drawsBackground` through key-value coding, as other frameworks do, and a test fails if WebKit stops accepting it. Because the App Store's rules don't allow private APIs, that code is only compiled when the package's `ApplePrivateAPIs` trait is enabled, and it isn't by default. Without it, the page stays opaque, with a warning in the log in debug builds and nothing in release builds. Any other use of a private API of Apple's must follow the same rule. The webview itself fades with `Window.webViewOpacity`, from 0 to 1, which belongs to the window's state rather than to its configuration, because it may change while the window is shown: on macOS it's the `WKWebView`'s `alphaValue`, and on Linux the opacity of WebKitGTK's widget. On Windows, WebView2 shows the page in a window of its own, which it can't draw translucent, so the webview is hidden below 0.5 and opaque from 0.5 up, with the controller's `IsVisible`, which the window also turns off while it's hidden or minimised; while hidden, Chromium throttles the page's animations and some of its tasks. `.backgroundColor(_:)` avoids the white flash while a window opens: its colour, without alpha, paints the window and, where it's public, the webview's own background (WebView2's `DefaultBackgroundColor`, WebKitGTK's background colour), which also shows wherever a loaded page doesn't paint. WKWebView has no public setting for it, so on macOS the webview stays invisible (`alphaValue` 0, combined with `webViewOpacity`) until its first page finishes loading or fails to, and the window's colour shows. `.transparent(_:)` removes it. `.frameless(true)` removes the title bar: the page fills the window, and the user moves the window by dragging the elements the page marks with `data-be-drag` (section 4.3). A window without a title bar still becomes the key window and answers Close and Minimize in the menu, and its page draws the buttons, which call `close()`, `minimize()`, `maximize()` and `restore()`.
 
+**Developer tools**, the web engine's, show a page's console, elements, styles, scripts and network requests. A page can be inspected in debug builds and not in release builds, unless `.inspectable(_:)` says otherwise; SwiftDuet knows the build from `DEBUG`, which SwiftPM defines in every package of a debug build. The setting is `webViewIsInspectable` on each platform: on macOS, `WKWebView`'s `isInspectable`, with which the page appears in Safari's Develop menu, which opens Web Inspector on it; it needs macOS 13.3, and earlier versions ignore the setting. On Windows, WebView2's `AreDevToolsEnabled`, with which F12, Ctrl+Shift+I and Inspect in the page's context menu open the developer tools in a window of their own; the DevTools protocol, with which the layer gives the page its editing keys, works either way. On Linux, WebKitGTK's `enable-developer-extras`, with which Inspect Element in the page's context menu opens Web Inspector. The webviews that print documents are never inspectable.
+
 **Shapes** cut a window without a frame to something other than a rectangle, without transparency. The window says its shape by overriding `shape(for:)`, which receives the size of the content area and returns a `WindowShape`: the whole `.rectangle`, the default; a `.roundedRectangle` whose corners are quarter circles or continuous curves, like those of macOS's windows; the inside of a `ShapePath`, of lines and Bézier curves measured from the content area's top-left corner; or the opaque parts of a PNG image, cut in nine parts by `EdgeInsets`, whose corners keep their size while the rest stretches. SwiftDuet asks for the shape when the window is attached, at each new size, while the user resizes it too, and after `invalidateShape()`, so the shape follows the window and can depend on its size and its state. On macOS, the window's content view holds the page in a view whose layer's mask is the shape, so the page, background and all, is cut, and no private API is needed: the window around it is made transparent and its shadow is worked out again. AppKit sends a window the clicks of its whole rectangle, so, while it has a shape, SwiftDuet follows the mouse with event monitors and makes the window ignore it over the parts that the shape leaves out, where the clicks reach what is behind; the mouse counts as outside there for `mouseDidEnter()` and `mouseDidLeave()`. AppKit resizes a window by the edges and corners of its rectangle, which large rounded corners leave out, so a window that the user can resize keeps the mouse in a margin along its rectangle, 4 points wide and 8 at the corners, as ordinary windows have an invisible margin to be resized by; its content view leaves out the points outside the shape, so their clicks reach the window's frame view, which resizes it, and never the page. In full screen, the window is a rectangle. A shape for a window with a frame, or for a status item's, and a shape that can't be drawn, such as a negative radius, are programming errors, and the window stays rectangular. Windows and Linux don't draw shapes yet: there `shape(for:)` isn't called.
 
 **Native views above the page** are the platform's own views that a window shows over its page, for what the page can't show itself, such as a map or a view of SwiftUI. Every platform has the same two methods, each taking its own type of view: `addOverlay(_:)` adds a view above the page and the views added before it, and `removeOverlays(where:)` removes those that a closure chooses. macOS has them, with AppKit's `NSView`; Windows, with a `Win32Overlay`, a window of Win32's that the application fills; and Linux, with a `GTKOverlay`, a widget of GTK's that the application fills. On macOS, they're views rather than view controllers, because the window is already the controller, and an `NSHostingView`, a controller's `view` or any view of the application's fits. The page keeps the layout: it leaves an empty element where the view goes, measures it with `getBoundingClientRect()`, and tells the window through an `@Invocable` method, which gives the view that frame. So a frame is measured in points from the top-left corner of the content area, as the page measures its elements: on macOS, the webview and the overlays share a flipped container, which is the effect's subview with a visual effect; on Windows, the layer turns the points into the pixels of the window's screen; on Linux, GTK measures in points too, and the frame is measured from the webview's corner, below the menu bar. An overlay takes the clicks within its frame, and the rest reach the page, without hit testing of SwiftDuet's own. It stays above everything that the page draws, isn't clipped or scrolled by the page's elements, and follows the page's layout a moment later, the time that a message takes. The overlays belong to the native window: closing the window removes them, and leaves the views, with what is in them, to the application, so a window adds them again in `didAttach()`, and adding one to a window that isn't attached is a programming error. A status item's window shows them in its popover. The two methods take a platform's own types, so each platform declares them in an extension of `Window` in its own directory, `Platforms/AppKit/Window+AppKitSpecific.swift`, `Platforms/Win32/Window+Win32Specific.swift` and `Platforms/GTK/Window+GTKSpecific.swift`, and an application calls them within the platform's condition, such as `#if os(macOS)`. How Windows's and Linux's work is in section 4.7.
@@ -221,11 +223,54 @@ const count = useSyncExternalStore(callback => Clicker.listen("count", callback)
 
 An `@Invocable` method takes one parameter per Swift parameter, in order, or a single object with `arguments: .object`; the same option decides how an `@Ask` handler receives its arguments. The messages don't change: they always carry an object.
 
-The generator reads syntax, not compiled types, so it knows only what the files it reads declare. It follows the types the windows use, such as structures, enums with raw values and type aliases, through those files, and repeats them in each generated file that needs them; TypeScript's structural typing makes the copies interchangeable. Like the macros, it is strict: a type it can't represent, can't find or can't infer stops it, with the file, line and column, and then it writes nothing. The macros and the generator read the declarations with the same code, so they never disagree about what a declaration means.
+The generator reads syntax, not compiled types, so it knows only what the files it reads declare. It follows the types the windows use, such as structures, enums and type aliases, through those files, and repeats them in each generated file that needs them; TypeScript's structural typing makes the copies interchangeable. Like the macros, it is strict: a type it can't represent, can't find or can't infer stops it, with the file, line and column, and then it writes nothing. The macros and the generator read the declarations with the same code, so they never disagree about what a declaration means.
 
 The generator runs in three ways. From the command line, or with the package's command plugin (`swift package sd-cli generate`), it writes each file where its path says, in TypeScript or JavaScript; the files are then committed with the frontend, which may have its own build, such as Vite's. With the build-tool plugin, it runs on every build instead, and its files are added to the target's resources. A build-tool plugin can only write inside its own work directory, and SwiftPM puts the files it generates at the root of the target's resource bundle, so in that case only the file name of each path counts, the language is JavaScript, and the pages that import the generated modules must be at the root of the bundle too, for example with `.process("Web")`. The plugin can't use swift-syntax to find the paths it must declare before the generator runs, so it scans the `@Exposed` attributes itself, and the generator checks that it wrote exactly those files.
 
 With `--watch`, from the command line or the command plugin, the generator keeps running and regenerates the files whenever a Swift file, a directory or a symbolic link among its inputs is created, changed, removed or renamed; the files it writes itself, and any other file, don't wake it. It waits for a burst of changes to settle, prints the time and what it wrote or the errors it found, and stops with Ctrl+C or `SIGTERM`, with status 0, so that tools that run it alongside a frontend's development server don't take it for a failure. On macOS it learns about changes from FSEvents, which watches each root recursively; on Linux from inotify, which watches each directory alone, so the watcher adds and removes a watch for each directory that it reads, and remembers the symbolic links that it followed, because inotify doesn't say that a removed entry was one. Where they're unavailable, as in the sandbox of a SwiftPM plugin on macOS or when Linux's watches run out, and on Windows until it has its own notifications, it compares modification dates twice a second.
+
+### 3.7 Testing a window: `TestPage`
+
+A window's logic lives in Swift, but its `@Exposed` API is half of a bridge contract whose other half runs in a webview: `@Tell` state sent to the page, `@Invocable` methods called by the page, and `@Ask` questions answered by the page. Calling Swift methods directly in unit tests bypasses that contract, while webview-based tests require a graphical session.
+
+The optional `SwiftDuetTesting` module tests the bridge contract headlessly with `swift test`. A `TestPage` stands in for `be.js` on an unattached window: it sends `hello`, receives `@Tell` state, invokes `@Invocable` methods, and answers `@Ask` questions over the real JSON bridge. Everything a test observes has been encoded, decoded and validated exactly as a real page's traffic is:
+
+```swift
+@MainActor @Test func buyingWithoutCreditFails() throws {
+    let page = try TestPage(for: VendingMachine())
+    #expect(try page.state.credit == 0)
+    #expect(throws: BeError(type: "PurchaseError", message: "notEnoughMoney")) {
+        try page.invoke.buy(.cola)
+    }
+}
+```
+
+#### Generated typed members
+
+The members of `state`, `history`, `invoke`, `answer` and `question` use each window's Swift names, parameter labels and types so the compiler type-checks every test.
+
+These members cannot be synthesised by the `@Exposed` macro: generic code in `TestPage<W>` can only access members declared on `W`'s constraint (`Window`), and Swift macros cannot generate extensions on external types like `TestPage`. Instead, `sd-cli generate --emit swift` reuses the same syntax parser as the macros and TypeScript emitter to generate constrained extensions for each `@Exposed` window—for example:
+
+```swift
+extension TestPage.Invocations where W: VendingMachine { ... }
+```
+
+Because the extensions are constrained with `W: WindowClass`, subclasses automatically inherit their superclasses' members via Swift's standard overload resolution, with more specific extensions taking precedence.
+
+The `SwiftDuetTestPagePlugin` build-tool plugin runs this generator for the test target, scanning both the test target and its local package dependencies (importing the latter with `@testable import`). All generated code lives strictly inside the test target and never enters the application's debug or release builds. Nested types are emitted with their enclosing qualifiers (such as `EditorWindow.Mode`), while external types (such as `Foundation.Date`) are emitted as written alongside the window file's imports. Private or `fileprivate` types referenced in exposed members fail generation with an error because the test target cannot name them; private or generic windows are skipped.
+
+#### Runtime behaviour and scope
+
+- **Invocations (`invoke`)**: Because `@Invocable` methods are synchronous, the invocation returns immediately with its reply, and any `@Tell` updates emitted during the call have already arrived. Thrown Swift errors surface as `BeError` with the same `type` and `message` sent to JavaScript.
+- **Asynchronous state (`wait(until:)`)**: Work started by the window in a `Task` can be awaited with `wait(until:)`, which evaluates a predicate against `state` immediately and again on every incoming message until it succeeds or times out.
+- **Questions (`answer`, `question`)**: An `@Ask` question is dispatched to a handler registered on `answer` (mirroring `be.answer`), or captured by a `TestQuestion` reserved beforehand via `question`. Reserving a `TestQuestion` before triggering the window action avoids race conditions with background tasks and lets the test inspect arguments, answer on demand, inject an error, or trigger an immediate `AskError.timeout` via `expire()` (calling `expire()` on a timeout-less question records a test issue, as it would never expire in production). Unhandled questions fail with `AskError.noAnswer`, matching `be.js`.
+- **Page lifecycle**: `reload()`, `failNavigation()` and `disconnect()` mirror real webview navigation and window closure for pending questions and state resynchronisation. Native UI operations that require `Desktop.shared` or a native window—such as `show()`, `close()` and dialogs—are outside `TestPage`'s scope.
+
+#### Programming errors and debug-only compilation
+
+In normal debug builds, SwiftDuet programming errors trap immediately (section 4.6), which would abort an entire test run. Once a `TestPage` is initialised, SwiftDuet routes programming errors to `ProgrammingErrors.reporter`, which records them as swift-testing issues (`Issue.record`) on the failing test and continues along the release-build fallback path.
+
+Both `SwiftDuetTesting` and its hooks inside `SwiftDuet` (`TestingConnection`, question expiry, and `ProgrammingErrors.reporter`) are compiled only under `#if DEBUG` (the default for `swift test`). In release builds, `SwiftDuetTesting` compiles as an empty module with a compiler warning, ensuring no test support code ships in distributed applications.
 
 ## 4. How it works inside
 
@@ -494,6 +539,7 @@ public struct WindowConfiguration: Sendable {
     public func floating(_ isFloating: Bool) -> WindowConfiguration
     public func transparent(_ isTransparent: Bool) -> WindowConfiguration
     public func backgroundColor(_ color: Color?) -> WindowConfiguration   // until the page paints; alpha ignored
+    public func inspectable(_ isInspectable: Bool) -> WindowConfiguration // the web engine's developer tools
     public func frameless(_ isFrameless: Bool) -> WindowConfiguration
     public func icon(png: Data) -> WindowConfiguration
     public func icon(png: URL) -> WindowConfiguration   // reads the file now
@@ -523,6 +569,7 @@ public struct AppKitWindowConfiguration: Sendable {
     public var backgroundColor: BackgroundColor   // .standard
     public var hasShadow: Bool                // true
     public var webViewDrawsBackground: Bool   // true; false needs the ApplePrivateAPIs trait
+    public var webViewIsInspectable: Bool     // true in debug builds; WKWebView's isInspectable, macOS 13.3+
     public var visualEffect: VisualEffect?    // needs webViewDrawsBackground == false
     public var contentMinSize: Size?
     public var contentMaxSize: Size?
@@ -537,6 +584,7 @@ public struct Win32WindowConfiguration: Sendable {
     public var extendedStyle: ExtendedStyle   // none
     public var isOpaque: Bool                 // true
     public var webViewDrawsBackground: Bool   // true
+    public var webViewIsInspectable: Bool     // true in debug builds; WebView2's AreDevToolsEnabled
     public var backgroundColor: Color?        // nil; the window's and WebView2's DefaultBackgroundColor
     public var isCloseEnabled: Bool           // true
     public var minimumClientSize: Size?
@@ -554,6 +602,7 @@ public struct GTK4WindowConfiguration: Sendable {
     public var isDecorated: Bool              // true; GTK's decorated, without which the page fills the window
     public var isOpaque: Bool                 // true; false needs webViewDrawsBackground == false too
     public var webViewDrawsBackground: Bool   // true
+    public var webViewIsInspectable: Bool     // true in debug builds; WebKitGTK's enable-developer-extras
     public var backgroundColor: Color?        // nil; the window's and the webview's
     public var minimumContentSize: Size?      // the webview's size request
     public var maximumContentSize: Size?      // only for size and fitting: GTK 4 has no maximum
@@ -1034,6 +1083,50 @@ public enum LoopbackRedirectError: Error, Equatable, Sendable, CustomStringConve
     case timedOut
 }
 
+// SwiftDuetTesting module (import SwiftDuetTesting) — debug builds only.
+// SwiftDuetTestPagePlugin generates typed extensions on State, History, Invocations, Answers and Questions.
+@MainActor public final class TestPage<W: Window> {   // simulated page connected to an unattached window
+    public let window: W
+    public private(set) var messages: [String]  // raw outgoing JSON messages, in order
+    public init(for window: W) throws           // sends hello; throws TestPageError if attached or WebSitePage
+    public var state: State                     // latest @Tell values: try page.state.credit
+    public var history: History                 // every received @Tell value: try page.history.credit
+    public var invoke: Invocations              // @Invocable methods: try page.invoke.buy(.cola)
+    public var answer: Answers                  // @Ask handlers: page.answer.wantsReceipt { soda in true }; nil removes
+    public var question: Questions              // hold next @Ask question: page.question.wantsReceipt()
+    public var isConnected: Bool
+    public var pendingQuestions: [PendingQuestion]   // unanswered questions, in order (name + JSON arguments)
+    public func reload(sourceLocation: SourceLocation = #_sourceLocation)   // cancels pending asks; re-sends hello
+    public func failNavigation(sourceLocation: SourceLocation = #_sourceLocation)   // cancels pending asks; resends state
+    public func disconnect()                    // simulates closing the window
+    public func wait(timeout: TimeInterval = 5, until condition: (State) throws -> Bool) async throws
+    @available(macOS 13, *)
+    public func wait(timeout: Duration, until condition: (State) throws -> Bool) async throws
+    public func expireAll(sourceLocation: SourceLocation = #_sourceLocation)   // records an issue for timeout-less asks
+}
+
+@MainActor public final class TestQuestion<Arguments, Answer> {   // Arguments: Void, single type, or named tuple
+    public let name: String                    // JavaScript question name
+    public var isAsked: Bool
+    public var isPending: Bool
+    @discardableResult public func asked(timeout: TimeInterval = 5) async throws -> Arguments
+    @available(macOS 13, *) @discardableResult public func asked(timeout: Duration) async throws -> Arguments
+    public func answer(_ answer: Answer, sourceLocation: SourceLocation = #_sourceLocation)
+    public func fail(type: String, message: String, sourceLocation: SourceLocation = #_sourceLocation)
+    public func expire(sourceLocation: SourceLocation = #_sourceLocation)   // immediately fails with AskError.timeout
+}
+
+public struct BeError: Error, Hashable, Sendable, CustomStringConvertible, LocalizedError {
+    public let type: String                    // e.g. Swift error type name or "ProtocolError"
+    public let message: String
+    public init(type: String, message: String)
+}
+
+public struct TestPageError: Error, Hashable, Sendable, CustomStringConvertible, LocalizedError {
+    public let description: String
+    public init(_ description: String)
+}
+
 public struct CassettePage: Page {             // serves the directory of the index file in the cassette
     public let cassette: Cassette?             // nil if no embedded cassette had the name
     public let index: String                   // such as "index.html" or "settings/index.html"
@@ -1325,6 +1418,7 @@ Breaking a rule is a compile-time error, except for JavaScript names repeated ac
 | `Double` | number | `NaN` and ±infinity are programming errors. |
 | `Decimal` | number | Loses precision in JavaScript. For exact values, such as money, use integers in cents or `String`. |
 | `enum` with a `String` `rawValue` | string | Invalid values fail during decoding. |
+| `enum` with associated values | object | One key, the case's, as Swift's synthesized `Codable` writes it: `{"jammed":{"reason":"…"}}`. Values without a label are `_0`, `_1`…; a case without values is `{}`. An object with two keys fails during decoding. |
 | `Optional` | `null` | A `nil` property inside a structure is left out, so it is `undefined` in JavaScript. |
 | `Array`, `[String: T]`, `Codable` `struct` | array / object | |
 | `Date` | ISO 8601 string | Encoded with milliseconds; decoded with or without fractional seconds. |
@@ -1342,13 +1436,16 @@ Error messages name the window, the method or property, the expected type and th
 ### A.14 `sd-cli generate`
 
 ```text
-sd-cli generate <inputs>... [-e|--emit ts|js] [-r|--emit-root <directory>] [-w|--watch]
+sd-cli generate <inputs>... [-e|--emit ts|js|swift] [-r|--emit-root <directory>] [-o|--output-directory <directory>]
+                [--module <name>] [--testable] [-w|--watch]
 ```
 
 | Option | Meaning |
 |---|---|
 | `<inputs>` | Swift files and directories. A directory is read recursively, following symbolic links; only `.swift` files are read, and entries whose names start with `.`, such as `.build`, are skipped. Each real file is read once. |
-| `-e`, `--emit` | `ts`, TypeScript (the default), or `js`, an ES module with JSDoc types. |
+| `-e`, `--emit` | `ts` for TypeScript (the default), `js` for an ES module with JSDoc types, or `swift` to emit `TestPage` extensions for every `@Exposed` window (with or without a path) into `<module>TestPages.swift` in the output directory (or the current directory if omitted). |
+| `--module` | Required with `--emit swift` (and invalid otherwise): the Swift module declaring the windows; also sets the output file name (`<module>TestPages.swift`). |
+| `--testable` | With `--emit swift`: emits `@testable import <module>` so a test target can access `internal` windows and types. |
 | `-r`, `--emit-root` | The directory that paths starting with `/` are relative to. The default is the current directory. |
 | `-o`, `--output-directory` | Writes every file into this directory, with only the file name of its path. The build-tool plugin uses it. |
 | `-w`, `--watch` | Keeps running, and generates the files again whenever the inputs change, until Ctrl+C, `SIGTERM`, or the end of the process that started it (the command plugin, for example). Errors don't stop it. It exits with status 0, or 1 if an input doesn't exist when it starts. |
@@ -1366,6 +1463,7 @@ Files whose contents haven't changed aren't written again. Errors are printed as
 |---|---|---|
 | `SwiftDuetGenPlugin` (build tool) | `plugins: [.plugin(name: "SwiftDuetGenPlugin", package: "SwiftDuet")]` in the target | On every build where the target's Swift files changed, generates JavaScript for its `@Exposed` classes and adds it to the root of its resource bundle, with only the file name of each path. |
 | `SwiftDuetCommand` (command) | `swift package --allow-writing-to-package-directory sd-cli generate [--target <name>]... [-e ts\|js] [-r <dir>] [-w]` | Runs the generator over the chosen targets, or every target except the tests, and writes each file where its path says. The emit root is the package's directory unless `-r` gives another. |
+| `SwiftDuetTestPagePlugin` (build tool) | `plugins: [.plugin(name: "SwiftDuetTestPagePlugin", package: "SwiftDuet")]` in a test target depending on `SwiftDuetTesting` | On every build where relevant Swift sources changed, runs `sd-cli generate -e swift` for the test target and each local package target it depends on (using `--testable` for dependencies) and compiles the generated `<module>TestPages.swift` files into the test target. |
 
 | Generated for a window `W` | Contents |
 |---|---|
@@ -1383,11 +1481,12 @@ Files whose contents haven't changed aren't written again. Errors are printed as
 | `Array`, `Set` | `readonly T[]` |
 | `Dictionary` with `String` or `Int` keys | `{ readonly [key: string]: T }` |
 | `enum` with a `String` or integer raw value | the union of its raw values |
+| `enum` with associated values and synthesized `Codable` | a union of objects, one per case, whose only key is the case's and whose value holds the associated values, following `CodingKeys`; generic parameters are kept |
 | `struct` or `class` with synthesized `Codable` | an interface of its stored properties, following `CodingKeys`; generic parameters are kept |
 | `typealias` | the type it stands for |
 | a nested type `Outer.Inner` | `OuterInner` |
 
-Not supported, and reported as errors: types not declared in the files read, ambiguous names, enums without a raw value or with associated values, types with their own `encode(to:)` or `init(from:)`, dictionaries with other keys, tuples, functions, `Any` and protocols. A `@Tell` property without a type annotation needs a literal or an initializer call, such as `Model()`, as its initial value.
+Not supported, and reported as errors: types not declared in the files read, ambiguous names, enums with neither a raw value nor associated values, types with their own `encode(to:)` or `init(from:)`, dictionaries with other keys, tuples, functions, `Any` and protocols. A `@Tell` property without a type annotation needs a literal or an initializer call, such as `Model()`, as its initial value.
 
 ### A.15 Menus
 
