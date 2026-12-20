@@ -1,6 +1,7 @@
 # Builds SwiftDuet with its tests and runs them on macOS, Windows and Linux, on each push to main and each pull request
 # to main. Only the tests that need no graphical session run; those that need one, in DesktopTests, are built but left
-# out. Nothing is built when every new commit is a `docs:` or a `style:` one.
+# out. Nothing is built when every new commit is a `docs:` or a `style:` one. Every run, including those, checks the agent
+# skills in `skills/` against `Package.swift` and the version, since `docs:` commits are the ones that change them.
 
 name: CI
 
@@ -62,6 +63,20 @@ jobs:
           if [[ -n "$subjects" ]] && ! grep -qvE '^(docs|style)(\([^)]*\))?: ' <<< "$subjects"; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
           fi
+
+  skills:
+    name: Skills
+    # Not skipped for `docs:` and `style:` commits, like `test` is: it builds nothing and takes seconds.
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@v5
+
+      - name: Check the skills
+        run: python3 Scripts/CheckSkills.py
 
   test:
     name: ${{ matrix.platform }}
