@@ -223,7 +223,7 @@ const count = useSyncExternalStore(callback => Clicker.listen("count", callback)
 
 An `@Invocable` method takes one parameter per Swift parameter, in order, or a single object with `arguments: .object`; the same option decides how an `@Ask` handler receives its arguments. The messages don't change: they always carry an object.
 
-The generator reads syntax, not compiled types, so it knows only what the files it reads declare. It follows the types the windows use, such as structures, enums with raw values and type aliases, through those files, and repeats them in each generated file that needs them; TypeScript's structural typing makes the copies interchangeable. Like the macros, it is strict: a type it can't represent, can't find or can't infer stops it, with the file, line and column, and then it writes nothing. The macros and the generator read the declarations with the same code, so they never disagree about what a declaration means.
+The generator reads syntax, not compiled types, so it knows only what the files it reads declare. It follows the types the windows use, such as structures, enums and type aliases, through those files, and repeats them in each generated file that needs them; TypeScript's structural typing makes the copies interchangeable. Like the macros, it is strict: a type it can't represent, can't find or can't infer stops it, with the file, line and column, and then it writes nothing. The macros and the generator read the declarations with the same code, so they never disagree about what a declaration means.
 
 The generator runs in three ways. From the command line, or with the package's command plugin (`swift package sd-cli generate`), it writes each file where its path says, in TypeScript or JavaScript; the files are then committed with the frontend, which may have its own build, such as Vite's. With the build-tool plugin, it runs on every build instead, and its files are added to the target's resources. A build-tool plugin can only write inside its own work directory, and SwiftPM puts the files it generates at the root of the target's resource bundle, so in that case only the file name of each path counts, the language is JavaScript, and the pages that import the generated modules must be at the root of the bundle too, for example with `.process("Web")`. The plugin can't use swift-syntax to find the paths it must declare before the generator runs, so it scans the `@Exposed` attributes itself, and the generator checks that it wrote exactly those files.
 
@@ -1418,6 +1418,7 @@ Breaking a rule is a compile-time error, except for JavaScript names repeated ac
 | `Double` | number | `NaN` and ±infinity are programming errors. |
 | `Decimal` | number | Loses precision in JavaScript. For exact values, such as money, use integers in cents or `String`. |
 | `enum` with a `String` `rawValue` | string | Invalid values fail during decoding. |
+| `enum` with associated values | object | One key, the case's, as Swift's synthesized `Codable` writes it: `{"jammed":{"reason":"…"}}`. Values without a label are `_0`, `_1`…; a case without values is `{}`. An object with two keys fails during decoding. |
 | `Optional` | `null` | A `nil` property inside a structure is left out, so it is `undefined` in JavaScript. |
 | `Array`, `[String: T]`, `Codable` `struct` | array / object | |
 | `Date` | ISO 8601 string | Encoded with milliseconds; decoded with or without fractional seconds. |
@@ -1480,11 +1481,12 @@ Files whose contents haven't changed aren't written again. Errors are printed as
 | `Array`, `Set` | `readonly T[]` |
 | `Dictionary` with `String` or `Int` keys | `{ readonly [key: string]: T }` |
 | `enum` with a `String` or integer raw value | the union of its raw values |
+| `enum` with associated values and synthesized `Codable` | a union of objects, one per case, whose only key is the case's and whose value holds the associated values, following `CodingKeys`; generic parameters are kept |
 | `struct` or `class` with synthesized `Codable` | an interface of its stored properties, following `CodingKeys`; generic parameters are kept |
 | `typealias` | the type it stands for |
 | a nested type `Outer.Inner` | `OuterInner` |
 
-Not supported, and reported as errors: types not declared in the files read, ambiguous names, enums without a raw value or with associated values, types with their own `encode(to:)` or `init(from:)`, dictionaries with other keys, tuples, functions, `Any` and protocols. A `@Tell` property without a type annotation needs a literal or an initializer call, such as `Model()`, as its initial value.
+Not supported, and reported as errors: types not declared in the files read, ambiguous names, enums with neither a raw value nor associated values, types with their own `encode(to:)` or `init(from:)`, dictionaries with other keys, tuples, functions, `Any` and protocols. A `@Tell` property without a type annotation needs a literal or an initializer call, such as `Model()`, as its initial value.
 
 ### A.15 Menus
 
