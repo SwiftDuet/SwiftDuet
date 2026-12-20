@@ -78,6 +78,34 @@ final class ProbeWindow: Window {
     }
 }
 
+/// A window that accepts file drops, whose page has two drop zones, and that records the files dropped on them.
+@Exposed
+final class DropProbeWindow: Window {
+    /// The page's index file.
+    let index: URL
+    private(set) var drops: [(urls: [URL], zone: String)] = []
+    private(set) var loads = 0
+
+    override var page: any Page {
+        LocalPage(index: index)
+    }
+
+    init(index: URL) {
+        self.index = index
+        super.init(size: Size(width: 400, height: 300), configuration: .normal.acceptsFileDrops(true))
+    }
+
+    @Ask func activeZone() async throws(AskError) -> String?
+
+    override func didLoad() {
+        loads += 1
+    }
+
+    override func didDropFiles(_ urls: [URL], on zone: String) {
+        drops.append((urls, zone))
+    }
+}
+
 /// Runs a real page in a WKWebView (not shown) and checks what it reports back.
 @MainActor
 @Suite(.serialized)
@@ -524,6 +552,68 @@ struct WebViewTests {
             return
         }
         #expect(message == problem)
+    }
+
+    private static let dropPage = """
+    <!doctype html>
+    <html>
+    <head>
+      <style>
+        body { margin: 0 }
+        section { position: absolute; top: 0; width: 100px; height: 100px }
+      </style>
+    </head>
+    <body>
+      <section data-be-drop="attachments" style="left: 0"><span>attachments</span></section>
+      <section data-be-drop="photos" style="left: 200px"></section>
+      <script src="drop.js"></script>
+    </body>
+    </html>
+    """
+
+    private static let dropScript = """
+    be.answer("activeZone", () => {
+      const active = document.querySelectorAll("[data-be-drop-active]");
+      return active.length === 1 ? active[0].getAttribute("data-be-drop") : active.length === 0 ? null : "many";
+    });
+    """
+
+    @Test(.timeLimit(.minutes(1)))
+    func thePageHighlightsAndNamesTheDropZoneUnderADragOfFiles() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "SwiftDuetDrop-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try Data(Self.dropPage.utf8).write(to: directory.appending(path: "index.html"))
+        try Data(Self.dropScript.utf8).write(to: directory.appending(path: "drop.js"))
+
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = DropProbeWindow(index: directory.appending(path: "index.html"))
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        let deadline = Date.now.addingTimeInterval(20)
+        while window.loads == 0 || !window.fileDragMoved(to: Point(x: 50, y: 50)), Date.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(try await window.activeZone() == "attachments")
+        window.fileDragMoved(to: Point(x: 250, y: 50))
+        #expect(try await window.activeZone() == "photos")
+        window.fileDragMoved(to: Point(x: 150, y: 200))
+        #expect(try await window.activeZone() == nil)
+        window.fileDragMoved(to: Point(x: 250, y: 50))
+        window.fileDragMoved(to: nil)
+        #expect(try await window.activeZone() == nil)
+
+        let urls = [URL(fileURLWithPath: "/tmp/a.txt"), URL(fileURLWithPath: "/tmp/b")]
+        window.fileDragMoved(to: Point(x: 50, y: 50))
+        #expect(window.dropped(.files(urls), at: Point(x: 50, y: 50)))
+        // The page answers the drop before the question that follows it, on the same channel.
+        #expect(try await window.activeZone() == nil)
+        #expect(window.drops.map(\.zone) == ["attachments"])
+        #expect(window.drops.map(\.urls) == [urls])
+
+        #expect(window.dropped(.files(urls), at: Point(x: 150, y: 200)))
+        _ = try await window.activeZone()
+        #expect(window.drops.count == 1)
     }
 
     /// Waits until `window` has loaded its page `count` times, or 20 seconds have passed.

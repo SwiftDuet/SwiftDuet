@@ -50,6 +50,15 @@ public struct GTK4WindowConfiguration: Sendable {
     /// When `true`, Inspect Element in the page's context menu opens Web Inspector on the page.
     public var webViewIsInspectable = isDebugBuild
 
+    /// A Boolean value indicating whether files and non-file images dropped on `data-be-drop` elements reach the
+    /// window. Defaults to `false`.
+    ///
+    /// When `true`, the window intercepts external drags carrying files or an image before WebKitGTK sees them,
+    /// delivering them to ``Window/didDropFiles(_:on:)`` or ``Window/didDropImage(_:type:on:)``. The page highlights
+    /// the zone under the pointer with `data-be-drop-active`, but receives no HTML5 `dragenter`, `dragover` or `drop`
+    /// events for intercepted drags. Other drags—such as text or elements of the page—behave as before.
+    public var webViewAcceptsFileDrops = false
+
     /// The colour shown until the page paints, instead of white, or `nil` for the system default. Defaults to `nil`.
     ///
     /// Paints the window behind the webview, and becomes the webview's background colour, which also shows wherever a

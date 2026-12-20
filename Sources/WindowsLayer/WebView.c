@@ -575,6 +575,49 @@ static void newWindowRequested(WLHandler *handler, HRESULT status, void *argumen
     CoTaskMemFree(url);
 }
 
+/// Returns the paths of the objects that came with a message as additional objects, which a page passes to
+/// `postMessageWithAdditionalObjects`, in order, each `NULL` for an object that isn't an `ICoreWebView2File` or has no
+/// path, and sets `count`; returns `NULL` if none came or the WebView2 Runtime predates additional objects. The caller
+/// frees each path with `CoTaskMemFree` and the array with `free`.
+static wchar_t **messageFiles(ICoreWebView2WebMessageReceivedEventArgs *arguments, size_t *count) {
+    *count = 0;
+    ICoreWebView2WebMessageReceivedEventArgs2 *newer = NULL;
+    if (FAILED(ICoreWebView2WebMessageReceivedEventArgs_QueryInterface(
+            arguments, &IID_ICoreWebView2WebMessageReceivedEventArgs2, (void **)&newer
+        ))) {
+        return NULL;
+    }
+    ICoreWebView2ObjectCollectionView *objects = NULL;
+    HRESULT result = ICoreWebView2WebMessageReceivedEventArgs2_get_AdditionalObjects(newer, &objects);
+    ICoreWebView2WebMessageReceivedEventArgs2_Release(newer);
+    UINT32 total = 0;
+    if (FAILED(result) || !objects || FAILED(ICoreWebView2ObjectCollectionView_get_Count(objects, &total)) || !total) {
+        if (objects) {
+            ICoreWebView2ObjectCollectionView_Release(objects);
+        }
+        return NULL;
+    }
+    wchar_t **paths = WLAllocate(total * sizeof(wchar_t *));
+    for (UINT32 index = 0; index < total; index++) {
+        IUnknown *object = NULL;
+        ICoreWebView2File *file = NULL;
+        if (SUCCEEDED(ICoreWebView2ObjectCollectionView_GetValueAtIndex(objects, index, &object)) && object
+            && SUCCEEDED(IUnknown_QueryInterface(object, &IID_ICoreWebView2File, (void **)&file))) {
+            if (FAILED(ICoreWebView2File_get_Path(file, &paths[index])) || (paths[index] && !paths[index][0])) {
+                CoTaskMemFree(paths[index]);
+                paths[index] = NULL;
+            }
+            ICoreWebView2File_Release(file);
+        }
+        if (object) {
+            IUnknown_Release(object);
+        }
+    }
+    ICoreWebView2ObjectCollectionView_Release(objects);
+    *count = total;
+    return paths;
+}
+
 /// Handles `WebMessageReceived` from the main frame (WebView2 ignores messages from subframes by default).
 static void webMessageReceived(WLHandler *handler, HRESULT status, void *argument) {
     (void)status;
@@ -588,15 +631,23 @@ static void webMessageReceived(WLHandler *handler, HRESULT status, void *argumen
         text = NULL;
         ICoreWebView2WebMessageReceivedEventArgs_get_WebMessageAsJson(arguments, &json);
     }
+    size_t fileCount = 0;
+    wchar_t **files = messageFiles(arguments, &fileCount);
     emitEvent(handler->view, (WLWebViewEvent){
         .kind = WLWebViewMessageReceived,
         .url = source,
         .text = text,
         .json = json,
+        .files = (const uint16_t *const *)files,
+        .fileCount = fileCount,
     });
     CoTaskMemFree(source);
     CoTaskMemFree(text);
     CoTaskMemFree(json);
+    for (size_t index = 0; index < fileCount; index++) {
+        CoTaskMemFree(files[index]);
+    }
+    free(files);
 }
 
 /// Handles `ProcessFailed` when a WebView2 browser or render process exits unexpectedly.

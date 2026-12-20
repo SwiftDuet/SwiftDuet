@@ -12,6 +12,11 @@ extension WindowConfiguration {
         gtk.maximumContentSize
     }
 
+    /// Whether files dropped on the page reach ``Window/didDropFiles(_:on:)`` on Linux.
+    var platformAcceptsFileDrops: Bool {
+        gtk.webViewAcceptsFileDrops
+    }
+
     /// Transient parent window owning this window on Linux, or `nil` for none.
     var platformOwner: Window? {
         gtk.transientFor

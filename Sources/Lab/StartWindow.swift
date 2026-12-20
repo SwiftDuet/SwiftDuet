@@ -21,6 +21,8 @@ final class StartWindow: Window {
     private lazy var overlays = OverlayWindow()
     /// Demonstration window for the webview opacity of another window.
     private lazy var opacity = OpacityWindow(beside: self)
+    /// Demonstration window for files dropped on the page's drop zones.
+    private lazy var drop = DropWindow(beside: self)
     /// Demonstration status item whose click opens an ordinary window.
     private lazy var documentStatus = DocumentStatusItem()
 
@@ -31,7 +33,7 @@ final class StartWindow: Window {
 
     /// Creates the launcher window.
     init() {
-        super.init(title: "SwiftDuet Lab", size: Size(width: 300, height: 420), position: .topLeft)
+        super.init(title: "SwiftDuet Lab", size: Size(width: 300, height: 460), position: .topLeft)
     }
 
     /// Opens the dialogs demonstration window.
@@ -67,6 +69,11 @@ final class StartWindow: Window {
     /// Opens the webview opacity demonstration window.
     @Invocable func openOpacity() {
         opacity.open()
+    }
+
+    /// Opens the dropped files demonstration window.
+    @Invocable func openDrop() {
+        drop.open()
     }
 
     /// Shows the status item that opens a document window, unless it's already shown.

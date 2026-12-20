@@ -31,6 +31,15 @@ static const GDBusSignalFlags CGTKDBusSignalNone = G_DBUS_SIGNAL_FLAGS_NONE;
 static const GBusNameOwnerFlags CGTKBusNameOwnerNone = G_BUS_NAME_OWNER_FLAGS_NONE;
 static const GBusNameWatcherFlags CGTKBusNameWatcherNone = G_BUS_NAME_WATCHER_FLAGS_NONE;
 
+/// `G_OUTPUT_STREAM_SPLICE_CLOSE_SOURCE` and `G_OUTPUT_STREAM_SPLICE_CLOSE_TARGET`, exposed under a consistent name
+/// across distributions.
+static const GOutputStreamSpliceFlags CGTKSpliceCloseStreams =
+    G_OUTPUT_STREAM_SPLICE_CLOSE_SOURCE | G_OUTPUT_STREAM_SPLICE_CLOSE_TARGET;
+
+/// No drag action, with which `gdk_drop_finish` says that a drop failed, exposed under a consistent name across
+/// distributions.
+static const GdkDragAction CGTKDragActionNone = 0;
+
 /// Disables transparent huge pages for the process and those it starts afterwards. Swift can't call `prctl`, which is
 /// variadic. Returns 0, or -1 with the reason in `errno`.
 static inline int CGTKDisableTransparentHugePages(void) {

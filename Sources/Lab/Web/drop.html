@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>SwiftDuet Lab: Dropped files</title>
+  <link rel="stylesheet" href="lab.css">
+</head>
+<body class="drop">
+  <main>
+    <section>
+      <h2>Drop zones <small>data-be-drop</small></h2>
+      <div class="zones">
+        <div class="zone" data-be-drop="documents"><strong>documents</strong><span>Drop files here</span></div>
+        <div class="zone" data-be-drop="images"><strong>images</strong><span>or here</span></div>
+      </div>
+      <p class="note">Files, and images dragged from a browser, are ignored outside the zones. Text dragged from another
+        application still reaches the page.</p>
+      <textarea rows="2" placeholder="Drop text here"></textarea>
+    </section>
+    <section class="events">
+      <h2>Dropped files and images <button id="clear">Clear</button></h2>
+      <img id="lastImage" alt="The last image dropped" hidden>
+      <ol id="drops"></ol>
+    </section>
+  </main>
+  <script type="module" src="drop.js"></script>
+</body>
+</html>

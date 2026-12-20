@@ -322,6 +322,41 @@ public struct WindowConfiguration: Sendable {
             .gtk { $0.webViewIsInspectable = isInspectable }
     }
 
+    /// Returns a copy setting whether files and non-file images dropped on the page reach the window.
+    ///
+    /// Mark drop zones in HTML with `data-be-drop`, whose value names the zone. While a drag carrying files or an image
+    /// hovers over the window, the zone under the pointer receives the `data-be-drop-active` attribute for CSS
+    /// highlighting. Dropping files on a zone calls ``Window/didDropFiles(_:on:)`` with their URLs and the zone name;
+    /// dropping a non-file image (such as one dragged from a browser) calls ``Window/didDropImage(_:type:on:)``.
+    /// Anything dropped outside a zone is ignored, and file paths never reach the page:
+    ///
+    /// ```html
+    /// <section data-be-drop="attachments">Drop the attachments here</section>
+    /// <style>[data-be-drop-active] { outline: 2px dashed; }</style>
+    /// ```
+    ///
+    /// ```swift
+    /// configuration: .normal.acceptsFileDrops(true)
+    /// ```
+    ///
+    /// Drags carrying neither files nor an image (such as text), as well as drags originating inside the application
+    /// (such as dragging one of the page's own images), stay with the page. On macOS and Linux, SwiftDuet intercepts
+    /// external file and image drags before the web engine, so the page does not receive HTML5 drag events for them;
+    /// on Windows, HTML5 drag events remain active.
+    ///
+    /// Sets ``AppKitWindowConfiguration/webViewAcceptsFileDrops`` on macOS,
+    /// ``Win32WindowConfiguration/webViewAcceptsFileDrops`` on Windows and
+    /// ``GTK4WindowConfiguration/webViewAcceptsFileDrops`` on Linux.
+    ///
+    /// - Parameter acceptsFileDrops: Whether files and non-file images dropped on the page reach the window. Defaults
+    ///   to `false`.
+    /// - Returns: The updated configuration.
+    public func acceptsFileDrops(_ acceptsFileDrops: Bool) -> WindowConfiguration {
+        appKit { $0.webViewAcceptsFileDrops = acceptsFileDrops }
+            .win32 { $0.webViewAcceptsFileDrops = acceptsFileDrops }
+            .gtk { $0.webViewAcceptsFileDrops = acceptsFileDrops }
+    }
+
     /// Returns a copy setting whether the window omits its frame and title bar.
     ///
     /// A frameless window shows only the page. Users move it by dragging elements marked with `data-be-drag`, and
