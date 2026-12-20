@@ -640,6 +640,24 @@ struct CassettePageTests {
         #expect(try CassettePage(cassette) != CassettePage(Cassette(contentsOf: url)))
     }
 
+    @Test func overridesAnswerBeforeTheCassette() async throws {
+        let fixture = try Fixture()
+        let cassette = try Cassette(contentsOf: fixture.pack())
+        let page = CassettePage(cassette) { request in
+            switch request.path {
+            case "/receipt.json": PageResponse(Data("[1.5]".utf8), fileExtension: "json")
+            case "/assets/app.js": PageResponse(status: 410)
+            default: nil
+            }
+        }
+        #expect(try await respond(page, "/receipt.json").body == Data("[1.5]".utf8))
+        #expect(try await respond(page, "/assets/app.js").status == 410)
+        #expect(try await respond(page, "/index.html").body == Data("<p>index</p>".utf8))
+        #expect(try await respond(page, "/missing.js") == .notFound)
+        #expect(page == CassettePage(cassette))
+        #expect(page.hashValue == CassettePage(cassette).hashValue)
+    }
+
     @Test func indexFilesInAnotherNormalisationFormAreTheSame() async throws {
         let fixture = try Fixture()
         let manager = FileManager.default

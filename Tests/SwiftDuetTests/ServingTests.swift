@@ -216,6 +216,78 @@ struct ServingTests {
         #expect(try await respond(to: "/other", content: content).statusCode == 404)
     }
 
+    // MARK: Overrides
+
+    /// Answers `/receipt.json`, and the part of it that's asked for, and leaves every other request to the page.
+    @Sendable private static func receipt(_ request: PageRequest) async throws -> PageResponse? {
+        guard request.path == "/receipt.json" else {
+            return nil
+        }
+        let receipt = Data("[1.5]".utf8)
+        guard let bytes = request.range?.bytes(in: receipt.count) else {
+            return PageResponse(receipt, fileExtension: "json")
+        }
+        return .part(receipt[bytes], at: bytes.lowerBound, of: receipt.count, fileExtension: "json")
+    }
+
+    @Test func overridesAnswerBeforeThePage() async throws {
+        let fixture = try Fixture()
+        let pages: [any Page] = [
+            LiteralPage(html: "<p>hi</p>", overrides: Self.receipt),
+            LiteralPage(html: Data("<p>hi</p>".utf8), overrides: Self.receipt),
+            LocalPage(index: fixture.root.appending(path: "index.html"), overrides: Self.receipt),
+        ]
+        for page in pages {
+            let content = try #require(PageSource(page, windowName: "W")).content
+            let whole = try await respond(to: "/receipt.json?copy=2", content: content)
+            #expect(whole.statusCode == 200)
+            #expect(whole.headers["Content-Type"] == "application/json; charset=utf-8")
+            #expect(whole.body == Data("[1.5]".utf8))
+            let part = try await respond(to: "/receipt.json", range: "bytes=1-3", content: content)
+            #expect(part.statusCode == 206)
+            #expect(part.body == Data("1.5".utf8))
+            // The requests that they leave go on to the page.
+            #expect(try await respond(to: "/missing.json", content: content).statusCode == 404)
+        }
+    }
+
+    @Test func overridesReplaceWhatThePageHas() async throws {
+        let fixture = try Fixture()
+        let replace: @Sendable (PageRequest) async throws -> PageResponse? = { request in
+            request.path == "/" || request.path == "/assets/main.js" ? PageResponse(status: 410) : nil
+        }
+        let literal = SchemeResponse.Content.page(LiteralPage(html: "<p>hi</p>", overrides: replace))
+        #expect(try await respond(to: "/", content: literal).statusCode == 410)
+        let local = SchemeResponse.Content.page(
+            LocalPage(index: fixture.root.appending(path: "index.html"), overrides: replace)
+        )
+        #expect(try await respond(to: "/assets/main.js", content: local).statusCode == 410)
+        #expect(try await respond(to: "/index.html", content: local).body == Data("<p>index</p>".utf8))
+    }
+
+    @Test func overridesThatThrowAreServerErrors() async throws {
+        let content = SchemeResponse.Content.page(LiteralPage(html: "<p>hi</p>") { _ in
+            throw CocoaError(.fileReadUnknown)
+        })
+        #expect(try await respond(to: "/", content: content).statusCode == 500)
+    }
+
+    @Test func overridesDoNotMakePagesDifferent() {
+        let index = URL(filePath: "/app/index.html")
+        let pages: [(AnyHashable, AnyHashable)] = [
+            (AnyHashable(LiteralPage(html: "a")), AnyHashable(LiteralPage(html: "a", overrides: Self.receipt))),
+            (AnyHashable(LocalPage(index: index)), AnyHashable(LocalPage(index: index, overrides: Self.receipt))),
+        ]
+        for (plain, overridden) in pages {
+            #expect(plain == overridden)
+            #expect(plain.hashValue == overridden.hashValue)
+        }
+        #expect(LiteralPage(html: "a") != LiteralPage(html: "b"))
+        #expect(LiteralPage(Data("a".utf8), mimeType: "text/plain") != LiteralPage(html: "a"))
+    }
+
+    // MARK: Hosts
+
     @Test func otherHostsAreNotFound() async throws {
         let fixture = try Fixture()
         let response = try await respond(

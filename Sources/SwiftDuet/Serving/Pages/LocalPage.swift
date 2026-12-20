@@ -21,6 +21,22 @@ import MIMETypes
 /// LocalPage(index: settingsIndex, queryItems: [URLQueryItem(name: "tab", value: "general")])
 /// ```
 ///
+/// Pass `overrides` to intercept requests in code, whether or not a matching file exists on disk. It is called before
+/// serving from the directory, and returning `nil` falls through to the files:
+///
+/// ```swift
+/// LocalPage(index: index) { request in
+///     guard request.path == "/receipt.json" else {
+///         return nil
+///     }
+///     return try await PageResponse(machine.receipt(), fileExtension: "json")
+/// }
+/// ```
+///
+/// Responses from `overrides` follow the rules of ``Page/response(to:)`` (for example, returning a partial response
+/// when ``PageRequest/range`` is set). Because closures cannot be compared, pages that differ only in `overrides` are
+/// equal, so ``Window/updatePage()`` keeps the page that is already loaded.
+///
 /// Passing a non-file URL for `index` is a programming error and leaves the window blank in release builds.
 public struct LocalPage: Page {
     /// Maximum byte size returned per range response; media players request subsequent chunks on demand.
@@ -30,6 +46,8 @@ public struct LocalPage: Page {
     public let index: URL
     /// Initial query items appended when opening the window, such as `tab=general` in `/index.html?tab=general`.
     public let startQueryItems: [URLQueryItem]
+    /// Optional handler invoked before serving files from disk; returns `nil` to fall through to the directory.
+    let overrides: @Sendable (PageRequest) async throws -> PageResponse?
     /// Sandboxed root directory containing the index file.
     let directory: LocalDirectory
     /// Most recently read file, kept open for subsequent range requests.
@@ -40,9 +58,16 @@ public struct LocalPage: Page {
     /// - Parameters:
     ///   - index: File URL of the index document, such as `index.html`.
     ///   - queryItems: Unencoded initial query items appended when the window opens. Defaults to empty.
-    public init(index: URL, queryItems: [URLQueryItem] = []) {
+    ///   - overrides: Handler invoked before serving files from disk; return `nil` to fall through to the directory.
+    ///     Defaults to answering no requests.
+    public init(
+        index: URL,
+        queryItems: [URLQueryItem] = [],
+        overrides: @escaping @Sendable (PageRequest) async throws -> PageResponse? = { _ in nil }
+    ) {
         self.index = index
         startQueryItems = queryItems
+        self.overrides = overrides
         directory = LocalDirectory(root: index.deletingLastPathComponent())
     }
 
@@ -52,6 +77,8 @@ public struct LocalPage: Page {
     }
 
     /// Returns whether two local pages share the same index file and initial query items.
+    ///
+    /// `overrides` is ignored because closures cannot be compared.
     ///
     /// - Parameters:
     ///   - lhs: A page to compare.
@@ -69,12 +96,16 @@ public struct LocalPage: Page {
         hasher.combine(startQueryItems)
     }
 
-    /// Serves the requested file (or byte range) off the main actor.
+    /// Returns the response from `overrides` if it handles `request`, or else serves the requested file (or byte
+    /// range) off the main actor.
     ///
     /// - Parameter request: Incoming request at SwiftDuet's origin.
-    /// - Returns: The matching file response, requested byte slice, or ``PageResponse/notFound``.
+    /// - Returns: The override response, matching file response, requested byte slice, or ``PageResponse/notFound``.
     public func response(to request: PageRequest) async throws -> PageResponse {
-        await lastFile.response(to: request, in: directory)
+        if let answer = try await overrides(request) {
+            return answer
+        }
+        return await lastFile.response(to: request, in: directory)
     }
 }
 
