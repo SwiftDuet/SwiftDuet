@@ -275,17 +275,6 @@ final class GTKWindow: @unchecked Sendable {
         }
         gtk_event_controller_set_propagation_phase(target, GTK_PHASE_CAPTURE)
         gtk_widget_add_controller(content, target)
-        // DIAGNOSTIC (temporary): the formats of every drag that enters the webview. A drop target for any format,
-        // before the others, whose accept signal prints them and rejects the drag, which goes on to the others.
-        if let watcher = gtk_drop_target_async_new(nil, GDK_ACTION_COPY) {
-            gtk_event_controller_set_propagation_phase(watcher, GTK_PHASE_CAPTURE)
-            gtk_widget_add_controller(content, watcher)
-            signals.connect(
-                UnsafeMutableRawPointer(watcher),
-                "accept",
-                diagnoseDragFormats as @convention(c) (gpointer?, OpaquePointer?, gpointer?) -> gboolean
-            )
-        }
         let controller = UnsafeMutableRawPointer(target)
         let moved = handleFileDragMotion as @convention(c) (gpointer?, Double, Double, gpointer?) -> GdkDragAction
         signals.connect(controller, "enter", moved)
@@ -1198,19 +1187,6 @@ private func handleMouseEnter(_ controller: gpointer?, _ x: Double, _ y: Double,
 private func handleFileDragMotion(_ target: gpointer?, _ x: Double, _ y: Double, _ data: gpointer?) -> GdkDragAction {
     SignalReceiver.object(from: data, as: GTKWindow.self)?.fileDragMoved(to: Point(x: x, y: y))
     return GDK_ACTION_COPY
-}
-
-/// DIAGNOSTIC (temporary): prints the formats of a drag that enters the webview, and rejects it.
-private func diagnoseDragFormats(_ target: gpointer?, _ drop: OpaquePointer?, _ data: gpointer?) -> gboolean {
-    guard let drop, let formats = gdk_drop_get_formats(drop), let text = gdk_content_formats_to_string(formats) else {
-        print("[drop-diagnostic] Linux formats: none")
-        fflush(nil)
-        return 0
-    }
-    print("[drop-diagnostic] Linux formats:", String(cString: text))
-    fflush(nil)
-    g_free(text)
-    return 0
 }
 
 /// `GtkDropTarget::leave` handler: tells Swift that a drag that carries files left the page.

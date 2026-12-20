@@ -397,10 +397,6 @@ final class PageWebView: WKWebView {
     /// Takes a drag that carries files, in a window that accepts them, and tells the page where it is; passes any
     /// other drag to WebKit.
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        // DIAGNOSTIC (temporary, not to commit): what the drag carries.
-        if fileDropOwner != nil {
-            print("[drop-diagnostic] macOS pasteboard types:", sender.draggingPasteboard.types?.map(\.rawValue) ?? [])
-        }
         isTakingFileDrag = fileDropOwner != nil && sender.draggingPasteboard.canReadObject(
             forClasses: [NSURL.self],
             options: [.urlReadingFileURLsOnly: true]

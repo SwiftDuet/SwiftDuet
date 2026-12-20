@@ -264,11 +264,6 @@ final class WebView2: LayerWebViewOwner {
             SDLogger.swiftDuet.warning("\(ownerName): ignored a message to the backend from the main frame of \(name)")
             return
         }
-        // DIAGNOSTIC (temporary): every drop message, and the paths that came with it.
-        if case let .text(text) = message, text.contains(#""t":"drop""#) {
-            print("[drop-diagnostic] Windows drop:", text, "paths:", files.map { $0.map(\.path) } ?? ["none"])
-            fflush(nil)
-        }
         switch message {
         case let .text(text): bridge.receive(text, files: files)
         case let .json(json): bridge.receiveInvalidBody(json)
