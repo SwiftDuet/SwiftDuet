@@ -24,14 +24,14 @@ public struct AskMacro: BodyMacro {
         providingBodyFor declaration: some DeclSyntaxProtocol & WithOptionalCodeBlockSyntax,
         in context: some MacroExpansionContext
     ) throws -> [CodeBlockItemSyntax] {
-        var problems: [SyntaxProblem] = []
-        let ask = AskDeclaration(
-            declaration,
-            attribute: node,
-            isInExposedClass: context.isInsideExposedClass,
-            problems: &problems
-        )
-        context.report(problems)
+        let ask = context.reportingProblems { problems in
+            AskDeclaration(
+                declaration,
+                attribute: node,
+                isInExposedClass: context.isInsideExposedClass,
+                problems: &problems
+            )
+        }
         guard let ask else {
             return ["Swift.fatalError(\"invalid @Ask method\")"]
         }

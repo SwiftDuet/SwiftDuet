@@ -12,18 +12,17 @@ import PathWorks
 ///     <shared libraries from the build, plus Swift runtime libraries when Packaging is copy>
 ///     <package>_<target>.resources…
 ///     <AppID>.desktop
-///     icons/hicolor/<N>x<N>/apps/<AppID>.png
-///     install.sh
+///     icons/hicolor/<N>x<N>/apps/<AppID>.png    (PNGIcons, and the other sizes made from Icon)
+///     icons/hicolor/scalable/apps/<AppID>.svg   (SVGIcon)
 ///     Licenses/
 /// ```
 ///
 /// `Bundle.module` finds resource bundles beside the executable (`Bundle.main` on Linux), while `$ORIGIN` rpath lets
-/// the executable load adjacent shared libraries. `install.sh` installs the folder, `.desktop` file, and icons for the
-/// current user.
+/// the executable load adjacent shared libraries.
 ///
 /// When `Packaging: wrappe` is active, the executable, libraries, and resource bundles are packed into a single
-/// self-extracting binary targeting `~/.local/share/<AppID>`, while the `.desktop` entry, icons, `install.sh`, and
-/// `Licenses` remain alongside it.
+/// self-extracting binary targeting `~/.local/share/<AppID>`, while the `.desktop` entry, icons, and `Licenses` remain
+/// alongside it.
 struct LinuxElfFolder: DistributableFormat {
     /// Bundler profile.
     let profile: Profile
@@ -35,11 +34,22 @@ struct LinuxElfFolder: DistributableFormat {
     /// Standard freedesktop hicolor icon sizes in pixels.
     static let iconSizes = [16, 24, 32, 48, 64, 128, 256, 512]
 
-    /// External CLI tools required (`ldd`, `magick` when an icon is configured, plus `wrappe` and `sha256sum` for
+    /// The standard sizes made from the profile's `Icon` with `magick`: those of ``iconSizes`` that `PNGIcons` doesn't
+    /// give, or none without `Icon`.
+    var madeIconSizes: [Int] {
+        profile.icon == nil ? [] : Self.iconSizes.filter { options.pngIcons[$0] == nil }
+    }
+
+    /// Whether the folder has an icon, from `Icon`, `SVGIcon` or `PNGIcons`.
+    static func hasIcon(profile: Profile, options: LinuxElfFolderOptions) -> Bool {
+        profile.icon != nil || options.svgIcon != nil || !options.pngIcons.isEmpty
+    }
+
+    /// External CLI tools required (`ldd`, `magick` when sizes are made from `Icon`, plus `wrappe` and `sha256sum` for
     /// `Packaging: wrappe`).
     var requiredTools: [Tool] {
         var tools: [Tool] = [.ldd]
-        if profile.icon != nil {
+        if !madeIconSizes.isEmpty {
             tools.append(.magick)
         }
         if options.packaging == .wrappe {
@@ -56,9 +66,55 @@ struct LinuxElfFolder: DistributableFormat {
         ["-Xlinker", "-rpath=$ORIGIN"] + (options.packaging == .static ? ["--static-swift-stdlib"] : [])
     }
 
-    /// Profile-referenced input files that must exist before building.
+    /// Profile-referenced input files that must exist before building (`Icon` only when sizes are made from it).
     var namedFiles: [(key: String, path: String)] {
-        profile.icon.map { [("Icon", $0)] } ?? []
+        let key = FormatKey.linuxElfFolder.rawValue
+        var files: [(key: String, path: String)] = []
+        if let icon = profile.icon, !madeIconSizes.isEmpty {
+            files.append(("Icon", icon))
+        }
+        if let svg = options.svgIcon {
+            files.append(("\(key).SVGIcon", svg))
+        }
+        for size in options.pngIcons.keys.sorted() {
+            files.append(("\(key).PNGIcons.\(size)", options.pngIcons[size] ?? ""))
+        }
+        return files + licenceFiles
+    }
+
+    /// Checks that each of `PNGIcons` is a PNG of the size it's given for.
+    ///
+    /// - Parameters:
+    ///   - toolbox: Resolved CLI tools (unused by this format).
+    ///   - version: Expanded application version (unused by this format).
+    /// - Throws: ``BundlerError`` if a file isn't a PNG, or its width or height isn't its size.
+    func checkBeforeBuilding(toolbox _: Toolbox, version _: AppVersion) throws(BundlerError) {
+        for size in options.pngIcons.keys.sorted() {
+            let path = resolve(options.pngIcons[size] ?? "")
+            let key = "\(profile.name).\(FormatKey.linuxElfFolder.rawValue).PNGIcons.\(size)"
+            guard let (width, height) = try Self.pngDimensions(FileSystem.read(path)) else {
+                throw BundlerError("\(key) names \(path), which isn't a PNG")
+            }
+            guard width == size, height == size else {
+                throw BundlerError(
+                    "\(key) names \(path), of \(width) by \(height) pixels instead of \(size) by \(size)"
+                )
+            }
+        }
+    }
+
+    /// Returns the width and height in pixels of the PNG in `bytes`, from its `IHDR` chunk, or `nil` if it isn't a PNG.
+    static func pngDimensions(_ bytes: [UInt8]) -> (width: Int, height: Int)? {
+        let signature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+        // The signature, then the IHDR chunk's length (4 bytes), type, width and height (4 bytes each, big-endian).
+        guard bytes.count >= 24, Array(bytes[0 ..< 8]) == signature,
+              Array(bytes[12 ..< 16]) == Array("IHDR".utf8) else {
+            return nil
+        }
+        func number(at offset: Int) -> Int {
+            bytes[offset ..< offset + 4].reduce(0) { $0 << 8 | Int($1) }
+        }
+        return (number(at: 16), number(at: 20))
     }
 
     /// Marker file name (`.desktop`) indicating an existing installation in `output`.
@@ -94,8 +150,22 @@ struct LinuxElfFolder: DistributableFormat {
         try FileSystem.createDirectory(folder)
         let executableName = executableName(context)
         let built = context.binDirectory.appendingPathComponent(context.product.name)
-        try FileSystem.copy(built, to: folder.appendingPathComponent(executableName))
-        try copyLibraries(of: built, to: folder, context: context)
+        let executable = folder.appendingPathComponent(executableName)
+        try FileSystem.copy(built, to: executable)
+        let copiedBuildLibraries = try copyLibraries(of: built, to: folder, context: context)
+        try context.processDebugSymbols(
+            of: [executable] + copiedBuildLibraries,
+            mode: profile.build.debugSymbols,
+            fileExtension: ".debug",
+            strippingWith: "--strip-unneeded",
+            in: "the build",
+            extract: { binary, debugFile throws(BundlerError) in
+                try Subprocess.run(context.toolbox.path(of: .objcopy), ["--only-keep-debug", binary, debugFile])
+            },
+            link: { binary, debugFile throws(BundlerError) in
+                try Subprocess.run(context.toolbox.path(of: .objcopy), ["--add-gnu-debuglink=\(debugFile)", binary])
+            }
+        )
         try context.copyResourceBundles(to: folder)
         if isPacked {
             try Wrappe.pack(
@@ -110,16 +180,13 @@ struct LinuxElfFolder: DistributableFormat {
             try FileSystem.makeExecutable(destination.appendingPathComponent(executableName))
         }
 
-        if let icon = profile.icon {
-            try makeIcons(from: resolve(icon), in: destination, context: context)
-        }
-        if profile.includesLicences {
-            try context.copyLicences(
-                for: .linux,
-                to: destination.appendingPathComponent("Licenses"),
-                packsWithWrappe: isPacked
-            )
-        }
+        try installIcons(in: destination, context: context)
+        try copyLicences(
+            for: .linux,
+            to: destination.appendingPathComponent("Licenses"),
+            context: context,
+            packsWithWrappe: isPacked
+        )
 
         let entry = Self.desktopEntry(
             profile: profile,
@@ -128,21 +195,15 @@ struct LinuxElfFolder: DistributableFormat {
             executableName: executableName
         )
         try FileSystem.write(Data(entry.utf8), to: destination.appendingPathComponent(profile.appID + ".desktop"))
-        let installer = destination.appendingPathComponent("install.sh")
-        try FileSystem.write(
-            Data(Self.installScript(profile: profile, executableName: executableName).utf8),
-            to: installer
-        )
-        try FileSystem.makeExecutable(installer)
     }
 
     // MARK: The .desktop file
 
     /// Builds the `.desktop` entry file by merging generated fields with the profile's `DesktopEntry` overrides.
     ///
-    /// Sets `Exec` to the bare executable name (rewritten to an absolute path by `install.sh`) and `StartupWMClass` to
-    /// match Wayland `app_id` / X11 class until GTK registers an application ID. When `URLSchemes` are set, appends
-    /// `%U` to `Exec` and merges `x-scheme-handler/<scheme>` into `MimeType`.
+    /// Sets `Exec` to the bare executable name and `StartupWMClass` to match Wayland `app_id` / X11 class until GTK
+    /// registers an application ID. When `URLSchemes` are set, appends `%U` to `Exec` and merges
+    /// `x-scheme-handler/<scheme>` into `MimeType`.
     ///
     /// - Parameters:
     ///   - profile: Active profile.
@@ -163,7 +224,7 @@ struct LinuxElfFolder: DistributableFormat {
             ("Name", DesktopEntry.escape(profile.displayName)),
             ("Exec", DesktopEntry.escape(exec)),
         ]
-        if profile.icon != nil {
+        if hasIcon(profile: profile, options: options) {
             keys.append(("Icon", DesktopEntry.escape(profile.appID)))
         }
         keys.append(("Terminal", "false"))
@@ -197,103 +258,45 @@ struct LinuxElfFolder: DistributableFormat {
         return "[Desktop Entry]\n" + keys.map { "\($0.key)=\($0.value)\n" }.joined()
     }
 
-    // MARK: install.sh
-
-    /// Generates `install.sh` for per-user installation.
-    ///
-    /// Installs files into `~/.local/opt/<AppID>`, copies `.desktop` (with `Exec` rewritten to an absolute path) and
-    /// icons into `$XDG_DATA_HOME` (`~/.local/share`), refreshes desktop/icon caches when tools exist, and registers
-    /// `URLSchemes` via `xdg-mime`.
-    ///
-    /// - Parameters:
-    ///   - profile: Active profile.
-    ///   - executableName: Executable file name in the folder.
-    /// - Returns: POSIX shell script text.
-    static func installScript(profile: Profile, executableName: String) -> String {
-        let execToken = DesktopEntry.escape(DesktopEntry.execArgument(executableName))
-        return #"""
-        #!/bin/sh
-        # Installs \#(profile.displayName) for the user who runs this script, without administrator's rights:
-        # the folder in ~/.local/opt/\#(profile.appID), and its .desktop file and icons where the desktop's menu
-        # finds them.
-        # sd-cli bundle wrote this script.
-        
-        set -eu
-        
-        app_id=\#(shellQuoted(profile.appID))
-        executable=\#(shellQuoted(executableName))
-        # What Exec names in the .desktop file, which becomes the absolute path of the executable.
-        exec_token=\#(shellQuoted(execToken))
-        
-        source=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-        target="$HOME/.local/opt/$app_id"
-        data="${XDG_DATA_HOME:-$HOME/.local/share}"
-        
-        # A path as an argument of a .desktop file's Exec, in double quotes, with the escapes of the file's strings.
-        desktop_quote() {
-            printf '%s' "$1" | sed -e 's/[\\"`$]/\\&/g' -e 's/%/%%/g' -e 's/\\/\\\\/g' -e 's/^/"/' -e 's/$/"/'
-        }
-        
-        if [ "$source" != "$target" ]; then
-            rm -rf "$target"
-            mkdir -p "$(dirname -- "$target")"
-            cp -R "$source" "$target"
-        fi
-        
-        mkdir -p "$data/applications"
-        exec_path=$(desktop_quote "$target/$executable")
-        while IFS= read -r line || [ -n "$line" ]; do
-            case $line in
-                "Exec=$exec_token"*) printf 'Exec=%s%s\n' "$exec_path" "${line#"Exec=$exec_token"}" ;;
-                *) printf '%s\n' "$line" ;;
-            esac
-        done < "$target/$app_id.desktop" > "$data/applications/$app_id.desktop"
-        
-        if [ -d "$target/icons" ]; then
-            mkdir -p "$data/icons"
-            cp -R "$target/icons/." "$data/icons/"
-            if command -v gtk-update-icon-cache > /dev/null 2>&1; then
-                gtk-update-icon-cache -q -t "$data/icons/hicolor" || true
-            fi
-        fi
-        if command -v update-desktop-database > /dev/null 2>&1; then
-            update-desktop-database -q "$data/applications" || true
-        fi
-        \#(schemeHandlers(profile))
-        echo "Installed \#(profile.displayName) in $target"
-        
-        """#
-    }
-
-    /// Emits `xdg-mime` registration commands for `URLSchemes` (blank if no URL schemes are configured).
-    static func schemeHandlers(_ profile: Profile) -> String {
-        guard !profile.urlSchemes.isEmpty else {
-            return ""
-        }
-        let types = profile.urlSchemes.map { shellQuoted("x-scheme-handler/\($0)") }.joined(separator: " ")
-        return """
-        
-        # The application opens the URLs of its schemes.
-        if command -v xdg-mime > /dev/null 2>&1; then
-            xdg-mime default "$app_id.desktop" \(types) || true
-        fi
-        
-        """
-    }
-
-    /// Wraps `text` in single quotes safe for POSIX shell scripts.
-    static func shellQuoted(_ text: String) -> String {
-        "'" + text.replacingOccurrences(of: "'", with: #"'\''"#) + "'"
-    }
-
     // MARK: Icons
 
-    /// Renders hicolor PNG icons from the profile's source PNG into `icons/hicolor` using `magick`.
-    private func makeIcons(from png: String, in folder: String, context: AssemblyContext) throws(BundlerError) {
+    /// Installs the icons into `icons/hicolor` in `folder`: `PNGIcons` and `SVGIcon` as they are, and the other
+    /// standard sizes made from the profile's `Icon`.
+    private func installIcons(in folder: String, context: AssemblyContext) throws(BundlerError) {
+        for size in options.pngIcons.keys.sorted() {
+            let icon = try iconPath(in: folder, size: "\(size)x\(size)", fileExtension: ".png")
+            try FileSystem.copy(resolve(options.pngIcons[size] ?? ""), to: icon)
+        }
+        if !options.pngIcons.isEmpty {
+            let sizes = options.pngIcons.keys.sorted().map(String.init).joined(separator: ", ")
+            context.report(.progress("Copied the icons of PNGIcons, of sizes \(sizes)"))
+        }
+        if let svg = options.svgIcon {
+            try FileSystem.copy(resolve(svg), to: iconPath(in: folder, size: "scalable", fileExtension: ".svg"))
+            context.report(.progress("Copied the scalable icon from \(svg.fileName)"))
+        }
+        if let icon = profile.icon, !madeIconSizes.isEmpty {
+            try makeIcons(from: resolve(icon), sizes: madeIconSizes, in: folder, context: context)
+        }
+    }
+
+    /// Returns the path of the application's icon of `size`, such as `64x64` or `scalable`, in the `icons/hicolor` of
+    /// `folder`, after making its directory.
+    private func iconPath(in folder: String, size: String, fileExtension: String) throws(BundlerError) -> String {
+        let directory = folder.appendingPathComponents(["icons", "hicolor", size, "apps"])
+        try FileSystem.createDirectory(directory)
+        return directory.appendingPathComponent(profile.appID + fileExtension)
+    }
+
+    /// Renders hicolor PNG icons of `sizes` from the profile's source PNG into `icons/hicolor` using `magick`.
+    private func makeIcons(
+        from png: String,
+        sizes: [Int],
+        in folder: String,
+        context: AssemblyContext
+    ) throws(BundlerError) {
         let magick = context.toolbox.path(of: .magick)
-        for size in Self.iconSizes {
-            let directory = folder.appendingPathComponents(["icons", "hicolor", "\(size)x\(size)", "apps"])
-            try FileSystem.createDirectory(directory)
+        for size in sizes {
             let pixels = "\(size)x\(size)"
             try Subprocess.run(magick, [
                 png,
@@ -305,11 +308,10 @@ struct LinuxElfFolder: DistributableFormat {
                 "center",
                 "-extent",
                 pixels,
-                "PNG32:" + directory.appendingPathComponent(profile.appID + ".png"),
+                "PNG32:" + iconPath(in: folder, size: pixels, fileExtension: ".png"),
             ])
         }
-        let name = png.lastPathComponent ?? png
-        context.report(.progress("Made the icons of \(Self.iconSizes.count) sizes from \(name)"))
+        context.report(.progress("Made the icons of \(sizes.count) sizes from \(png.fileName)"))
     }
 
     // MARK: Libraries
@@ -322,12 +324,19 @@ struct LinuxElfFolder: DistributableFormat {
         let path: String?
     }
 
-    /// Copies build-produced shared libraries (and Swift runtime libraries when `Packaging: copy`) beside `binary`.
+    /// Copies build-produced shared libraries (and Swift runtime libraries when `Packaging: copy`) beside `binary`,
+    /// returning the destination paths of the copied build-produced libraries (excluding Swift toolchain libraries).
     ///
     /// Runs `ldd` with the toolchain runtime directory on `LD_LIBRARY_PATH` so transitive dependencies resolve even
     /// when intermediate shared libraries lack runtime search paths.
-    private func copyLibraries(of binary: String, to folder: String, context: AssemblyContext) throws(BundlerError) {
+    @discardableResult
+    private func copyLibraries(
+        of binary: String,
+        to folder: String,
+        context: AssemblyContext
+    ) throws(BundlerError) -> [String] {
         let runtimeDirectory = try Self.runtimeDirectory(swift: context.toolbox.path(of: .swift))
+        let resolvedBin = FileSystem.resolvingSymlinks(context.binDirectory)
         let output = try Subprocess.run(
             context.toolbox.path(of: .ldd),
             [binary],
@@ -338,24 +347,36 @@ struct LinuxElfFolder: DistributableFormat {
         }
         let selection = Self.selectLibraries(
             libraries,
-            binDirectory: FileSystem.resolvingSymlinks(context.binDirectory),
+            binDirectory: resolvedBin,
             runtimeDirectory: FileSystem.resolvingSymlinks(runtimeDirectory),
             copiesSwiftLibraries: options.packaging.copiesSwiftLibraries
         )
         for name in selection.missing {
             context.report(.warning("""
-            \(binary.lastPathComponent ?? binary) loads \(name), which ldd doesn't find, and must come with the system
+            \(binary.fileName) loads \(name), which ldd doesn't find, and must come with the system
             """))
         }
+        var copiedBuild: [String] = []
         for library in selection.copied {
             guard let path = library.path else {
                 continue
             }
-            try FileSystem.copy(path, to: folder.appendingPathComponent(library.name))
+            let destination = folder.appendingPathComponent(library.name)
+            try FileSystem.copy(path, to: destination)
+            if Self.isBuilt(path, in: resolvedBin) {
+                copiedBuild.append(destination)
+            }
         }
         if !selection.copied.isEmpty {
             context.report(.progress("Copied the libraries: \(selection.copied.map(\.name).joined(separator: ", "))"))
         }
+        return copiedBuild
+    }
+
+    /// Whether the library at `path` is the build's, in `binDirectory` or below it.
+    private static func isBuilt(_ path: String, in binDirectory: String) -> Bool {
+        let directory = path.removingLastPathComponent
+        return directory == binDirectory || directory.hasPrefix(binDirectory + "/")
     }
 
     /// Parses shared library entries from `ldd` output, skipping lines without `=>` (such as `linux-vdso.so.1` and the
@@ -409,10 +430,8 @@ struct LinuxElfFolder: DistributableFormat {
                 }
                 continue
             }
-            let directory = path.removingLastPathComponent
-            let isBuilt = directory == binDirectory || directory.hasPrefix(binDirectory + "/")
-            let isSwift = directory == runtimeDirectory && copiesSwiftLibraries
-            if isBuilt || isSwift, !copied.contains(where: { $0.name == library.name }) {
+            let isSwift = path.removingLastPathComponent == runtimeDirectory && copiesSwiftLibraries
+            if isBuilt(path, in: binDirectory) || isSwift, !copied.contains(where: { $0.name == library.name }) {
                 copied.append(library)
             }
         }

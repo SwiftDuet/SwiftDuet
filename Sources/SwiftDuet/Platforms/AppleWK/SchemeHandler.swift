@@ -12,7 +12,7 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
 
     /// Owning window class name, used in log messages.
     private var windowName: String {
-        window.map { String(describing: type(of: $0)) } ?? "Window"
+        window.logName
     }
 
     /// Creates a scheme handler serving pages for `window`.

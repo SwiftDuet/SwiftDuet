@@ -324,6 +324,26 @@ struct ArchiveTests {
             ])
             #expect(messages.last == .progress("Zipped the bundle into MyApp.zip with ditto, at compression level 9"))
         }
+
+        @Test func `ditto zips a disk image alone when the bundle is in one`() throws {
+            let root = try FileSystem.temporaryDirectory()
+            defer { try? FileSystem.remove(root) }
+            let output = try outputDirectory(in: root)
+            let archive = Archive.ditto(MacOSAppBundleOptions.ZipArchive(fileName: "MyApp.zip", level: 9))
+            var messages: [BundlerMessage] = []
+            _ = try archive.make(
+                in: output,
+                subject: "MyApp.dmg",
+                toolbox: Toolbox(finding: archive.requiredTools),
+                report: { messages.append($0) }
+            ) { folder throws(BundlerError) in
+                try assemble(["MyApp.dmg"], in: folder)
+            }
+            #expect(try entries("/usr/bin/zipinfo", ["-1", output.appendingPathComponent("MyApp.zip")]) == [
+                "MyApp.dmg",
+            ])
+            #expect(messages.last == .progress("Zipped MyApp.dmg into MyApp.zip with ditto, at compression level 9"))
+        }
     #endif
 
     #if os(Windows)

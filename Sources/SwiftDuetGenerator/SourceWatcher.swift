@@ -114,12 +114,7 @@ package final class SourceWatcher {
     ///
     /// Call after regeneration in case an edit introduced new directories or followed symlinks.
     package func refresh() {
-        var diagnostics: [GeneratorDiagnostic] = []
-        let collection = SourceCollector.collection(
-            of: inputs,
-            currentDirectory: currentDirectory,
-            diagnostics: &diagnostics
-        )
+        let collection = collectInputs()
         let rootsChanged = Self.roots(of: collection) != Self.roots(of: self.collection) || !isWatching
         self.collection = collection
         #if canImport(CoreServices)
@@ -150,6 +145,13 @@ package final class SourceWatcher {
         #else
             _ = rootsChanged
         #endif
+    }
+
+    /// Collects the files and directories of the inputs as they are now, without their problems, which the generator
+    /// reports.
+    private func collectInputs() -> SourceCollector.Collection {
+        var diagnostics: [GeneratorDiagnostic] = []
+        return SourceCollector.collection(of: inputs, currentDirectory: currentDirectory, diagnostics: &diagnostics)
     }
 
     /// Stops monitoring and discards any pending settled callback.
@@ -220,12 +222,7 @@ package final class SourceWatcher {
 
     /// Compares current inputs against the last poll snapshot and schedules `onChange` on difference.
     private func poll() {
-        var diagnostics: [GeneratorDiagnostic] = []
-        let current = Snapshot(SourceCollector.collection(
-            of: inputs,
-            currentDirectory: currentDirectory,
-            diagnostics: &diagnostics
-        ))
+        let current = Snapshot(collectInputs())
         if current != snapshot {
             snapshot = current
             settle()
@@ -237,10 +234,10 @@ package final class SourceWatcher {
     /// Returns deduplicated top-level root directories for FSEvents recursive watching (collapsing subdirectories
     /// covered by an ancestor root, and including parent directories of explicit input files).
     static func roots(of collection: SourceCollector.Collection) -> [String] {
-        let candidates = Set(collection.directories + collection.explicitFiles.map(\.removingLastPathComponent))
+        let candidates = watchedDirectories(of: collection)
         return candidates.filter { candidate in
             !candidates.contains { other in other != candidate && candidate.hasPrefix(other + "/") }
-        }.sorted()
+        }
     }
 
     /// Returns all directories that inotify must watch non-recursively (traversed directories plus parents of explicit

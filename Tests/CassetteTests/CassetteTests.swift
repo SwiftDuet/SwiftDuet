@@ -520,6 +520,7 @@ struct CassetteFormatTests {
         let text = try CassetteCSource.text(name: "Ma\"in\\é", cassetteFileName: "Main.cassette")
         #expect(text.contains("#embed \"Main.cassette\""))
         #expect(text.contains("{ \"Ma\\\"in\\\\\\303\\251\", cassette, sizeof cassette, NULL }"))
+        #expect(text.contains("__attribute__((constructor, used)) static void register_cassette(void)"))
         #expect(text.contains("swiftduet_cassette_register_v1(&node);"))
         for fileName in [
             "Ma\"in.cassette",
@@ -621,11 +622,11 @@ struct CassettePageTests {
 
     @Test func partsHaveALimit() async throws {
         let fixture = try Fixture()
-        let size = 3 * CassettePage.partLimit
+        let size = 3 * PageResponse.partLimit
         try Data(repeating: 7, count: size).write(to: fixture.page.appending(path: "movie.mp4"))
         let page = try CassettePage(Cassette(contentsOf: fixture.pack()))
         let part = try await respond(page, "/movie.mp4", range: .from(100))
-        #expect(part.body.count == CassettePage.partLimit)
+        #expect(part.body.count == PageResponse.partLimit)
         #expect(part.contentRange == .part(offset: 100, length: size))
         #expect(part.mimeType == "video/mp4")
     }
@@ -637,6 +638,24 @@ struct CassettePageTests {
         #expect(CassettePage(cassette) == CassettePage(cassette))
         #expect(CassettePage(cassette) != CassettePage(cassette, index: "settings/index.html"))
         #expect(try CassettePage(cassette) != CassettePage(Cassette(contentsOf: url)))
+    }
+
+    @Test func overridesAnswerBeforeTheCassette() async throws {
+        let fixture = try Fixture()
+        let cassette = try Cassette(contentsOf: fixture.pack())
+        let page = CassettePage(cassette) { request in
+            switch request.path {
+            case "/receipt.json": PageResponse(Data("[1.5]".utf8), fileExtension: "json")
+            case "/assets/app.js": PageResponse(status: 410)
+            default: nil
+            }
+        }
+        #expect(try await respond(page, "/receipt.json").body == Data("[1.5]".utf8))
+        #expect(try await respond(page, "/assets/app.js").status == 410)
+        #expect(try await respond(page, "/index.html").body == Data("<p>index</p>".utf8))
+        #expect(try await respond(page, "/missing.js") == .notFound)
+        #expect(page == CassettePage(cassette))
+        #expect(page.hashValue == CassettePage(cassette).hashValue)
     }
 
     @Test func indexFilesInAnotherNormalisationFormAreTheSame() async throws {

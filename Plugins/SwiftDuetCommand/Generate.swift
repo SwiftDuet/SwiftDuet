@@ -27,11 +27,8 @@ enum Generate {
             options += ["--emit-root", context.package.directoryURL.path]
         }
 
-        let process = Process()
-        process.executableURL = tool
-        process.arguments = ["generate"] + options + inputs
         let parent = ParentProcess()
-        try process.run()
+        let process = try Process.start(tool, ["generate"] + options + inputs)
         // The generator runs in a process group of its own, so Ctrl+C reaches SwiftPM but not it. With --watch, it
         // would run forever, so it's interrupted when SwiftPM, which started this plugin, is gone.
         while process.isRunning {
@@ -41,8 +38,7 @@ enum Generate {
             }
             try? await Task.sleep(for: .milliseconds(250))
         }
-        process.waitUntilExit()
-        guard process.terminationReason == .exit, process.terminationStatus == 0 else {
+        guard process.waitForSuccess() else {
             Diagnostics.error("sd-cli generate failed")
             return
         }

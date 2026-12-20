@@ -27,6 +27,22 @@ struct WindowSizeTests {
             ))
     }
 
+    @Test func thePagesSizeIsReadFromTheScriptsJSON() {
+        let minimum = Size(width: 200, height: 100)
+        let maximum = Size(width: 400, height: 300)
+        /// The size in `json`, within the limits.
+        func size(_ json: String?) -> Size? {
+            MeasureScript.size(fromJSON: json, minimum: minimum, maximum: maximum)
+        }
+        #expect(size("[320,240.5]") == Size(width: 320, height: 240.5))
+        #expect(size("[320,50]") == Size(width: 320, height: 100))
+        #expect(size("[320,900]") == Size(width: 320, height: 300))
+        // The script failed, or gave something else.
+        for json in [nil, "null", "[320]", "[0,240]", "{}", "nothing"] {
+            #expect(size(json) == nil)
+        }
+    }
+
     @Test func windowsStartWithinTheirLimits() {
         let window = Window(
             size: Size(width: 1000, height: 50),

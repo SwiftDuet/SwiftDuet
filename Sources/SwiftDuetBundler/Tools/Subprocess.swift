@@ -30,6 +30,8 @@ enum Subprocess {
     ///   - directory: Optional working directory (defaults to current working directory).
     ///   - environment: Extra environment variables merged over the current process environment.
     ///   - showsOutput: When `true`, streams output directly to `sd-cli`'s stdout/stderr (returning an empty string).
+    ///   - secrets: Arguments, such as passwords, replaced with `********` in the command line and the standard error
+    ///     that a failure's message shows.
     /// - Returns: Captured standard output.
     /// - Throws: ``BundlerError`` if launching fails or the process exits non-zero.
     @discardableResult
@@ -38,14 +40,16 @@ enum Subprocess {
         _ arguments: [String],
         in directory: String? = nil,
         environment: [String: String] = [:],
-        showsOutput: Bool = false
+        showsOutput: Bool = false,
+        hiding secrets: [String] = []
     ) throws(BundlerError) -> String {
         let outcome = try complete(
             executable,
             arguments,
             in: directory,
             environment: environment,
-            showsOutput: showsOutput
+            showsOutput: showsOutput,
+            hiding: secrets
         )
         guard outcome.succeeded else {
             throw outcome.failure
@@ -63,6 +67,8 @@ enum Subprocess {
     ///   - environment: Extra environment variables merged over the current process environment.
     ///   - showsOutput: When `true`, streams directly to `sd-cli`'s stdout/stderr (leaving `output` and `errors`
     /// empty).
+    ///   - secrets: Arguments, such as passwords, replaced with `********` in the outcome's command line and standard
+    ///     error.
     /// - Returns: Process completion outcome.
     /// - Throws: ``BundlerError`` only if the process could not be launched.
     static func complete(
@@ -70,7 +76,8 @@ enum Subprocess {
         _ arguments: [String],
         in directory: String? = nil,
         environment: [String: String] = [:],
-        showsOutput: Bool = false
+        showsOutput: Bool = false,
+        hiding secrets: [String] = []
     ) throws(BundlerError) -> Outcome {
         let process = Process()
         process.executableURL = Paths.url(executable)
@@ -89,7 +96,8 @@ enum Subprocess {
                 errorText.append(handle.availableData)
             }
         }
-        let command = ([executable.lastPathComponent ?? executable] + arguments).joined(separator: " ")
+        let shown = arguments.map { !$0.isEmpty && secrets.contains($0) ? Self.hidden : $0 }
+        let command = ([executable.fileName] + shown).joined(separator: " ")
         do {
             try process.run()
         }
@@ -106,8 +114,16 @@ enum Subprocess {
             command: command,
             succeeded: process.terminationReason == .exit && process.terminationStatus == 0,
             output: String(decoding: data, as: UTF8.self),
-            errors: String(decoding: errorText.data, as: UTF8.self).trimmingWhitespace()
+            errors: hide(secrets, in: String(decoding: errorText.data, as: UTF8.self).trimmingWhitespace())
         )
+    }
+
+    /// What a secret is shown as.
+    static let hidden = "********"
+
+    /// Replaces every occurrence of each non-empty secret in `text` with ``hidden``.
+    static func hide(_ secrets: [String], in text: String) -> String {
+        secrets.filter { !$0.isEmpty }.reduce(text) { $0.replacingOccurrences(of: $1, with: hidden) }
     }
 }
 

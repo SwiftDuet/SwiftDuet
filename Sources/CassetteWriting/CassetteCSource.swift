@@ -49,7 +49,7 @@ package enum CassetteCSource {
         
         static struct swiftduet_cassette_node node = { "\(literal(name))", cassette, sizeof cassette, NULL };
         
-        __attribute__((constructor)) static void register_cassette(void) {
+        __attribute__((constructor, used)) static void register_cassette(void) {
             swiftduet_cassette_register_v1(&node);
         }
         

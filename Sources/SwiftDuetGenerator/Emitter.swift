@@ -291,9 +291,7 @@ struct Emitter {
         }
         switch question.style {
         case .positional:
-            let parameters = positionalParameters(question.parameters, missing: "undefined").map { parameter in
-                "\(parameter.name)\(parameter.isOptional ? "?" : ""): \(parameter.type)"
-            }
+            let parameters = positionalParameters(question.parameters, missing: "undefined").map(\.declaration)
             return "(" + parameters.joined(separator: ", ") + ") => " + result
         case .object:
             return "(args: \(objectType(question.parameters, missing: "undefined"))) => \(result)"
@@ -307,6 +305,11 @@ struct Emitter {
         let type: String
         /// Whether this parameter and all subsequent parameters are optional and may be omitted.
         let isOptional: Bool
+
+        /// The parameter with its type, as TypeScript declares it, such as `count?: number`.
+        var declaration: String {
+            "\(name)\(isOptional ? "?" : ""): \(type)"
+        }
     }
 
     /// Computes positional parameter types for `parameters`.
@@ -445,52 +448,49 @@ struct Emitter {
 
     /// Renders the generated wrapper method for an `@Invocable` declaration.
     private func invocableMember(_ invocable: WindowModel.Invocable) -> [String] {
-        let result = invocable.result?.rendered ?? "void"
-        let name = ScriptLiteral.string(invocable.name)
-        let runtime = language == .typeScript ? "be" : "be()"
-        let cast = language == .typeScript ? " as Promise<\(result)>" : ""
-
-        guard !invocable.parameters.isEmpty else {
-            let body = ["  return \(runtime).invoke(\(name), {})\(cast)", "},"]
-            switch language {
-            case .typeScript:
-                return comment(invocable.documentation) + ["\(invocable.name)(): Promise<\(result)> {"] + body
-            case .javaScript:
-                return comment(invocable.documentation, tags: ["@returns {Promise<\(result)>}"])
-                    + ["\(invocable.name)() {"] + body
-            }
+        // The parameters with their types, for TypeScript, or without them, for JavaScript, whose JSDoc tags say them,
+        // and
+        // the object that has the arguments.
+        let typed: String
+        let untyped: String
+        var tags: [String] = []
+        let arguments: String
+        if invocable.parameters.isEmpty {
+            (typed, untyped, arguments) = ("", "", "{}")
         }
-
-        switch invocable.style {
-        case .positional:
+        else if invocable.style == .positional {
             let parameters = positionalParameters(invocable.parameters, missing: "null")
-            let arguments = parameters.map { $0.name == $0.key ? $0.key : "\(ScriptLiteral.key($0.key)): \($0.name)" }
-            let body = ["  return \(runtime).invoke(\(name), { \(arguments.joined(separator: ", ")) })\(cast)", "},"]
-            switch language {
-            case .typeScript:
-                let list = parameters.map { "\($0.name)\($0.isOptional ? "?" : ""): \($0.type)" }
-                return comment(invocable.documentation)
-                    + ["\(invocable.name)(\(list.joined(separator: ", "))): Promise<\(result)> {"] + body
-            case .javaScript:
-                let tags = parameters.map { "@param {\($0.type)} \($0.isOptional ? "[\($0.name)]" : $0.name)" }
-                    + ["@returns {Promise<\(result)>}"]
-                let list = parameters.map(\.name).joined(separator: ", ")
-                return comment(invocable.documentation, tags: tags) + ["\(invocable.name)(\(list)) {"] + body
-            }
-        case .object:
+            typed = parameters.map(\.declaration).joined(separator: ", ")
+            untyped = parameters.map(\.name).joined(separator: ", ")
+            tags = parameters.map { "@param {\($0.type)} \($0.isOptional ? "[\($0.name)]" : $0.name)" }
+            let members = parameters.map { $0.name == $0.key ? $0.key : "\(ScriptLiteral.key($0.key)): \($0.name)" }
+            arguments = "{ \(members.joined(separator: ", ")) }"
+        }
+        else {
             let type = objectType(invocable.parameters, missing: "null")
             let allOptional = invocable.parameters.allSatisfy(\.type.unwrapped.isOptional)
-            let body = ["  return \(runtime).invoke(\(name), args)\(cast)", "},"]
-            switch language {
-            case .typeScript:
-                let parameter = allOptional ? "args: \(type) = {}" : "args: \(type)"
-                return comment(invocable.documentation)
-                    + ["\(invocable.name)(\(parameter)): Promise<\(result)> {"] + body
-            case .javaScript:
-                let tags = ["@param {\(type)} \(allOptional ? "[args]" : "args")", "@returns {Promise<\(result)>}"]
-                return comment(invocable.documentation, tags: tags)
-                    + ["\(invocable.name)(\(allOptional ? "args = {}" : "args")) {"] + body
-            }
+            let defaultValue = allOptional ? " = {}" : ""
+            typed = "args: \(type)\(defaultValue)"
+            untyped = "args\(defaultValue)"
+            tags = ["@param {\(type)} \(allOptional ? "[args]" : "args")"]
+            arguments = "args"
+        }
+
+        let name = ScriptLiteral.string(invocable.name)
+        let result = "Promise<\(invocable.result?.rendered ?? "void")>"
+        switch language {
+        case .typeScript:
+            return comment(invocable.documentation) + [
+                "\(invocable.name)(\(typed)): \(result) {",
+                "  return be.invoke(\(name), \(arguments)) as \(result)",
+                "},",
+            ]
+        case .javaScript:
+            return comment(invocable.documentation, tags: tags + ["@returns {\(result)}"]) + [
+                "\(invocable.name)(\(untyped)) {",
+                "  return be().invoke(\(name), \(arguments))",
+                "},",
+            ]
         }
     }
 

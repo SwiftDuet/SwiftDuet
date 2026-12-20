@@ -125,6 +125,30 @@ struct ResolvedMenuBar: Sendable {
         action()
         return true
     }
+
+    /// Does what the item `id` is for, when the user chooses it in a menu that the platform doesn't act on by itself,
+    /// as AppKit does. Ignores disabled items, and stale identifiers if the menu has changed.
+    ///
+    /// - Parameters:
+    ///   - id: The chosen item.
+    ///   - perform: Performs a standard item other than Quit on the window or page it applies to. Does nothing by
+    /// default, as in a status item's menu, which has neither.
+    @MainActor
+    func choose(_ id: MenuItemID, standard perform: @MainActor (StandardMenuItem) -> Void = { _ in }) {
+        guard let item = item(id), item.isEnabled else {
+            return
+        }
+        switch item.kind {
+        case .action:
+            performAction(of: id)
+        case .standard(.quit):
+            Desktop.shared.terminate()
+        case let .standard(standard):
+            perform(standard)
+        case .submenu, .separator:
+            break
+        }
+    }
 }
 
 // MARK: - Resolver

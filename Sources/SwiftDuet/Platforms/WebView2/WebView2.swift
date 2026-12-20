@@ -81,14 +81,17 @@ final class WebView2: LayerWebViewOwner {
 
     /// Owning window class name for log messages.
     private var ownerName: String {
-        owner.map { String(describing: type(of: $0)) } ?? "Window"
+        owner.logName
     }
 
-    /// Creates the WebView2 instance inside `window` (`WLWindow`), optionally painting an opaque background.
-    init(owner: Window, window: OpaquePointer, drawsBackground: Bool) {
+    /// Creates the WebView2 instance inside `window` (`WLWindow`), optionally painting an opaque background, in
+    /// `backgroundColor` if it's given.
+    init(owner: Window, window: OpaquePointer, drawsBackground: Bool, backgroundColor: Color?) {
         self.owner = owner
         let gate = gate
-        layerView = createLayerView(in: window, drawsBackground: drawsBackground) { gate.allows($0) }
+        layerView = createLayerView(in: window, drawsBackground: drawsBackground, backgroundColor: backgroundColor) {
+            gate.allows($0)
+        }
     }
 
     /// Handles an event from the `WLWebView`.
@@ -190,6 +193,13 @@ final class WebView2: LayerWebViewOwner {
         }
     }
 
+    /// Hides the webview, showing the window's background in its place, or shows it again.
+    func setHidden(_ isHidden: Bool) {
+        if let layerView {
+            WLWebViewSetHidden(layerView, isHidden)
+        }
+    }
+
     /// Triggers an editing command as if the user pressed its key shortcut; the page sees the key event first and may
     /// prevent the default command.
     func performEdit(_ command: WLEditCommand) {
@@ -213,11 +223,7 @@ final class WebView2: LayerWebViewOwner {
         let script = "((minimumWidth, maximumWidth) => {\n" + MeasureScript.body
             + "\n})(\(minimum.width), \(maximum.width))"
         execute(script) { json in
-            guard let json, let numbers = try? JSONDecoder().decode([Double].self, from: Data(json.utf8)) else {
-                completion(nil)
-                return
-            }
-            completion(MeasureScript.size(from: numbers, minimum: minimum, maximum: maximum))
+            completion(MeasureScript.size(fromJSON: json, minimum: minimum, maximum: maximum))
         }
     }
 
@@ -254,13 +260,14 @@ final class WebView2: LayerWebViewOwner {
     // MARK: Navigation
 
     /// Processes `NavigationStarting`; disallowed navigations were already cancelled synchronously on the windows
-    /// thread and are routed through `apply(_:to:)` here.
+    /// thread, and the rest of their ``NavigationPolicy/Decision`` is applied here.
     private func navigationStarting(_ id: UInt64, to text: String, from current: String?, isAllowed: Bool) {
         guard let source, let url = URL(string: text) else {
             return
         }
         guard isAllowed else {
-            apply(NavigationPolicy.decide(url, target: .mainFrame, rules: source.rules), to: url)
+            NavigationPolicy.decide(url, target: .mainFrame, rules: source.rules)
+                .apply(to: url, in: owner, openExternally: openExternally)
             return
         }
         // Fragment navigations share the same base URL.
@@ -309,21 +316,8 @@ final class WebView2: LayerWebViewOwner {
         guard let source, let url = URL(string: url) else {
             return
         }
-        apply(NavigationPolicy.decide(url, target: .newWindow, rules: source.rules), to: url)
-    }
-
-    /// Executes a ``NavigationPolicy/Decision`` (open externally, intercept callback, or log ignore reason).
-    private func apply(_ decision: NavigationPolicy.Decision, to url: URL) {
-        switch decision {
-        case .allow:
-            break
-        case .openExternally:
-            openExternally(url)
-        case let .ignore(reason):
-            SDLogger.swiftDuet.warning("\(ownerName): \(reason)")
-        case .intercept:
-            owner?.callbackReached(url)
-        }
+        NavigationPolicy.decide(url, target: .newWindow, rules: source.rules)
+            .apply(to: url, in: owner, openExternally: openExternally)
     }
 
     /// Logs that one of the browser's processes ended. If it's the page's, the window loads its page again; if it's the

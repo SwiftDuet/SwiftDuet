@@ -86,16 +86,7 @@ final class GTKPrintDialog: @unchecked Sendable {
 
     /// Releases the underlying GTK objects on the GTK thread.
     deinit {
-        let dialog = Int(bitPattern: dialog)
-        let cancellable = Int(bitPattern: cancellable)
-        GTKThread.post {
-            if let pointer = UnsafeMutableRawPointer(bitPattern: dialog) {
-                g_object_unref(pointer)
-            }
-            if let pointer = UnsafeMutableRawPointer(bitPattern: cancellable) {
-                g_object_unref(pointer)
-            }
-        }
+        releaseOnGTKThread(UnsafeMutableRawPointer(dialog), cancellable)
     }
 
     /// Returns a GTK page setup configured for `orientation`, or `nil` to use the system default.
@@ -127,16 +118,9 @@ final class GTKPrintDialog: @unchecked Sendable {
                 completion(.success(Setup(setup)))
                 return
             }
-            guard let error else {
-                completion(.success(nil))
-                return
-            }
-            let isDialogError = error.pointee.domain == gtk_dialog_error_quark()
-            let isFailure = !isDialogError || error.pointee.code == Int32(GTK_DIALOG_ERROR_FAILED.rawValue)
-            let message = takeMessage(of: error) ?? "unknown error"
-            completion(isFailure ? .failure(DialogFailure(message: message)) : .success(nil))
+            completion(DialogFailure(error).map(Result.failure) ?? .success(nil))
         }
-        gtk_print_dialog_setup(dialog, window?.window, cancellable, handlePrintDialog, box.retainedData())
+        gtk_print_dialog_setup(dialog, window?.window, cancellable, handleAsyncResult, box.retainedData())
     }
 
     // MARK: Pages
@@ -175,7 +159,7 @@ final class GTKPrintDialog: @unchecked Sendable {
 
     /// Records the failure message when WebKit fails to print the page.
     fileprivate func operationFailed(_ error: UnsafeMutablePointer<GError>?) {
-        operationFailure = error?.pointee.message.map { String(cString: $0) } ?? "unknown error"
+        operationFailure = error.map { message(of: $0) } ?? "unknown error"
     }
 
     /// Cleans up after WebKit finishes printing (successfully or with an error) and invokes the completion handler.
@@ -186,9 +170,7 @@ final class GTKPrintDialog: @unchecked Sendable {
         self.operation = nil
         signals.disconnect(from: UnsafeMutableRawPointer(operation))
         g_object_unref(UnsafeMutableRawPointer(operation))
-        let completion = operationCompletion
-        operationCompletion = nil
-        completion?(operationFailure.map(Outcome.failed) ?? .printed)
+        operationCompletion.take()?(operationFailure.map(Outcome.failed) ?? .printed)
     }
 
     // MARK: PDF documents
@@ -213,13 +195,8 @@ final class GTKPrintDialog: @unchecked Sendable {
                 if gtk_print_dialog_print_file_finish(dialog, result, &error) != 0 {
                     completion(.printed)
                 }
-                else if let error, error.pointee.domain == gtk_dialog_error_quark(),
-                        error.pointee.code != Int32(GTK_DIALOG_ERROR_FAILED.rawValue) {
-                    g_error_free(error)
-                    completion(.cancelled)
-                }
                 else {
-                    completion(.failed(takeMessage(of: error) ?? "unknown error"))
+                    completion(DialogFailure(error).map { .failed($0.message) } ?? .cancelled)
                 }
             }
             gtk_print_dialog_print_file(
@@ -228,7 +205,7 @@ final class GTKPrintDialog: @unchecked Sendable {
                 setup.setup,
                 file,
                 cancellable,
-                handlePrintDialog,
+                handleAsyncResult,
                 box.retainedData()
             )
             return
@@ -266,11 +243,8 @@ final class GTKPrintDialog: @unchecked Sendable {
             completion(.failed(takeMessage(of: error) ?? "\(path) can't be printed"))
             return
         }
-        let box = CallbackBox<UnsafeMutablePointer<GError>?> { error in
-            completion(
-                error
-                    .map { .failed($0.pointee.message.map { String(cString: $0) } ?? "unknown error") } ?? .printed
-            )
+        let box = CallbackBox<UnsafePointer<GError>?> { error in
+            completion(error.map { .failed(message(of: $0)) } ?? .printed)
         }
         // `GtkPrintJob` retains itself until transmission completes.
         gtk_print_job_send(job, handlePrintJob, box.retainedData(), nil)
@@ -339,14 +313,9 @@ private func releasePrinterSearch(_ data: gpointer?) {
     }
 }
 
-/// `GAsyncReadyCallback` for async `GtkPrintDialog` operations.
-private func handlePrintDialog(_ source: UnsafeMutablePointer<GObject>?, _ result: OpaquePointer?, _ data: gpointer?) {
-    CallbackBox<OpaquePointer?>.call(data, with: result)
-}
-
 /// `GtkPrintJobCompleteFunc` for `GtkPrintJob` completion.
 private func handlePrintJob(_ job: OpaquePointer?, _ data: gpointer?, _ error: UnsafePointer<GError>?) {
-    CallbackBox<UnsafeMutablePointer<GError>?>.call(data, with: error.map { UnsafeMutablePointer(mutating: $0) })
+    CallbackBox<UnsafePointer<GError>?>.call(data, with: error)
 }
 
 /// Handler for the `WebKitPrintOperation::failed` signal.

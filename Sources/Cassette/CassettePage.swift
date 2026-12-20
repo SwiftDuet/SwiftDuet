@@ -17,16 +17,31 @@ import SwiftDuet
 /// Error`.
 ///
 /// Concurrent requests decompress off the main actor in parallel.
+///
+/// Pass `overrides` to intercept requests in code, whether or not the cassette contains a matching file. It is called
+/// before looking up the cassette, and returning `nil` falls through to the archive:
+///
+/// ```swift
+/// CassettePage(embedded: "Main") { request in
+///     guard request.path == "/receipt.json" else {
+///         return nil
+///     }
+///     return try await PageResponse(machine.receipt(), fileExtension: "json")
+/// }
+/// ```
+///
+/// Responses from `overrides` follow the rules of ``Page/response(to:)`` (for example, returning a partial response
+/// when ``PageRequest/range`` is set). Because closures cannot be compared, pages that differ only in `overrides` are
+/// equal, so ``Window/updatePage()`` keeps the page that is already loaded.
 public struct CassettePage: Page {
-    /// Maximum bytes returned per range response; media players request subsequent chunks on demand.
-    static let partLimit = 1 << 20
-
     /// Backing cassette, or `nil` if ``init(embedded:index:)`` could not find the named cassette.
     public let cassette: Cassette?
     /// Relative path to the index file inside the cassette (such as `index.html` or `settings/index.html`).
     public let index: String
     /// Initial query items appended when opening the window, such as `tab=general` in `/index.html?tab=general`.
     public let startQueryItems: [URLQueryItem]
+    /// Optional handler invoked before looking up cassette entries; returns `nil` to fall through to the archive.
+    let overrides: @Sendable (PageRequest) async throws -> PageResponse?
     /// Directory path components inside the cassette served by this page.
     private let directory: [String]
 
@@ -44,8 +59,15 @@ public struct CassettePage: Page {
     ///   - cassette: Backing cassette archive.
     ///   - index: Relative path to the index file without a leading `/` (defaults to `"index.html"`).
     ///   - queryItems: Unencoded initial query items appended when opening the window (defaults to empty).
-    public init(_ cassette: Cassette, index: String = "index.html", queryItems: [URLQueryItem] = []) {
-        self.init(cassette: cassette, index: index, queryItems: queryItems)
+    ///   - overrides: Handler invoked before looking up cassette entries; return `nil` to fall through to the archive
+    ///     (defaults to answering no requests).
+    public init(
+        _ cassette: Cassette,
+        index: String = "index.html",
+        queryItems: [URLQueryItem] = [],
+        overrides: @escaping @Sendable (PageRequest) async throws -> PageResponse? = { _ in nil }
+    ) {
+        self.init(cassette: cassette, index: index, queryItems: queryItems, overrides: overrides)
         if cassette.entry(at: index) == nil {
             programmingError("\(cassette) has no index file \(index)")
         }
@@ -66,24 +88,36 @@ public struct CassettePage: Page {
     ///   - name: Embedded cassette name (matching the `.cassette` base name; defaults to `"Main"`).
     ///   - index: Relative path to the index file without a leading `/` (defaults to `"index.html"`).
     ///   - queryItems: Unencoded initial query items appended when opening the window (defaults to empty).
-    public init(embedded name: String = "Main", index: String = "index.html", queryItems: [URLQueryItem] = []) {
+    ///   - overrides: Handler invoked before looking up cassette entries; return `nil` to fall through to the archive
+    ///     (defaults to answering no requests).
+    public init(
+        embedded name: String = "Main",
+        index: String = "index.html",
+        queryItems: [URLQueryItem] = [],
+        overrides: @escaping @Sendable (PageRequest) async throws -> PageResponse? = { _ in nil }
+    ) {
         guard let cassette = Cassette.embedded(name) else {
             let known = Cassette.embeddedNames
             programmingError(
                 "the executable embeds no cassette named \(name)"
                     + (known.isEmpty ? "" : "; it embeds \(known.joined(separator: ", "))")
             )
-            self.init(cassette: nil, index: index, queryItems: queryItems)
+            self.init(cassette: nil, index: index, queryItems: queryItems, overrides: overrides)
             return
         }
-        self.init(cassette, index: index, queryItems: queryItems)
+        self.init(cassette, index: index, queryItems: queryItems, overrides: overrides)
     }
 
     /// Creates a page of `cassette` that starts at `index` with `queryItems`, without checking that it's there.
     ///
     /// `index` is normalised to form C first, as the cassette's paths are, so that an index file written in another
     /// form is the same one.
-    private init(cassette: Cassette?, index: String, queryItems: [URLQueryItem]) {
+    private init(
+        cassette: Cassette?,
+        index: String,
+        queryItems: [URLQueryItem],
+        overrides: @escaping @Sendable (PageRequest) async throws -> PageResponse?
+    ) {
         let index = index.precomposedStringWithCanonicalMapping
         if !CassetteFormat.isValidPath(index) {
             programmingError("a cassette page's index must be a relative path without . or .., but is \"\(index)\"")
@@ -91,6 +125,7 @@ public struct CassettePage: Page {
         self.cassette = cassette
         self.index = index
         startQueryItems = queryItems
+        self.overrides = overrides
         directory = index.split(separator: "/").dropLast().map(String.init)
     }
 
@@ -100,6 +135,8 @@ public struct CassettePage: Page {
     }
 
     /// Returns whether two cassette pages share the same cassette, index path, and query items.
+    ///
+    /// `overrides` is ignored because closures cannot be compared.
     ///
     /// - Parameters:
     ///   - lhs: First page.
@@ -118,41 +155,31 @@ public struct CassettePage: Page {
         hasher.combine(startQueryItems)
     }
 
-    /// Serves the requested asset (or byte range) concurrently off the main actor.
+    /// Returns the response from `overrides` if it handles `request`, or else serves the requested asset (or byte
+    /// range) concurrently off the main actor.
     ///
     /// - Parameter request: Incoming request at SwiftDuet's origin.
-    /// - Returns: File response, requested byte slice, `403 Forbidden`, ``PageResponse/notFound``, or `500` on
-    /// decompression failure.
-    @concurrent
+    /// - Returns: The override response, file response, requested byte slice, `403 Forbidden`,
+    ///   ``PageResponse/notFound``, or `500` on decompression failure.
     public func response(to request: PageRequest) async throws -> PageResponse {
+        if let answer = try await overrides(request) {
+            return answer
+        }
+        return await asset(for: request)
+    }
+
+    /// Serves the requested asset (or byte range) of the cassette concurrently off the main actor.
+    @concurrent
+    private func asset(for request: PageRequest) async -> PageResponse {
         guard let path = path(of: request) else {
             return .init(status: 403)
         }
         guard let cassette, let entry = cassette.entry(at: path) else {
             return .notFound
         }
-        guard let range = request.range else {
-            if request.method == .head {
-                return .init(Data(), mimeType: entry.mimeType)
-            }
-            guard let body = cassette.contents(of: entry, in: 0 ..< entry.length) else {
-                return .init(status: 500)
-            }
-            return .init(body, mimeType: entry.mimeType)
-        }
-        guard let bytes = range.bytes(in: entry.length) else {
-            return .rangeNotSatisfiable(length: entry.length)
-        }
-        let part = bytes.prefix(Self.partLimit)
-        guard let body = cassette.contents(of: entry, in: part) else {
-            return .init(status: 500)
-        }
-        return .part(
-            body,
-            at: part.lowerBound,
-            of: entry.length,
-            mimeType: entry.mimeType
-        )
+        return .file(for: request, length: entry.length, mimeType: entry.mimeType) { bytes in
+            cassette.contents(of: entry, in: bytes)
+        } ?? .init(status: 500)
     }
 
     /// Resolves `request`'s path inside the cassette, returning `nil` if traversal (`..`, encoded `/`, or NUL) escapes

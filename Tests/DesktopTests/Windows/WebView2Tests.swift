@@ -866,8 +866,10 @@ extension ScreenTests {
 /// A webview of the layer's that serves one page and records the messages that it sends.
 @MainActor
 private final class MessageRecorder: LayerWebViewOwner {
-    /// The page's HTML.
-    private let html: String
+    /// What the page's requests are answered with.
+    private let content: SchemeResponse.Content
+    /// Answers the page's requests.
+    private let requests = PageRequests()
     /// The layer's webview.
     private(set) var layerView: OpaquePointer?
     /// The number of the page loaded last.
@@ -877,7 +879,7 @@ private final class MessageRecorder: LayerWebViewOwner {
 
     /// Creates the webview of a layer's window, or `nil` if it can't be created.
     init?(in window: OpaquePointer, serving html: String) {
-        self.html = html
+        content = .page(LiteralPage(html: html))
         layerView = createLayerView(in: window, drawsBackground: true) { _ in true }
         if layerView == nil {
             return nil
@@ -897,7 +899,7 @@ private final class MessageRecorder: LayerWebViewOwner {
     func receive(_ event: LayerWebViewEvent) {
         switch event {
         case let .resourceRequested(request):
-            request.respond(status: 200, reason: "OK", headers: ["Content-Type": "text/html"], body: Data(html.utf8))
+            requests.answer(request, content: content, contentSecurityPolicy: nil, windowName: "the recorder")
         case let .messageReceived(message, _):
             messages.append(message)
         default:

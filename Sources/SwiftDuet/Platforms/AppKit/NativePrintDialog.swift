@@ -60,8 +60,7 @@ final class NativePrintDialog: NSObject, PlatformPrintDialog {
         case let .pdf(data):
             run(PDFDocument(data: data), on: window, describing: "the PDF document")
         case let .pdfFile(url):
-            guard url.isFileURL else {
-                programmingError("\(ownerName): a PDF document to print needs a file URL, but received \(url)")
+            guard PrintDocument.isFile(url, windowName: ownerName) else {
                 end(with: .failed)
                 return
             }
@@ -130,15 +129,9 @@ final class NativePrintDialog: NSObject, PlatformPrintDialog {
         operation.showsPrintPanel = settings.showsPrintPanel && savingURL == nil
         operation.showsProgressPanel = settings.showsProgressPanel && savingURL == nil
         operation.printPanel.options.formUnion([.showsPaperSize, .showsOrientation, .showsScaling, .showsPreview])
-        var sheetWindow = window.window
-        if !SheetHost.canHoldSheet(sheetWindow) {
-            sheetWindow = SheetHost.make()
-            hostWindow = sheetWindow
-        }
-        if sheetWindow.isMiniaturized {
-            sheetWindow.deminiaturize(nil)
-        }
+        let (sheetWindow, host) = SheetHost.place(for: window.window)
         self.sheetWindow = sheetWindow
+        hostWindow = host
         operation.runModal(
             for: sheetWindow,
             delegate: self,
@@ -174,14 +167,10 @@ final class NativePrintDialog: NSObject, PlatformPrintDialog {
     /// Passes on the outcome, the first time it's called, releases the webview, and closes the window that held the
     /// sheet, if the dialog made one.
     private func end(with outcome: PrintOutcome) {
-        let completion = completion
-        self.completion = nil
+        let completion = completion.take()
         webView?.tearDown()
         webView = nil
-        if let hostWindow {
-            self.hostWindow = nil
-            SheetHost.close(hostWindow)
-        }
+        hostWindow.take().map(SheetHost.close)
         completion?(outcome)
     }
 }

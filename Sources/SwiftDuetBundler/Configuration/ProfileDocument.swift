@@ -46,12 +46,14 @@ public struct ProfileDocument: Sendable {
         public let body: ConfigMapping
     }
 
-    /// Declarations in file order.
+    /// Declarations in file order, the files in the order they apply; a profile declared in several files has a
+    /// declaration from each.
     public let declarations: [Declaration]
 
-    /// Profile names in file order.
+    /// Profile names in file order, each once, where it's first declared.
     public var names: [String] {
-        declarations.map(\.key.name)
+        var seen = Set<String>()
+        return declarations.map(\.key.name).filter { seen.insert($0).inserted }
     }
 
     /// Parses top-level profile declarations from `root`.
@@ -80,13 +82,34 @@ public struct ProfileDocument: Sendable {
         self.declarations = declarations
     }
 
-    /// Returns the declaration named `name`, or `nil`.
+    /// Creates a document whose declarations are `declarations`, in order.
+    private init(declarations: [Declaration]) {
+        self.declarations = declarations
+    }
+
+    /// Returns the profiles of `documents` applied one after the other, as from several configuration files.
+    ///
+    /// A profile that a later document declares again keeps what the earlier ones give it: when it's resolved, each
+    /// of its declarations applies in turn, its parents first and then its own keys, over everything before it. So a
+    /// later file can add or change keys of a profile, or give it more parents, but not take any away.
+    ///
+    /// ```swift
+    /// // Mac: { A: 1 } layered with Mac: { B: 2 } resolves Mac to { A: 1, B: 2 }.
+    /// ```
+    ///
+    /// - Parameter documents: The documents, in the order they apply.
+    /// - Returns: A document with the declarations of all of them.
+    public static func layering(_ documents: [ProfileDocument]) -> ProfileDocument {
+        ProfileDocument(declarations: documents.flatMap(\.declarations))
+    }
+
+    /// Returns the first declaration named `name`, or `nil`.
     public func declaration(named name: String) -> Declaration? {
         declarations.first { $0.key.name == name }
     }
 
     /// Resolves `name` by recursively resolving its parents from left to right and merging the profile's own keys on
-    /// top.
+    /// top, for each of its declarations in turn.
     ///
     /// - Parameter name: Profile name to resolve.
     /// - Returns: Merged configuration mapping.
@@ -101,17 +124,21 @@ public struct ProfileDocument: Sendable {
             let cycle = (visiting.drop(while: { $0 != name }) + [name]).joined(separator: " → ")
             throw BundlerError("the profiles inherit in a cycle: \(cycle)")
         }
-        guard let declaration = declaration(named: name) else {
+        let layers = declarations.filter { $0.key.name == name }
+        guard !layers.isEmpty else {
             if let child = visiting.last {
                 throw BundlerError("the profile \(child) inherits from \(name), which doesn't exist")
             }
             throw BundlerError("the profile \(name) doesn't exist")
         }
         var result = ConfigMapping()
-        for parent in declaration.key.parents {
-            result = try result.merging(resolve(parent, visiting: visiting + [name]))
+        for layer in layers {
+            for parent in layer.key.parents {
+                result = try result.merging(resolve(parent, visiting: visiting + [name]))
+            }
+            result = result.merging(layer.body)
         }
-        return result.merging(declaration.body)
+        return result
     }
 }
 

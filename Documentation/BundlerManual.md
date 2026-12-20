@@ -2,7 +2,7 @@
 
 `sd-cli bundle` turns a SwiftDuet application into something to distribute. It reads the package's `Package.swift` and a configuration file, `Distribute.yaml`, builds the product with the Swift toolchain, and puts the executable, the dynamic libraries it links, its resource bundles, its icon and SwiftDuet's licences where the platform expects them, with the application's identity: its ID, its name and its version. This manual explains the configuration file, its profiles and keys, how to run the tool, and what its errors mean.
 
-sd-cli bundle makes application bundles for macOS, signed and notarised if you ask, and folders for Windows and Linux, and packs them into a zip or a tar if you ask. Installers, disk images, Linux packages, Homebrew, winget and the app stores come later.
+sd-cli bundle makes application bundles for macOS, and folders for Windows and Linux, and packs them into a zip or a tar if you ask. On macOS, it also signs and notarises the bundle, puts it in a disk image or, for the App Store, in an installer package, and checks it against Apple's rules, as the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md) explains. On Windows, it signs the executable and its DLLs, as the annex [BundlerManual-MicrosoftCompliance.md](BundlerManual-MicrosoftCompliance.md) explains. Installers for Windows, Linux packages, Homebrew, winget and the Microsoft Store come later.
 
 ## 1. What it does
 
@@ -30,7 +30,6 @@ Distributables/
     UUIDBar_UUIDBar.bundle         the resource bundles, which Bundle.module finds beside the executable
     org.swiftduet.uuidbar.desktop  the name, the icon, the categories, the keys you add
     icons/hicolor/48x48/apps/org.swiftduet.uuidbar.png …
-    install.sh                     installs the folder for the user who runs it
     Licenses/SwiftDuet.txt         the licences of what SwiftDuet brings
 ```
 
@@ -128,7 +127,7 @@ Base:
 
 ### 3.2 Virtual and concrete profiles
 
-A profile with a format after inheritance, `MacOSAppBundle`, `WindowsExeFolder` or `LinuxElfFolder`, is concrete: it makes that distributable. A profile without one is virtual: it only gives values to the profiles that inherit from it, and choosing it with `-p` is an error. A concrete profile has exactly one format. The distributables made from another are dictionaries inside its format, as the archives are (section 4.7); a disk image made from an application bundle will be one too.
+A profile with a format after inheritance, `MacOSAppBundle`, `WindowsExeFolder` or `LinuxElfFolder`, is concrete: it makes that distributable. A profile without one is virtual: it only gives values to the profiles that inherit from it, and choosing it with `-p` is an error. A concrete profile has exactly one format. The distributables made from another are dictionaries inside its format, as the archives are (section 4.7), and as the disk image and the installer package made from an application bundle are.
 
 ### 3.3 Keys
 
@@ -138,25 +137,59 @@ Keys are in `PascalCase`, with acronyms in capitals (`AppID`). The words a key c
 sd-cli bundle: warning: Mac.MacOSAppBundle.Architecture isn't a key that sd-cli bundle knows, and is ignored; did you mean Architectures?
 ```
 
-A value of the wrong type, such as text where `true` or `false` goes, is an error. Paths are relative to the configuration file's directory.
+A value of the wrong type, such as text where `true` or `false` goes, is an error. Paths are relative to the configuration file's directory, or to the first one's when there are several (section 3.4).
+
+### 3.4 Several configuration files
+
+sd-cli bundle can read more than one configuration file, one after the other, in the order the command line gives them:
+
+```bash
+swift run sd-cli bundle Package.swift Distribute.yaml Distribute2.yaml -p Mac -o Distributables
+```
+
+A later file can declare new profiles, which can inherit from those of earlier files and the other way round, and it can declare again a profile that an earlier file has. That profile keeps what the earlier files give it, and the later declaration applies over it as inheritance does: its parents first, then its own keys, merged key by key (section 3.1). So a later file adds or changes keys, or adds parents, but takes none away:
+
+```yaml
+# Distribute.yaml
+"Mac: Base":
+  MacOSAppBundle:
+    Category: public.app-category.developer-tools
+
+# Distribute2.yaml
+Mac:
+  MacOSAppBundle:
+    Architectures: [arm64]      # Mac keeps Base and its Category
+```
+
+Within one file, a profile is still declared only once.
 
 ## 4. The keys of a profile
 
 | Key | Required | Default | Meaning |
 |---|---|---|---|
-| `AppID` | yes | | The application's identifier, in reverse DNS: `org.example.Editor`. On macOS, `CFBundleIdentifier`, which also names the domain of the user defaults. On Windows and Linux, with `Packaging: wrappe`, the name of the directory the executable unpacks into. On Linux, the name of the `.desktop` file, of the icons and of the directory `install.sh` installs into. |
+| `AppID` | yes | | The application's identifier, in reverse DNS: `org.example.Editor`. On macOS, `CFBundleIdentifier`, which also names the domain of the user defaults. On Windows and Linux, with `Packaging: wrappe`, the name of the directory the executable unpacks into. On Linux, the name of the `.desktop` file and of the icons. |
 | `Name` | yes | | The name people see. On macOS, the bundle's name, `Name.app`, and `CFBundleName`. On Windows, the executable's `ProductName` and, by default, its `FileDescription`, which the taskbar and the Task Manager show. On Linux, the `.desktop` file's `Name`. |
-| `Version` | yes | | The version, which must start with three numbers, `X.Y.Z`, and can have git's macros (section 5). |
+| `Version` | yes | | The version, which must start with three numbers, `X.Y.Z`, and can have macros (section 5). |
 | `BuildNumber` | no | | An integer. On macOS, `CFBundleVersion`; without it, `CFBundleVersion` is the whole version. On Windows, the fourth number of the executable's version, 0 without it. |
 | `Product` | when the package has more than one executable | the package's only executable | The executable product to build. |
 | `Configuration` | no | `release` | `release` or `debug`. |
 | `Traits` | no | none besides the default traits | A list of the package's traits to enable, besides its default traits; or `all`, every trait (section 4.3). |
 | `DefaultTraits` | no | `true` | Whether the package's default traits are enabled. |
-| `SwiftBuildFlags` | no | | A list of other arguments for `swift build`. |
+| `Optimization` | no | SwiftPM's default (`speed` in `release`, `none` in `debug`) | Compiler optimisation level: `none`, `speed`, `size` or `unchecked` (section 4.8). |
+| `DeadStrip` | no | `true` in `release`, `false` in `debug` | Whether the linker strips unused code (section 4.8). |
+| `CrossModuleOptimization` | no | `false` | Whether Swift specialises and inlines across module boundaries (`-cross-module-optimization`). |
+| `LTO` | no | `none` | Link-time optimisation: `none`, `thin` or `full` (section 4.8). |
+| `Defines` | no | | A list of compilation condition names, such as `[APP_STORE, BETA]`, passed with `-D` to Swift, C and C++. |
+| `DebugSymbols` | no | SwiftPM's default | How debug symbols are handled: `embedded`, `separate` or `none` (section 4.8). |
+| `ScrubBuildPaths` | no | `true` in `release`, `false` in `debug` | Whether local package source paths are scrubbed from compiled binaries (section 4.8). |
+| `Sanitizers` | no | | A list of runtime sanitisers for `--sanitize`: `address`, `thread` or `undefined` (section 4.8). |
+| `SwiftFlags`, `CFlags`, `CxxFlags`, `LinkerFlags` | no | | Lists of extra flags wrapped automatically with `-Xswiftc`, `-Xcc`, `-Xcxx` and `-Xlinker` (section 4.8). |
+| `MacOSBuilding`, `LinuxBuilding`, `WindowsBuilding` | no | | Platform-specific compiler and linker options, independent of the distributable format (section 4.8). |
+| `SwiftBuildFlags` | no | | A list of other raw arguments for `swift build`, appended last. |
 | `Icon` | no | the system's generic icon | A PNG, from which each format makes its icon (section 6). |
 | `Copyright` | no | | The copyright notice. On macOS, `NSHumanReadableCopyright`, which the About panel shows. On Windows, the executable's `LegalCopyright`. |
-| `URLSchemes` | no | | A list of the schemes of the URLs that the application opens, such as `[myapp]` for `myapp://callback`: an ASCII letter followed by ASCII letters, digits, `+`, `-` and `.`, and not `http`, `https`, `file` or `mailto`. On macOS, `CFBundleURLTypes` in `Info.plist`; on Linux, `x-scheme-handler/<scheme>` in the `.desktop` file's `MimeType`, with `%U` in `Exec`, and `install.sh` makes the application their handler. Windows has no file that declares them: the application registers them as it runs, from `Desktop.shared.urlSchemes`, which `AppIdentity.urlSchemes` gives it (section 8). |
-| `Licenses` | no | `true` | Whether SwiftDuet's licences go with the application (section 7). |
+| `URLSchemes` | no | | A list of the schemes of the URLs that the application opens, such as `[myapp]` for `myapp://callback`: an ASCII letter followed by ASCII letters, digits, `+`, `-` and `.`, and not `http`, `https`, `file` or `mailto`. On macOS, `CFBundleURLTypes` in `Info.plist`; on Linux, `x-scheme-handler/<scheme>` in the `.desktop` file's `MimeType`, with `%U` in `Exec`. Windows has no file that declares them: the application registers them as it runs, from `Desktop.shared.urlSchemes`, which `AppIdentity.urlSchemes` gives it (section 8). |
+| `Licenses` | no | SwiftDuet's licences, and nothing else | Which licences go with the application: SwiftDuet's, and the files and directories you name (section 7). A dictionary, or `true` or `false` for `SwiftDuetLicenses`. |
 | `MacOSAppBundle` | one format | | An application bundle for macOS (section 4.1). |
 | `WindowsExeFolder` | one format | | A folder with the executable for Windows (section 4.5). |
 | `LinuxElfFolder` | one format | | A folder with the executable for Linux (section 4.4). |
@@ -169,12 +202,17 @@ A value of the wrong type, such as text where `true` or `false` goes, is an erro
 | `Icns` | | An `.icns` file. It wins over `Icon`. |
 | `ExecutableName` | the product's name | The executable's name in `Contents/MacOS`. |
 | `Architectures` | `[arm64, x86_64]` | `arm64`, `x86_64` or both, a universal executable. |
-| `MinimumSystemVersion` | the macOS platform of the package's `Package.swift`, or else that of the SwiftDuet it depends on | `LSMinimumSystemVersion`, and the oldest macOS for which `actool` compiles `AppIcon`. |
+| `MinimumSystemVersion` | the macOS platform of the package's `Package.swift`, or else that of the SwiftDuet it depends on | `LSMinimumSystemVersion`, and the oldest macOS for which `actool` compiles `AppIcon`. Must be numeric (such as `13.0`) and no older than `Package.swift`'s macOS platform. |
 | `Category` | | The App Store's category, `LSApplicationCategoryType`, such as `public.app-category.productivity`. |
 | `InfoPlist` | | A dictionary of keys for `Info.plist`, which go over those sd-cli bundle writes. YAML's strings, numbers, Booleans, lists and dictionaries become the property list's. |
-| `Signature` | not signed | How to sign the bundle (section 4.2). |
-| `Notarization` | not notarised | How to notarise the signed bundle (section 4.2). |
-| `ZipArchive` | not archived | A zip into which the finished bundle is packed, which the output directory holds instead of it (section 4.7). |
+| `Distribution` | `Internal` | How the application reaches its users: `Internal`, `DeveloperID` or `AppStore`, which decides what the profile needs and how strict the compliance check is ([BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 1). |
+| `Capabilities` | none | What the application needs from the system, the App Sandbox, the network, files, devices, personal information, from which sd-cli bundle writes the entitlements and the usage descriptions ([BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 2). |
+| `PrivacyManifest` | SwiftDuet's declarations only | The application's privacy manifest, a dictionary or a file, merged with SwiftDuet's into `Contents/Resources/PrivacyInfo.xcprivacy` ([BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 3). |
+| `Signature` | not signed | How to sign the bundle, with its entitlements and provisioning profile ([BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 4). |
+| `Notarization` | not notarised | How to notarise the signed bundle ([BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 5). |
+| `DiskImage` | none | A disk image that holds the finished bundle, which the output directory holds instead of it ([BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 6). |
+| `InstallerPackage` | none | An installer package for the App Store that holds the finished bundle, which the output directory holds instead of it ([BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 7). |
+| `ZipArchive` | not archived | A zip into which the finished bundle, or its disk image or installer package, is packed, which the output directory holds instead of it (section 4.7). |
 
 sd-cli bundle writes these keys in `Info.plist`: `CFBundleIdentifier`, `CFBundleName`, `CFBundleDisplayName`, `CFBundleExecutable`, `CFBundlePackageType` (`APPL`), `CFBundleShortVersionString`, `CFBundleVersion`, `CFBundleDevelopmentRegion` (`en`), `CFBundleInfoDictionaryVersion`, `LSMinimumSystemVersion`, `NSHighResolutionCapable`, `NSPrincipalClass` (`NSApplication`), and, when the profile gives them, `NSHumanReadableCopyright`, `LSApplicationCategoryType`, `CFBundleIconFile`, `CFBundleIconName` and `CFBundleURLTypes`, with one type named after the `AppID` that has the `URLSchemes`. `InfoPlist` adds keys and replaces any of them:
 
@@ -186,59 +224,9 @@ MacOSAppBundle:
       NSAllowsLocalNetworking: true
 ```
 
-### 4.2 `Signature` and `Notarization`
+### 4.2 Signing, notarisation and the App Store
 
-Without `Signature`, the bundle isn't signed, which is enough to run it on the Mac it was made on: the linker already signs the executable and the libraries, ad hoc. With it, sd-cli bundle signs the libraries in `Contents/Frameworks` and then the bundle with `codesign` when it's complete, and checks the signature with `codesign --verify --strict`. The entitlements are the executable's only.
-
-| Key | Default | Meaning |
-|---|---|---|
-| `Identity` | required | `-` for an ad-hoc signature, with no certificate; or the name or hash of a certificate in the keychain, such as `Developer ID Application: Example (TEAMID)`, which sd-cli bundle checks with `security find-identity` before building. |
-| `Entitlements` | | An `.entitlements` file. |
-| `HardenedRuntime` | `true` with a certificate, `false` ad hoc | Whether to sign with the hardened runtime, `--options runtime`, which notarisation requires. |
-| `Timestamp` | `true` with a certificate, `false` ad hoc | Whether to ask Apple's server for a secure timestamp. An ad-hoc signature can't have one. |
-
-```yaml
-"Release: Mac":
-  MacOSAppBundle:
-    Signature:
-      Identity: "Developer ID Application: Example (ABCDE12345)"
-      Entitlements: App.entitlements
-```
-
-With `Notarization`, sd-cli bundle then notarises the signed bundle: it zips it with `ditto`, sends it to Apple's notary service with `notarytool`, waits for the answer, and staples the ticket to the bundle with `stapler`, so that Gatekeeper opens it on other Macs without asking Apple's server. Notarisation needs a signature that Apple accepts: a `Developer ID Application` certificate, which sd-cli bundle warns about when the identity is named otherwise, with the hardened runtime and a secure timestamp, which are the defaults with a certificate; an ad-hoc signature, `HardenedRuntime: false` or `Timestamp: false` are errors.
-
-The credentials never go in the file. They're a profile of the keychain, which you make once on each Mac with `xcrun notarytool store-credentials`, or an App Store Connect API key, whose `.p8` file stays out of the repository, as on a CI machine, which writes it from a secret before running sd-cli bundle. sd-cli bundle checks them with `notarytool history` before building.
-
-| Key | Default | Meaning |
-|---|---|---|
-| `KeychainProfile` | | The name of the profile that `xcrun notarytool store-credentials` made, with an Apple ID and an app-specific password, or with an API key. |
-| `Keychain` | the default keychain | With `KeychainProfile`, the keychain file that holds it. |
-| `APIKey` | | An App Store Connect API key's `.p8` file, instead of `KeychainProfile`. |
-| `APIKeyID` | required with `APIKey` | The key's ID. |
-| `APIIssuer` | | The issuer's ID, a UUID, which a team's key needs and an individual key doesn't have. |
-| `Timeout` | as long as it takes | How long to wait for the service's answer, in seconds, or followed by `s`, `m` or `h`, such as `30m`. The submission goes on after it, and sd-cli bundle stops with its ID. |
-| `Staple` | `true` | Whether to staple the ticket to the bundle. Without it, Gatekeeper asks Apple's server the first time the application opens. |
-
-```yaml
-"Signed: Mac":
-  MacOSAppBundle:
-    Signature:
-      Identity: "Developer ID Application: Example (ABCDE12345)"
-
-"Release: Signed":
-  MacOSAppBundle:
-    Notarization:
-      KeychainProfile: Example           # xcrun notarytool store-credentials Example
-
-"CI: Signed":
-  MacOSAppBundle:
-    Notarization:
-      APIKey: AuthKey.p8                 # written from a secret, never committed
-      APIKeyID: ABCDE12345
-      APIIssuer: 69a6de7e-0000-47e3-e053-5b8c7c11a4d1
-```
-
-When the service doesn't accept the bundle, sd-cli bundle stops with the issues of its log, each with its file. A disk image to carry the bundle comes later.
+What Apple requires of a macOS application, and the keys with which sd-cli bundle meets it, `Distribution`, `Capabilities`, `PrivacyManifest`, `Signature`, `Notarization`, `DiskImage` and `InstallerPackage`, with the check of the bundle before it's signed, are in the annex to this manual, [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md).
 
 ### 4.3 Traits
 
@@ -261,9 +249,11 @@ SwiftPM's own `--traits` replaces the default traits unless its list names `defa
 | `WrappeCompressionLevel` | `22` | The level of Zstandard's compression with which wrappe packs the folder, with `Packaging: wrappe`: from `0`, the fastest, to `22`, the smallest (section 4.6). |
 | `Categories` | | A list of the categories of the desktop's menu, such as `[Utility]` or `[Development, IDE]`, from freedesktop.org's menu specification. |
 | `DesktopEntry` | | A dictionary of keys for the `.desktop` file, which go over those sd-cli bundle writes. A value is a string, a number, a Boolean or a list of them, which becomes a list separated by `;`. A key may have a locale, as in `Comment[pt]`. |
+| `SVGIcon` | | An SVG, the scalable icon, installed as `icons/hicolor/scalable/apps/<AppID>.svg` (section 6). |
+| `PNGIcons` | | A dictionary of PNGs drawn for particular sizes, from size in pixels to file, such as `{16: Icons/App-16.png}`. Each is installed as it is, instead of the image of that size made from `Icon` (section 6). |
 | `TapeArchive` | not archived | A tar into which the folder is packed, compressed if you ask, which the output directory holds instead of it (section 4.7). |
 
-sd-cli bundle writes these keys in the `[Desktop Entry]` group of `<AppID>.desktop`: `Type` (`Application`), `Name`, `Exec` (the executable's name, followed by `%U` when the profile has `URLSchemes`), `Icon` (the `AppID`, when the profile has `Icon`), `Terminal` (`false`), `Categories`, `StartupWMClass` (the executable's name), `X-AppVersion` (the whole version) and `MimeType` (`x-scheme-handler/<scheme>` for each of `URLSchemes`). `DesktopEntry` adds keys and replaces any of them, except that the handlers of `URLSchemes` are added to its `MimeType`, after its own types:
+sd-cli bundle writes these keys in the `[Desktop Entry]` group of `<AppID>.desktop`: `Type` (`Application`), `Name`, `Exec` (the executable's name, followed by `%U` when the profile has `URLSchemes`), `Icon` (the `AppID`, when the profile has `Icon`, `SVGIcon` or `PNGIcons`), `Terminal` (`false`), `Categories`, `StartupWMClass` (the executable's name), `X-AppVersion` (the whole version) and `MimeType` (`x-scheme-handler/<scheme>` for each of `URLSchemes`). `DesktopEntry` adds keys and replaces any of them, except that the handlers of `URLSchemes` are added to its `MimeType`, after its own types:
 
 ```yaml
 LinuxElfFolder:
@@ -275,17 +265,11 @@ LinuxElfFolder:
     MimeType: [text/plain]
 ```
 
-An `Exec` of your own must start with the executable's name, as sd-cli bundle writes it, for `install.sh` to make it absolute. The values are written with the escapes of the file's strings, such as `\n` for a new line.
+The values are written with the escapes of the file's strings, such as `\n` for a new line.
 
 The executable finds the libraries beside it through the run-path `$ORIGIN`, which sd-cli bundle adds when linking, because SwiftPM doesn't always. The libraries are those `ldd` lists for it, which includes those they load in turn: the build's own, such as the products of type `.dynamic` of the packages it depends on, always; and the toolchain's, from its `lib/swift/linux`, with `Packaging: copy` or `wrappe`. GTK, WebKitGTK and the C library come with the system. The executable keeps the run-path of the toolchain's libraries too, which the compiler adds: it doesn't exist on other machines.
 
-`install.sh` installs the folder for the user who runs it, without administrator's rights: it copies it to `~/.local/opt/<AppID>`, replacing what's there, the `.desktop` file to `~/.local/share/applications`, with `Exec` made absolute, and the icons to `~/.local/share/icons`, or to `$XDG_DATA_HOME` when it's set; then it refreshes the desktop's caches with `update-desktop-database` and `gtk-update-icon-cache`, when they're there, and, with `URLSchemes`, makes the application the default handler of its schemes with `xdg-mime default`, when it's there. The application then appears in the desktop's menu.
-
-```bash
-Distributables/install.sh
-```
-
-The folder runs from anywhere without being installed, but without its `.desktop` file the desktop doesn't know its name or its icon. With `Packaging: wrappe`, the executable that `install.sh` copies and the `.desktop` file names is the packed one.
+The folder runs from anywhere without being installed, but without its `.desktop` file the desktop doesn't know its name or its icon.
 
 ### 4.5 `WindowsExeFolder`
 
@@ -300,6 +284,7 @@ The folder runs from anywhere without being installed, but without its `.desktop
 | `DPIAwareness` | `PerMonitorV2` | How the executable handles the screens' scales, as its manifest declares it: `Unaware`, `System`, `PerMonitor` or `PerMonitorV2`. |
 | `CompanyName` | | The executable's `CompanyName`. |
 | `FileDescription` | the profile's `Name` | The executable's `FileDescription`, which the taskbar and the Task Manager show as the application's name. |
+| `Signature` | not signed | The certificate that signs the executable and the DLLs, with `signtool`, and the timestamp ([BundlerManual-MicrosoftCompliance.md](BundlerManual-MicrosoftCompliance.md), section 1). |
 | `ZipArchive` | not archived | A zip into which the folder is packed, which the output directory holds instead of it (section 4.7). |
 
 The executable that SwiftPM links gets its identity after the build, because `swift build`'s options reach every binary it links, the build's DLLs among them. sd-cli bundle writes a resource script with the icon, the version information and the manifest, compiles it with the Windows SDK's `rc`, and puts the resources into the executable with Windows's `UpdateResourceW`; then, unless `Console` is `true`, it gives the executable the graphical subsystem, so that Windows starts it without a console window. The version information has:
@@ -324,10 +309,10 @@ The executable finds the DLLs beside it, the first directory Windows searches. T
 
 | Value | Swift's runtime | What the output directory has |
 |---|---|---|
-| `system` | Loaded from the system, which must have it where Windows or the dynamic linker finds it. | The executable, the build's libraries, the resource bundles and `Licenses`; on Linux, the `.desktop` file, the icons and `install.sh` too. |
+| `system` | Loaded from the system, which must have it where Windows or the dynamic linker finds it. | The executable, the build's libraries, the resource bundles and `Licenses`; on Linux, the `.desktop` file and the icons too. |
 | `copy`, the default | Swift's DLLs or shared libraries, which the executable and the build's libraries share, copied beside them. | What `system` has, and Swift's libraries. |
 | `static` | Linked into the executable and into each dynamic library of the build, with `swift build --static-swift-stdlib`. | What `system` has. On Windows, the binaries still import the Visual C++ runtime's DLLs, which the system must have, or which `AddVisualC++Runtime` copies. |
-| `wrappe` | As with `copy`. | One executable, packed with wrappe, and `Licenses`; on Linux, the `.desktop` file, the icons and `install.sh` too. The folder of `copy`, resource bundles included, is inside it. |
+| `wrappe` | As with `copy`. | One executable, packed with wrappe, and `Licenses`; on Linux, the `.desktop` file and the icons too. The folder of `copy`, resource bundles included, is inside it. |
 
 With `static`, each binary has a copy of Swift's runtime of its own, so a package whose dynamic libraries exchange Swift's types with the executable is better with `copy` or `wrappe`. On Windows, a debug build can't link Swift's runtime statically, because Swift's static Foundation clashes with `SwiftOnoneSupport`, which only debug builds link: with `Configuration: debug`, sd-cli bundle warns, and packs the folder as `wrappe` does.
 
@@ -335,7 +320,7 @@ With `wrappe`, sd-cli bundle makes the folder as `copy` does, in a temporary dir
 
 ### 4.7 `ZipArchive` and `TapeArchive`
 
-An archive packs the distributable into one file, which is all that the output directory then gets: no `.app`, and none of the folder's executable, libraries, resource bundles, `Licenses` or, on Linux, `.desktop` file, icons and `install.sh`. sd-cli bundle makes the distributable in a temporary directory, as it would without the archive, and packs only what it made there, so the archive never has the output directory's other files, such as the `.gitignore` that keeps it empty in git, or what an earlier distributable left; those stay where they are. On macOS, the bundle is signed, notarised and stapled before it's zipped.
+An archive packs the distributable into one file, which is all that the output directory then gets: no `.app`, and none of the folder's executable, libraries, resource bundles, `Licenses` or, on Linux, `.desktop` file and icons. sd-cli bundle makes the distributable in a temporary directory, as it would without the archive, and packs only what it made there, so the archive never has the output directory's other files, such as the `.gitignore` that keeps it empty in git, or what an earlier distributable left; those stay where they are. On macOS, the bundle is signed, notarised and stapled before it's zipped; with a `DiskImage` or an `InstallerPackage`, the zip holds the disk image or the package instead of the bundle, as the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md) explains.
 
 | Format | Key | Made with | Default level |
 |---|---|---|---|
@@ -377,27 +362,76 @@ On macOS, `ditto` zips the bundle without resource forks, extended attributes, A
 
 On Windows, the zip is made with PowerShell 7, `pwsh`, and not with the Windows PowerShell 5.1 that comes with Windows, whose `Compress-Archive` writes the paths in the archive with `\`, which the tools of other systems don't take for directories.
 
-On Linux, the tar's files are owned by root, user and group 0, without the names of who made it, and keep their permissions, such as the executable's and `install.sh`'s. `xz` or `gzip` then compresses it, and `gzip` keeps neither the tar's name nor its time inside.
+On Linux, the tar's files are owned by root, user and group 0, without the names of who made it, and keep their permissions, such as the executable's. `xz` or `gzip` then compresses it, and `gzip` keeps neither the tar's name nor its time inside.
 
-## 5. The version and git's macros
+### 4.8 Compiler and linker options
+
+Cross-platform compiler and linker keys sit at the top level of a profile, beside `Configuration` and `Traits`. Platform-specific build keys live in `MacOSBuilding`, `LinuxBuilding` and `WindowsBuilding` rather than inside `MacOSAppBundle`, `LinuxElfFolder` or `WindowsExeFolder`, so they stay independent of the packaging format and can be declared once in a shared `Base` profile:
+
+```yaml
+Base:
+  Optimization: size
+  Defines: [PRODUCTION]
+  DebugSymbols: separate
+  MacOSBuilding:
+    LinkerFlags: [-no_compact_unwind]
+  LinuxBuilding:
+    Linker: lld
+  WindowsBuilding:
+    StackSize: 8388608
+```
+
+In `release` builds, sd-cli bundle enables safe zero-extra-tool defaults automatically: `DeadStrip: true`, `ScrubBuildPaths: true`, `LinuxBuilding.AsNeeded: true`, `LinuxBuilding.Hardening: true` and `WindowsBuilding.Hardening: true`. In `debug` builds, all five default to `false`.
+
+- **`Optimization`** (`none`, `speed`, `size`, `unchecked`): passes `-Onone`/`-O0`, `-O`/`-O2`, `-Osize`/`-Os` or `-Ounchecked`/`-O3` to Swift, C and C++. `unchecked` warns that Swift's runtime safety checks are removed; mismatches with `Configuration` also warn.
+- **`DeadStrip`**: passes `--enable-dead-strip` or `--disable-dead-strip` (plus `/OPT:REF` on Windows). If the product uses `Cassette`, sd-cli bundle checks any `*.cassette.c` files in its target closure and warns if one was generated without `__attribute__((constructor, used))`, advising you to regenerate it with `sd-cli cassette`.
+- **`CrossModuleOptimization`**: passes `-Xswiftc -cross-module-optimization`. Warns when used with an unoptimised build.
+- **`LTO`** (`none`, `thin`, `full`): passes `--experimental-lto-mode=thin` or `full`. Warns in `debug` builds, and checks cassette C files for `used`. Note that Swift 6.4's default `swiftbuild` engine has a known issue with `--experimental-lto-mode`; single-architecture builds can opt into `--build-system native` via `SwiftBuildFlags` if needed.
+- **`Defines`**: each entry must be a valid ASCII compilation identifier (`[A-Za-z_][A-Za-z0-9_]*`, without `-D` or `=VALUE`) and is passed with `-D` to Swift, C and C++.
+- **`DebugSymbols`** (`embedded`, `separate`, `none`):
+  - `separate`: builds with debug info, writes separate symbol files beside the distributable in the output directory (`.dSYM` on macOS via `dsymutil`, `.debug` on Linux via `objcopy`, `.pdb` on Windows) without placing them inside bundles, archives or `wrappe` executables, and strips shipped binaries on macOS (`strip -x`, before signing) and Linux (`strip --strip-unneeded`).
+  - `none`: passes `-debug-info-format none` and strips shipped binaries on macOS and Linux.
+  - `embedded`: keeps debug info in the binaries (on Windows, warns that debug symbols are written to a `.pdb` file).
+- **`ScrubBuildPaths`**: remaps the package's source directories (`-file-prefix-map` / `-ffile-prefix-map` / `-fmacro-prefix-map`, plus `/PDBALTPATH:%_PDB%` on Windows) so local machine paths aren't embedded in compiled binaries, without rewriting `.bundlerBuild` caches that `dsymutil` needs.
+- **`Sanitizers`** (`address`, `thread`, `undefined`): passes `--sanitize`. `address` and `thread` can't be combined; `thread` is rejected on Windows; any sanitiser is rejected for macOS `DeveloperID` and `AppStore` distributions and warns on `release` builds.
+- **`SwiftFlags`, `CFlags`, `CxxFlags`, `LinkerFlags`**: available both at the profile level and inside `MacOSBuilding`, `LinuxBuilding` and `WindowsBuilding` (where the platform's lists are appended after the profile's). sd-cli bundle adds `-Xswiftc`, `-Xcc`, `-Xcxx` and `-Xlinker` automatically and rejects repeating those wrappers. It also warns on flags that look combined into one string, on `-target` on macOS, on `-no-toolchain-stdlib-rpath` on Linux, and on `/SUBSYSTEM` or `/ENTRY` on Windows.
+
+Platform-specific building blocks:
+
+| Block | Key | Default | Meaning |
+|---|---|---|---|
+| `MacOSBuilding` | `SwiftFlags`, `CFlags`, `CxxFlags`, `LinkerFlags` | | macOS-specific pass-through flags appended after the profile's. |
+| `LinuxBuilding` | `Linker` | `default` | Linker driver: `default`, `lld`, `mold` or `gold` (checked on `PATH` before building). |
+| `LinuxBuilding` | `AsNeeded` | `true` in `release`, `false` in `debug` | Passes `-Xlinker --as-needed` so unused shared libraries aren't recorded as dependencies. |
+| `LinuxBuilding` | `Hardening` | `true` in `release`, `false` in `debug` | Passes `-z relro`, `-z now` and `-z noexecstack`. |
+| `LinuxBuilding` | `SwiftFlags`, `CFlags`, `CxxFlags`, `LinkerFlags` | | Linux-specific pass-through flags appended after the profile's. |
+| `WindowsBuilding` | `ICF` | `false` | Enables identical COMDAT folding (`/OPT:ICF`); requires `DeadStrip` not to be `false`. |
+| `WindowsBuilding` | `Hardening` | `true` in `release`, `false` in `debug` | Passes `/DYNAMICBASE`, `/NXCOMPAT` and `/HIGHENTROPYVA`. |
+| `WindowsBuilding` | `StackSize` | | Reserved stack size in bytes (`/STACK:<bytes>`), at least 65,536 (64 KiB); warns if not a multiple of 4096. |
+| `WindowsBuilding` | `SwiftFlags`, `CFlags`, `CxxFlags`, `LinkerFlags` | | Windows-specific pass-through flags appended after the profile's. |
+
+## 5. The version and the macros
 
 `Version` must start with three numbers separated by full stops, `X.Y.Z`; anything can follow, such as `-beta.1`. The fields of the system that take only numbers, such as `CFBundleShortVersionString`, get the `X.Y.Z`, and the others the whole version.
 
-Two macros read from git, in the package's directory, wherever they appear in any string of the profile: `Version`, and every other, such as `Name`, `Copyright`, an archive's `FileName`, the values of `InfoPlist` and `DesktopEntry`, at any depth, and the elements of lists, such as `SwiftBuildFlags`. Keys, such as those of `InfoPlist`, keep them as they are.
+Two macros read from git, in the package's directory, and one from the environment, wherever they appear in any string of the profile: `Version`, and every other, such as `Name`, `Copyright`, an archive's `FileName`, the values of `InfoPlist` and `DesktopEntry`, at any depth, and the elements of lists, such as `SwiftBuildFlags`. Keys, such as those of `InfoPlist`, keep them as they are.
 
 | Macro | Replaced by |
 |---|---|
 | `#GitTag` | The latest tag reachable from the current commit, from `git describe --tags --abbrev=0`, without the `v` before its first number: `v3.5.2` gives `3.5.2`, and `release-3` stays as it is. In `Version`, the result must start with `X.Y.Z`. |
 | `#GitCommit` | The short hash of the current commit, 12 characters, from `git rev-parse --short=12 HEAD`. |
+| `($VAR)` | The value of the environment variable `VAR`, whose name has ASCII letters, digits and `_`, and doesn't start with a digit. It's an error if the variable isn't set; if it's empty, so is what replaces the macro. `$VAR`, `${VAR}` and `$(VAR)` aren't macros, and stay as they are. |
 
 ```yaml
 Version: "#GitTag-#GitCommit"         # 3.5.2-d5487fbb2c65
 MacOSAppBundle:
   ZipArchive:
-    FileName: UUIDBar-#GitTag.zip     # UUIDBar-3.5.2.zip
+    FileName: UUIDBar-#GitTag-($CHANNEL).zip     # UUIDBar-3.5.2-beta.zip, with CHANNEL=beta
 ```
 
-A value that starts with a macro, or has one after a space, needs quotes, because there YAML's `#` starts a comment: `"#GitTag-#GitCommit"` and `"Built from #GitCommit"` need them, and `UUIDBar-#GitTag.zip` doesn't. The macros are replaced after inheritance and before the values are checked, so a value that the tag makes wrong, such as a `FileName` with the `/` of `release/3`, is an error. git is asked about each macro once, and is needed only when a string of the profile has one.
+A value that starts with a macro of git's, or has one after a space, needs quotes, because there YAML's `#` starts a comment: `"#GitTag-#GitCommit"` and `"Built from #GitCommit"` need them, and `UUIDBar-#GitTag.zip` doesn't. `($VAR)` needs none. The macros are replaced after inheritance and before the values are checked, so a value that the tag makes wrong, such as a `FileName` with the `/` of `release/3`, is an error. What replaces a macro isn't searched for macros again. git is asked about each of its macros once, and is needed only when a string of the profile has one.
+
+Only the variables of the chosen profile and its parents need to be set, for `sd-cli bundle mailbox` too. sd-cli bundle hides only the value of `Password` (see [BundlerManual-MicrosoftCompliance.md](BundlerManual-MicrosoftCompliance.md)) in its messages, so don't put a secret in another key.
 
 ## 6. The icon
 
@@ -407,9 +441,22 @@ A value that starts with a macro, or has one after a space, needs quotes, becaus
 |---|---|---|
 | `MacOSAppBundle` | `AppIcon` (an Icon Composer file), `Icns` | `sips` makes the sizes of an icon set, and `iconutil` the `.icns` |
 | `WindowsExeFolder` | `Ico` | ImageMagick 7's `magick` makes an `.ico` with the sizes 256, 128, 64, 48, 32 and 16, the executable's icon |
-| `LinuxElfFolder` | | ImageMagick 7's `magick` makes hicolor's sizes, from 16 to 512 pixels, in `icons/hicolor/<N>x<N>/apps/<AppID>.png` |
+| `LinuxElfFolder` | `SVGIcon`, `PNGIcons` | ImageMagick 7's `magick` makes hicolor's sizes 16, 24, 32, 48, 64, 128, 256 and 512, in `icons/hicolor/<N>x<N>/apps/<AppID>.png`, except those `PNGIcons` gives |
 
 Icon Composer's icons, with their layers and Liquid Glass, need Xcode's `actool`, which comes with Xcode and not with the Command Line Tools.
+
+On Linux, a small icon often has to be drawn differently, with fewer details, rather than scaled down. `PNGIcons` gives those sizes as they were drawn, and `SVGIcon` the scalable icon, which the desktop scales to the sizes it has no PNG for:
+
+```yaml
+LinuxElfFolder:
+  SVGIcon: Artwork/Icon/Icon.svg
+  PNGIcons:
+    16: Artwork/Icon/Icon-16.png
+    24: Artwork/Icon/Icon-24.png
+    32: Artwork/Icon/Icon-32.png
+```
+
+A size of `PNGIcons` is one of those hicolor has directories for: 16, 22, 24, 32, 36, 48, 64, 72, 96, 128, 192, 256 or 512. sd-cli bundle checks, before building, that each file is a PNG of that width and height. With `Icon`, it still makes the standard sizes that `PNGIcons` doesn't give; when `PNGIcons` gives them all, it doesn't need `Icon` or `magick`.
 
 ## 7. Licences
 
@@ -421,11 +468,28 @@ An application that uses SwiftDuet distributes code that isn't its own, whose li
 - `SwiftLog.txt` and `SwiftLogNotice.txt`, on Windows and Linux, if SwiftDuet has its `WithAppleSwiftLog` trait, which the application enables in its `Package.swift` or in `Traits`.
 - `Wrappe.txt`, on Windows and Linux with `Packaging: wrappe`.
 
-Set `Licenses: false` to show them some other way, such as in an About window, and copy them yourself.
+`Licenses` chooses which licences go in, with these keys:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `SwiftDuetLicenses` | `true` | Whether the licences of what SwiftDuet brings, the files above, go with the application. |
+| `Copy` | | A list of files and directories to copy into the same directory, relative to the configuration file's directory: a file is copied under its own name, and a directory's contents, subdirectories included, go directly into it, without the directory's name. |
+
+```yaml
+Base:
+  Licenses:
+    Copy:
+      - ThirdParty/Licenses        # LICENSE-Foo.txt, … go into Licenses/
+      - Artwork/LICENSE.txt        # goes into Licenses/LICENSE.txt
+```
+
+`Copy` is for the licences of your own dependencies, which `SwiftDuetLicenses` doesn't cover. Every path must exist, and two files that would be written to the same place, whatever the case of their letters, or one of them and a licence of SwiftDuet, are an error that names both, checked before building. As with any list, a profile's `Copy` replaces its parents' whole.
+
+`Licenses: true` and `Licenses: false` are `SwiftDuetLicenses: true` and `SwiftDuetLicenses: false`. Set it to `false` to show SwiftDuet's licences some other way, such as in an About window, and copy them yourself.
 
 ## 8. The identity in the application's code
 
-The profile's identity can reach the application's code as Swift, through a convention: a target of the package named `SDBundlerMailbox`. Before building, sd-cli bundle writes `AppIdentity.swift` in that target's directory, or creates it, with the values of the profile:
+The profile's identity can reach the application's code as Swift, through a convention: a target of the package named `SDBundlerMailbox`, `SDBundleMailbox` or `SDMailbox`. If the package has more than one, sd-cli bundle takes the first in that order and leaves the others. Before building, sd-cli bundle writes `AppIdentity.swift` in that target's directory, or creates it, with the values of the profile:
 
 ```swift
 // swiftformat:disable fileHeader
@@ -473,32 +537,43 @@ Desktop.shared.urlSchemes = AppIdentity.urlSchemes
 
 Its header says that sd-cli bundle generated it and that it shouldn't be changed or deleted, after a directive that stops swiftformat's `fileHeader` rule, which `--header strip` would apply, from removing that comment. The file stays as sd-cli bundle wrote it, and is committed with the package, so that you and the compiler see what the application gets, and the everyday build, which sd-cli bundle doesn't touch, compiles. It's rewritten only when its text changes, so it changes in the repository only when the identity does; a value with `#GitCommit`, such as the version, changes it with every commit. The values are the same on every platform, inside the executable, with no file beside it. If the product doesn't depend on the target, sd-cli bundle warns that `AppIdentity` doesn't reach it. A package without the target gets nothing.
 
+`sd-cli bundle mailbox` writes the file, in the same way, without building or making a distributable (section 9.1), such as after a change to the profile, so that the everyday build sees it. The profile can be of any platform. A package without the target is then an error.
+
 ## 9. Running it
 
 ### 9.1 The command line
 
 ```text
-sd-cli bundle [Package.swift] [Distribute.yaml] -p <profile> -o <directory> [-f|--force] [-c|--clean]
+sd-cli bundle [Package.swift] [Distribute.yaml...] -p <profile> -o <directory> [-f|--force] [-c|--clean]
 ```
 
 | Option | Meaning |
 |---|---|
-| `Package.swift`, `Distribute.yaml` | The package's manifest and the configuration file, in either order, told apart by their extensions (`.swift`, and `.yaml` or `.yml`). The defaults are `Package.swift` and `Distribute.yaml` in the current directory. |
+| `Package.swift`, `Distribute.yaml` | The package's manifest and one or more configuration files, in any order, told apart by their extensions (`.swift`, and `.yaml` or `.yml`); the configuration files apply in the order they're given (section 3.4). The defaults are `Package.swift` and `Distribute.yaml` in the current directory. |
 | `-p`, `--profile` | The profile to make. |
 | `-o`, `--output` | The directory the distributable goes into, created if needed: `Distributables/UUIDBar.app` on macOS. On Windows and Linux, the folder is the directory itself: sd-cli bundle writes its files there, and leaves the others. With an archive, the directory gets only the archive (section 4.7). |
 | `-f`, `--force` | Replaces the distributable if it's already there; without it, that's an error, checked before building. On Windows, a distributable is there when the output directory has its `<ExecutableName>.exe`, and on Linux its `<AppID>.desktop`; its files are replaced, and those that the new one doesn't make, such as Swift's libraries after a change to `Packaging: static`, stay. With an archive, it's there when the output directory has a file of its `FileName`. |
 | `-c`, `--clean` | Removes `.bundlerBuild` once the distributable is made, to free the disk it takes. A build that fails leaves it. The next run starts from nothing (section 9.3). |
+| `--apple-compliance-check` | `true` or `false`, `true` by default: whether to check a macOS bundle against Apple's rules before signing it ([BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 9). No effect on Windows and Linux. |
 | `-h`, `--help` | Shows the options. |
 
 It exits with status 0 when it has made the distributable, and 1 at the first error.
+
+```text
+sd-cli bundle mailbox [Package.swift] [Distribute.yaml...] -p <profile>
+```
+
+Writes only `AppIdentity.swift` into the package's mailbox target, `SDBundlerMailbox`, `SDBundleMailbox` or `SDMailbox`, with the values of the profile, as section 8 says, and builds nothing. `Package.swift`, `Distribute.yaml` and `-p` are as above, but the profile can be of any platform. It exits with status 0 when the file is as the profile says, and 1 at the first error, such as `the package has no SDBundlerMailbox, SDBundleMailbox or SDMailbox target`.
 
 ### 9.2 The command plugin
 
 In a package that depends on SwiftDuet:
 
 ```text
-swift package --allow-writing-to-package-directory sd-cli bundle [Distribute.yaml] -p <profile> -o <directory> [-f] [-c]
+swift package --allow-writing-to-package-directory sd-cli bundle [Distribute.yaml...] -p <profile> -o <directory> [-f] [-c]
 ```
+
+`swift package --allow-writing-to-package-directory sd-cli bundle mailbox [Distribute.yaml...] -p <profile>` writes only the mailbox.
 
 The options are those of the command line, and relative paths are relative to the package's directory. `--allow-writing-to-package-directory` gives the plugin the permission to write the distributable; on macOS, SwiftPM's sandbox lets it write only inside the package's directory, so the output directory must be there.
 
@@ -516,14 +591,14 @@ Add `.bundlerBuild` to the package's `.gitignore`, as `.build` is:
 
 ## 10. The tools it needs
 
-sd-cli bundle finds the tools on the `PATH`, and checks every one the profile needs before building.
+sd-cli bundle finds the tools on the `PATH`, and checks every one the profile needs before building. Those of signing, notarisation, disk images, installer packages and the compliance check on macOS are in the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 10, and that of signing on Windows in the annex [BundlerManual-MicrosoftCompliance.md](BundlerManual-MicrosoftCompliance.md), section 2.
 
 | Tool | When | Where it comes from |
 |---|---|---|
 | `swift` | always | The Swift toolchain. |
 | `otool` | `MacOSAppBundle`, to find the libraries the executable links | Xcode's Command Line Tools. |
 | `ldd` | `LinuxElfFolder`, to find the libraries the executable loads | The GNU C Library, such as Debian's `libc-bin`. |
-| `magick` | `LinuxElfFolder` with `Icon`, `WindowsExeFolder` with `Icon` and without `Ico` | ImageMagick 7, such as Debian's `imagemagick`, or on Windows `winget install ImageMagick.ImageMagick`. |
+| `magick` | `LinuxElfFolder` with `Icon` and without all of its sizes in `PNGIcons`, `WindowsExeFolder` with `Icon` and without `Ico` | ImageMagick 7, such as Debian's `imagemagick`, or on Windows `winget install ImageMagick.ImageMagick`. |
 | `llvm-objdump` | `WindowsExeFolder`, to find the DLLs the executable imports | The Swift toolchain, beside `swift.exe`; sd-cli bundle takes that one, and not another on the `PATH`. |
 | `rc` | `WindowsExeFolder`, to compile the executable's resources | The Windows SDK, which Swift needs: on the `PATH`, as in a Developer Command Prompt, or else the newest version under the registry's `KitsRoot10`. |
 | `wrappe` | `Packaging: wrappe` | Rust's `cargo install wrappe`. |
@@ -531,19 +606,21 @@ sd-cli bundle finds the tools on the `PATH`, and checks every one the profile ne
 | `git` | a string of the profile uses `#GitTag` or `#GitCommit` | Xcode's Command Line Tools, or git's own installer. |
 | `sips`, `iconutil` | `MacOSAppBundle` with only `Icon` | macOS. |
 | `actool` | `MacOSAppBundle` with `AppIcon` | Xcode, found with `xcrun`. |
-| `codesign` | `MacOSAppBundle` with `Signature` | macOS. |
-| `security` | `Signature` with a certificate | macOS. |
-| `ditto` | `Notarization` and `ZipArchive` of `MacOSAppBundle`, to zip the bundle | macOS. |
-| `notarytool` | `Notarization` | Xcode or its Command Line Tools, found with `xcrun`. |
-| `stapler` | `Notarization` with `Staple: true` | Xcode or its Command Line Tools, found with `xcrun`. |
+| `ditto` | `ZipArchive` of `MacOSAppBundle`, to zip the bundle | macOS. |
 | `pwsh` | `ZipArchive` of `WindowsExeFolder` | PowerShell 7: `winget install Microsoft.PowerShell`. |
 | `tar` | `TapeArchive` | GNU tar, such as Debian's `tar`. |
 | `xz` | `TapeArchive` with `Compressor: xz` | XZ Utils, such as Debian's `xz-utils`. |
 | `gzip` | `TapeArchive` with `Compressor: gz` | GNU gzip, such as Debian's `gzip`. |
+| `dsymutil` | `MacOSAppBundle` with `DebugSymbols: separate` | Xcode's Command Line Tools. |
+| `strip` | `MacOSAppBundle` or `LinuxElfFolder` with `DebugSymbols: separate` or `none` | Xcode's Command Line Tools on macOS; GNU binutils (`binutils`) on Linux. |
+| `objcopy` | `LinuxElfFolder` with `DebugSymbols: separate` | GNU binutils (`binutils`). |
+| `ld.lld`, `mold`, `ld.gold` | `LinuxBuilding.Linker: lld`, `mold` or `gold` | Your distribution's `lld`, `mold` or `binutils` package. |
 
 ## 11. Errors
 
 Errors are printed to standard error as `sd-cli bundle: <message>`, and warnings as `sd-cli bundle: warning: <message>`.
+
+The errors of signing, notarisation, the provisioning profile, `Distribution`, `Capabilities`, `PrivacyManifest`, the disk image, the installer package and the compliance check are in the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 11, and those of signing on Windows in the annex [BundlerManual-MicrosoftCompliance.md](BundlerManual-MicrosoftCompliance.md), section 3.
 
 | Error | What to do |
 |---|---|
@@ -557,23 +634,22 @@ Errors are printed to standard error as `sd-cli bundle: <message>`, and warnings
 | `the profile Windows makes a WindowsExeFolder, which can only be made on Windows, until Swift cross-compiles` | Run sd-cli bundle on that platform. |
 | `the profile needs tools that aren't on this system` | Install the tools listed, as section 10 says. |
 | `Mac.URLSchemes has "…", which isn't a URL scheme` or `… which is the browser's, not the application's` | Give schemes of the application's own, such as `myapp`, made of ASCII letters, digits, `+`, `-` and `.`, starting with a letter. |
-| `… names …, which doesn't exist` | A path of the profile, such as `Icon`, is wrong; it's relative to the configuration file. |
+| `… names …, which doesn't exist` | A path of the profile, such as `Icon` or an element of `Licenses.Copy`, is wrong; it's relative to the configuration file. |
+| `… Licenses.Copy would write … from …, and … from …, into the same place` | Rename one of the files, or leave one out of `Copy`. |
+| `the package has no SDBundlerMailbox, SDBundleMailbox or SDMailbox target` | With `sd-cli bundle mailbox`: declare one of them (section 8). |
 | `… already exists: remove it, or replace it with --force`, `… already holds a distributable: replace it with --force` | Add `--force`, or choose another output directory. |
 | `#GitTag needs a git tag` | Tag the commit, as in `git tag v1.0.0`. |
+| `($VAR) needs the environment variable VAR, which isn't set` | Set the variable before running sd-cli bundle, or correct its name in the profile (section 5). |
 | `the version, …, doesn't start with X.Y.Z` | Give `Version` three numbers, such as `1.0.0`; with `#GitTag`, give them to the tag, as in `git tag v1.0.0`. |
 | `the package … has more than one executable, …: choose one with Product` | Add `Product` to the profile. |
 | `Package.swift declares no macOS platform, and the package doesn't depend on a SwiftDuet whose manifest does` | Declare one in the package's `platforms`, such as `.macOS(.v12)`, or give the profile `MinimumSystemVersion`. |
+| `… PNGIcons.… must be a size in pixels that hicolor has` | Give the PNG for one of the sizes section 6 lists. |
+| `… PNGIcons.… names …, which isn't a PNG`, `… of W by H pixels instead of N by N` | Give that size a PNG of exactly that width and height. |
 | `… isn't a key a .desktop file can have` | Use letters, digits and `-` in the keys of `DesktopEntry`, with a locale in brackets, as in `Comment[pt]`. |
 | `… loads …, which ldd doesn't find, and must come with the system` (a warning) | A library the executable loads isn't in the build, the toolchain or the system's directories; the system that runs it must have it. |
 | `… imports …, which isn't in the build, the toolchain or the system's directory, and must come with the system` (a warning) | The same on Windows: the system that runs it must have that DLL. |
 | `the version, …, and BuildNumber, …, must be numbers of 65535 or less on Windows` | Windows's executables hold four numbers of 16 bits: give smaller ones. |
 | `… can't take its resources: error …` | Windows couldn't change the executable, which another program, such as an antivirus or the application itself, may have open: try again. |
-| `the signing identity "…" isn't in the keychain` | Install the certificate, or correct its name; `security find-identity -v -p codesigning` lists those that can sign. |
-| `… Notarization needs credentials`, `… has KeychainProfile and APIKey`, `… APIKey needs APIKeyID` | Give a `KeychainProfile`, or an `APIKey` with its `APIKeyID`, but not both. |
-| `… Notarization needs Signature with a Developer ID Application certificate`, `… needs the hardened runtime`, `… needs a secure timestamp` | Sign with a certificate, and leave `HardenedRuntime` and `Timestamp` at their defaults. |
-| `Apple's notary service doesn't accept the credentials of Notarization` | Make the keychain's profile again with `xcrun notarytool store-credentials`, or check the API key, its ID and its issuer. |
-| `the notary service didn't accept …: the submission … is Invalid`, with its issues | Fix what the issues say, usually a binary signed without the hardened runtime or a timestamp, and make the bundle again. |
-| `the notary service hadn't answered about the submission … when the Timeout of Notarization ran out` | Wait with `xcrun notarytool wait <ID>`, and staple with `xcrun stapler staple`, or give a longer `Timeout`. |
 | `… ZipArchive needs FileName`, `… TapeArchive needs FileName` | Give the archive's name, with its extension, such as `MyApp.zip`. |
 | `… FileName must be a file's name`, `… RootDirectory must be a file's name` | Give a name without `/`, and on Windows without `\ : * ? " < > \|` either, other than `.` and `..`. |
 | `… Compress needs Compressor: xz or gz` | Add `Compressor` to `Compress`. |

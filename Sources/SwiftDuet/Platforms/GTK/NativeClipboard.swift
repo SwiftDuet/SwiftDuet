@@ -63,7 +63,7 @@ private func readClipboard(_ kind: ClipboardContent.Kind, completion: @escaping 
             gdk_file_list_get_type(),
             G_PRIORITY_DEFAULT,
             nil,
-            handleRead,
+            handleAsyncResult,
             box.retainedData()
         )
         return
@@ -73,12 +73,12 @@ private func readClipboard(_ kind: ClipboardContent.Kind, completion: @escaping 
         let box = CallbackBox<OpaquePointer?> { result in
             completion(finishReadingText(of: clipboard, result: result))
         }
-        gdk_clipboard_read_text_async(clipboard, nil, handleRead, box.retainedData())
+        gdk_clipboard_read_text_async(clipboard, nil, handleAsyncResult, box.retainedData())
     case .pngImage where offers(gdk_texture_get_type()):
         let box = CallbackBox<OpaquePointer?> { result in
             completion(finishReadingImage(of: clipboard, result: result))
         }
-        gdk_clipboard_read_texture_async(clipboard, nil, handleRead, box.retainedData())
+        gdk_clipboard_read_texture_async(clipboard, nil, handleAsyncResult, box.retainedData())
     default:
         completion(nil)
     }
@@ -98,7 +98,7 @@ private func finishReadingFiles(of clipboard: OpaquePointer, result: OpaquePoint
     var urls: [URL] = []
     var node = files
     while let current = node {
-        if let file = current.pointee.data, let url = url(of: OpaquePointer(file)) {
+        if let file = current.pointee.data, let url = url(ofFile: OpaquePointer(file)) {
             urls.append(url)
         }
         node = current.pointee.next
@@ -136,27 +136,9 @@ private func finishReadingImage(of clipboard: OpaquePointer, result: OpaquePoint
     return .pngImage(Data(bytes: data, count: Int(length)))
 }
 
-/// Returns a URL for `file` without consuming its reference (either a file URL or its non-local URI).
-private func url(of file: OpaquePointer) -> URL? {
-    if let path = g_file_get_path(file) {
-        defer { g_free(path) }
-        return URL(fileURLWithPath: String(cString: path))
-    }
-    guard let uri = g_file_get_uri(file) else {
-        return nil
-    }
-    defer { g_free(uri) }
-    return URL(string: String(cString: uri))
-}
-
 /// Logs a clipboard read failure, such as when the source application withdraws the data mid-transfer.
 private func reportFailure(_ error: UnsafeMutablePointer<GError>?) {
     SDLogger.swiftDuet.warning("The clipboard can't be read: \(takeMessage(of: error) ?? "unknown error")")
-}
-
-/// `GAsyncReadyCallback` for clipboard read operations.
-private func handleRead(_ source: UnsafeMutablePointer<GObject>?, _ result: OpaquePointer?, _ data: gpointer?) {
-    CallbackBox<OpaquePointer?>.call(data, with: result)
 }
 
 // MARK: Writing

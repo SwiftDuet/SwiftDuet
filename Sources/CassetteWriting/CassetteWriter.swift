@@ -15,6 +15,11 @@ package enum CassetteWriter {
         /// The file URL to read.
         package let file: URL
 
+        /// The error thrown when the file is no longer what it was when packing started.
+        fileprivate var change: CassetteFormatError {
+            CassetteFormatError(.files, "\(file.path) changed while it was packed")
+        }
+
         /// Creates a source with the given path, MIME type, and file URL.
         package init(path: String, mimeType: String, file: URL) {
             self.path = path
@@ -109,10 +114,7 @@ package enum CassetteWriter {
             contents = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
         }
         catch {
-            throw CassetteFormatError(
-                .files,
-                "the directory \(directory.path) can't be read: \(error.localizedDescription)"
-            )
+            throw CassetteFormatError("the directory \(directory.path) can't be read", from: error)
         }
         for item in contents {
             let name = item.lastPathComponent
@@ -259,14 +261,14 @@ package enum CassetteWriter {
                     while remaining > 0 {
                         let chunk = try input.read(upToCount: min(chunkLength, remaining)) ?? Data()
                         guard !chunk.isEmpty else {
-                            throw CassetteFormatError(.files, "\(source.file.path) changed while it was packed")
+                            throw source.change
                         }
-                        chunk.withUnsafeBytes { crc.update($0) }
+                        crc.update(chunk)
                         try output.write(contentsOf: chunk)
                         remaining -= chunk.count
                     }
                     guard try input.read(upToCount: 1)?.isEmpty ?? true, crc.value == checksum else {
-                        throw CassetteFormatError(.files, "\(source.file.path) changed while it was packed")
+                        throw source.change
                     }
                 }
             }
@@ -277,10 +279,7 @@ package enum CassetteWriter {
         }
         catch {
             try? FileManager.default.removeItem(at: partial)
-            if let error = error as? CassetteFormatError {
-                throw error
-            }
-            throw CassetteFormatError(.files, "\(destination.path) can't be written: \(error.localizedDescription)")
+            throw CassetteFormatError("\(destination.path) can't be written", from: error)
         }
     }
 
@@ -306,10 +305,8 @@ package enum CassetteWriter {
                 let content = try withHandle(source.file) { input in
                     try input.read(upToCount: lengths[index] + 1) ?? Data()
                 }
-                var crc = CRC32()
-                content.withUnsafeBytes { crc.update($0) }
-                guard content.count == lengths[index], crc.value == checksums[index] else {
-                    throw CassetteFormatError(.files, "\(source.file.path) changed while it was packed")
+                guard content.count == lengths[index], CRC32.checksum(of: content) == checksums[index] else {
+                    throw source.change
                 }
                 let compressor = LZ4.Compressor()
                 let plain = compressor.compress(content)
@@ -385,11 +382,8 @@ package enum CassetteWriter {
             }
             return size
         }
-        catch let error as CassetteFormatError {
-            throw error
-        }
         catch {
-            throw CassetteFormatError(.files, "\(source.file.path) can't be read: \(error.localizedDescription)")
+            throw CassetteFormatError("\(source.file.path) can't be read", from: error)
         }
     }
 
@@ -400,11 +394,11 @@ package enum CassetteWriter {
             var crc = CRC32()
             var read = 0
             while let chunk = try input.read(upToCount: chunkLength), !chunk.isEmpty {
-                chunk.withUnsafeBytes { crc.update($0) }
+                crc.update(chunk)
                 read += chunk.count
             }
             guard read == length else {
-                throw CassetteFormatError(.files, "\(source.file.path) changed while it was packed")
+                throw source.change
             }
             return crc.value
         }
@@ -455,22 +449,13 @@ package enum CassetteWriter {
 
     /// Opens `file` for reading at offset 0 and passes its `FileHandle` to `body`.
     private static func withHandle<T>(_ file: URL, _ body: (FileHandle) throws -> T) throws -> T {
-        let handle: FileHandle
         do {
-            handle = try FileHandle(forReadingFrom: file)
-        }
-        catch {
-            throw CassetteFormatError(.files, "\(file.path) can't be read: \(error.localizedDescription)")
-        }
-        defer { try? handle.close() }
-        do {
+            let handle = try FileHandle(forReadingFrom: file)
+            defer { try? handle.close() }
             return try body(handle)
         }
-        catch let error as CassetteFormatError {
-            throw error
-        }
         catch {
-            throw CassetteFormatError(.files, "\(file.path) can't be read: \(error.localizedDescription)")
+            throw CassetteFormatError("\(file.path) can't be read", from: error)
         }
     }
 }

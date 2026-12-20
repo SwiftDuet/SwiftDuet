@@ -146,12 +146,7 @@ final class GTKModalDialog: @unchecked Sendable {
     /// Releases the retained overlay widget on the GTK thread. Shown dialogs stay alive via their completion handlers
     /// until dismissed.
     deinit {
-        let layer = Int(bitPattern: layer)
-        GTKThread.post {
-            if let layer = UnsafeMutableRawPointer(bitPattern: layer) {
-                g_object_unref(layer)
-            }
-        }
+        releaseOnGTKThread(layer)
     }
 
     /// Enlarges and bolds the title label regardless of the active GTK theme.
@@ -172,25 +167,14 @@ final class GTKModalDialog: @unchecked Sendable {
     }
 
     /// Whether the dialog CSS provider (dimmed backdrop and rounded, shadowed floating panel) has been registered.
-    private static let isStylePrepared: Bool = {
-        guard let display = gdk_display_get_default(), let provider = gtk_css_provider_new() else {
-            return false
-        }
-        gtk_css_provider_load_from_string(provider, """
-        .\(layerClass) { background-color: rgba(0, 0, 0, 0.25); }
-        .\(panelClass) {
-            padding: 24px;
-            border-radius: 12px;
-            box-shadow: 0 2px 14px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(0, 0, 0, 0.1);
-        }
-        """)
-        gtk_style_context_add_provider_for_display(
-            display,
-            OpaquePointer(provider),
-            guint(GTK_STYLE_PROVIDER_PRIORITY_APPLICATION)
-        )
-        return true
-    }()
+    private static let isStylePrepared = GTKStyle.add("""
+    .\(layerClass) { background-color: rgba(0, 0, 0, 0.25); }
+    .\(panelClass) {
+        padding: 24px;
+        border-radius: 12px;
+        box-shadow: 0 2px 14px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(0, 0, 0, 0.1);
+    }
+    """)
 
     // MARK: What it shows
 

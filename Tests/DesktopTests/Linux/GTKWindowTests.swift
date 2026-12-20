@@ -83,6 +83,83 @@ extension ScreenTests {
             }
         }
 
+        // MARK: Edges
+
+        /// The cursor of the edge at a point of a window of 320 × 200 points, or `nil` if there's no edge there.
+        private func cursor(_ x: Double, _ y: Double) -> String? {
+            GTKResizeEdges.edge(at: Point(x: x, y: y), in: Size(width: 320, height: 200))
+                .map(GTKResizeEdges.cursorName(for:))
+        }
+
+        @Test func edgesAreFivePointsWideAndCornersTwiceAsLong() {
+            #expect(cursor(160, 4) == "n-resize")
+            #expect(cursor(160, 196) == "s-resize")
+            #expect(cursor(4, 100) == "w-resize")
+            #expect(cursor(316, 100) == "e-resize")
+            #expect(cursor(9, 1) == "nw-resize")
+            #expect(cursor(1, 9) == "nw-resize")
+            #expect(cursor(311, 1) == "ne-resize")
+            #expect(cursor(1, 191) == "sw-resize")
+            #expect(cursor(319, 199) == "se-resize")
+            #expect(cursor(11, 1) == "n-resize")
+            // Inside, even by a corner, the page has the mouse.
+            #expect(cursor(6, 6) == nil)
+            #expect(cursor(160, 100) == nil)
+        }
+
+        /// Whether the widget that takes the mouse at a point of a window is one of its edges.
+        private func isEdge(_ x: Double, _ y: Double, of native: NativeWindow) -> Bool {
+            let window = native.window
+            return GTKThread.sync {
+                guard let picked = gtk_widget_pick(window.overlay, x, y, GTK_PICK_DEFAULT) else {
+                    return false
+                }
+                return window.edges?.strips.contains(picked) ?? false
+            }
+        }
+
+        @Test func aResizableWindowWithoutAFrameHasEdgesInFrontOfThePage() async throws {
+            try await withWindow(configuration: .normal.frameless(true)) { window, native in
+                window.show()
+                try #require(await wait { isEdge(1, 100, of: native) })
+                let size = window.size
+                #expect(isEdge(size.width - 1, size.height / 2, of: native))
+                #expect(isEdge(size.width / 2, 1, of: native))
+                #expect(isEdge(size.width / 2, size.height - 1, of: native))
+                #expect(!isEdge(size.width / 2, size.height / 2, of: native))
+                #expect(!isEdge(7, 7, of: native))
+
+                // A native view over the whole page stays below the edges.
+                let overlay = GTKOverlay { _ in
+                }
+                overlay.setFrame(x: 0, y: 0, width: size.width, height: size.height)
+                window.addOverlay(overlay)
+                let host = overlay.host
+                let gtkWindow = native.window
+                #expect(await wait {
+                    GTKThread.sync {
+                        gtk_widget_pick(gtkWindow.overlay, 160, 100, GTK_PICK_DEFAULT) == host.widget
+                    }
+                })
+                #expect(isEdge(1, 100, of: native))
+
+                // A maximised window has no edges.
+                window.maximize()
+                #expect(await wait { !isEdge(1, 100, of: native) })
+                window.restore()
+                #expect(await wait { isEdge(1, 100, of: native) })
+            }
+        }
+
+        @Test func otherWindowsHaveNoEdgesOfSwiftDuets() async throws {
+            for configuration in [WindowConfiguration.normal, .normal.frameless(true).resizable(false)] {
+                try await withWindow(configuration: configuration) { _, native in
+                    let window = native.window
+                    #expect(GTKThread.sync { window.edges == nil })
+                }
+            }
+        }
+
         @Test func aToolWindowIsTransientForItsOwner() async throws {
             try await withWindow { owner, ownerNative in
                 let tool = PageWindow(

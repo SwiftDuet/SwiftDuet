@@ -177,10 +177,10 @@ final class TypeResolver {
             for element in array.elements {
                 try types.append(inferType(of: element.expression, in: scope, file: file, subject: subject))
             }
-            guard let first = types.first, types.allSatisfy({ $0 == first }) else {
+            guard let element = Self.commonType(of: types) else {
                 throw cannotInfer
             }
-            return .array(first)
+            return .array(element)
         }
         if let dictionary = expression.as(DictionaryExprSyntax.self),
            case let .elements(elements) = dictionary.content {
@@ -191,10 +191,10 @@ final class TypeResolver {
                 }
                 try types.append(inferType(of: element.value, in: scope, file: file, subject: subject))
             }
-            guard let first = types.first, types.allSatisfy({ $0 == first }) else {
+            guard let value = Self.commonType(of: types) else {
                 throw cannotInfer
             }
-            return .dictionary(first)
+            return .dictionary(value)
         }
         if let call = expression.as(FunctionCallExprSyntax.self) {
             var callee = call.calledExpression
@@ -215,6 +215,14 @@ final class TypeResolver {
         throw cannotInfer
     }
 
+    /// Returns the type that all of `types` are, or `nil` if there are none or they differ.
+    private static func commonType(of types: [ScriptType]) -> ScriptType? {
+        guard let first = types.first, types.allSatisfy({ $0 == first }) else {
+            return nil
+        }
+        return first
+    }
+
     /// Parses `text` as Swift type syntax, returning `nil` if invalid.
     private static func parseType(_ text: String) -> TypeSyntax? {
         let tree = Parser.parse(source: "let _: \(text)")
@@ -232,12 +240,18 @@ final class TypeResolver {
             + "standard type such as String, Int, Bool, Date, an array or a dictionary"
     }
 
+    /// Returns whether `name`, not declared in the sources, can be a standard type's: it has no qualifier, or a
+    /// standard
+    /// module's.
+    private static func canBeStandard(_ name: [String]) -> Bool {
+        name.count == 1 || (name.count == 2 && standardModules.contains(name[0]))
+    }
+
     /// Validates that dictionary keys are `String` or `Int` (the only key types `JSONEncoder` serialises as JSON object
     /// keys rather than arrays of alternating keys and values).
     private func checkKey(_ key: TypeSyntax, file: SourceFile, node: Syntax) throws(ResolutionError) {
         let name = index.typeNameComponents(key)
-        let isStandard = name.count == 1 || (name.count == 2 && Self.standardModules.contains(name[0]))
-        guard isStandard, let last = name.last, last == "String" || last == "Int" else {
+        guard Self.canBeStandard(name), let last = name.last, last == "String" || last == "Int" else {
             throw ResolutionError(
                 file: file,
                 node: node,
@@ -278,8 +292,7 @@ final class TypeResolver {
             return try resolveDeclared(info, arguments: resolvedArguments, written: written, file: file, node: node)
         }
 
-        let isStandard = name.count == 1 || (name.count == 2 && Self.standardModules.contains(name[0]))
-        if isStandard, let standard = name.last {
+        if Self.canBeStandard(name), let standard = name.last {
             if let type = try resolveStandard(
                 standard,
                 arguments: resolvedArguments,
@@ -432,40 +445,37 @@ final class TypeResolver {
                             + "which can't be used from JavaScript"
                     )
                 }
-                let rawValue = element.rawValue?.value
                 if isString {
-                    if let rawValue {
-                        guard let literal = rawValue.as(StringLiteralExprSyntax.self), literal.segments.count == 1,
-                              case let .stringSegment(segment) = literal.segments.first else {
-                            throw ResolutionError(
-                                file: info.file,
-                                node: Syntax(rawValue),
-                                message: "sd-cli generate can't read this raw value"
-                            )
-                        }
-                        literals.append(ScriptLiteral.string(segment.content.text))
-                    }
-                    else {
-                        literals.append(ScriptLiteral.string(element.name.bareName))
-                    }
+                    let value = try rawValue(of: element, in: info.file, as: \.plainStringLiteral)
+                    literals.append(ScriptLiteral.string(value ?? element.name.bareName))
                 }
                 else {
-                    if let rawValue {
-                        guard let value = Self.integer(rawValue) else {
-                            throw ResolutionError(
-                                file: info.file,
-                                node: Syntax(rawValue),
-                                message: "sd-cli generate can't read this raw value"
-                            )
-                        }
-                        next = value
-                    }
+                    next = try rawValue(of: element, in: info.file, as: Self.integer) ?? next
                     literals.append(String(next))
                     next += 1
                 }
             }
         }
         return .union(name: name, documentation: Documentation.of(info.declaration), literals: literals)
+    }
+
+    /// Returns what `read` makes of the raw value given to an enum's case, or `nil` if it gives none.
+    private func rawValue<Value>(
+        of element: EnumCaseElementSyntax,
+        in file: SourceFile,
+        as read: (ExprSyntax) -> Value?
+    ) throws(ResolutionError) -> Value? {
+        guard let expression = element.rawValue?.value else {
+            return nil
+        }
+        guard let value = read(expression) else {
+            throw ResolutionError(
+                file: file,
+                node: Syntax(expression),
+                message: "sd-cli generate can't read this raw value"
+            )
+        }
+        return value
     }
 
     /// Evaluates an integer literal expression (including negative, hex, octal, and binary literals).
@@ -597,13 +607,7 @@ final class TypeResolver {
             }
             for element in caseDecl.elements {
                 let name = element.name.bareName
-                if let literal = element.rawValue?.value.as(StringLiteralExprSyntax.self), literal.segments.count == 1,
-                   case let .stringSegment(segment) = literal.segments.first {
-                    result[name] = segment.content.text
-                }
-                else {
-                    result[name] = name
-                }
+                result[name] = element.rawValue?.value.plainStringLiteral ?? name
             }
         }
         return result

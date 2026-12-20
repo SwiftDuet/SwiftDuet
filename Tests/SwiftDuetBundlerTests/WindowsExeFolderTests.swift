@@ -7,8 +7,11 @@ import Testing
 /// version that wrappe unpacks into.
 struct WindowsExeFolderTests {
     /// A profile `Windows` with the given lines, indented by four spaces, in its `WindowsExeFolder`.
-    private func profile(folder lines: String, profileLines: String = "  Icon: Icon.png")
-    throws(BundlerError) -> (Profile, WindowsExeFolderOptions) {
+    private func profile(
+        folder lines: String,
+        profileLines: String = "  Icon: Icon.png",
+        environment: [String: String] = [:]
+    ) throws(BundlerError) -> (Profile, WindowsExeFolderOptions) {
         var warnings: [String] = []
         let profile = try ProfileDocument(ConfigMapping.parsing(yaml: """
         Windows:
@@ -17,7 +20,7 @@ struct WindowsExeFolderTests {
           Version: "1.2.3"
         \(profileLines)
           WindowsExeFolder:\(lines.isEmpty ? " {}" : "\n" + lines)
-        """, file: "Distribute.yaml")).profile(named: "Windows", warnings: &warnings)
+        """, file: "Distribute.yaml")).profile(named: "Windows", warnings: &warnings, environment: environment)
         guard case let .windowsExeFolder(options) = profile.format else {
             throw BundlerError("the format isn't WindowsExeFolder")
         }
@@ -123,6 +126,196 @@ struct WindowsExeFolderTests {
         #expect(error { () throws(BundlerError) in
             try profile(folder: "    DPIAwareness: Never")
         } == "Windows.WindowsExeFolder.DPIAwareness must be one of Unaware, System, PerMonitor, PerMonitorV2")
+    }
+
+    // MARK: Signature
+
+    @Test func `A thumbprint loses the spaces and the mark that Windows copies, and has DigiCert's timestamp`()
+    throws {
+        let (profile, options) = try profile(folder: """
+            Signature:
+              Thumbprint: "\u{200E}1a2b 3c4d 5e6f 7a8b 9c0d 1e2f 3a4b 5c6d 7e8f 9a0b"
+        """)
+        let thumbprint = "1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b"
+        #expect(options.signature == WindowsExeFolderOptions.Signature(
+            certificate: .thumbprint(thumbprint, machineStore: false),
+            timestampServer: "http://timestamp.digicert.com"
+        ))
+        let format = WindowsExeFolder(profile: profile, options: options, configurationDirectory: "/Package")
+        #expect(format.requiredTools == [.objdump, .rc, .magick, .signtool])
+        #expect(format.namedFiles.map(\.key) == ["Icon"])
+        #expect(try format.signingArguments(#require(options.signature)) == [
+            "sign",
+            "/fd",
+            "SHA256",
+            "/sha1",
+            thumbprint,
+            "/tr",
+            "http://timestamp.digicert.com",
+            "/td",
+            "SHA256",
+        ])
+    }
+
+    @Test func `A subject in the machine's store, with a timestamp server of the profile's`() throws {
+        let (profile, options) = try profile(folder: """
+            Signature:
+              Subject: Example Ltd
+              MachineStore: true
+              TimestampServer: https://timestamp.example.com/rfc3161
+        """)
+        let format = WindowsExeFolder(profile: profile, options: options, configurationDirectory: "/Package")
+        #expect(try format.signingArguments(#require(options.signature)) == [
+            "sign",
+            "/fd",
+            "SHA256",
+            "/n",
+            "Example Ltd",
+            "/sm",
+            "/tr",
+            "https://timestamp.example.com/rfc3161",
+            "/td",
+            "SHA256",
+        ])
+    }
+
+    @Test func `A PFX has its password, such as one from the environment, and must exist before building`() throws {
+        let lines = """
+            Signature:
+              File: Signing/Example.pfx
+              Password: ($EXAMPLE_PFX_PASSWORD)
+              Timestamp: false
+        """
+        let (profile, options) = try profile(folder: lines, environment: ["EXAMPLE_PFX_PASSWORD": "s3cret"])
+        #expect(options.signature?.certificate == .file("Signing/Example.pfx", password: "s3cret"))
+        let format = WindowsExeFolder(profile: profile, options: options, configurationDirectory: "/Package")
+        #expect(format.namedFiles.map(\.key) == ["Icon", "WindowsExeFolder.Signature.File"])
+        #expect(error { () throws(BundlerError) in
+            try self.profile(folder: lines)
+        } == "($EXAMPLE_PFX_PASSWORD) needs the environment variable EXAMPLE_PFX_PASSWORD, which isn't set")
+        #expect(error { () throws(BundlerError) in
+            try self.profile(folder: lines, environment: ["EXAMPLE_PFX_PASSWORD": ""])
+        } == "Windows.WindowsExeFolder.Signature.Password is empty: give it the PFX's password, or remove it")
+        let file = WindowsExeFolder.windowsPath(format.resolve("Signing/Example.pfx"))
+        #expect(!file.contains("/"))
+        #expect(try format.signingArguments(#require(options.signature)) == [
+            "sign",
+            "/fd",
+            "SHA256",
+            "/f",
+            file,
+            "/p",
+            "s3cret",
+        ])
+    }
+
+    @Test func `Artifact Signing has Microsoft's timestamp, which it can't do without`() throws {
+        let (profile, options) = try profile(folder: """
+            Signature:
+              ArtifactSigning:
+                Metadata: metadata.json
+                Dlib: Tools/Azure.CodeSigning.Dlib.dll
+        """)
+        let format = WindowsExeFolder(profile: profile, options: options, configurationDirectory: "/Package")
+        #expect(format.namedFiles.map(\.key) == [
+            "Icon",
+            "WindowsExeFolder.Signature.ArtifactSigning.Metadata",
+            "WindowsExeFolder.Signature.ArtifactSigning.Dlib",
+        ])
+        #expect(try format.signingArguments(#require(options.signature)) == [
+            "sign",
+            "/fd",
+            "SHA256",
+            "/dlib",
+            WindowsExeFolder.windowsPath(format.resolve("Tools/Azure.CodeSigning.Dlib.dll")),
+            "/dmdf",
+            WindowsExeFolder.windowsPath(format.resolve("metadata.json")),
+            "/tr",
+            "http://timestamp.acs.microsoft.com",
+            "/td",
+            "SHA256",
+        ])
+        #expect(error { () throws(BundlerError) in
+            try self.profile(folder: """
+                Signature:
+                  ArtifactSigning: { Metadata: metadata.json, Dlib: Azure.CodeSigning.Dlib.dll }
+                  Timestamp: false
+            """)
+        } == """
+        Windows.WindowsExeFolder.Signature needs a timestamp with ArtifactSigning, whose certificates last three \
+        days: remove Timestamp: false
+        """)
+    }
+
+    @Test func `A signature needs one certificate, and keys that go with it`() {
+        func signatureError(_ lines: String) -> String? {
+            error { () throws(BundlerError) in
+                try profile(folder: "    Signature:\n" + lines)
+            }
+        }
+        #expect(signatureError("      Timestamp: true") == """
+        Windows.WindowsExeFolder.Signature needs one certificate: Thumbprint or Subject, for one in a store; File, \
+        for a PFX; or ArtifactSigning
+        """)
+        #expect(signatureError("      Subject: Example\n      File: Example.pfx") == """
+        Windows.WindowsExeFolder.Signature needs one certificate: Thumbprint or Subject, for one in a store; File, \
+        for a PFX; or ArtifactSigning, not Subject and File
+        """)
+        #expect(signatureError("      File: Example.pfx\n      MachineStore: true")
+            == "Windows.WindowsExeFolder.Signature.MachineStore goes only with Thumbprint or Subject, a certificate "
+            + "in a store")
+        #expect(signatureError("      Subject: Example\n      Password: s3cret")
+            == "Windows.WindowsExeFolder.Signature.Password goes only with File, a PFX")
+        #expect(signatureError("      Thumbprint: 1a2b3c")?.hasPrefix(
+            "Windows.WindowsExeFolder.Signature.Thumbprint must be the certificate's SHA-1 thumbprint"
+        ) == true)
+        #expect(signatureError("      Subject: Example\n      TimestampServer: timestamp.example.com")
+            == "Windows.WindowsExeFolder.Signature.TimestampServer must be the http:// or https:// URL of an RFC "
+            + "3161 server")
+        #expect(signatureError("""
+              Subject: Example
+              Timestamp: false
+              TimestampServer: http://timestamp.example.com
+        """) == "Windows.WindowsExeFolder.Signature.TimestampServer can't go with Timestamp: false")
+        #expect(signatureError("      ArtifactSigning:\n        Metadata: metadata.json") == """
+        Windows.WindowsExeFolder.Signature.ArtifactSigning needs Metadata, the account's JSON file, and Dlib, the \
+        path of Azure.CodeSigning.Dlib.dll
+        """)
+    }
+
+    @Test func `A binary is signed when its certificate table has a size`() throws {
+        // A PE32+ header whose optional header starts at 0x98, with 16 data directories from 0x98 + 112.
+        var bytes = [UInt8](repeating: 0, count: 0x200)
+        bytes[0x3C] = 0x80
+        bytes[0x80 ..< 0x84] = [0x50, 0x45, 0, 0]
+        bytes[0x98] = 0x0B
+        bytes[0x99] = 0x02
+        bytes[0x98 + 108] = 16
+        #expect(try PortableExecutable.hasSignature(bytes) == false)
+        bytes[0x98 + 112 + 4 * 8 + 4] = 0x40
+        #expect(try PortableExecutable.hasSignature(bytes) == true)
+        bytes[0x98 + 108] = 4
+        #expect(try PortableExecutable.hasSignature(bytes) == false)
+
+        // A PE32 header, whose data directories start at 96.
+        var pe32 = [UInt8](repeating: 0, count: 0x200)
+        pe32[0x3C] = 0x80
+        pe32[0x80 ..< 0x84] = [0x50, 0x45, 0, 0]
+        pe32[0x98] = 0x0B
+        pe32[0x99] = 0x01
+        pe32[0x98 + 92] = 16
+        pe32[0x98 + 96 + 4 * 8 + 4] = 0x40
+        #expect(try PortableExecutable.hasSignature(pe32) == true)
+
+        bytes[0x80] = 0
+        #expect(throws: BundlerError.self) {
+            try PortableExecutable.hasSignature(bytes)
+        }
+    }
+
+    @Test func `A failure's message hides the password`() {
+        #expect(Subprocess.hide(["s3cret", ""], in: "signtool sign /p s3cret failed: s3cret is wrong")
+            == "signtool sign /p ******** failed: ******** is wrong")
     }
 
     // MARK: Version information

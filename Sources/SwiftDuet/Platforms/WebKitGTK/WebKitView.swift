@@ -95,8 +95,15 @@ final class WebKitView: @unchecked Sendable {
         views[address]
     }
 
-    /// Creates a `WebKitWebView` on ``GTKThread``, optionally transparent and/or sharing a web process with `related`.
-    init(drawsBackground: Bool, relatedTo related: WebKitView?, send: @escaping @Sendable (Event) -> Void) {
+    /// Creates a `WebKitWebView` on ``GTKThread``, optionally transparent or with an opaque `backgroundColor` instead
+    /// of
+    /// white, and/or sharing a web process with `related`.
+    init(
+        drawsBackground: Bool,
+        backgroundColor: Color? = nil,
+        relatedTo related: WebKitView?,
+        send: @escaping @Sendable (Event) -> Void
+    ) {
         precondition(GTKThread.isCurrent, "SwiftDuet: a webview must be created on GTK's thread")
         self.send = send
         // Register the custom scheme before creating the first webview so the web process receives it at startup.
@@ -158,6 +165,15 @@ final class WebKitView: @unchecked Sendable {
         if !drawsBackground {
             var clear = GdkRGBA(red: 0, green: 0, blue: 0, alpha: 0)
             webkit_web_view_set_background_color(view, &clear)
+        }
+        else if let channels = backgroundColor?.channelsDouble {
+            var color = GdkRGBA(
+                red: Float(channels.red),
+                green: Float(channels.green),
+                blue: Float(channels.blue),
+                alpha: 1
+            )
+            webkit_web_view_set_background_color(view, &color)
         }
     }
 
@@ -343,7 +359,7 @@ final class WebKitView: @unchecked Sendable {
             nil,
             nil,
             nil,
-            handleScriptResult,
+            handleAsyncResult,
             box.retainedData()
         )
     }
@@ -546,9 +562,4 @@ private func handleProcessTermination(
     _ data: gpointer?
 ) {
     SignalReceiver.object(from: data, as: WebKitView.self)?.processTerminated()
-}
-
-/// `GAsyncReadyCallback` completing `webkit_web_view_call_async_javascript_function`.
-private func handleScriptResult(_ source: UnsafeMutablePointer<GObject>?, _ result: OpaquePointer?, _ data: gpointer?) {
-    CallbackBox<OpaquePointer?>.call(data, with: result)
 }

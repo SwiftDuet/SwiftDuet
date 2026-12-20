@@ -1,4 +1,5 @@
 import CGTK
+import Foundation
 
 // MARK: - GObject pointers
 
@@ -22,7 +23,39 @@ func gOpaque(_ pointer: UnsafeMutableRawPointer) -> OpaquePointer {
     .init(pointer)
 }
 
+/// Releases a reference to each of `objects` on the GTK thread, as a `deinit`, which can run on any thread, must.
+func releaseOnGTKThread(_ objects: UnsafeMutableRawPointer...) {
+    let addresses = objects.map { Int(bitPattern: $0) }
+    GTKThread.post {
+        for address in addresses {
+            if let object = UnsafeMutableRawPointer(bitPattern: address) {
+                g_object_unref(object)
+            }
+        }
+    }
+}
+
+// MARK: - GFile
+
+/// Returns the URL of a `GFile` (a file URL, or the URI of one that isn't local) without consuming its reference.
+func url(ofFile file: OpaquePointer) -> URL? {
+    if let path = g_file_get_path(file) {
+        defer { g_free(path) }
+        return URL(fileURLWithPath: String(cString: path))
+    }
+    guard let uri = g_file_get_uri(file) else {
+        return nil
+    }
+    defer { g_free(uri) }
+    return URL(string: String(cString: uri))
+}
+
 // MARK: - GError
+
+/// Returns the message of `error` without freeing it.
+func message(of error: UnsafePointer<GError>) -> String {
+    error.pointee.message.map { String(cString: $0) } ?? "unknown error"
+}
 
 /// Extracts the message from `error` and frees the `GError`, returning `nil` if `error` is `nil`.
 func takeMessage(of error: UnsafeMutablePointer<GError>?) -> String? {
@@ -30,7 +63,7 @@ func takeMessage(of error: UnsafeMutablePointer<GError>?) -> String? {
         return nil
     }
     defer { g_error_free(error) }
-    return error.pointee.message.map { String(cString: $0) } ?? "unknown error"
+    return message(of: error)
 }
 
 // MARK: - SignalReceiver
@@ -89,9 +122,7 @@ final class SignalReceiver: @unchecked Sendable {
 
 /// `GClosureNotify` releasing a `SignalReceiver` when a signal connection is disconnected.
 private func releaseReceiver(_ data: UnsafeMutableRawPointer?, _ closure: UnsafeMutablePointer<GClosure>?) {
-    if let data {
-        Unmanaged<SignalReceiver>.fromOpaque(data).release()
-    }
+    releaseSignalReceiver(data)
 }
 
 /// `GDestroyNotify` releasing a pointer returned by ``SignalReceiver/retainedData()``.
@@ -125,4 +156,9 @@ final class CallbackBox<Argument> {
         }
         Unmanaged<CallbackBox<Argument>>.fromOpaque(data).takeRetainedValue().body(argument)
     }
+}
+
+/// `GAsyncReadyCallback` passing the operation's result to the ``CallbackBox`` in `data`, whose closure finishes it.
+func handleAsyncResult(_ source: UnsafeMutablePointer<GObject>?, _ result: OpaquePointer?, _ data: gpointer?) {
+    CallbackBox<OpaquePointer?>.call(data, with: result)
 }

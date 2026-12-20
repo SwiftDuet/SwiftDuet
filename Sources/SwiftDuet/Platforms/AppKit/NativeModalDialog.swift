@@ -95,15 +95,9 @@ final class NativeModalDialog: PlatformModalDialog {
     /// on the screen, as a status item's window, in a popover, never is.
     func run(on window: NativeWindow, completion: @escaping @MainActor (ModalDialogAnswer) -> Void) {
         self.completion = completion
-        var sheetWindow = window.window
-        if !SheetHost.canHoldSheet(sheetWindow) {
-            sheetWindow = SheetHost.make()
-            hostWindow = sheetWindow
-        }
-        if sheetWindow.isMiniaturized {
-            sheetWindow.deminiaturize(nil)
-        }
+        let (sheetWindow, host) = SheetHost.place(for: window.window)
         self.sheetWindow = sheetWindow
+        hostWindow = host
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let isTaken = MainActor.assumeIsolated {
                 self?.takes(event) ?? false
@@ -215,12 +209,7 @@ final class NativeModalDialog: PlatformModalDialog {
             self.keyMonitor = nil
         }
         sheetWindow = nil
-        if let hostWindow {
-            self.hostWindow = nil
-            SheetHost.close(hostWindow)
-        }
-        let completion = completion
-        self.completion = nil
-        completion?(answer)
+        hostWindow.take().map(SheetHost.close)
+        completion.take()?(answer)
     }
 }

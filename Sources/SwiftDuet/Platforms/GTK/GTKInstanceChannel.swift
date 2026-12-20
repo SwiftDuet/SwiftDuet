@@ -83,13 +83,10 @@ enum GTKInstanceChannel {
             )
             return .alone
         }
-        guard let reply = DBus.callAndWait(
+        guard let reply = DBus.callBus(
             connection,
-            destination: "org.freedesktop.DBus",
-            path: "/org/freedesktop/DBus",
-            interface: "org.freedesktop.DBus",
-            method: "RequestName",
-            parameters: DBusValue.tuple([DBusValue.string(identifier), DBusValue.uint32(doNotQueue)])
+            "RequestName",
+            DBusValue.tuple([DBusValue.string(identifier), DBusValue.uint32(doNotQueue)])
         ) else {
             SDLogger.swiftDuet.warning("The application's instances can't meet on D-Bus: \(identifier) can't be owned")
             g_dbus_connection_unregister_object(connection, registration)
@@ -123,8 +120,7 @@ enum GTKInstanceChannel {
     /// Returns and clears the most recent forwarded Wayland activation token so the next activated window can take
     /// focus.
     static func takeActivationToken() -> String? {
-        defer { activationToken = nil }
-        return activationToken
+        activationToken.take()
     }
 
     /// Handles an incoming `Open` call by saving its activation token and forwarding its URLs.

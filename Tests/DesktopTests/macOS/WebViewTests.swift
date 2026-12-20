@@ -429,6 +429,33 @@ struct WebViewTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func aBackgroundColorShowsUntilThePageLoads() async throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let dark = Color(red: 30, green: 40, blue: 50)
+        let window = ProbeWindow(html: "<p>dark</p>", configuration: .normal.backgroundColor(dark))
+        window.webViewOpacity = 0.6
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        let native = try #require(window.native)
+        let background = try #require(native.window.backgroundColor.usingColorSpace(.sRGB))
+        #expect((background.redComponent * 255).rounded() == 30)
+        #expect((background.greenComponent * 255).rounded() == 40)
+        #expect((background.blueComponent * 255).rounded() == 50)
+        #expect(native.webView.webView.alphaValue == 0)
+
+        try await waitForLoads(window, 1)
+        #expect(native.webView.webView.alphaValue == 0.6)
+    }
+
+    @Test func withoutABackgroundColorTheWebViewShowsAtOnce() throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = ProbeWindow(html: "<p>white</p>")
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        #expect(window.native?.webView.webView.alphaValue == 1)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func theLocationFollowsThePage() async throws {
         Desktop.shared.terminatesAfterLastWindowClosed = false
         let window = LocationWindow(page: LiteralPage(html: """

@@ -202,7 +202,7 @@ private final class SecretServiceSession {
     func attributes(of item: String) throws(SecretsError) -> [String: String] {
         let reply = try call(
             item,
-            "org.freedesktop.DBus.Properties",
+            DBus.propertiesInterface,
             "Get",
             DBusValue.tuple([DBusValue.string("org.freedesktop.Secret.Item"), DBusValue.string("Attributes")])
         )
@@ -270,10 +270,10 @@ private final class SecretServiceSession {
         defer { g_dbus_connection_signal_unsubscribe(bus, subscription) }
         let ownerSubscription = g_dbus_connection_signal_subscribe(
             bus,
-            "org.freedesktop.DBus",
-            "org.freedesktop.DBus",
+            DBus.busName,
+            DBus.busName,
             "NameOwnerChanged",
-            "/org/freedesktop/DBus",
+            DBus.busPath,
             Self.service,
             CGTKDBusSignalNone,
             promptServiceChangedOwner,

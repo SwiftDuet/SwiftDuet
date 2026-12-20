@@ -34,6 +34,9 @@ protocol DistributableFormat {
     var warnings: [String] { get }
     /// Optional archive wrapper written to the output directory instead of leaving the raw distributable on disk.
     var archive: Archive? { get }
+    /// File name of the disk image or installer package that holds the distributable, which the output directory (or
+    /// the archive) gets instead of it, or `nil` when the format puts it in none.
+    var containerFileName: String? { get }
 
     /// Marker file name inside the output directory indicating an existing distributable that requires `--force` to
     /// replace (used by flat folder formats whose ``destination(in:)`` is `output` itself; `nil` for self-contained
@@ -57,6 +60,14 @@ protocol DistributableFormat {
     /// - Throws: ``BundlerError`` if a prerequisite is missing or the version is invalid for this format.
     func checkBeforeBuilding(toolbox: Toolbox, version: AppVersion) throws(BundlerError)
 
+    /// Checks the package and the product before building, such as the traits of its dependencies.
+    ///
+    /// - Parameters:
+    ///   - package: The package graph.
+    ///   - product: The product to build.
+    /// - Throws: ``BundlerError`` if the format can't be made from them.
+    func checkPackage(_ package: PackageGraph, product: PackageGraph.Product) throws(BundlerError)
+
     /// Assembles the distributable at `destination`.
     ///
     /// - Parameters:
@@ -64,12 +75,34 @@ protocol DistributableFormat {
     ///   - destination: Empty target path for the distributable.
     /// - Throws: ``BundlerError`` if file operations or external tools fail.
     func assemble(_ context: AssemblyContext, at destination: String) throws(BundlerError)
+
+    /// Puts the assembled distributable in its container, at `path`, when ``containerFileName`` isn't `nil`.
+    ///
+    /// - Parameters:
+    ///   - distributable: The assembled distributable.
+    ///   - path: Where to write the container, in a directory that exists.
+    ///   - context: Build products and package context.
+    /// - Throws: ``BundlerError`` if file operations or external tools fail.
+    func makeContainer(of distributable: String, at path: String, context: AssemblyContext) throws(BundlerError)
 }
 
 extension DistributableFormat {
     /// No warnings by default.
     var warnings: [String] {
         []
+    }
+
+    /// No container by default.
+    var containerFileName: String? {
+        nil
+    }
+
+    /// Nothing to check in the package by default.
+    func checkPackage(_: PackageGraph, product _: PackageGraph.Product) throws(BundlerError) {
+    }
+
+    /// Nothing to make without a container.
+    func makeContainer(of _: String, at _: String, context _: AssemblyContext) throws(BundlerError) {
     }
 
     /// No marker file by default (for formats creating a dedicated subdirectory in `output`).
@@ -85,11 +118,99 @@ extension DistributableFormat {
     func resolve(_ path: String) -> String {
         Paths.absolute(path, from: configurationDirectory)
     }
+
+    /// The profile's `Licenses: Copy`, as input files that must exist before building.
+    var licenceFiles: [(key: String, path: String)] {
+        profile.licences.copy.map { ("Licenses.Copy", $0) }
+    }
+
+    /// The files and directories of the profile's `Licenses: Copy`, resolved, with the key to name them by.
+    var licencesToCopy: (items: [String], key: String) {
+        (profile.licences.copy.map(resolve), "\(profile.name).Licenses.Copy")
+    }
+
+    /// Copies the licences that the profile's `Licenses` chooses into `directory`.
+    ///
+    /// - Parameters:
+    ///   - platform: Target platform.
+    ///   - directory: Destination directory for licence files, created if there is something to copy.
+    ///   - context: Build products and package context.
+    ///   - packsWithWrappe: Whether the executable is packed with `wrappe` (whose licence must then be included).
+    /// - Throws: ``BundlerError`` if two files would be written to the same place, or if copying any of them fails.
+    func copyLicences(
+        for platform: Platform,
+        to directory: String,
+        context: AssemblyContext,
+        packsWithWrappe: Bool = false
+    ) throws(BundlerError) {
+        let (items, key) = licencesToCopy
+        try context.copyLicences(
+            for: platform,
+            to: directory,
+            licences: profile.licences,
+            copying: items,
+            key: key,
+            packsWithWrappe: packsWithWrappe
+        )
+    }
 }
 
 // MARK: - Shared steps
 
 extension AssemblyContext {
+    /// Separates or strips the debug symbols of `binaries`, before they're signed or packed.
+    ///
+    /// - Parameters:
+    ///   - binaries: Absolute paths of the binaries.
+    ///   - mode: The profile's `Build.DebugSymbols`; `nil` and `embedded` leave the binaries as they are.
+    ///   - fileExtension: The extension added to a binary's name for its separate symbols, which go into
+    ///     ``outputDirectory``, such as `.dSYM`.
+    ///   - option: The option with which `strip` removes the symbols.
+    ///   - place: Where the binaries are, for the message, such as `the bundle`.
+    ///   - extract: Writes the symbols of a binary, the first path, to the second, before it's stripped.
+    ///   - link: Tells a binary, once stripped, where its symbols are. Does nothing by default.
+    /// - Throws: ``BundlerError`` if a tool fails.
+    func processDebugSymbols(
+        of binaries: [String],
+        mode: DebugSymbolsMode?,
+        fileExtension: String,
+        strippingWith option: String,
+        in place: String,
+        extract: (_ binary: String, _ symbols: String) throws(BundlerError) -> Void,
+        link: (_ binary: String, _ symbols: String) throws(BundlerError) -> Void = { _, _ in }
+    ) throws(BundlerError) {
+        guard let mode, mode != .embedded else {
+            return
+        }
+        let strip = toolbox.path(of: .strip)
+        guard mode == .separate else {
+            for binary in binaries {
+                try Subprocess.run(strip, [option, binary])
+            }
+            if !binaries.isEmpty {
+                report(.progress("Stripped debug symbols from \(place)'s binaries"))
+            }
+            return
+        }
+        try FileSystem.createDirectory(outputDirectory)
+        var extracted: [String] = []
+        for binary in binaries {
+            let name = binary.fileName + fileExtension
+            let symbols = outputDirectory.appendingPathComponent(name)
+            if FileSystem.exists(symbols) {
+                try FileSystem.remove(symbols)
+            }
+            try extract(binary, symbols)
+            try Subprocess.run(strip, [option, binary])
+            try link(binary, symbols)
+            extracted.append(name)
+        }
+        if !extracted.isEmpty {
+            let names = extracted.joined(separator: ", ")
+            report(.progress("Extracted debug symbols (\(names)) and stripped binaries"))
+        }
+    }
+
     /// Copies the product's SwiftPM resource bundles into `directory` so `Bundle.module` finds them, stripping
     /// `.gitignore` files included by `.copy` resources.
     ///
@@ -105,34 +226,66 @@ extension AssemblyContext {
         }
     }
 
-    /// Copies the required SwiftDuet licence files for `platform` into `directory` (creating `directory` if needed).
+    /// Copies the licences that `licences` chooses into `directory`: SwiftDuet's for `platform`, and what `items` name.
+    ///
+    /// A file in `items` is copied under its name, and a directory's contents, subdirectories included, go directly
+    /// into
+    /// `directory`. `directory` is created only if there is something to copy.
     ///
     /// - Parameters:
     ///   - platform: Target platform.
     ///   - directory: Destination directory for licence files.
+    ///   - licences: What the profile's `Licenses` chooses.
+    ///   - items: Absolute paths of the files and directories of `Licenses: Copy`, which exist.
+    ///   - key: Dot-separated path of `Copy` for diagnostics (such as `Mac.Licenses.Copy`).
     ///   - packsWithWrappe: Whether the executable is packed with `wrappe` (whose licence must then be included).
-    /// - Throws: ``BundlerError`` if copying any licence file fails.
+    /// - Throws: ``BundlerError`` if two files would be written to the same place, or if copying any of them fails.
     func copyLicences(
         for platform: Platform,
         to directory: String,
+        licences: LicencesOptions,
+        copying items: [String],
+        key: String,
         packsWithWrappe: Bool = false
     ) throws(BundlerError) {
-        guard let swiftDuet = package.swiftDuet else {
-            report(.warning("the package doesn't depend on SwiftDuet, so there are no licences of it to copy"))
+        var files: [String] = []
+        var source = ""
+        if licences.swiftDuetLicences {
+            if let swiftDuet = package.swiftDuet {
+                source = swiftDuet.path.appendingPathComponents(["Licenses", Licences.directory(for: platform)])
+                files = Licences.files(
+                    for: platform,
+                    usesCassette: package.usesCassette(product),
+                    usesSwiftLog: swiftDuet.traits.contains("WithAppleSwiftLog"),
+                    packsWithWrappe: packsWithWrappe
+                )
+            }
+            else {
+                report(.warning("the package doesn't depend on SwiftDuet, so there are no licences of it to copy"))
+            }
+        }
+        try Licences.checkNoClash(Licences.copiedFiles(of: items), reserved: files, key: key)
+        guard !files.isEmpty || !items.isEmpty else {
             return
         }
-        let source = swiftDuet.path.appendingPathComponents(["Licenses", Licences.directory(for: platform)])
-        let files = Licences.files(
-            for: platform,
-            usesCassette: package.usesCassette(product),
-            usesSwiftLog: swiftDuet.traits.contains("WithAppleSwiftLog"),
-            packsWithWrappe: packsWithWrappe
-        )
         try FileSystem.createDirectory(directory)
         for file in files {
             try FileSystem.copy(source.appendingPathComponent(file), to: directory.appendingPathComponent(file))
         }
-        report(.progress("Copied the licences: \(files.joined(separator: ", "))"))
+        if !files.isEmpty {
+            report(.progress("Copied the licences: \(files.joined(separator: ", "))"))
+        }
+        for item in items {
+            if FileSystem.isDirectory(item) {
+                for name in try FileSystem.contents(of: item) {
+                    try FileSystem.copy(item.appendingPathComponent(name), to: directory.appendingPathComponent(name))
+                }
+            }
+            else {
+                try FileSystem.copy(item, to: directory.appendingPathComponent(item.fileName))
+            }
+            report(.progress("Copied \(item) into the licences"))
+        }
     }
 }
 

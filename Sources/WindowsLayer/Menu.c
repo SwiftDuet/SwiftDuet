@@ -204,6 +204,25 @@ void WLMenuBarFree(WLMenuBar *bar) {
     free(bar);
 }
 
+WLMenuItem *WLMenuItemsCopy(const WLMenuItem *items, size_t count) {
+    if (count == 0) {
+        return NULL;
+    }
+    WLMenuItem *copies = WLAllocate(count * sizeof(WLMenuItem));
+    memcpy(copies, items, count * sizeof(WLMenuItem));
+    for (size_t index = 0; index < count; index++) {
+        copies[index].title = WLCopy(items[index].title);
+    }
+    return copies;
+}
+
+void WLMenuItemsFree(WLMenuItem *items, size_t count) {
+    for (size_t index = 0; index < count; index++) {
+        free((void *)items[index].title);
+    }
+    free(items);
+}
+
 /// Asynchronous request posted to the windows thread to replace a window's menu bar.
 typedef struct {
     WLWindow *window;
@@ -216,10 +235,7 @@ static void setMenuBar(void *payload) {
     MenuBarCall *call = payload;
     WLMenuBar *bar = WLMenuBarCreate(call->items, call->count);
     WLWindow *window = call->window;
-    for (size_t index = 0; index < call->count; index++) {
-        free((void *)call->items[index].title);
-    }
-    free(call->items);
+    WLMenuItemsFree(call->items, call->count);
     free(call);
     WLWindowApplyMenuBar(window, bar);
 }
@@ -228,13 +244,7 @@ void WLWindowSetMenuBar(WLWindow *window, const WLMenuItem *items, size_t count)
     MenuBarCall *call = WLNew(MenuBarCall);
     call->window = window;
     call->count = items ? count : 0;
-    if (call->count > 0) {
-        call->items = WLAllocate(count * sizeof(WLMenuItem));
-        memcpy(call->items, items, count * sizeof(WLMenuItem));
-        for (size_t index = 0; index < count; index++) {
-            call->items[index].title = WLCopy(items[index].title);
-        }
-    }
+    call->items = WLMenuItemsCopy(items, call->count);
     WLPost(setMenuBar, call);
 }
 

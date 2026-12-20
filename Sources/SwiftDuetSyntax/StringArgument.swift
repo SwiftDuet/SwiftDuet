@@ -27,15 +27,13 @@ package struct StringArgument {
             return
         }
         node = Syntax(argument.expression)
-        guard let literal = argument.expression.as(StringLiteralExprSyntax.self),
-              literal.segments.count == 1,
-              case let .stringSegment(segment) = literal.segments.first else {
+        guard let text = argument.expression.plainStringLiteral else {
             problems.append(SyntaxProblem(argument.expression, "nameNotLiteral", "\(subject) must be a string literal"))
             value = nil
             isValid = false
             return
         }
-        value = segment.content.text
+        value = text
         isValid = true
     }
 }

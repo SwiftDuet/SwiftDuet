@@ -78,24 +78,18 @@ package struct TellDeclaration {
             problems.append(SyntaxProblem(binding, "tellType", "@Tell needs a type annotation or an initial value"))
             return nil
         }
-        guard isInExposedClass != false else {
-            problems.append(SyntaxProblem(
-                attribute,
-                "tellOutsideExposed",
-                "@Tell can only be used in the body of an @Exposed class"
-            ))
-            return nil
-        }
-
-        let nameArgument = StringArgument(attribute, subject: "the JavaScript name", problems: &problems)
-        guard nameArgument.isValid else {
-            return nil
-        }
         let bareProperty = pattern.identifier.bareName
-        let javaScriptName = nameArgument.value ?? bareProperty
-        if let problem = JavaScriptName.problem(with: javaScriptName) {
-            let hint = nameArgument.value == nil ? "; give it another name with @Tell(\"name\")" : ""
-            problems.append(SyntaxProblem(nameArgument.node ?? Syntax(attribute), "tellName", problem + hint))
+        guard MemberRules.checkPlace(
+            of: attribute,
+            macro: "Tell",
+            isInExposedClass: isInExposedClass,
+            problems: &problems
+        ), let javaScriptName = JavaScriptName.read(
+            from: attribute,
+            default: bareProperty,
+            macro: "Tell",
+            problems: &problems
+        ) else {
             return nil
         }
 

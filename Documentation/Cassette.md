@@ -181,8 +181,11 @@ public struct CassetteError: Error, Hashable, CustomStringConvertible {
 public struct CassettePage: Page {
     public let cassette: Cassette?             // nil if no embedded cassette had the name
     public let index: String                   // such as "index.html" or "settings/index.html"
-    public init(_ cassette: Cassette, index: String = "index.html")
-    public init(embedded name: String = "Main", index: String = "index.html")
+    public let startQueryItems: [URLQueryItem]
+    public init(_ cassette: Cassette, index: String = "index.html", queryItems: [URLQueryItem] = [],
+                overrides: @escaping @Sendable (PageRequest) async throws -> PageResponse? = { _ in nil })
+    public init(embedded name: String = "Main", index: String = "index.html", queryItems: [URLQueryItem] = [],
+                overrides: @escaping @Sendable (PageRequest) async throws -> PageResponse? = { _ in nil })
 }
 
 public extension Cassette {                                 // in CassettePacking
@@ -230,6 +233,7 @@ __attribute__((constructor)) static void register_cassette(void) {
 A `CassettePage` serves the directory of its index file within the cassette, with its subdirectories, as a `LocalPage` serves a directory on disk:
 
 - The window starts at the index file's name, such as `be://be.localhost/index.html`, through `Page.startPath`, so that relative paths resolve beside it, with the query of the page's `queryItems`, if it has any, through `Page.startQueryItems`.
+- The page's `overrides`, if it has any, is asked first about each request, on the main actor, and answers it in code or returns `nil` to leave it to the cassette.
 - A request's query doesn't change which file answers it: `app.js?v=2` is `app.js`.
 - Each file is served with the MIME type that the cassette records for it.
 - A missing file, or a directory: `404 Not Found`.

@@ -121,6 +121,20 @@ final class SchemeRequest: @unchecked Sendable {
     }()
 }
 
+// MARK: - SchemeRequest + AnswerableRequest
+
+extension SchemeRequest: AnswerableRequest {
+    /// Finishes the request with `response` on the GTK thread.
+    func answer(with response: SchemeResponse) {
+        GTKThread.post(to: self) { $0.respond(with: response) }
+    }
+
+    /// Cancels the request on the GTK thread.
+    func abandon() {
+        GTKThread.post(to: self) { $0.cancel() }
+    }
+}
+
 /// C `WebKitURISchemeRequestCallback` dispatching custom-scheme requests on GTK's thread.
 private func handleSchemeRequest(_ request: OpaquePointer?, _ data: gpointer?) {
     guard let request else {

@@ -22,8 +22,8 @@ final class NativeStatusItem {
     private var shownToolTip: String?
     /// Last applied menu items.
     private var shownMenu: [ResolvedMenuItem] = []
-    /// Last applied `hasWindow` state.
-    private var shownHasWindow = false
+    /// Last applied `takesClicks` state.
+    private var shownTakesClicks = false
     /// Most recent resolved menu bar, used to dispatch chosen item actions.
     private var menu: ResolvedMenuBar?
     /// Deadline until which icon clicks are suppressed after the popup window closed on focus loss.
@@ -94,9 +94,9 @@ final class NativeStatusItem {
                 items.withUnsafeBufferPointer { WLStatusItemSetMenu(layerItem, $0.baseAddress, $0.count) }
             }
         }
-        if item.hasWindow != shownHasWindow {
-            shownHasWindow = item.hasWindow
-            WLStatusItemSetHasWindow(layerItem, item.hasWindow)
+        if item.takesClicks != shownTakesClicks {
+            shownTakesClicks = item.takesClicks
+            WLStatusItemSetTakesClicks(layerItem, item.takesClicks)
         }
     }
 
@@ -137,26 +137,10 @@ final class NativeStatusItem {
                     return
                 }
             }
-            owner?.toggleWindow()
+            owner?.didClick()
         case .menuItemChosen:
-            menuItemChosen(event.item)
+            menu?.choose(event.item)
         case .destroyed:
-            break
-        }
-    }
-
-    /// Executes the action for menu item `id` if it is still present and enabled.
-    private func menuItemChosen(_ id: UInt16) {
-        guard let menu, let item = menu.item(id), item.isEnabled else {
-            return
-        }
-        switch item.kind {
-        case .action:
-            menu.performAction(of: id)
-        case .standard(.quit):
-            Desktop.shared.terminate()
-        case .standard, .submenu, .separator:
-            // Standard window/page commands do not apply to a status item's standalone menu.
             break
         }
     }

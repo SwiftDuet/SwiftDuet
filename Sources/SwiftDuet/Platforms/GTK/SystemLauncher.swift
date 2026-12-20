@@ -20,11 +20,6 @@ enum SystemLauncher {
             }
             g_object_unref(UnsafeMutableRawPointer(launcher))
         }
-        gtk_uri_launcher_launch(launcher, window?.window, nil, handleLaunch, box.retainedData())
+        gtk_uri_launcher_launch(launcher, window?.window, nil, handleAsyncResult, box.retainedData())
     }
-}
-
-/// `GAsyncReadyCallback` for ``SystemLauncher/open(_:over:)``.
-private func handleLaunch(_ source: UnsafeMutablePointer<GObject>?, _ result: OpaquePointer?, _ data: gpointer?) {
-    CallbackBox<OpaquePointer?>.call(data, with: result)
 }

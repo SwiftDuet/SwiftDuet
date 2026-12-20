@@ -14,11 +14,8 @@ final class PlatformApplication {
 
     /// Exit code requested by ``terminate(status:)``, or `nil` while running.
     private var exitStatus: Int32?
-    /// The application-wide menu bar, or `nil` if none is set.
-    private(set) var menuBar: ResolvedMenuBar?
-    /// First attached window used to host the application menu bar. Retained weakly so detaching and reattaching
-    /// restores the menu bar in that window.
-    private weak var menuBarWindow: Window?
+    /// The application-wide menu bar, and the window that shows it.
+    var menuBar = ApplicationMenuBar()
     /// Dispatch signal source converting `SIGTERM` into a graceful ``Desktop/terminate()`` call.
     private var terminationSignal: DispatchSourceSignal?
     /// Wayland/X11 startup activation token inherited at launch, forwarded to the primary instance in single-instance
@@ -32,7 +29,7 @@ final class PlatformApplication {
         // GTK consumes these environment variables during initialisation.
         let environment = ProcessInfo.processInfo.environment
         launchActivationToken = [environment["XDG_ACTIVATION_TOKEN"], environment["DESKTOP_STARTUP_ID"]]
-            .compactMap { $0 }
+            .compactMap(\.self)
             .first { !$0.isEmpty }
         GTKThread.start()
     }
@@ -45,10 +42,7 @@ final class PlatformApplication {
     /// and exit immediately.
     func run() -> Never {
         precondition(Thread.isMainThread, "SwiftDuet: Desktop.run() wasn't called on the main thread")
-        let urls = LaunchArguments.urls(
-            fromArguments: Array(CommandLine.arguments.dropFirst()),
-            currentDirectory: URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
-        )
+        let urls = LaunchArguments.urls
         if let identifier = Desktop.shared.singleInstanceID, forwardsToFirstInstance(identifier, opening: urls) {
             exit(EXIT_SUCCESS)
         }
@@ -112,24 +106,8 @@ final class PlatformApplication {
 
     /// Updates (or removes when `nil`) the application menu bar in the window designated to show it.
     func setMenuBar(_ bar: ResolvedMenuBar?) {
-        menuBar = bar
-        menuBarWindow?.native?.showMenuBar()
-    }
-
-    /// Makes a window that is being attached the one that shows the application's menu bar, if no other window is
-    /// attached. A status item's window neither shows it nor counts.
-    func windowWillAttach(_ window: Window) {
-        guard window.statusItem == nil else {
-            return
-        }
-        if !Desktop.shared.windows.contains(where: { $0 !== window && $0.isAttached && $0.statusItem == nil }) {
-            menuBarWindow = window
-        }
-    }
-
-    /// Whether `window` is the window designated to display the application menu bar (when it lacks its own).
-    func showsMenuBar(in window: Window) -> Bool {
-        menuBarWindow === window
+        menuBar.bar = bar
+        menuBar.window?.native?.showMenuBar()
     }
 
     /// Terminates the application with `status` after windows and the delegate have approved quitting.
@@ -141,9 +119,6 @@ final class PlatformApplication {
         Desktop.shared.delegate?.willTerminate()
         // Save settings after willTerminate() so any final changes made by the delegate are persisted.
         UserSettingsFile.saveAll()
-        Desktop.shared.dialogs.cancel()
-        for window in Desktop.shared.windows {
-            window.dialogs.cancel()
-        }
+        Desktop.shared.cancelDialogs()
     }
 }

@@ -23,14 +23,14 @@ public struct ExposedMacro: MemberMacro {
         conformingTo protocols: [TypeSyntax],
         in context: some MacroExpansionContext
     ) throws -> [DeclSyntax] {
-        var problems: [SyntaxProblem] = []
-        let exposed = ExposedDeclaration(
-            declaration,
-            attribute: node,
-            includesMemberProblems: false,
-            problems: &problems
-        )
-        context.report(problems)
+        let exposed = context.reportingProblems { problems in
+            ExposedDeclaration(
+                declaration,
+                attribute: node,
+                includesMemberProblems: false,
+                problems: &problems
+            )
+        }
         guard let exposed else {
             return []
         }

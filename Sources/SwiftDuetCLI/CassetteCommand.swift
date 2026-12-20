@@ -94,12 +94,12 @@ extension CassetteCommand {
                     throw CassetteFormatError(.files, "\(directory) isn't a directory")
                 }
                 let sources = try CassetteWriter.sources(in: source, mimeTypes: mimeTypes)
-                let files = "\(sources.count) \(sources.count == 1 ? "file" : "files")"
+                let files = fileCount(sources.count)
                 if try CassetteWriter.write(sources, to: cassette, force: force) {
-                    print("Wrote \(cassette.path), with \(files)")
+                    ConsoleStyle.print("Wrote \(cassette.path), with \(files)")
                 }
                 else {
-                    print("\(cassette.path) already holds the \(files), and is left as it is")
+                    ConsoleStyle.print("\(cassette.path) already holds the \(files), and is left as it is")
                 }
                 guard writesCSource else {
                     return
@@ -119,12 +119,9 @@ extension CassetteCommand {
                         try text.write(to: cFile, atomically: true, encoding: .utf8)
                     }
                     catch {
-                        throw CassetteFormatError(
-                            .files,
-                            "\(cFile.path) can't be written: \(error.localizedDescription)"
-                        )
+                        throw CassetteFormatError("\(cFile.path) can't be written", from: error)
                     }
-                    print("Wrote \(cFile.path)")
+                    ConsoleStyle.print("Wrote \(cFile.path)")
                 }
             }
         }
@@ -169,7 +166,7 @@ extension CassetteCommand {
                 }
                 let total = reader.entries.reduce(0) { $0 + $1.length }
                 let stored = reader.entries.reduce(0) { $0 + $1.storedRange.count }
-                let files = "\(reader.entries.count) \(reader.entries.count == 1 ? "file" : "files")"
+                let files = fileCount(reader.entries.count)
                 print("\(files), \(total) bytes, stored in \(stored); dictionary, \(reader.dictionary.count) bytes")
             }
         }
@@ -207,7 +204,7 @@ extension CassetteCommand {
                 let data = try read(cassette)
                 _ = try CassetteReader(data, file: cassette)
                 try CassetteExtractor.extract(data, to: directory, replacing: force)
-                print("Wrote the files of \(file.path) into \(directory.path)")
+                ConsoleStyle.print("Wrote the files of \(file.path) into \(directory.path)")
             }
         }
     }
@@ -221,9 +218,14 @@ private func reportingFailure(_ body: () throws -> Void) throws {
         try body()
     }
     catch let error as CassetteFormatError {
-        FileHandle.standardError.write(Data("sd-cli cassette: \(error.message)\n".utf8))
+        ConsoleStyle.print("sd-cli cassette: \(error.message)", to: .error)
         throw ExitCode.failure
     }
+}
+
+/// Says how many files there are, such as `1 file` or `2 files`.
+private func fileCount(_ count: Int) -> String {
+    "\(count) \(count == 1 ? "file" : "files")"
 }
 
 /// Maps the cassette file at `path` into memory.
@@ -232,7 +234,7 @@ private func read(_ path: String) throws -> Data {
         return try Data(contentsOf: URL(fileURLWithPath: path, isDirectory: false), options: .alwaysMapped)
     }
     catch {
-        throw CassetteFormatError(.files, "\(path) can't be read: \(error.localizedDescription)")
+        throw CassetteFormatError("\(path) can't be read", from: error)
     }
 }
 

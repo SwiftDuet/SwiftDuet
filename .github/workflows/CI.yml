@@ -100,7 +100,20 @@ jobs:
           sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
 
       - name: Build
+        if: runner.os != 'Windows'
         run: swift build --build-tests
+
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        # When the build fails, it runs again with every command shown and prints the end of its output, because the
+        # log of the first run ends with only the exit code, without the error.
+        run: |
+          swift build --build-tests || {
+            echo "::group::The build again, verbose (last 300 lines)"
+            swift build --build-tests -v 2>&1 | tail -n 300 || true
+            echo "::endgroup::"
+            exit 1
+          }
 
       - name: Test
         run: swift test --skip-build --skip DesktopTests

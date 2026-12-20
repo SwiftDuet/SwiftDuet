@@ -31,13 +31,8 @@ final class NativeFileDialog: NSObject, PlatformFileDialog {
         if let identifier = settings.identifier {
             panel.identifier = NSUserInterfaceItemIdentifier(identifier)
         }
-        if let directory = settings.directoryURL {
-            if directory.isFileURL {
-                panel.directoryURL = directory
-            }
-            else {
-                programmingError("a file dialog needs a file URL for its directory, but received \(directory)")
-            }
+        if let directory = FileDialogRequest.startingDirectory(settings.directoryURL) {
+            panel.directoryURL = directory
         }
         panel.canCreateDirectories = settings.canCreateDirectories
         panel.showsHiddenFiles = settings.showsHiddenFiles
@@ -143,9 +138,7 @@ final class NativeFileDialog: NSObject, PlatformFileDialog {
 
     /// Invokes the completion callback on first call and clears it afterwards.
     private func end(with urls: [URL]) {
-        let completion = completion
-        self.completion = nil
-        completion?(urls)
+        completion.take()?(urls)
     }
 }
 

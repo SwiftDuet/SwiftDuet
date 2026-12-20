@@ -1,0 +1,107 @@
+:root {
+  color-scheme: light dark;
+  font: 13px -apple-system, "Segoe UI", "Cantarell", sans-serif;
+}
+
+body { margin: 0; }
+main { padding: 16px 20px; display: grid; gap: 18px; }
+section { display: grid; gap: 8px; }
+h2 { margin: 0; font-size: 15px; display: flex; align-items: center; gap: 10px; }
+h3 { margin: 6px 0 0; font-size: 13px; }
+small { font-weight: normal; opacity: 0.6; }
+
+label { display: grid; gap: 3px; }
+label.inline { display: flex; align-items: center; gap: 6px; }
+input:not([type]), textarea { font: inherit; padding: 4px 6px; }
+input[type=number] { width: 60px; }
+.row, .presets { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.presets span { opacity: 0.6; }
+.note { margin: 0; opacity: 0.6; }
+button.primary { font-weight: 600; }
+
+#buttons, #fields { margin: 0; padding-left: 22px; display: grid; gap: 4px; }
+#buttons li, #fields li { display: flex; align-items: center; gap: 10px; }
+#buttons li input:not([type]), #fields li input:not([type]) { width: 200px; }
+
+.events ol {
+  margin: 0;
+  padding: 8px 8px 8px 30px;
+  max-height: 220px;
+  overflow: auto;
+  font: 12px ui-monospace, "Cascadia Mono", monospace;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  border-radius: 6px;
+}
+
+input.wide { width: 320px; }
+code { font: 12px ui-monospace, "Cascadia Mono", monospace; -webkit-user-select: text; user-select: text; }
+button:disabled { opacity: 0.5; }
+
+/* Frameless window: the border marks the edges and the header acts as the drag region. */
+body.frameless {
+  height: 100vh;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
+}
+.frameless header {
+  padding: 10px 20px;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  -webkit-user-select: none;
+  user-select: none;
+}
+.frameless main { flex: 1; align-content: center; justify-items: center; text-align: center; }
+.frameless .size { margin: 0; font: 600 28px ui-monospace, "Cascadia Mono", monospace; }
+
+/* Shaped window: omit the border (which the mask would clip) and add a tint so the window shape stands out. */
+body.shapes {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: color-mix(in srgb, Canvas 82%, #3b82f6);
+}
+.shapes header {
+  padding: 14px 28px 10px;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.shapes main { flex: 1; align-content: center; justify-items: center; text-align: center; padding: 0 28px 20px; }
+.shapes .size { margin: 0; font: 600 28px ui-monospace, "Cascadia Mono", monospace; }
+.shapes fieldset { border: 0; margin: 0; padding: 0; justify-content: center; }
+
+/* Launcher window: button for each demo window. */
+.start button { padding: 6px 12px; text-align: left; }
+
+/* Native overlay window: centred calendar placeholder and adjacent video placeholder. Outlines sit outside the boxes so
+   they remain visible around the native overlays. */
+body.overlay {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.overlay .stage {
+  flex: 1;
+  min-height: 0;
+  padding: 0 20px 20px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 32px;
+}
+.overlay .slot {
+  outline: 2px dashed color-mix(in srgb, currentColor 40%, transparent);
+  outline-offset: 6px;
+  border-radius: 2px;
+}
+.overlay .video { flex: 1; align-self: stretch; margin: 8px 0; }
+.overlay [hidden] { display: none !important; }
+
+.document main { box-sizing: border-box; height: 100vh; grid-template-rows: auto auto 1fr; }
+.document textarea { resize: none; }
+
+.faded { background: #2f6fb3; color: white; }
+.faded .note { opacity: 0.8; }

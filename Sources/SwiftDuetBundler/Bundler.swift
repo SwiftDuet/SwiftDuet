@@ -27,6 +27,8 @@ struct AssemblyContext {
     let toolbox: Toolbox
     /// Scratch directory for intermediate files (cleaned up afterwards).
     let temporaryDirectory: String
+    /// Final output directory receiving the distributable and any separate debug symbols.
+    let outputDirectory: String
     /// Arguments required by `swift package` commands (`--disable-sandbox` when running inside the command plugin, or
     /// empty).
     let sandboxArguments: [String]
@@ -63,7 +65,7 @@ struct AssemblyContext {
 /// ```swift
 /// let bundler = Bundler(options: Bundler.Options(
 ///     manifest: "Package.swift",
-///     configuration: "Distribute.yaml",
+///     configurations: ["Distribute.yaml"],
 ///     profile: "Mac",
 ///     output: "Distributables"
 /// )) { print($0) }
@@ -74,8 +76,9 @@ public struct Bundler {
     public struct Options: Sendable {
         /// Absolute path to the package's `Package.swift`.
         public var manifest: String
-        /// Absolute path to the `Distribute.yaml` configuration file.
-        public var configuration: String
+        /// Absolute paths to the configuration files, such as `Distribute.yaml`, in the order they apply; relative
+        /// paths in the profiles are relative to the first one's directory.
+        public var configurations: [String]
         /// Selected profile name, or `nil` to auto-select if unambiguous.
         public var profile: String?
         /// Absolute path to the output directory receiving the distributable or archive.
@@ -87,17 +90,21 @@ public struct Bundler {
         /// Whether `sd-cli bundle` is running inside a SwiftPM command plugin sandbox (disables nested SwiftPM
         /// sandboxing).
         public var runsInPlugin = false
+        /// Whether to check a macOS bundle against Apple's rules before signing it (`--apple-compliance-check`); it has
+        /// no effect on other platforms.
+        public var checksAppleCompliance = true
 
         /// Creates bundler options, resolving relative paths against the current working directory.
         ///
         /// - Parameters:
         ///   - manifest: Path to `Package.swift`.
-        ///   - configuration: Path to the YAML configuration file.
+        ///   - configurations: Paths to the YAML configuration files, in the order they apply (see
+        ///     ``ProfileDocument/layering(_:)``).
         ///   - profile: Profile name, or `nil`.
         ///   - output: Output directory path.
-        public init(manifest: String, configuration: String, profile: String?, output: String) {
+        public init(manifest: String, configurations: [String], profile: String?, output: String) {
             self.manifest = Paths.absolute(manifest)
-            self.configuration = Paths.absolute(configuration)
+            self.configurations = configurations.map { Paths.absolute($0) }
             self.profile = profile
             self.output = Paths.absolute(output)
         }
@@ -158,33 +165,12 @@ public struct Bundler {
         report(.progress("Gave .bundlerBuild the dependencies of .build"))
     }
 
-    /// Loads, merges, and validates the selected profile.
+    /// Loads, merges, and validates the selected profile, which must make a distributable of this platform.
     ///
     /// - Returns: Resolved profile.
-    /// - Throws: ``BundlerError`` if reading or validating fails.
+    /// - Throws: ``BundlerError`` if reading or validating fails, or if the profile's format is another platform's.
     public func loadProfile() throws(BundlerError) -> Profile {
-        guard FileSystem.exists(options.manifest) else {
-            throw BundlerError("\(options.manifest) doesn't exist")
-        }
-        let text: String
-        do {
-            text = try String(contentsOf: Paths.url(options.configuration), encoding: .utf8)
-        }
-        catch {
-            throw BundlerError("\(options.configuration) can't be read: \(error.localizedDescription)")
-        }
-        let document = try ProfileDocument(
-            ConfigMapping.parsing(yaml: text, file: options.configuration.lastPathComponent ?? "")
-        )
-        var warnings: [String] = []
-        let profile = try document.profile(
-            named: options.profile,
-            warnings: &warnings,
-            git: Git(directory: packageDirectory)
-        )
-        for warning in warnings {
-            report(.warning(warning))
-        }
+        let profile = try mergedProfile()
         guard profile.format.key.platform == .host else {
             throw BundlerError("""
             the profile \(profile.name) makes a \(profile.format.key.rawValue), which can only be made on \
@@ -194,12 +180,48 @@ public struct Bundler {
         return profile
     }
 
+    /// Loads, merges, and validates the selected profile, whatever platform its format is for.
+    private func mergedProfile() throws(BundlerError) -> Profile {
+        guard FileSystem.exists(options.manifest) else {
+            throw BundlerError("\(options.manifest) doesn't exist")
+        }
+        var documents: [ProfileDocument] = []
+        for configuration in options.configurations {
+            let text: String
+            do {
+                text = try String(contentsOf: Paths.url(configuration), encoding: .utf8)
+            }
+            catch {
+                throw BundlerError("\(configuration) can't be read: \(error.localizedDescription)")
+            }
+            try documents.append(ProfileDocument(
+                ConfigMapping.parsing(yaml: text, file: configuration.lastPathComponent ?? "")
+            ))
+        }
+        let document = ProfileDocument.layering(documents)
+        var warnings: [String] = []
+        let profile = try document.profile(
+            named: options.profile,
+            warnings: &warnings,
+            git: Git(directory: packageDirectory)
+        )
+        for warning in warnings {
+            report(.warning(warning))
+        }
+        return profile
+    }
+
     /// Returns the ``DistributableFormat`` implementation corresponding to `profile`.
     private func format(of profile: Profile) throws(BundlerError) -> any DistributableFormat {
-        let configurationDirectory = options.configuration.removingLastPathComponent
+        let configurationDirectory = options.configurations.first?.removingLastPathComponent ?? packageDirectory
         switch profile.format {
-        case let .macOSAppBundle(options):
-            return MacOSAppBundle(profile: profile, options: options, configurationDirectory: configurationDirectory)
+        case let .macOSAppBundle(macOSOptions):
+            return MacOSAppBundle(
+                profile: profile,
+                options: macOSOptions,
+                configurationDirectory: configurationDirectory,
+                checksAppleCompliance: options.checksAppleCompliance
+            )
         case let .linuxElfFolder(options):
             return LinuxElfFolder(profile: profile, options: options, configurationDirectory: configurationDirectory)
         case let .windowsExeFolder(options):
@@ -222,38 +244,45 @@ public struct Bundler {
         let profile = try loadProfile()
         let format = try format(of: profile)
         let archive = format.archive
-        for warning in format.warnings + (archive?.fileNameWarning(profile: profile.name).map { [$0] } ?? []) {
+        let container = format.containerFileName
+        for warning in format.warnings + profile.buildWarnings
+            + (archive?.fileNameWarning(profile: profile.name).map { [$0] } ?? []) {
             report(.warning(warning))
+        }
+        if !options.checksAppleCompliance, profile.format.key == .macOSAppBundle {
+            report(.warning("--apple-compliance-check false: the bundle isn't checked against Apple's rules"))
         }
 
         let destination = format.destination(in: output)
         let isMadeInOutput = destination == output
-        if let archive {
-            let path = output.appendingPathComponent(archive.fileName)
-            if FileSystem.exists(path), !options.force {
-                throw BundlerError("\(path) already exists: remove it, or replace it with --force")
-            }
-        }
-        else if !isMadeInOutput, FileSystem.exists(destination), !options.force {
-            throw BundlerError("\(destination) already exists: remove it, or replace it with --force")
+        let result = (archive?.fileName ?? container).map { output.appendingPathComponent($0) } ?? destination
+        if result != output, FileSystem.exists(result), !options.force {
+            throw BundlerError("\(result) already exists: remove it, or replace it with --force")
         }
         for (key, path) in format.namedFiles where !FileSystem.exists(format.resolve(path)) {
             throw BundlerError("\(profile.name).\(key) names \(format.resolve(path)), which doesn't exist")
         }
+        let (licences, licencesKey) = format.licencesToCopy
+        try Licences.checkNoClash(Licences.copiedFiles(of: licences), key: licencesKey)
 
-        let toolbox = try Toolbox(finding: [Tool.swift] + format.requiredTools + (archive?.requiredTools ?? []))
+        let toolbox = try Toolbox(
+            finding: [Tool.swift] + format.requiredTools + profile.requiredBuildTools + (archive?.requiredTools ?? [])
+        )
         let version = try AppVersion(profile.version)
         try format.checkBeforeBuilding(toolbox: toolbox, version: version)
 
         let swift = toolbox.path(of: .swift)
-        try seedScratchDirectory()
-        let package = try PackageGraph.load(
-            directory: packageDirectory,
-            swift: swift,
-            extraArguments: swiftPMArguments,
-            traitArguments: profile.traits.arguments
-        )
+        let package = try loadPackage(for: profile, swift: swift)
         let product = try package.executableProduct(named: profile.product)
+        try format.checkPackage(package, product: product)
+        for warning in CassetteBuildCheck.warnings(
+            package: package,
+            product: product,
+            packageDirectory: packageDirectory,
+            profile: profile
+        ) {
+            report(.warning(warning))
+        }
         if archive == nil, let marker = format.outputMarker(for: product),
            FileSystem.exists(output.appendingPathComponent(marker)), !options.force {
             throw BundlerError("\(output) already holds a distributable: replace it with --force")
@@ -268,7 +297,7 @@ public struct Bundler {
         )
         let binDirectory = try build(product, of: package, profile: profile, format: format, swift: swift)
 
-        if archive == nil, !isMadeInOutput, FileSystem.exists(destination) {
+        if archive == nil, container == nil, !isMadeInOutput, FileSystem.exists(destination) {
             try FileSystem.remove(destination)
         }
         try FileSystem.createDirectory(output)
@@ -281,14 +310,40 @@ public struct Bundler {
             version: version,
             toolbox: toolbox,
             temporaryDirectory: temporaryDirectory,
+            outputDirectory: output,
             sandboxArguments: sandboxArguments,
             report: report
         )
+        /// Assembles the distributable into `folder`, or, with a container, assembles it apart and puts the container
+        /// into `folder`.
+        func make(into folder: String) throws(BundlerError) {
+            guard let container else {
+                try format.assemble(context, at: format.destination(in: folder))
+                return
+            }
+            let staging = temporaryDirectory.appendingPathComponent("Distributable")
+            let distributable = format.destination(in: staging)
+            try FileSystem.createDirectory(staging)
+            try format.assemble(context, at: distributable)
+            try FileSystem.createDirectory(folder)
+            try format.makeContainer(of: distributable, at: folder.appendingPathComponent(container), context: context)
+        }
+
         let made: String
         if let archive {
-            made = try archive.make(in: output, toolbox: toolbox, report: report) { folder throws(BundlerError) in
-                try format.assemble(context, at: format.destination(in: folder))
-            }
+            made = try archive.make(
+                in: output,
+                subject: container,
+                toolbox: toolbox,
+                report: report,
+                assemble: make
+            )
+        }
+        else if let container {
+            let staging = temporaryDirectory.appendingPathComponent("Container")
+            try make(into: staging)
+            made = output.appendingPathComponent(container)
+            try FileSystem.copy(staging.appendingPathComponent(container), to: made)
         }
         else {
             try format.assemble(context, at: destination)
@@ -299,6 +354,43 @@ public struct Bundler {
             removeScratchDirectory()
         }
         return made
+    }
+
+    /// Writes `AppIdentity.swift` into the package's mailbox target (`SDBundlerMailbox`, `SDBundleMailbox` or
+    /// `SDMailbox`, the first found) with the profile's values, as
+    /// ``makeDistributable()`` does before building, without building anything.
+    ///
+    /// The profile may be of any platform, since nothing is built. The file is written only when its text changes.
+    ///
+    /// - Throws: ``BundlerError`` if the profile or the package can't be read, if the package has no
+    ///   mailbox target, or if writing the file fails.
+    public func writeMailbox() throws(BundlerError) {
+        let profile = try mergedProfile()
+        let version = try AppVersion(profile.version)
+        let package = try loadPackage(for: profile, swift: Toolbox(finding: [Tool.swift]).path(of: .swift))
+        guard Mailbox.target(in: package) != nil else {
+            throw BundlerError("the package has no \(Mailbox.targetNamesText) target")
+        }
+        try Mailbox.deliver(
+            to: package,
+            product: package.executableProduct(named: profile.product),
+            directory: packageDirectory,
+            profile: profile,
+            version: version,
+            report: report
+        )
+    }
+
+    /// Loads the package's graph, with the profile's traits, after giving a fresh `.bundlerBuild` the dependencies of
+    /// `.build`.
+    private func loadPackage(for profile: Profile, swift: String) throws(BundlerError) -> PackageGraph {
+        try seedScratchDirectory()
+        return try PackageGraph.load(
+            directory: packageDirectory,
+            swift: swift,
+            extraArguments: swiftPMArguments,
+            traitArguments: profile.traits.arguments
+        )
     }
 
     /// Removes `.bundlerBuild`. Failure logs a warning without failing the build since the distributable is complete.
@@ -327,7 +419,12 @@ public struct Bundler {
         swift: String
     ) throws(BundlerError) -> String {
         var arguments = ["build", "-c", profile.configuration.rawValue, "--product", product.name]
-        arguments += format.buildArguments + swiftPMArguments
+        arguments += format.buildArguments
+        arguments += profile.buildArguments(
+            packageDirectory: packageDirectory,
+            sourceDirectories: package.rootSourceDirectories(for: product)
+        )
+        arguments += swiftPMArguments
         arguments += profile.traits.arguments
         arguments += profile.swiftBuildFlags
         let path = try Subprocess.run(swift, arguments + ["--show-bin-path"], in: packageDirectory)

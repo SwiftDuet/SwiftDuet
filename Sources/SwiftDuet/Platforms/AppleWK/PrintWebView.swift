@@ -52,9 +52,7 @@ final class PrintWebView: NSObject {
 
     /// Invokes the completion callback on first call and clears it afterwards.
     private func end(loaded: Bool) {
-        let completion = completion
-        self.completion = nil
-        completion?(loaded)
+        completion.take()?(loaded)
     }
 }
 

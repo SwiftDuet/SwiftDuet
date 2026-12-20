@@ -72,15 +72,10 @@ public final class Clipboard {
     ///
     /// - Returns: Clipboard text, or `nil` if unavailable, empty, or holding files.
     public func text() async -> String? {
-        guard canUse() else {
+        guard case let .text(text) = await read(.text) else {
             return nil
         }
-        switch await native.read(.text) {
-        case let .text(text):
-            return text
-        default:
-            return nil
-        }
+        return text
     }
 
     /// Writes plain text to the clipboard, replacing any previous contents.
@@ -110,15 +105,10 @@ public final class Clipboard {
     ///
     /// - Returns: PNG image data, or `nil` if unavailable, empty, or holding files.
     public func pngImage() async -> Data? {
-        guard canUse() else {
+        guard case let .pngImage(png) = await read(.pngImage) else {
             return nil
         }
-        switch await native.read(.pngImage) {
-        case let .pngImage(png):
-            return png
-        default:
-            return nil
-        }
+        return png
     }
 
     /// Writes a PNG image to the clipboard, replacing any previous contents.
@@ -154,15 +144,10 @@ public final class Clipboard {
     ///
     /// - Returns: File URLs in order, or `nil` if unavailable or no files are present.
     public func fileURLs() async -> [URL]? {
-        guard canUse() else {
+        guard case let .files(urls) = await read(.files) else {
             return nil
         }
-        switch await native.read(.files) {
-        case let .files(urls):
-            return urls
-        default:
-            return nil
-        }
+        return urls
     }
 
     /// Writes file URLs to the clipboard for pasting in a file manager, replacing any previous contents.
@@ -204,7 +189,12 @@ public final class Clipboard {
     }
 
     /// Standard 8-byte PNG file header signature.
-    static let pngSignature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+    nonisolated static let pngSignature: [UInt8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]
+
+    /// Reads `kind` of content, or returns `nil` if the clipboard can't be used yet or holds nothing of use.
+    private func read(_ kind: ClipboardContent.Kind) async -> ClipboardContent? {
+        canUse() ? await native.read(kind) : nil
+    }
 
     /// Returns whether the clipboard is usable, logging a programming error once if accessed prematurely.
     private func canUse() -> Bool {

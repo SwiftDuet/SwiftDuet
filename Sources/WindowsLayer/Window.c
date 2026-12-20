@@ -1,11 +1,10 @@
 // Native Win32 windows, geometry, icons, attention requests, and dynamic active-window ownership.
 
-#include "Internal.h"
+#include "Image.h"
 #include <dwmapi.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
-#include <wincodec.h>
 
 WLWindow *WLWindows;
 
@@ -213,64 +212,27 @@ static HICON loadIcon(const wchar_t *path, int widthMetric, int heightMetric, UI
 /// suitable for `CreateIconIndirect`.
 HICON WLIconFromPNG(const uint8_t *png, size_t length, int side, HRESULT *failure) {
     IWICImagingFactory *factory = NULL;
-    IWICStream *stream = NULL;
-    IWICBitmapDecoder *decoder = NULL;
-    IWICBitmapFrameDecode *frame = NULL;
+    WLImage image = {0};
     IWICBitmapScaler *scaler = NULL;
     IWICFormatConverter *converter = NULL;
     HBITMAP color = NULL;
     HBITMAP mask = NULL;
     HICON icon = NULL;
     HRESULT result = E_INVALIDARG;
-    if (length == 0 || length > MAXDWORD || side <= 0) {
+    if (length == 0 || side <= 0) {
         goto finish;
     }
-    result = CoCreateInstance(
-        &CLSID_WICImagingFactory,
-        NULL,
-        CLSCTX_INPROC_SERVER,
-        &IID_IWICImagingFactory,
-        (void **)&factory
-    );
+    result = WLImagingFactoryCreate(&factory);
     if (FAILED(result)) {
         goto finish;
     }
-    result = IWICImagingFactory_CreateStream(factory, &stream);
-    if (FAILED(result)) {
-        goto finish;
-    }
-    // `InitializeFromMemory` borrows `png` without copying; `png` remains valid for the duration of this call.
-    result = IWICStream_InitializeFromMemory(stream, (BYTE *)png, (DWORD)length);
-    if (FAILED(result)) {
-        goto finish;
-    }
-    result = IWICImagingFactory_CreateDecoderFromStream(
-        factory,
-        (IStream *)stream,
-        NULL,
-        WICDecodeMetadataCacheOnDemand,
-        &decoder
-    );
-    if (FAILED(result)) {
-        goto finish;
-    }
-    // Verify the decoded container is actually PNG.
-    GUID format;
-    result = IWICBitmapDecoder_GetContainerFormat(decoder, &format);
-    if (FAILED(result)) {
-        goto finish;
-    }
-    if (!IsEqualGUID(&format, &GUID_ContainerFormatPng)) {
-        result = WINCODEC_ERR_UNKNOWNIMAGEFORMAT;
-        goto finish;
-    }
-    result = IWICBitmapDecoder_GetFrame(decoder, 0, &frame);
+    result = WLImageOpen(factory, png, length, NULL, &GUID_ContainerFormatPng, &image);
     if (FAILED(result)) {
         goto finish;
     }
     UINT width = 0;
     UINT height = 0;
-    result = IWICBitmapFrameDecode_GetSize(frame, &width, &height);
+    result = IWICBitmapFrameDecode_GetSize(image.frame, &width, &height);
     if (FAILED(result)) {
         goto finish;
     }
@@ -290,7 +252,7 @@ HICON WLIconFromPNG(const uint8_t *png, size_t length, int side, HRESULT *failur
     }
     result = IWICBitmapScaler_Initialize(
         scaler,
-        (IWICBitmapSource *)frame,
+        (IWICBitmapSource *)image.frame,
         scaledWidth,
         scaledHeight,
         WICBitmapInterpolationModeFant
@@ -298,19 +260,7 @@ HICON WLIconFromPNG(const uint8_t *png, size_t length, int side, HRESULT *failur
     if (FAILED(result)) {
         goto finish;
     }
-    result = IWICImagingFactory_CreateFormatConverter(factory, &converter);
-    if (FAILED(result)) {
-        goto finish;
-    }
-    result = IWICFormatConverter_Initialize(
-        converter,
-        (IWICBitmapSource *)scaler,
-        &GUID_WICPixelFormat32bppPBGRA,
-        WICBitmapDitherTypeNone,
-        NULL,
-        0.0,
-        WICBitmapPaletteTypeCustom
-    );
+    result = WLImageConvert(factory, (IWICBitmapSource *)scaler, &GUID_WICPixelFormat32bppPBGRA, &converter);
     if (FAILED(result)) {
         goto finish;
     }
@@ -367,15 +317,7 @@ finish:
     if (scaler) {
         IWICBitmapScaler_Release(scaler);
     }
-    if (frame) {
-        IWICBitmapFrameDecode_Release(frame);
-    }
-    if (decoder) {
-        IWICBitmapDecoder_Release(decoder);
-    }
-    if (stream) {
-        IWICStream_Release(stream);
-    }
+    WLImageClose(&image);
     if (factory) {
         IWICImagingFactory_Release(factory);
     }
@@ -458,6 +400,13 @@ static void fillFrame(const WLWindow *window, RECT *rectangle) {
     if (GetMonitorInfoW(MonitorFromRect(rectangle, MONITOR_DEFAULTTONEAREST), &screen)) {
         *rectangle = screen.rcWork;
     }
+}
+
+/// Fills an opaque window's background with its brush, before the webview paints and wherever it doesn't.
+static void paintBackground(const WLWindow *window, HDC context) {
+    RECT content = {0};
+    GetClientRect(window->handle, &content);
+    FillRect(context, &content, window->background);
 }
 
 /// Fills a non-opaque window's background with black (interpreted by DWM as transparent).
@@ -719,8 +668,14 @@ static bool receive(WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam
         if (!window->isOpaque) {
             clearBackground(window, (HDC)wParam);
             *answer = 1;
+            return true;
         }
-        return !window->isOpaque;
+        if (window->background) {
+            paintBackground(window, (HDC)wParam);
+            *answer = 1;
+            return true;
+        }
+        return false;
     case WM_SIZE:
         didResize(window, wParam);
         if (wParam != SIZE_MINIMIZED) {
@@ -920,6 +875,10 @@ static void create(void *payload) {
     window->hasFrame = options->hasFrame;
     window->canClose = options->canClose;
     window->isOpaque = options->isOpaque;
+    if (options->isOpaque && options->hasBackgroundColor) {
+        uint32_t color = options->backgroundColor;
+        window->background = CreateSolidBrush(RGB((color >> 16) & 0xFF, (color >> 8) & 0xFF, color & 0xFF));
+    }
     window->isToolWindow = options->isToolWindow;
     window->followsActiveWindow = followsActiveWindow;
     window->iconPath = WLCopy(options->iconPath);
@@ -972,6 +931,9 @@ static void finish(WLWindow *window) {
     }
     if (window->smallIcon) {
         DestroyIcon(window->smallIcon);
+    }
+    if (window->background) {
+        DeleteObject(window->background);
     }
     free(window->iconPath);
     free(window->iconPNG);

@@ -75,3 +75,10 @@ enum Paths {
         URL(fileURLWithPath: path)
     }
 }
+
+extension String {
+    /// The path's last component, or the whole path if it has none, as `/`.
+    var fileName: String {
+        lastPathComponent ?? self
+    }
+}

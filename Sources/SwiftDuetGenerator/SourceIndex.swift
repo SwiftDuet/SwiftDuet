@@ -119,64 +119,16 @@ final class SourceIndex {
     /// Indexes `decl` within enclosing `scope` along with any nested declarations.
     private func index(_ decl: DeclSyntax, scope: [String], file: SourceFile) {
         if let classDecl = decl.as(ClassDeclSyntax.self) {
-            let name = scope + [classDecl.name.bareName]
-            register(TypeInfo(
-                qualifiedName: name,
-                kind: .classType,
-                declaration: decl,
-                file: file,
-                genericParameters: genericParameters(classDecl.genericParameterClause),
-                inheritedTypes: inheritedTypes(classDecl.inheritanceClause)
-            ), block: classDecl.memberBlock)
-            if let attribute = classDecl.attributes.first(named: "Exposed") {
-                var problems: [SyntaxProblem] = []
-                if let exposed = ExposedDeclaration(
-                    classDecl,
-                    attribute: attribute,
-                    includesMemberProblems: true,
-                    problems: &problems
-                ) {
-                    exposedClasses.append(ExposedClass(declaration: exposed, qualifiedName: name, file: file))
-                }
-                diagnostics += problems.map { file.diagnostic(at: $0.node, $0.message) }
-            }
-            indexMembers(classDecl.memberBlock, scope: name, file: file)
+            indexType(classDecl, kind: .classType, scope: scope, file: file)
         }
         else if let structDecl = decl.as(StructDeclSyntax.self) {
-            let name = scope + [structDecl.name.bareName]
-            register(TypeInfo(
-                qualifiedName: name,
-                kind: .structure,
-                declaration: decl,
-                file: file,
-                genericParameters: genericParameters(structDecl.genericParameterClause),
-                inheritedTypes: inheritedTypes(structDecl.inheritanceClause)
-            ), block: structDecl.memberBlock)
-            indexMembers(structDecl.memberBlock, scope: name, file: file)
+            indexType(structDecl, kind: .structure, scope: scope, file: file)
         }
         else if let enumDecl = decl.as(EnumDeclSyntax.self) {
-            let name = scope + [enumDecl.name.bareName]
-            register(TypeInfo(
-                qualifiedName: name,
-                kind: .enumeration,
-                declaration: decl,
-                file: file,
-                genericParameters: genericParameters(enumDecl.genericParameterClause),
-                inheritedTypes: inheritedTypes(enumDecl.inheritanceClause)
-            ), block: enumDecl.memberBlock)
-            indexMembers(enumDecl.memberBlock, scope: name, file: file)
+            indexType(enumDecl, kind: .enumeration, scope: scope, file: file)
         }
         else if let actorDecl = decl.as(ActorDeclSyntax.self) {
-            let name = scope + [actorDecl.name.bareName]
-            register(TypeInfo(
-                qualifiedName: name,
-                kind: .actor,
-                declaration: decl,
-                file: file,
-                genericParameters: genericParameters(actorDecl.genericParameterClause),
-                inheritedTypes: inheritedTypes(actorDecl.inheritanceClause)
-            ), block: actorDecl.memberBlock)
-            indexMembers(actorDecl.memberBlock, scope: name, file: file)
+            indexType(actorDecl, kind: .actor, scope: scope, file: file)
         }
         else if let protocolDecl = decl.as(ProtocolDeclSyntax.self) {
             register(TypeInfo(
@@ -213,6 +165,39 @@ final class SourceIndex {
                 }
             }
         }
+    }
+
+    /// Indexes a class, structure, enumeration or actor, the window that it is if it's an `@Exposed` class, and its
+    /// nested declarations, in that order.
+    private func indexType(
+        _ decl: some DeclSyntaxProtocol & DeclGroupSyntax & NamedDeclSyntax & WithGenericParametersSyntax,
+        kind: TypeInfo.Kind,
+        scope: [String],
+        file: SourceFile
+    ) {
+        let name = scope + [decl.name.bareName]
+        register(TypeInfo(
+            qualifiedName: name,
+            kind: kind,
+            declaration: DeclSyntax(decl),
+            file: file,
+            genericParameters: genericParameters(decl.genericParameterClause),
+            inheritedTypes: inheritedTypes(decl.inheritanceClause)
+        ), block: decl.memberBlock)
+        if let classDecl = decl.as(ClassDeclSyntax.self),
+           let attribute = classDecl.attributes.first(named: "Exposed") {
+            var problems: [SyntaxProblem] = []
+            if let exposed = ExposedDeclaration(
+                classDecl,
+                attribute: attribute,
+                includesMemberProblems: true,
+                problems: &problems
+            ) {
+                exposedClasses.append(ExposedClass(declaration: exposed, qualifiedName: name, file: file))
+            }
+            diagnostics += problems.map { file.diagnostic(at: $0.node, $0.message) }
+        }
+        indexMembers(decl.memberBlock, scope: name, file: file)
     }
 
     /// Indexes all declarations nested inside a member block.

@@ -26,10 +26,9 @@ final class NativeModalDialog: PlatformModalDialog {
     /// Presents the dialog over `window`'s content after restoring the window if minimised.
     func run(on window: NativeWindow, completion: @escaping @MainActor (ModalDialogAnswer) -> Void) {
         self.completion = completion
-        let dialog = dialog
         let parent = window.window
-        GTKThread.post { [weak self] in
-            dialog.show(over: parent) { answer in
+        GTKThread.post(to: dialog) { [weak self] in
+            $0.show(over: parent) { answer in
                 Task { @MainActor in
                     self?.end(with: answer)
                 }
@@ -52,8 +51,6 @@ final class NativeModalDialog: PlatformModalDialog {
 
     /// Invokes the completion callback on first call and clears it afterwards.
     private func end(with answer: ModalDialogAnswer) {
-        let completion = completion
-        self.completion = nil
-        completion?(answer)
+        completion.take()?(answer)
     }
 }

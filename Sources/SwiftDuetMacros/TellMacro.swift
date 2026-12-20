@@ -19,14 +19,14 @@ public struct TellMacro: AccessorMacro, PeerMacro {
         providingAccessorsOf declaration: some DeclSyntaxProtocol,
         in context: some MacroExpansionContext
     ) throws -> [AccessorDeclSyntax] {
-        var problems: [SyntaxProblem] = []
-        let tell = TellDeclaration(
-            declaration,
-            attribute: node,
-            isInExposedClass: context.isInsideExposedClass,
-            problems: &problems
-        )
-        context.report(problems)
+        let tell = context.reportingProblems { problems in
+            TellDeclaration(
+                declaration,
+                attribute: node,
+                isInExposedClass: context.isInsideExposedClass,
+                problems: &problems
+            )
+        }
         guard let tell else {
             return []
         }

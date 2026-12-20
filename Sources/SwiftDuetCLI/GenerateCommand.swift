@@ -68,7 +68,7 @@ struct GenerateCommand: ParsableCommand {
                 throw ExitCode.failure
             }
             for url in try Generator.write(result.files) {
-                print("Wrote \(generator.displayPath(url))")
+                ConsoleStyle.print("Wrote \(generator.displayPath(url))")
             }
             return
         }
@@ -100,7 +100,7 @@ struct GenerateCommand: ParsableCommand {
             watcher?.refresh()
         }
         watcher?.start()
-        print("Watching \(inputs.joined(separator: ", ")) for changes. Press Ctrl+C to stop.")
+        ConsoleStyle.print("Watching \(inputs.joined(separator: ", ")) for changes. Press Ctrl+C to stop.")
         regenerate(with: generator)
 
         let sources = makeStopSources()
@@ -162,23 +162,21 @@ struct GenerateCommand: ParsableCommand {
         do {
             let written = try Generator.write(result.files)
             if written.isEmpty {
-                print("\(Self.timestamp()) Up to date")
+                ConsoleStyle.print("\(Self.timestamp()) Up to date")
             }
             for url in written {
-                print("\(Self.timestamp()) Wrote \(generator.displayPath(url))")
+                ConsoleStyle.print("\(Self.timestamp()) Wrote \(generator.displayPath(url))")
             }
         }
         catch {
-            var standardError = StandardError()
-            print("\(Self.timestamp()) error: \(error.localizedDescription)", to: &standardError)
+            ConsoleStyle.print("\(Self.timestamp()) error: \(error.localizedDescription)", to: .error)
         }
     }
 
     /// Prints `diagnostics` to standard error, optionally prefixed with timestamps.
     private func report(_ diagnostics: [GeneratorDiagnostic], timestamped: Bool) {
-        var standardError = StandardError()
         for diagnostic in diagnostics {
-            print((timestamped ? Self.timestamp() + " " : "") + diagnostic.description, to: &standardError)
+            ConsoleStyle.print((timestamped ? Self.timestamp() + " " : "") + diagnostic.description, to: .error)
         }
     }
 

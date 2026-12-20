@@ -1,3 +1,5 @@
+import Foundation
+
 // MARK: - Platform
 
 /// Target platform supported by SwiftDuet and generated distributables.
@@ -85,14 +87,22 @@ public struct Profile: Equatable, Sendable {
     public var traits: TraitSelection
     /// Additional flags passed to `swift build`.
     public var swiftBuildFlags: [String]
+    /// Cross-platform compiler and linker build options.
+    public var build = BuildOptions()
+    /// macOS-specific compiler and linker options (`MacOSBuilding`).
+    public var macOSBuilding = MacOSBuildingOptions()
+    /// Linux-specific compiler and linker options (`LinuxBuilding`).
+    public var linuxBuilding = LinuxBuildingOptions()
+    /// Windows-specific compiler and linker options (`WindowsBuilding`).
+    public var windowsBuilding = WindowsBuildingOptions()
     /// Source PNG icon path (relative to the configuration file), or `nil`.
     public var icon: String?
     /// Optional copyright notice.
     public var copyright: String?
     /// Custom URL schemes handled by the application (such as `myapp`).
     public var urlSchemes: [String] = []
-    /// Whether to include SwiftDuet's licence files in the distributable.
-    public var includesLicences: Bool
+    /// Which licence files go in the distributable: SwiftDuet's, and the files and directories to copy.
+    public var licences: LicencesOptions
     /// Format-specific packaging configuration.
     public var format: Format
 
@@ -183,14 +193,26 @@ public struct MacOSAppBundleOptions: Equatable, Sendable {
     public var category: String?
     /// Custom `Info.plist` entries merged over bundler-generated defaults.
     public var infoPlist: ConfigMapping
+    /// How the application reaches its users, which decides what the profile needs (`Internal` by default).
+    public var distribution: MacOSDistribution = .internal
+    /// What the application needs from the system, which gives the entitlements and the usage descriptions.
+    public var capabilities = MacOSCapabilities()
+    /// The application's own privacy manifest, merged with SwiftDuet's, or `nil` for SwiftDuet's alone.
+    public var privacyManifest: PrivacyManifestSource?
     /// Code-signing configuration, or `nil` to skip signing.
     public var signature: Signature?
     /// Notarisation configuration, or `nil` to skip notarisation.
     public var notarization: Notarization?
-    /// Zip archive settings, or `nil` to leave the `.app` bundle unarchived in the output directory.
+    /// Installer package that holds the bundle, or `nil`.
+    public var installerPackage: InstallerPackage?
+    /// Disk image that holds the bundle, or `nil`.
+    public var diskImage: DiskImage?
+    /// Zip archive settings, or `nil` to leave the `.app` bundle (or its disk image or package) unarchived in the
+    /// output directory.
     public var zipArchive: ZipArchive?
 
-    /// Zip archive created with `ditto` from the finished `.app` bundle (with the bundle at archive root).
+    /// Zip archive created with `ditto` from the finished `.app` bundle, or from its disk image or installer package,
+    /// at the archive's root.
     public struct ZipArchive: Equatable, Sendable {
         /// Archive file name inside the output directory (such as `MyApp.zip`).
         public var fileName: String
@@ -211,6 +233,24 @@ public struct MacOSAppBundleOptions: Equatable, Sendable {
         public var hardenedRuntime: Bool
         /// Whether to embed a secure timestamp from Apple's timestamp server.
         public var timestamp: Bool
+        /// Provisioning profile path (relative to the configuration file), embedded as
+        /// `Contents/embedded.provisionprofile`, or `nil`.
+        public var provisioningProfile: String?
+
+        /// Creates signing settings.
+        public init(
+            identity: String,
+            entitlements: String? = nil,
+            hardenedRuntime: Bool,
+            timestamp: Bool,
+            provisioningProfile: String? = nil
+        ) {
+            self.identity = identity
+            self.entitlements = entitlements
+            self.hardenedRuntime = hardenedRuntime
+            self.timestamp = timestamp
+            self.provisioningProfile = provisioningProfile
+        }
 
         /// Whether this configures an unsigned ad-hoc signature (`-`).
         public var isAdHoc: Bool {
@@ -301,8 +341,53 @@ public struct WindowsExeFolderOptions: Equatable, Sendable {
     public var companyName: String?
     /// File description embedded in Win32 version info, or `nil` to default to the profile's `Name`.
     public var fileDescription: String?
+    /// Authenticode signature given with `signtool`, or `nil` to leave the binaries unsigned.
+    public var signature: Signature?
     /// Zip archive settings, or `nil` to leave the distribution folder unarchived in the output directory.
     public var zipArchive: ZipArchive?
+
+    /// Authenticode signing settings for `signtool sign`, which signs with SHA-256.
+    public struct Signature: Equatable, Sendable {
+        /// Where the certificate and its private key are.
+        public var certificate: Certificate
+        /// RFC 3161 timestamp server (`/tr`), or `nil` to sign without a timestamp, so that the signature stops being
+        /// valid when the certificate expires.
+        public var timestampServer: String?
+
+        /// The certificate that signs, and how `signtool` reaches it.
+        public enum Certificate: Equatable, Sendable {
+            /// A certificate in a store, chosen by its SHA-1 thumbprint (`/sha1`), in the machine's store (`/sm`)
+            /// instead of the user's when `machineStore` is `true`.
+            case thumbprint(String, machineStore: Bool)
+            /// A certificate in a store, chosen by its subject's name or part of it (`/n`), in the machine's store
+            /// (`/sm`) instead of the user's when `machineStore` is `true`.
+            case subject(String, machineStore: Bool)
+            /// A PFX file (`/f`, relative to the configuration file), with its password (`/p`), or `nil` for a file
+            /// without one.
+            case file(String, password: String?)
+            /// Microsoft's Artifact Signing, formerly Trusted Signing: the account's metadata JSON file (`/dmdf`) and
+            /// the `Azure.CodeSigning.Dlib.dll` that signs with it (`/dlib`), both relative to the configuration
+            /// file.
+            case artifactSigning(metadata: String, dlib: String)
+        }
+
+        /// The timestamp server for a certificate when the profile names none: DigiCert's, which Microsoft's
+        /// examples use.
+        public static let defaultTimestampServer = "http://timestamp.digicert.com"
+
+        /// The timestamp server of Artifact Signing, whose certificates last three days.
+        public static let artifactSigningTimestampServer = "http://timestamp.acs.microsoft.com"
+
+        /// Creates signing settings.
+        ///
+        /// - Parameters:
+        ///   - certificate: The certificate that signs.
+        ///   - timestampServer: RFC 3161 timestamp server, or `nil` for no timestamp.
+        public init(certificate: Certificate, timestampServer: String?) {
+            self.certificate = certificate
+            self.timestampServer = timestampServer
+        }
+    }
 
     /// Zip archive created via PowerShell 7's `Compress-Archive`.
     public struct ZipArchive: Equatable, Sendable {
@@ -351,8 +436,17 @@ public struct LinuxElfFolderOptions: Equatable, Sendable {
     public var categories: [String]
     /// Custom keys merged into the `[Desktop Entry]` group of the `.desktop` file (scalars or scalar lists).
     public var desktopEntry: ConfigMapping
+    /// Path to an SVG icon (relative to the configuration file) installed as hicolor's scalable icon, or `nil`.
+    public var svgIcon: String?
+    /// PNG icons drawn for particular sizes, by size in pixels, each installed as is in hicolor's directory of its size
+    /// instead of an image made from the profile's `Icon` (paths relative to the configuration file).
+    public var pngIcons: [Int: String] = [:]
     /// Tarball settings, or `nil` to leave the distribution folder unarchived in the output directory.
     public var tapeArchive: TapeArchive?
+
+    /// The sizes in pixels that hicolor, freedesktop.org's fallback icon theme, has directories of applications' icons
+    /// for, the sizes `PNGIcons` may have.
+    public static let hicolorIconSizes = [16, 22, 24, 32, 36, 48, 64, 72, 96, 128, 192, 256, 512]
 
     /// Tar archive created with GNU tar and optionally compressed with `xz` or `gzip`.
     public struct TapeArchive: Equatable, Sendable {
@@ -409,26 +503,28 @@ public extension ProfileDocument {
 
     /// Resolves, expands macros, and validates the profile named `name`.
     ///
-    /// `#GitTag` and `#GitCommit` placeholders are expanded across all string values after inheritance so downstream
-    /// checks validate final resolved values (such as archive names containing a tag).
+    /// `#GitTag`, `#GitCommit` and `($VAR)` placeholders are expanded across all string values after inheritance so
+    /// downstream checks validate final resolved values (such as archive names containing a tag).
     ///
     /// - Parameters:
     ///   - name: Selected profile name, or `nil` if omitted.
     ///   - warnings: Array populated with warnings for unknown keys.
-    ///   - git: Git repository metadata source (queried only when macros are present).
+    ///   - git: Git repository metadata source (queried only when its macros are present).
+    ///   - environment: Environment variables that `($VAR)` reads (defaults to the current process's).
     /// - Returns: Resolved and validated ``Profile``.
     /// - Throws: ``BundlerError`` if `name` is missing/unknown/virtual, macro expansion fails, or validation fails.
     func profile(
         named name: String?,
         warnings: inout [String],
-        git: any GitRepository = NoGitRepository()
+        git: any GitRepository = NoGitRepository(),
+        environment: [String: String] = ProcessInfo.processInfo.environment
     ) throws(BundlerError) -> Profile {
         guard let name, declaration(named: name) != nil else {
             throw BundlerError("profile not selected or not found" + listOfProfiles)
         }
         var values = try resolve(name)
         try Schema.check(values, fields: Schema.profile, path: name, warnings: &warnings)
-        var macros = GitMacros(repository: git)
+        var macros = ProfileMacros(repository: git, environment: environment)
         values = try macros.replacing(in: values)
 
         let formats = FormatKey.allCases.filter { values[$0.rawValue] != nil }
@@ -462,7 +558,7 @@ public extension ProfileDocument {
             format = try .linuxElfFolder(LinuxElfFolderOptions(formatValues, path: "\(name).\(formatKey.rawValue)"))
         }
 
-        return try Profile(
+        let profile = try Profile(
             name: name,
             appID: required("AppID"),
             displayName: required("Name"),
@@ -472,12 +568,27 @@ public extension ProfileDocument {
             configuration: values["Configuration"]?.text.flatMap(BuildConfiguration.init) ?? .release,
             traits: TraitSelection(traits: values["Traits"], defaultTraits: values["DefaultTraits"]?.bool, path: name),
             swiftBuildFlags: values["SwiftBuildFlags"]?.texts ?? [],
+            build: BuildOptions(values, path: name),
+            macOSBuilding: MacOSBuildingOptions(
+                values["MacOSBuilding"]?.mapping ?? ConfigMapping(),
+                path: "\(name).MacOSBuilding"
+            ),
+            linuxBuilding: LinuxBuildingOptions(
+                values["LinuxBuilding"]?.mapping ?? ConfigMapping(),
+                path: "\(name).LinuxBuilding"
+            ),
+            windowsBuilding: WindowsBuildingOptions(
+                values["WindowsBuilding"]?.mapping ?? ConfigMapping(),
+                path: "\(name).WindowsBuilding"
+            ),
             icon: values["Icon"]?.text,
             copyright: values["Copyright"]?.text,
             urlSchemes: urlSchemes(values["URLSchemes"]?.texts ?? [], profile: name),
-            includesLicences: values["Licenses"]?.bool ?? true,
+            licences: LicencesOptions(values["Licenses"], path: "\(name).Licenses"),
             format: format
         )
+        try profile.checkBuildOptions()
+        return profile
     }
 
     /// Validates `URLSchemes` entries against RFC 3986 scheme syntax and rejects browser-owned schemes (`http`,
@@ -512,7 +623,7 @@ public extension ProfileDocument {
     private var listOfProfiles: String {
         let names = concreteProfileNames(for: .host)
         guard !names.isEmpty else {
-            return "; the file has no profile that makes a distributable for \(Platform.host.rawValue)"
+            return "; no profile makes a distributable for \(Platform.host.rawValue)"
         }
         return "; choose one with -p: \(names.joined(separator: ", "))"
     }
@@ -529,6 +640,12 @@ extension MacOSAppBundleOptions {
             throw BundlerError("\(path).Architectures needs at least one architecture")
         }
         minimumSystemVersion = values["MinimumSystemVersion"]?.text
+        if let minimumSystemVersion, !MacOSAppBundle.isValidVersion(minimumSystemVersion) {
+            throw BundlerError("""
+            \(path).MinimumSystemVersion is "\(minimumSystemVersion)", which isn't a macOS version, such as 13.0 or \
+            14.2
+            """)
+        }
         category = values["Category"]?.text
         infoPlist = values["InfoPlist"]?.mapping ?? ConfigMapping()
         if let signature = values["Signature"]?.mapping {
@@ -544,11 +661,27 @@ extension MacOSAppBundleOptions {
                 identity: identity,
                 entitlements: signature["Entitlements"]?.text,
                 hardenedRuntime: signature["HardenedRuntime"]?.bool ?? !isAdHoc,
-                timestamp: timestamp
+                timestamp: timestamp,
+                provisioningProfile: signature["ProvisioningProfile"]?.text
             )
         }
         else {
             signature = nil
+        }
+        distribution = values["Distribution"]?.text.flatMap(MacOSDistribution.init) ?? .internal
+        if let capabilities = values["Capabilities"]?.mapping {
+            self.capabilities = try MacOSCapabilities(capabilities, path: "\(path).Capabilities")
+        }
+        if let privacyManifest = values["PrivacyManifest"] {
+            if let file = privacyManifest.text {
+                guard !file.isEmpty else {
+                    throw BundlerError("\(path).PrivacyManifest must be a file, or a dictionary of declarations")
+                }
+                self.privacyManifest = .file(file)
+            }
+            else if let mapping = privacyManifest.mapping {
+                self.privacyManifest = try .declared(PrivacyManifest(mapping, path: "\(path).PrivacyManifest"))
+            }
         }
         if let notarization = values["Notarization"]?.mapping {
             self.notarization = try Notarization(notarization, signature: signature, path: "\(path).Notarization")
@@ -556,12 +689,19 @@ extension MacOSAppBundleOptions {
         else {
             notarization = nil
         }
+        if let installerPackage = values["InstallerPackage"]?.mapping {
+            self.installerPackage = try InstallerPackage(installerPackage, path: "\(path).InstallerPackage")
+        }
+        if let diskImage = values["DiskImage"]?.mapping {
+            self.diskImage = try DiskImage(diskImage, path: "\(path).DiskImage")
+        }
         if let zipArchive = values["ZipArchive"]?.mapping {
             self.zipArchive = try ZipArchive(zipArchive, path: "\(path).ZipArchive")
         }
         else {
             zipArchive = nil
         }
+        try checkDistribution(path: path)
     }
 }
 
@@ -668,12 +808,107 @@ extension WindowsExeFolderOptions {
         dpiAwareness = values["DPIAwareness"]?.text.flatMap(DPIAwareness.init) ?? .perMonitorV2
         companyName = values["CompanyName"]?.text
         fileDescription = values["FileDescription"]?.text
+        if let signature = values["Signature"]?.mapping {
+            self.signature = try Signature(signature, path: "\(path).Signature")
+        }
+        else {
+            signature = nil
+        }
         if let zipArchive = values["ZipArchive"]?.mapping {
             self.zipArchive = try ZipArchive(zipArchive, path: "\(path).ZipArchive")
         }
         else {
             zipArchive = nil
         }
+    }
+}
+
+extension WindowsExeFolderOptions.Signature {
+    /// Parses a validated `WindowsExeFolder.Signature` mapping.
+    ///
+    /// - Parameters:
+    ///   - values: Signature mapping entries.
+    ///   - path: Dot-separated configuration path for diagnostics (such as `Windows.WindowsExeFolder.Signature`).
+    /// - Throws: ``BundlerError`` if the mapping doesn't name exactly one certificate, if a key goes with another kind
+    ///   of certificate than the one named, or if the thumbprint or the timestamp server is malformed.
+    init(_ values: ConfigMapping, path: String) throws(BundlerError) {
+        let named = ["Thumbprint", "Subject", "File", "ArtifactSigning"].filter { values[$0] != nil }
+        guard named.count == 1, let kind = named.first else {
+            let given = named.isEmpty ? "" : ", not " + named.joined(separator: " and ")
+            throw BundlerError("""
+            \(path) needs one certificate: Thumbprint or Subject, for one in a store; File, for a PFX; or \
+            ArtifactSigning\(given)
+            """)
+        }
+        let isInStore = kind == "Thumbprint" || kind == "Subject"
+        let machineStore = values["MachineStore"]?.bool
+        guard machineStore == nil || isInStore else {
+            throw BundlerError("\(path).MachineStore goes only with Thumbprint or Subject, a certificate in a store")
+        }
+        let password = values["Password"]?.text
+        guard password == nil || kind == "File" else {
+            throw BundlerError("\(path).Password goes only with File, a PFX")
+        }
+        switch kind {
+        case "Thumbprint":
+            // The certificate's dialog shows the thumbprint with spaces, and copies it with a left-to-right mark.
+            let thumbprint = (values["Thumbprint"]?.text ?? "").filter { !$0.isWhitespace && $0 != "\u{200E}" }
+            guard thumbprint.count == 40, thumbprint.allSatisfy(\.isHexDigit) else {
+                throw BundlerError("""
+                \(path).Thumbprint must be the certificate's SHA-1 thumbprint, 40 hexadecimal digits, as \
+                Get-ChildItem Cert:\\CurrentUser\\My lists it
+                """)
+            }
+            certificate = .thumbprint(thumbprint, machineStore: machineStore ?? false)
+        case "Subject":
+            guard let subject = values["Subject"]?.text, !subject.isEmpty else {
+                throw BundlerError("\(path).Subject must be the name of the certificate's subject, or part of it")
+            }
+            certificate = .subject(subject, machineStore: machineStore ?? false)
+        case "File":
+            guard let file = values["File"]?.text, !file.isEmpty else {
+                throw BundlerError("\(path).File must be the path of a PFX file")
+            }
+            guard password?.isEmpty != true else {
+                throw BundlerError("\(path).Password is empty: give it the PFX's password, or remove it")
+            }
+            certificate = .file(file, password: password)
+        default:
+            let artifactSigning = values["ArtifactSigning"]?.mapping ?? ConfigMapping()
+            guard let metadata = artifactSigning["Metadata"]?.text, !metadata.isEmpty,
+                  let dlib = artifactSigning["Dlib"]?.text, !dlib.isEmpty else {
+                throw BundlerError("""
+                \(path).ArtifactSigning needs Metadata, the account's JSON file, and Dlib, the path of \
+                Azure.CodeSigning.Dlib.dll
+                """)
+            }
+            certificate = .artifactSigning(metadata: metadata, dlib: dlib)
+        }
+
+        let isArtifactSigning = kind == "ArtifactSigning"
+        let server = values["TimestampServer"]?.text
+        guard values["Timestamp"]?.bool ?? true else {
+            guard !isArtifactSigning else {
+                throw BundlerError("""
+                \(path) needs a timestamp with ArtifactSigning, whose certificates last three days: remove \
+                Timestamp: false
+                """)
+            }
+            guard server == nil else {
+                throw BundlerError("\(path).TimestampServer can't go with Timestamp: false")
+            }
+            timestampServer = nil
+            return
+        }
+        if let server {
+            let lowercased = server.lowercased()
+            let scheme = ["http://", "https://"].first { lowercased.hasPrefix($0) }
+            guard let scheme, server.count > scheme.count else {
+                throw BundlerError("\(path).TimestampServer must be the http:// or https:// URL of an RFC 3161 server")
+            }
+        }
+        timestampServer = server
+            ?? (isArtifactSigning ? Self.artifactSigningTimestampServer : Self.defaultTimestampServer)
     }
 }
 
@@ -719,6 +954,18 @@ extension LinuxElfFolderOptions {
             default:
                 throw BundlerError("\(entryPath) must be a string, a number, a Boolean or a list of them")
             }
+        }
+        svgIcon = values["SVGIcon"]?.text
+        for entry in values["PNGIcons"]?.mapping?.entries ?? [] {
+            let entryPath = "\(path).PNGIcons.\(entry.key)"
+            guard let size = Int(entry.key), Self.hicolorIconSizes.contains(size) else {
+                let sizes = Self.hicolorIconSizes.map(String.init).joined(separator: ", ")
+                throw BundlerError("\(entryPath) must be a size in pixels that hicolor has: \(sizes)")
+            }
+            guard let file = entry.value.text, !file.isEmpty else {
+                throw BundlerError("\(entryPath) must be the path of a PNG of \(size) by \(size) pixels")
+            }
+            pngIcons[size] = file
         }
         if let tapeArchive = values["TapeArchive"]?.mapping {
             self.tapeArchive = try TapeArchive(tapeArchive, path: "\(path).TapeArchive")
@@ -797,6 +1044,7 @@ enum ArchiveKeys {
     /// Parses the required `FileName` field using ``name(_:of:path:platform:)``.
     ///
     /// - Parameters:
+    ///   - what: What the name is of, for the message when it's missing.
     ///   - values: Archive configuration mapping.
     ///   - path: Dot-separated path prefix for diagnostics.
     ///   - platform: Target platform whose file name rules apply.
@@ -804,37 +1052,40 @@ enum ArchiveKeys {
     /// - Returns: Validated file name.
     /// - Throws: ``BundlerError`` if missing or invalid.
     static func fileName(
+        ofThe what: String = "archive",
         of values: ConfigMapping,
         path: String,
         platform: Platform,
         example: String
     ) throws(BundlerError) -> String {
         guard let name = try name("FileName", of: values, path: path, platform: platform) else {
-            throw BundlerError("\(path) needs FileName, the archive's name, such as \(example)")
+            throw BundlerError("\(path) needs FileName, the \(what)'s name, such as \(example)")
         }
         return name
     }
 
-    /// Parses `Level`, defaulting to `levels.upperBound` when omitted.
+    /// Parses `Level`, or another key of a compression level, defaulting to `levels.upperBound` when omitted.
     ///
     /// - Parameters:
+    ///   - key: Mapping key name.
     ///   - values: Configuration mapping.
     ///   - levels: Permitted compression level range.
     ///   - path: Dot-separated path prefix for diagnostics.
     ///   - condition: Optional qualifier appended to range error messages (such as `" with Compressor: gz"`).
     /// - Returns: Validated compression level.
-    /// - Throws: ``BundlerError`` if `Level` lies outside `levels`.
+    /// - Throws: ``BundlerError`` if the level lies outside `levels`.
     static func level(
+        _ key: String = "Level",
         of values: ConfigMapping,
         in levels: ClosedRange<Int>,
         path: String,
         condition: String = ""
     ) throws(BundlerError) -> Int {
-        guard let level = values["Level"]?.text.flatMap({ Int($0) }) else {
+        guard let level = values[key]?.text.flatMap({ Int($0) }) else {
             return levels.upperBound
         }
         guard levels.contains(level) else {
-            throw BundlerError("\(path).Level must be from \(levels.lowerBound) to \(levels.upperBound)\(condition)")
+            throw BundlerError("\(path).\(key) must be from \(levels.lowerBound) to \(levels.upperBound)\(condition)")
         }
         return level
     }
@@ -849,16 +1100,7 @@ extension Packaging {
     /// - Returns: Validated compression level.
     /// - Throws: ``BundlerError`` if out of ``wrappeCompressionLevels``.
     static func wrappeCompressionLevel(_ values: ConfigMapping, path: String) throws(BundlerError) -> Int {
-        guard let level = values["WrappeCompressionLevel"]?.text.flatMap({ Int($0) }) else {
-            return wrappeCompressionLevels.upperBound
-        }
-        guard wrappeCompressionLevels.contains(level) else {
-            throw BundlerError("""
-            \(path).WrappeCompressionLevel must be from \(wrappeCompressionLevels.lowerBound) to \
-            \(wrappeCompressionLevels.upperBound)
-            """)
-        }
-        return level
+        try ArchiveKeys.level("WrappeCompressionLevel", of: values, in: wrappeCompressionLevels, path: path)
     }
 }
 

@@ -119,6 +119,11 @@ typedef struct {
     bool isTopmost;
     /// Whether the window is opaque (hides content behind it even in unpainted areas).
     bool isOpaque;
+    /// Whether an opaque window paints its content area with `backgroundColor` instead of the system window colour.
+    bool hasBackgroundColor;
+    /// Colour painting an opaque window's content area where the webview doesn't, as `0xRRGGBB`, used only when
+    /// `hasBackgroundColor` is `true`.
+    uint32_t backgroundColor;
     /// Path to an `.ico` file for the window icon, or `NULL` to use the default system icon. Reloaded when moving to a
     /// monitor with a different DPI scale. If the file cannot be read, the previous icon is kept and a warning is
     /// reported.
@@ -397,8 +402,8 @@ typedef struct {
 
 /// Kinds of events emitted by a status item.
 typedef enum WL_CLOSED {
-    /// The user clicked or keyboard-activated the icon to toggle its window (via primary click, or secondary click when
-    /// no menu is set).
+    /// The user clicked or keyboard-activated the icon of an item that takes clicks (via primary click, or secondary
+    /// click when no menu is set).
     WLStatusItemClicked,
     /// The user chose a menu item from the status item's context menu.
     WLStatusItemMenuItemChosen,
@@ -419,9 +424,9 @@ typedef void (*WLStatusItemHandler)(void *context, const WLStatusItemEvent *even
 
 /// Creates a status item. It stays hidden from the notification area until an icon image is set.
 ///
-/// Without an attached window, either primary or secondary clicks open the context menu (if present). With a window,
-/// primary clicks emit ``WLStatusItemClicked`` and secondary clicks open the menu (or emit ``WLStatusItemClicked`` if
-/// no menu is set). The icon is automatically re-added if Explorer restarts.
+/// Unless it takes clicks (``WLStatusItemSetTakesClicks``), either primary or secondary clicks open the context menu
+/// (if present). When it takes clicks, primary clicks emit ``WLStatusItemClicked`` and secondary clicks open the menu
+/// (or emit ``WLStatusItemClicked`` if no menu is set). The icon is automatically re-added if Explorer restarts.
 ///
 /// - Returns: Result code. On failure, `*item` is `NULL` and `context` is not used.
 WLResult WLStatusItemCreate(WLStatusItemHandler handler, void *context, WLStatusItem *_Nullable *_Nonnull item);
@@ -449,8 +454,9 @@ void WLStatusItemSetToolTip(WLStatusItem *item, const uint16_t *_Nullable toolTi
 /// closes.
 void WLStatusItemSetMenu(WLStatusItem *item, const WLMenuItem *_Nullable items, size_t count);
 
-/// Configures whether clicking the status item toggles an associated window (affecting click routing).
-void WLStatusItemSetHasWindow(WLStatusItem *item, bool hasWindow);
+/// Configures whether clicking the status item emits ``WLStatusItemClicked`` rather than opening the menu (affecting
+/// click routing).
+void WLStatusItemSetTakesClicks(WLStatusItem *item, bool takesClicks);
 
 /// Positions `window` adjacent to the status item's icon inside the monitor's work area, or near the cursor if the
 /// icon's screen bounds are unavailable.
@@ -476,6 +482,10 @@ typedef struct {
     const uint16_t *servedURLs;
     /// Whether the webview paints an opaque background behind transparent page content.
     bool drawsBackground;
+    /// Whether that background is `backgroundColor` instead of WebView2's white (when `drawsBackground` is `true`).
+    bool hasBackgroundColor;
+    /// Colour of the background behind the page, as `0xRRGGBB`, used only when `hasBackgroundColor` is `true`.
+    uint32_t backgroundColor;
 } WLWebViewOptions;
 
 /// Kinds of events emitted by a webview.
@@ -588,6 +598,10 @@ typedef enum WL_CLOSED {
 /// Triggers an editing command as if the user pressed its shortcut (such as Ctrl+C for copy); the page receives the
 /// key event and may prevent the default action.
 void WLWebViewPerformEdit(WLWebView *view, WLEditCommand command);
+
+/// Hides or shows the webview, leaving its parent window as it is; while hidden, the parent window's background shows
+/// in its place and Chromium throttles the page's rendering and some of its tasks.
+void WLWebViewSetHidden(WLWebView *view, bool isHidden);
 
 /// Sends a response for an intercepted resource request. The request handle must not be used afterwards.
 ///

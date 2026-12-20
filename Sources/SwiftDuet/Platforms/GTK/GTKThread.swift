@@ -105,6 +105,18 @@ enum GTKThread {
         g_source_unref(source)
     }
 
+    /// Enqueues `work` with `object`, as ``post(_:)`` does, so that main-actor code needn't copy a property into a
+    /// constant for the closure to capture.
+    ///
+    /// - Parameters:
+    ///   - object: An object of the GTK thread, such as a ``GTKWindow``.
+    ///   - work: The closure to execute on the GTK thread, given `object`.
+    static func post<Object: Sendable>(to object: Object, _ work: @escaping @Sendable (Object) -> Void) {
+        post {
+            work(object)
+        }
+    }
+
     /// Runs `work` on the GTK thread after all previously queued items and waits for its result, or executes it
     /// immediately if already on the GTK thread. Starts the GTK thread first if needed.
     static func sync<Result: Sendable>(_ work: @escaping @Sendable () -> Result) -> Result {

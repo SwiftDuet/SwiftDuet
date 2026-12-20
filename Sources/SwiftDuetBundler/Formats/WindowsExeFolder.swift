@@ -25,6 +25,10 @@ import PathWorks
 /// self-extracting executable targeting local app data, leaving only `Licenses` beside it. Visual C++ runtime DLLs are
 /// bundled only when `AddVisualC++Runtime: true` and `Packaging` is not `system`; otherwise the host must install
 /// Microsoft's Visual C++ Redistributable.
+///
+/// With `Signature`, `signtool` signs the executable and the DLLs that have no signature yet after the executable is
+/// stamped, before `wrappe` packs them, and then the packed executable, whose runner finds its payload by searching
+/// back for its marker, past the certificate table.
 struct WindowsExeFolder: DistributableFormat {
     /// Bundler profile.
     let profile: Profile
@@ -39,8 +43,8 @@ struct WindowsExeFolder: DistributableFormat {
     /// Resource language ID (English - United States) with Unicode code page `1200` for version strings.
     static let resourceLanguage = 0x0409
 
-    /// External CLI tools required (`llvm-objdump`, `rc`, `magick` when converting a PNG `Icon`, and `wrappe` when
-    /// packed).
+    /// External CLI tools required (`llvm-objdump`, `rc`, `magick` when converting a PNG `Icon`, `wrappe` when packed,
+    /// and `signtool` when signed).
     var requiredTools: [Tool] {
         var tools: [Tool] = [.objdump, .rc]
         if options.ico == nil, profile.icon != nil {
@@ -48,6 +52,9 @@ struct WindowsExeFolder: DistributableFormat {
         }
         if isPacked {
             tools.append(.wrappe)
+        }
+        if options.signature != nil {
+            tools.append(.signtool)
         }
         return tools
     }
@@ -80,12 +87,26 @@ struct WindowsExeFolder: DistributableFormat {
         linksStatically ? ["--static-swift-stdlib"] : []
     }
 
-    /// Profile-referenced input files (`.ico` or PNG icon) that must exist before building.
+    /// Profile-referenced input files (`.ico` or PNG icon, and the signature's PFX, or Artifact Signing's metadata and
+    /// dlib) that must exist before building.
     var namedFiles: [(key: String, path: String)] {
-        if let ico = options.ico {
-            return [("\(FormatKey.windowsExeFolder.rawValue).Ico", ico)]
+        let format = FormatKey.windowsExeFolder.rawValue
+        var files: [(key: String, path: String)] = if let ico = options.ico {
+            [("\(format).Ico", ico)]
         }
-        return profile.icon.map { [("Icon", $0)] } ?? []
+        else {
+            profile.icon.map { [("Icon", $0)] } ?? []
+        }
+        switch options.signature?.certificate {
+        case let .file(file, _):
+            files.append(("\(format).Signature.File", file))
+        case let .artifactSigning(metadata, dlib):
+            files.append(("\(format).Signature.ArtifactSigning.Metadata", metadata))
+            files.append(("\(format).Signature.ArtifactSigning.Dlib", dlib))
+        case .thumbprint, .subject, nil:
+            break
+        }
+        return files + licenceFiles
     }
 
     /// Marker `.exe` file name indicating an existing installation in `output`.
@@ -128,32 +149,49 @@ struct WindowsExeFolder: DistributableFormat {
         let folder = isPacked ? context.temporaryDirectory.appendingPathComponent("Folder") : destination
         try FileSystem.createDirectory(folder)
 
-        let executableName = executableName(of: context.product) + ".exe"
+        let executableBase = executableName(of: context.product)
+        let executableName = executableBase + ".exe"
         let executable = folder.appendingPathComponent(executableName)
         let built = context.binDirectory.appendingPathComponent(context.product.name + ".exe")
         try FileSystem.copy(built, to: executable)
         try giveIdentity(to: executable, context: context)
-        try copyDLLs(of: executable, to: folder, context: context)
+        let copiedDLLs = try copyDLLs(of: executable, to: folder, context: context)
+        try copyDebugSymbols(
+            executableBase: executableBase,
+            buildDLLs: copiedDLLs.filter { $0.origin == .build }.map(\.name),
+            context: context
+        )
         try context.copyResourceBundles(to: folder)
+        if let signature = options.signature {
+            // Signed before wrappe packs them, because they run from where it unpacks them.
+            try sign(
+                [executable] + copiedDLLs.map { folder.appendingPathComponent($0.name) },
+                with: signature,
+                context: context
+            )
+        }
 
         if isPacked {
+            let packed = destination.appendingPathComponent(executableName)
             try Wrappe.pack(
                 folder,
                 command: executableName,
-                into: destination.appendingPathComponent(executableName),
+                into: packed,
                 appID: profile.appID,
                 buildNumber: profile.buildNumber,
                 compressionLevel: options.wrappeCompressionLevel,
                 context: context
             )
+            if let signature = options.signature {
+                try sign([packed], with: signature, context: context)
+            }
         }
-        if profile.includesLicences {
-            try context.copyLicences(
-                for: .windows,
-                to: destination.appendingPathComponent("Licenses"),
-                packsWithWrappe: isPacked
-            )
-        }
+        try copyLicences(
+            for: .windows,
+            to: destination.appendingPathComponent("Licenses"),
+            context: context,
+            packsWithWrappe: isPacked
+        )
     }
 
     // MARK: The executable's identity
@@ -178,7 +216,7 @@ struct WindowsExeFolder: DistributableFormat {
                 "icon:auto-resize=" + Self.iconSizes.map(String.init).joined(separator: ","),
                 ico,
             ])
-            context.report(.progress("Made Icon.ico from \(png.lastPathComponent ?? png)"))
+            context.report(.progress("Made Icon.ico from \(png.fileName)"))
             icon = ico
         }
 
@@ -189,7 +227,7 @@ struct WindowsExeFolder: DistributableFormat {
             profile: profile,
             options: options,
             version: context.version,
-            originalFilename: executable.lastPathComponent ?? executable,
+            originalFilename: executable.fileName,
             icon: icon,
             manifest: manifest
         )
@@ -209,7 +247,7 @@ struct WindowsExeFolder: DistributableFormat {
             described.append("the graphical subsystem")
         }
         let list = described.dropLast().joined(separator: ", ") + " and " + (described.last ?? "")
-        context.report(.progress("Gave \(executable.lastPathComponent ?? executable) \(list)"))
+        context.report(.progress("Gave \(executable.fileName) \(list)"))
     }
 
     /// Returns the four 16-bit version components (`major`, `minor`, `patch`, and `buildNumber ?? 0`).
@@ -368,6 +406,88 @@ struct WindowsExeFolder: DistributableFormat {
         """
     }
 
+    // MARK: Signature
+
+    /// Signs those of `binaries` that have no signature yet with one call to `signtool`; those that have one, such as
+    /// the Visual C++ runtime's DLLs, which Microsoft signs, keep it.
+    ///
+    /// - Parameters:
+    ///   - binaries: Absolute paths of the executables and DLLs to sign.
+    ///   - signature: The profile's signature.
+    ///   - context: Assembly context providing tools and progress reporting.
+    /// - Throws: ``BundlerError`` if reading a binary fails, or `signtool` fails or warns.
+    private func sign(
+        _ binaries: [String],
+        with signature: WindowsExeFolderOptions.Signature,
+        context: AssemblyContext
+    ) throws(BundlerError) {
+        var unsigned: [String] = []
+        var alreadySigned: [String] = []
+        for binary in binaries {
+            if try PortableExecutable.hasSignature(FileSystem.read(binary)) {
+                alreadySigned.append(binary.fileName)
+            }
+            else {
+                unsigned.append(binary)
+            }
+        }
+        if !alreadySigned.isEmpty {
+            context.report(.progress("Left the signatures of \(alreadySigned.joined(separator: ", ")) as they are"))
+        }
+        guard !unsigned.isEmpty else {
+            return
+        }
+        var secrets: [String] = []
+        if case let .file(_, password?) = signature.certificate {
+            secrets.append(password)
+        }
+        try Subprocess.run(
+            context.toolbox.path(of: .signtool),
+            signingArguments(signature) + unsigned.map(Self.windowsPath),
+            hiding: secrets
+        )
+        let names = unsigned.map(\.fileName).joined(separator: ", ")
+        let timestamp = signature.timestampServer.map { ", timestamped by \($0)" } ?? ", without a timestamp"
+        context.report(.progress("Signed \(names) with \(Self.describe(signature.certificate))\(timestamp)"))
+    }
+
+    /// `signtool`'s arguments before the files: `sign` with SHA-256, the certificate, and the RFC 3161 timestamp.
+    ///
+    /// - Parameter signature: The profile's signature.
+    /// - Returns: The arguments.
+    func signingArguments(_ signature: WindowsExeFolderOptions.Signature) -> [String] {
+        var arguments = ["sign", "/fd", "SHA256"]
+        switch signature.certificate {
+        case let .thumbprint(thumbprint, machineStore):
+            arguments += ["/sha1", thumbprint] + (machineStore ? ["/sm"] : [])
+        case let .subject(subject, machineStore):
+            arguments += ["/n", subject] + (machineStore ? ["/sm"] : [])
+        case let .file(file, password):
+            arguments += ["/f", Self.windowsPath(resolve(file))] + (password.map { ["/p", $0] } ?? [])
+        case let .artifactSigning(metadata, dlib):
+            arguments += ["/dlib", Self.windowsPath(resolve(dlib)), "/dmdf", Self.windowsPath(resolve(metadata))]
+        }
+        if let server = signature.timestampServer {
+            arguments += ["/tr", server, "/td", "SHA256"]
+        }
+        return arguments
+    }
+
+    /// A path with Windows's separators, so that `signtool` never takes one for an option.
+    static func windowsPath(_ path: String) -> String {
+        path.replacingOccurrences(of: "/", with: "\\")
+    }
+
+    /// Names a certificate in a progress message.
+    private static func describe(_ certificate: WindowsExeFolderOptions.Signature.Certificate) -> String {
+        switch certificate {
+        case let .thumbprint(thumbprint, _): "the certificate \(thumbprint)"
+        case let .subject(subject, _): "the certificate of \(subject)"
+        case let .file(file, _): file.fileName
+        case .artifactSigning: "Artifact Signing"
+        }
+    }
+
     // MARK: DLLs
 
     /// Classification of where an imported DLL resides.
@@ -393,8 +513,13 @@ struct WindowsExeFolder: DistributableFormat {
     }
 
     /// Copies build-produced DLLs (plus Swift runtime DLLs unless using system runtime, and Visual C++ runtime DLLs
-    /// when requested) into `folder` beside `executable`.
-    private func copyDLLs(of executable: String, to folder: String, context: AssemblyContext) throws(BundlerError) {
+    /// when requested) into `folder` beside `executable`, returning the copied DLLs.
+    @discardableResult
+    private func copyDLLs(
+        of executable: String,
+        to folder: String,
+        context: AssemblyContext
+    ) throws(BundlerError) -> [LocatedDLL] {
         let objdump = context.toolbox.path(of: .objdump)
         let runtimeDirectories = try SwiftToolchain.runtimeLibraryPaths(swift: context.toolbox.path(of: .swift))
         let systemDirectory = Paths.absolute(Toolbox.environmentVariable("SystemRoot") ?? "C:/Windows")
@@ -417,7 +542,7 @@ struct WindowsExeFolder: DistributableFormat {
         )
         for name in selection.missing {
             context.report(.warning("""
-            \(executable.lastPathComponent ?? executable) imports \(name), which isn't in the build, the toolchain or \
+            \(executable.fileName) imports \(name), which isn't in the build, the toolchain or \
             the system's directory, and must come with the system
             """))
         }
@@ -432,6 +557,44 @@ struct WindowsExeFolder: DistributableFormat {
             Left out the Visual C++ runtime's DLLs, which the system must have from Microsoft's Visual C++ \
             Redistributable: \(selection.visualCPlusPlusRuntime.joined(separator: ", "))
             """))
+        }
+        return selection.copied
+    }
+
+    /// Copies `.pdb` symbol files from `context.binDirectory` into `context.outputDirectory` when
+    /// `DebugSymbols: separate` is configured.
+    private func copyDebugSymbols(
+        executableBase: String,
+        buildDLLs: [String],
+        context: AssemblyContext
+    ) throws(BundlerError) {
+        guard profile.build.debugSymbols == .separate else {
+            return
+        }
+        try FileSystem.createDirectory(context.outputDirectory)
+        let executablePDB = context.binDirectory.appendingPathComponent(context.product.name + ".pdb")
+        var copied: [String] = []
+        if FileSystem.exists(executablePDB) {
+            let targetName = executableBase + ".pdb"
+            try FileSystem.copy(executablePDB, to: context.outputDirectory.appendingPathComponent(targetName))
+            copied.append(targetName)
+        }
+        else {
+            context.report(.warning("""
+            DebugSymbols: separate expected \(executablePDB), which the build didn't produce
+            """))
+        }
+        for dll in buildDLLs {
+            let base = dll.separateExtension.base
+            let pdb = context.binDirectory.appendingPathComponent(base + ".pdb")
+            if FileSystem.exists(pdb) {
+                let targetName = base + ".pdb"
+                try FileSystem.copy(pdb, to: context.outputDirectory.appendingPathComponent(targetName))
+                copied.append(targetName)
+            }
+        }
+        if !copied.isEmpty {
+            context.report(.progress("Copied the debug symbols: \(copied.joined(separator: ", "))"))
         }
     }
 
@@ -647,21 +810,48 @@ enum PortableExecutable {
     /// - Throws: ``BundlerError`` if `bytes` is not a valid PE32/PE32+ binary.
     static func settingGraphicalSubsystem(of bytes: [UInt8]) throws(BundlerError) -> [UInt8] {
         let reader = ByteReader(bytes: bytes, description: "the executable")
-        let signature = try Int(reader.uint32(at: 0x3C))
-        guard try reader.uint32(at: signature) == 0x0000_4550 else {
-            throw BundlerError("the executable doesn't have the signature of the Portable Executable format")
-        }
-        let optionalHeader = signature + 24
-        let magic = try reader.uint16(at: optionalHeader)
-        guard magic == 0x10B || magic == 0x20B else {
-            throw BundlerError("the executable's optional header is neither PE32 nor PE32+")
-        }
+        let (optionalHeader, _) = try Self.optionalHeader(in: reader)
         let subsystem = optionalHeader + 68
         _ = try reader.uint16(at: subsystem)
         var result = bytes
         result[subsystem] = UInt8(graphicalSubsystem & 0xFF)
         result[subsystem + 1] = UInt8(graphicalSubsystem >> 8)
         return result
+    }
+
+    /// `IMAGE_DIRECTORY_ENTRY_SECURITY`, the index of the data directory of the certificate table, which holds the
+    /// Authenticode signatures.
+    static let securityDirectory = 4
+
+    /// Returns whether a PE32/PE32+ binary has an Authenticode signature: a certificate table of some size in its
+    /// optional header's data directories.
+    ///
+    /// - Parameter bytes: The binary's bytes.
+    /// - Returns: `true` if the binary has a certificate table.
+    /// - Throws: ``BundlerError`` if `bytes` is not a valid PE32/PE32+ binary.
+    static func hasSignature(_ bytes: [UInt8]) throws(BundlerError) -> Bool {
+        let reader = ByteReader(bytes: bytes, description: "the binary")
+        let (optionalHeader, isPE32Plus) = try Self.optionalHeader(in: reader)
+        let count = try reader.uint32(at: optionalHeader + (isPE32Plus ? 108 : 92))
+        guard count > securityDirectory else {
+            return false
+        }
+        let directory = optionalHeader + (isPE32Plus ? 112 : 96) + securityDirectory * 8
+        return try reader.uint32(at: directory + 4) > 0
+    }
+
+    /// Returns the offset of a PE32/PE32+ binary's optional header, and whether it's PE32+.
+    private static func optionalHeader(in reader: ByteReader) throws(BundlerError) -> (Int, isPE32Plus: Bool) {
+        let signature = try Int(reader.uint32(at: 0x3C))
+        guard try reader.uint32(at: signature) == 0x0000_4550 else {
+            throw BundlerError("\(reader.description) doesn't have the signature of the Portable Executable format")
+        }
+        let optionalHeader = signature + 24
+        let magic = try reader.uint16(at: optionalHeader)
+        guard magic == 0x10B || magic == 0x20B else {
+            throw BundlerError("\(reader.description)'s optional header is neither PE32 nor PE32+")
+        }
+        return (optionalHeader, magic == 0x20B)
     }
 }
 

@@ -65,6 +65,7 @@ final class NativeWindow: NSObject {
             owner: owner,
             size: size,
             drawsBackground: settings.webViewDrawsBackground,
+            concealsUntilLoaded: settings.webViewDrawsBackground && settings.backgroundColor.isColor,
             acceptsFirstMouse: settings.acceptsFirstMouse,
             sharingProcessWith: peer?.webView
         )
@@ -118,8 +119,19 @@ final class NativeWindow: NSObject {
         window.level = settings.level == .floating ? .floating : .normal
         window.hidesOnDeactivate = settings.hidesOnDeactivate
         window.isOpaque = settings.isOpaque
-        if settings.backgroundColor == .clear {
+        switch settings.backgroundColor {
+        case .standard:
+            break
+        case .clear:
             window.backgroundColor = .clear
+        case let .color(color):
+            let channels = color.channelsDouble
+            window.backgroundColor = NSColor(
+                srgbRed: channels.red,
+                green: channels.green,
+                blue: channels.blue,
+                alpha: 1
+            )
         }
         window.hasShadow = settings.hasShadow
         setMinimumSize(settings.contentMinSize)
@@ -498,6 +510,14 @@ final class NativeWindow: NSObject {
         }
     }
 
+    /// Updates the shape after the window's size or full-screen state changed, if the window is of those that can have
+    /// one.
+    private func updateShapeIfShapeable() {
+        if shaper != nil {
+            updateShape()
+        }
+    }
+
     // MARK: Page
 
     /// Loads `page` into the webview.
@@ -507,19 +527,19 @@ final class NativeWindow: NSObject {
 
     /// Sets the webview opacity (`0` to `1`).
     func setWebViewOpacity(_ opacity: Double) {
-        webView.webView.alphaValue = CGFloat(opacity)
+        webView.setOpacity(opacity)
     }
 
     /// Measures a content size fitting the loaded page, clamped to the visible screen area and `largest`.
     func measurePage(minimum: Size, maximum largest: Size?, completion: @escaping @MainActor (Size?) -> Void) {
         let screen = (window.screen ?? NSScreen.main)?.visibleFrame ?? .zero
-        let available = window.contentRect(forFrameRect: screen).size
-        var maximum = Size(width: available.width, height: available.height)
-        if let largest {
-            maximum.width = min(maximum.width, largest.width)
-            maximum.height = min(maximum.height, largest.height)
-        }
-        webView.measurePage(minimum: minimum, maximum: maximum, completion: completion)
+        let content = window.contentRect(forFrameRect: screen).size
+        let available = Size(width: content.width, height: content.height)
+        webView.measurePage(
+            minimum: minimum,
+            maximum: Window.clamp(available, minimum: nil, maximum: largest),
+            completion: completion
+        )
     }
 
     // MARK: Drag regions
@@ -546,20 +566,14 @@ final class NativeWindow: NSObject {
         }
     }
 
-    /// Executes the user's configured System Settings action for double-clicking a window title bar (minimise, zoom, or
-    /// none).
+    /// Zooms the window, as double-clicking a title bar does by default, if the user can resize it.
+    ///
+    /// The user's choice in System Settings, `AppleActionOnDoubleClick`, is a setting of the system, which only
+    /// `UserDefaults` reads, and Apple's reasons for `UserDefaults` in a privacy manifest cover only the application's
+    /// own information, so a drag region always zooms.
     private func doubleClickTitleBar() {
-        switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
-        case "Minimize":
-            if window.styleMask.contains(.miniaturizable) {
-                window.miniaturize(nil)
-            }
-        case "None":
-            break
-        default:
-            if window.styleMask.contains(.resizable) {
-                window.zoom(nil)
-            }
+        if window.styleMask.contains(.resizable) {
+            window.zoom(nil)
         }
     }
 
@@ -641,11 +655,16 @@ final class NativeWindow: NSObject {
 // MARK: - NSPopoverDelegate
 
 extension NativeWindow: NSPopoverDelegate {
-    /// Records popover closure (via external click or `hide()`) and unhighlights the status item icon.
+    /// Records popover closure (via external click or `hide()`), unhighlights the status item icon, and tells the item
+    /// that its window hid, which closes the window if the item doesn't keep it loaded.
     func popoverDidClose(_ notification: Notification) {
         isShown = false
         removePopoverFocusObservers()
-        owner?.statusItem?.native?.windowDidClose()
+        guard let owner, let statusItem = owner.statusItem else {
+            return
+        }
+        statusItem.native?.windowDidClose()
+        statusItem.windowDidHide(owner)
     }
 }
 
@@ -661,9 +680,7 @@ extension NativeWindow: NSWindowDelegate {
     /// Reapplies the window shape mask, notifies the owner of size changes, and updates maximised state outside live
     /// resizes.
     func windowDidResize(_ notification: Notification) {
-        if shaper != nil {
-            updateShape()
-        }
+        updateShapeIfShapeable()
         let size = contentSize
         if size != reportedSize {
             reportedSize = size
@@ -696,33 +713,25 @@ extension NativeWindow: NSWindowDelegate {
     /// Resets the window shape to rectangular before entering full screen.
     func windowWillEnterFullScreen(_ notification: Notification) {
         isEnteringFullScreen = true
-        if shaper != nil {
-            updateShape()
-        }
+        updateShapeIfShapeable()
     }
 
     /// Gives the window its shape back when it couldn't go into full screen.
     func windowDidFailToEnterFullScreen(_ window: NSWindow) {
         isEnteringFullScreen = false
-        if shaper != nil {
-            updateShape()
-        }
+        updateShapeIfShapeable()
     }
 
     /// Re-evaluates shape and maximised state upon entering full screen.
     func windowDidEnterFullScreen(_ notification: Notification) {
         isEnteringFullScreen = false
-        if shaper != nil {
-            updateShape()
-        }
+        updateShapeIfShapeable()
         updateMaximized()
     }
 
     /// Restores the window shape and updates maximised state after exiting full screen.
     func windowDidExitFullScreen(_ notification: Notification) {
-        if shaper != nil {
-            updateShape()
-        }
+        updateShapeIfShapeable()
         updateMaximized()
     }
 
@@ -763,5 +772,17 @@ extension NativeWindow: NSWindowDelegate {
     /// Notifies the owner when the window resigns key status.
     func windowDidResignKey(_ notification: Notification) {
         owner?.didLoseFocus()
+    }
+}
+
+// MARK: - BackgroundColor
+
+private extension AppKitWindowConfiguration.BackgroundColor {
+    /// Whether this is a colour of the application's (``color(_:)``).
+    var isColor: Bool {
+        if case .color = self {
+            return true
+        }
+        return false
     }
 }

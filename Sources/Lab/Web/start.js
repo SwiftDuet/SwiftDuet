@@ -1,0 +1,13 @@
+import { StartWindow } from "./StartWindow.js"
+
+/** @param {string} id */
+const element = (id) => /** @type {HTMLElement} */ (document.getElementById(id))
+
+element("openDialogs").onclick = () => StartWindow.openDialogs()
+element("openBrowser").onclick = () => StartWindow.openBrowser()
+element("openFrameless").onclick = () => StartWindow.openFrameless()
+element("openSecrets").onclick = () => StartWindow.openSecrets()
+element("openShapes").onclick = () => StartWindow.openShapes()
+element("openOverlays").onclick = () => StartWindow.openOverlays()
+element("openOpacity").onclick = () => StartWindow.openOpacity()
+element("openStatusItem").onclick = () => StartWindow.openStatusItem()

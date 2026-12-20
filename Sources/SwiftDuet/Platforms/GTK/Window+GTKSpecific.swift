@@ -62,11 +62,7 @@ public extension Window {
     ///
     /// - Parameter overlay: The overlay to display above the web page.
     func addOverlay(_ overlay: GTKOverlay) {
-        guard let native else {
-            programmingError("\(type(of: self)).addOverlay(_:) was called on a window that is not attached")
-            return
-        }
-        native.addOverlay(overlay)
+        attachedNative()?.addOverlay(overlay)
     }
 
     /// Removes native overlays above the page matching `shouldBeRemoved`.

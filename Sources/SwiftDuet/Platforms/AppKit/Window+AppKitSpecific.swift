@@ -65,11 +65,7 @@ public extension Window {
     ///
     /// - Parameter view: The AppKit view to display above the web page.
     func addOverlay(_ view: NSView) {
-        guard let native else {
-            programmingError("\(type(of: self)).addOverlay(_:) was called on a window that is not attached")
-            return
-        }
-        native.addOverlay(view)
+        attachedNative()?.addOverlay(view)
     }
 
     /// Removes AppKit overlay views above the page matching `shouldBeRemoved`.

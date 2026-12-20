@@ -88,9 +88,7 @@ final class NativeModalDialog: PlatformModalDialog {
 
     /// Invokes `completion` once with `answer` and clears it.
     private func end(with answer: ModalDialogAnswer) {
-        let completion = completion
-        self.completion = nil
-        completion?(answer)
+        completion.take()?(answer)
     }
 }
 

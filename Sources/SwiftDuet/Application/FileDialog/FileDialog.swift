@@ -278,4 +278,31 @@ struct FileDialogRequest {
     let win32: Win32FileDialogConfiguration
     /// Linux/GTK settings.
     let gtk: GTK4FileDialogConfiguration
+
+    /// Returns `directory`, where the dialog starts, if it's a file URL. Logs a programming error and returns `nil` if
+    /// it's any other URL.
+    static func startingDirectory(_ directory: URL?) -> URL? {
+        guard let directory else {
+            return nil
+        }
+        guard directory.isFileURL else {
+            programmingError("a file dialog needs a file URL for its directory, but received \(directory)")
+            return nil
+        }
+        return directory
+    }
+
+    /// Returns the filters that a dialog of Windows or Linux lists for `types`: those with extensions, after one that
+    /// combines them all if files are opened and there are several. A dialog that selects directories has none.
+    func filters(for types: [FileType]) -> [FileType] {
+        guard !kind.choosesDirectories else {
+            return []
+        }
+        let types = types.filter { !$0.extensions.isEmpty }
+        guard kind != .saveFile, types.count > 1 else {
+            return types
+        }
+        let names = types.map(\.name).joined(separator: ", ")
+        return [FileType(names, extensions: types.flatMap(\.extensions))] + types
+    }
 }

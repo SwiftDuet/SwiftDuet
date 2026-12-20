@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="320" height="180" role="img" aria-label="Swift braces joined by a double line to a web page window" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<g stroke="#39342b" stroke-width="1"><path d="M24 146H296"/><path d="M24 152H296"/><path d="M24 158H296"/><path d="M24 164H296"/><path d="M24 170H296"/></g>
+
+<g stroke="#eea06d">
+  <path d="M96 52C84 52 90 64 90 72 90 82 84 86 78 90 84 94 90 98 90 108 90 116 84 128 96 128"/>
+</g>
+<g stroke="#5ccabf">
+  <rect x="136" y="48" width="132" height="84" rx="8"/>
+  <path d="M136 66h132"/>
+  <circle cx="148" cy="57" r="2"/><circle cx="157" cy="57" r="2"/><circle cx="166" cy="57" r="2"/>
+  <path d="M152 82h56M152 94h84M152 106h40"/>
+</g>
+<path d="M96 90H136" stroke="#eea06d"/>
+<path d="M96 94H136" stroke="#5ccabf"/>
+
+</svg>

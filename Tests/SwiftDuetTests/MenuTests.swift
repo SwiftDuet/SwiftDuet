@@ -299,6 +299,37 @@ struct MenuTests {
         #expect(chosen == ["new"])
     }
 
+    @Test func choosingAnItemDoesWhatItIsFor() {
+        var chosen: [String] = []
+        let bar = resolve(MenuBar {
+            Menu("&File") {
+                MenuItem("&New") { chosen.append("new") }
+                MenuItem("&Old") { chosen.append("old") }.enabled(false)
+                MenuItem.close
+                Menu("&Recent") {
+                    MenuItem("a.png") { chosen.append("a.png") }
+                }
+            }
+        })
+        let items = bar.menus[0].items
+        for id in items.map(\.id) + items[3].items.map(\.id) + [0xEFFF] {
+            bar.choose(id) { chosen.append("\($0)") }
+        }
+        // The disabled item, the submenu and the unknown identifier do nothing.
+        #expect(chosen == ["new", "close", "a.png"])
+        // Without a window or a page, as in a status item's menu, a standard item does nothing either.
+        bar.choose(items[2].id)
+        #expect(chosen.count == 3)
+    }
+
+    @Test func controlStandsForCommandOnWindowsAndLinux() {
+        #expect(KeyboardShortcut("s", modifiers: [.control]).withControlForCommand == "s")
+        #expect(KeyboardShortcut(.forwardDelete, modifiers: [.command, .control, .shift]).withControlForCommand
+            == KeyboardShortcut(.delete, modifiers: [.command, .shift]))
+        let option = KeyboardShortcut("s", modifiers: [.option])
+        #expect(option.withControlForCommand == option)
+    }
+
     @Test func identifiersThatRunOutAreUsedAgainForTheItemsNoLongerShown() {
         let identities = MenuItemIdentities()
         identities.beginResolution()
