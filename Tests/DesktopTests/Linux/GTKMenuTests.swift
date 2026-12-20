@@ -238,7 +238,7 @@ extension ScreenTests {
             let application = MenuBar { Menu("&Application") { MenuItem("A") {
             } } }
             let platform = Desktop.shared.platform
-            let previous = platform.menuBar
+            let previous = platform.menuBar.bar
             platform.setMenuBar(ResolvedMenuBar(application, identities: MenuItemIdentities(), owner: "the tests"))
             defer { platform.setMenuBar(previous) }
             try await withWindow(nil) { _, first in
