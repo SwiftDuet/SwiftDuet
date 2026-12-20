@@ -87,7 +87,8 @@ public struct Win32WindowConfiguration: Sendable {
     /// ``Window/didDropFiles(_:on:)``, through the page's elements marked with `data-be-drop`. Defaults to `false`.
     ///
     /// When `true`, the page receives the drag's HTML5 events as before, and `be.js` sends the dropped files to Swift
-    /// with WebView2's `postMessageWithAdditionalObjects`, which gives their paths.
+    /// with WebView2's `postMessageWithAdditionalObjects`, which gives their paths, and the bytes of an image without a
+    /// path, such as one from a browser, which ``Window/didDropImage(_:type:on:)`` receives.
     public var webViewAcceptsFileDrops = false
 
     /// The colour shown until the page paints, instead of white, or `nil` for the system default. Defaults to `nil`.

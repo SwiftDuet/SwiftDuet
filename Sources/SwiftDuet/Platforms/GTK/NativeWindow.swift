@@ -127,7 +127,7 @@ final class NativeWindow {
         case .mouseLeft: owner.mouseDidLeave()
         case let .menuItemChosen(id): menuItemChosen(id)
         case let .fileDragMoved(point): owner.fileDragMoved(to: point)
-        case let .filesDropped(urls, point): owner.filesDropped(urls, at: point)
+        case let .dropped(dropped, point): owner.dropped(dropped, at: point)
         }
     }
 

@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import WebKit
 
 // MARK: - AppleWebView
@@ -391,16 +392,16 @@ final class PageWebView: WKWebView {
     /// The window that receives the files dropped on the page, or `nil` if it doesn't accept file drops, so that WebKit
     /// handles every drag.
     weak var fileDropOwner: Window?
-    /// Whether this view, not WebKit, handles the current drag, which carries files, from its entrance to its end.
+    /// Whether this view, not WebKit, handles the current drag, which carries files or an image, from its entrance to
+    /// its end.
     private var isTakingFileDrag = false
 
-    /// Takes a drag that carries files, in a window that accepts them, and tells the page where it is; passes any
-    /// other drag to WebKit.
+    /// Takes a drag from another application that carries files or an image, in a window that accepts file drops, and
+    /// tells the page where it is; passes any other drag to WebKit, such as one of the page's own elements.
     override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
-        isTakingFileDrag = fileDropOwner != nil && sender.draggingPasteboard.canReadObject(
-            forClasses: [NSURL.self],
-            options: [.urlReadingFileURLsOnly: true]
-        )
+        let pasteboard = sender.draggingPasteboard
+        isTakingFileDrag = fileDropOwner != nil && sender.draggingSource == nil
+            && (Self.carriesFiles(pasteboard) || Self.image(in: pasteboard) != nil)
         guard isTakingFileDrag else {
             return super.draggingEntered(sender)
         }
@@ -430,17 +431,25 @@ final class PageWebView: WKWebView {
         isTakingFileDrag || super.prepareForDragOperation(sender)
     }
 
-    /// Gives the files of a drag that carries them to the window, which asks the page for the drop zone where they
-    /// were dropped, or passes any other drag to WebKit.
+    /// Gives the files, or else the image, of a drag that carries them to the window, which asks the page for the drop
+    /// zone where they were dropped, or passes any other drag to WebKit.
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
         guard isTakingFileDrag else {
             return super.performDragOperation(sender)
         }
-        let urls = sender.draggingPasteboard.readObjects(
-            forClasses: [NSURL.self],
-            options: [.urlReadingFileURLsOnly: true]
-        ) as? [URL] ?? []
-        return fileDropOwner?.filesDropped(urls, at: pagePoint(of: sender)) ?? false
+        let pasteboard = sender.draggingPasteboard
+        let urls = pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]
+        let dropped: Dropped
+        if let urls, !urls.isEmpty {
+            dropped = .files(urls)
+        }
+        else if let image = Self.image(in: pasteboard), let data = image.item.data(forType: image.type) {
+            dropped = .image(data, type: image.mimeType)
+        }
+        else {
+            return false
+        }
+        return fileDropOwner?.dropped(dropped, at: pagePoint(of: sender)) ?? false
     }
 
     /// Ends a drag that carries files, or passes the end of any other drag to WebKit.
@@ -450,6 +459,28 @@ final class PageWebView: WKWebView {
             return
         }
         isTakingFileDrag = false
+    }
+
+    /// Returns whether `pasteboard` carries file URLs.
+    private static func carriesFiles(_ pasteboard: NSPasteboard) -> Bool {
+        pasteboard.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+    }
+
+    /// Returns the first type of the first item of `pasteboard` that is an image with a MIME type, such as
+    /// `org.webmproject.webp` or `public.tiff` from Safari, in the order the other application gives them, with the
+    /// item and the MIME type, or `nil` if there's none.
+    private static func image(in pasteboard: NSPasteboard)
+    -> (item: NSPasteboardItem, type: NSPasteboard.PasteboardType, mimeType: String)? {
+        guard let item = pasteboard.pasteboardItems?.first else {
+            return nil
+        }
+        for type in item.types {
+            if let uniformType = UTType(type.rawValue), uniformType.conforms(to: .image),
+               let mimeType = uniformType.preferredMIMEType {
+                return (item, type, mimeType)
+            }
+        }
+        return nil
     }
 
     /// Tells the page where a drag that carries files is, and returns the copy operation if the page can take them.

@@ -529,9 +529,12 @@ typedef struct {
     const uint16_t *_Nullable text;
     /// Message payload when sent as JSON.
     const uint16_t *_Nullable json;
-    /// Paths of the files that came with a message, as `File` objects passed to `postMessageWithAdditionalObjects`,
-    /// null-separated and terminated by an extra null, or `NULL` if none came.
-    const uint16_t *_Nullable files;
+    /// Paths of the objects that came with a message, as `File` objects passed to `postMessageWithAdditionalObjects`,
+    /// in order, `fileCount` of them, each `NULL` for an object without a path, such as an image dragged from a browser;
+    /// `NULL` if none came or the WebView2 Runtime predates additional objects.
+    const uint16_t *_Nullable const *_Nullable files;
+    /// Number of entries in `files`.
+    size_t fileCount;
     /// HTTP method for resource requests (e.g. `GET`).
     const uint16_t *_Nullable method;
     /// `Range` header value for resource requests, if present.

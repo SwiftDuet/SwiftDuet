@@ -605,13 +605,13 @@ struct WebViewTests {
 
         let urls = [URL(fileURLWithPath: "/tmp/a.txt"), URL(fileURLWithPath: "/tmp/b")]
         window.fileDragMoved(to: Point(x: 50, y: 50))
-        #expect(window.filesDropped(urls, at: Point(x: 50, y: 50)))
+        #expect(window.dropped(.files(urls), at: Point(x: 50, y: 50)))
         // The page answers the drop before the question that follows it, on the same channel.
         #expect(try await window.activeZone() == nil)
         #expect(window.drops.map(\.zone) == ["attachments"])
         #expect(window.drops.map(\.urls) == [urls])
 
-        #expect(window.filesDropped(urls, at: Point(x: 150, y: 200)))
+        #expect(window.dropped(.files(urls), at: Point(x: 150, y: 200)))
         _ = try await window.activeZone()
         #expect(window.drops.count == 1)
     }

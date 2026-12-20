@@ -111,7 +111,20 @@
  * @property {number} y - Vertical position in the viewport, in CSS pixels.
  */
 
-/** @typedef {TellMessage | AskMessage | ReplyMessage | FileDragMessage | FileDropMessage} IncomingMessage */
+/**
+ * A request for the bytes of a file that the page posted with a `drop` message, on Windows, whose path didn't come with
+ * it, such as an image dragged from a browser: `{"t":"fileData","batch":2,"index":0}`.
+ *
+ * @typedef {object} FileDataMessage
+ * @property {"fileData"} t
+ * @property {number} batch - The `batch` of the `drop` message that posted the file.
+ * @property {number} index - The file's place among the files posted.
+ */
+
+/**
+ * @typedef {TellMessage | AskMessage | ReplyMessage | FileDragMessage | FileDropMessage | FileDataMessage}
+ *   IncomingMessage
+ */
 
 /**
  * In-flight `be.invoke` call awaiting its reply.
@@ -348,7 +361,7 @@ const answerQuestion = async ({ id, name, args }) => {
 
 /**
  * Processes an incoming message from Swift (`ask`, `tell` storing all updated values before notifying listeners,
- * `fileDrag`, `fileDrop`, or `invoke` reply). Replies to unknown invocation IDs are ignored.
+ * `fileDrag`, `fileDrop`, `fileData`, or `invoke` reply). Replies to unknown invocation IDs are ignored.
  *
  * @param {IncomingMessage} message - Parsed message from the platform channel.
  * @returns {void}
@@ -376,6 +389,10 @@ const receive = message => {
     const zone = dropZoneAt(message.x, message.y);
     highlight(null);
     send({ t: "drop", id: message.id, zone: zone === null ? null : zone.getAttribute("data-be-drop") });
+    return;
+  }
+  if (message.t === "fileData") {
+    sendFileData(message.batch, message.index);
     return;
   }
   const call = pending.get(message.id);
@@ -531,6 +548,43 @@ document.addEventListener("mousedown", event => {
 let activeZone = null;
 
 /**
+ * The files of the last `drop` message posted, on Windows, kept for Swift to ask for the bytes of those whose paths
+ * didn't come with it.
+ *
+ * @type {{ batch: number, files: File[] }}
+ */
+let posted = { batch: 0, files: [] };
+
+/**
+ * Sends Swift the bytes of a posted file, in Base64, with its MIME type, or `null` for both if it's no longer kept or
+ * can't be read.
+ *
+ * @param {number} batch - The `batch` of the `drop` message that posted the file.
+ * @param {number} index - The file's place among the files posted.
+ * @returns {Promise<void>}
+ */
+const sendFileData = async (batch, index) => {
+  const file = posted.batch === batch ? posted.files[index] : undefined;
+  let type = null;
+  let data = null;
+  if (file !== undefined) {
+    try {
+      const url = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(/** @type {string} */ (reader.result));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
+      });
+      data = url.slice(url.indexOf(",") + 1);
+      type = file.type === "" ? null : file.type;
+    } catch {
+      data = null;
+    }
+  }
+  send({ t: "fileData", batch, index, type, data });
+};
+
+/**
  * Returns the drop zone, the nearest element marked with `data-be-drop`, at a point of the viewport, or `null`.
  *
  * @param {number} x - Horizontal position in the viewport, in CSS pixels.
@@ -558,12 +612,22 @@ const highlight = zone => {
 
 if (postFiles !== null) {
   /**
-   * Whether a drag event carries files, which other drags, such as text or an element of the page, don't.
+   * Whether a drag of the page's own, such as of one of its images, is under way, which is the page's to handle.
+   *
+   * @type {boolean}
+   */
+  let isPageDrag = false;
+  document.addEventListener("dragstart", () => { isPageDrag = true; }, true);
+  document.addEventListener("dragend", () => { isPageDrag = false; }, true);
+
+  /**
+   * Whether a drag event, from outside the page, carries files, which other drags, such as text, don't.
    *
    * @param {DragEvent} event - The drag event.
    * @returns {boolean} Whether its data has files.
    */
-  const carriesFiles = event => event.dataTransfer !== null && event.dataTransfer.types.includes("Files");
+  const carriesFiles = event => !isPageDrag && event.dataTransfer !== null
+    && event.dataTransfer.types.includes("Files");
 
   /**
    * Highlights the drop zone under a drag carrying files and shows whether it can be dropped there, keeping the web
@@ -587,7 +651,10 @@ if (postFiles !== null) {
     if (carriesFiles(event) && event.relatedTarget === null) highlight(null);
   }, true);
 
-  /** Sends the files dropped on a drop zone to Swift, which receives their paths. */
+  /**
+   * Sends the files dropped on a drop zone to Swift, which receives their paths, and keeps them, so that Swift can ask
+   * for the bytes of those without a path, such as an image dragged from a browser.
+   */
   document.addEventListener("drop", event => {
     if (!carriesFiles(event)) return;
     event.preventDefault();
@@ -595,7 +662,11 @@ if (postFiles !== null) {
     highlight(null);
     const files = [...event.dataTransfer.files];
     if (zone === null || files.length === 0) return;
-    postFiles(JSON.stringify({ t: "drop", zone: zone.getAttribute("data-be-drop") }), files);
+    posted = { batch: posted.batch + 1, files };
+    const text = JSON.stringify({
+      t: "drop", zone: zone.getAttribute("data-be-drop"), batch: posted.batch, files: files.length,
+    });
+    postFiles(text, files);
   }, true);
 }
 

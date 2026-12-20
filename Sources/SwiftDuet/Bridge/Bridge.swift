@@ -52,10 +52,13 @@ final class Bridge {
     private(set) var isReady = false
     /// Whether the page was ready before the current navigation began, allowing failed navigations to restore state.
     private var wasReadyBeforeNavigation = false
-    /// Files dropped on the page, keyed by the ID of the `fileDrop` message that asks the page for their drop zone.
-    private var pendingDrops: [Int: [URL]] = [:]
+    /// What was dropped on the page, keyed by the ID of the `fileDrop` message that asks the page for its drop zone.
+    private var pendingDrops: [Int: Dropped] = [:]
     /// Next ID of a `fileDrop` message.
     private var nextDropID = 1
+    /// The drop zones of the files that came without a path on Windows, whose bytes a `fileData` message asks the page
+    /// for.
+    private var pendingFileData: [FileDataKey: String] = [:]
 
     /// Creates a bridge for `window` that delivers outgoing messages sequentially through `send`.
     init(window: Window, send: @escaping (String) -> Void) {
@@ -77,6 +80,7 @@ final class Bridge {
         wasReadyBeforeNavigation = wasReadyBeforeNavigation || isReady
         isReady = false
         pendingDrops = [:]
+        pendingFileData = [:]
         for (id, question) in questions where question.isSent {
             finish(id, with: .failure(.cancelled))
         }
@@ -86,6 +90,7 @@ final class Bridge {
     func close() {
         isReady = false
         pendingDrops = [:]
+        pendingFileData = [:]
         for id in questions.keys {
             finish(id, with: .failure(.cancelled))
         }
@@ -154,17 +159,17 @@ final class Bridge {
         return true
     }
 
-    /// Keeps `urls`, dropped on the page at `point`, in CSS pixels, and asks the page which drop zone is there; its
-    /// `drop` reply gives them to the window.
+    /// Keeps what was dropped on the page at `point`, in CSS pixels, and asks the page which drop zone is there; its
+    /// `drop` reply gives it to the window.
     ///
     /// - Returns: Whether the page has said `hello`, so that the message was sent.
-    func filesDropped(_ urls: [URL], at point: Point) -> Bool {
-        guard isReady, !urls.isEmpty else {
+    func dropped(_ dropped: Dropped, at point: Point) -> Bool {
+        guard isReady, !dropped.isEmpty else {
             return false
         }
         let id = nextDropID
         nextDropID += 1
-        pendingDrops[id] = urls
+        pendingDrops[id] = dropped
         send(
             #"{"t":"fileDrop","id":\#(id),"x":"# + Self.coordinate(point.x) + #","y":"# + Self.coordinate(point.y)
                 + "}"
@@ -288,9 +293,9 @@ final class Bridge {
     ///
     /// - Parameters:
     ///   - text: The message's JSON text.
-    ///   - files: The paths of the files that came with the message, as WebView2's `postMessageWithAdditionalObjects`
-    ///     gives them on Windows, or `nil` where nothing can come with a message.
-    func receive(_ text: String, files: [URL]? = nil) {
+    ///   - files: The paths of the objects that came with the message, as WebView2's `postMessageWithAdditionalObjects`
+    ///     gives them on Windows, in order, `nil` for one without a path; empty where nothing can come with a message.
+    func receive(_ text: String, files: [URL?] = []) {
         let data = Data(text.utf8)
         let message: IncomingMessage
         do {
@@ -305,6 +310,10 @@ final class Bridge {
                 if let id = probe?.id {
                     finish(id, with: .failure(.protocolError(problem)))
                 }
+            }
+            else if probe?.type == "drop" {
+                // Nor does a drop: its identifier is a `fileDrop` message's.
+                fail(nil, problem)
             }
             else {
                 fail(probe?.id, problem)
@@ -329,45 +338,83 @@ final class Bridge {
         case let .drag(clicks):
             window?.dragRegionPressed(clicks: clicks)
         case let .drop(id, zone):
-            drop(id: id, zone: zone, files: files, text: text)
+            drop(id: id, zone: zone, text: text)
+        case let .postedDrop(zone, batch, count):
+            drop(on: zone, batch: batch, count: count, paths: files, text: text)
+        case let .fileData(batch, index, type, data):
+            fileData(batch: batch, index: index, type: type, data: data, text: text)
         }
     }
 
-    /// Gives the window the files of a `drop` message: those kept for its `id`, on macOS and Linux, or those that came
-    /// with it, on Windows; when `zone` is `nil`, they were dropped outside the page's drop zones, and are ignored.
-    private func drop(id: Int?, zone: String?, files: [URL]?, text: String) {
-        guard let window else {
+    /// Gives the window what was kept for the `fileDrop` message `id`, on macOS and Linux; when `zone` is `nil`, it was
+    /// dropped outside the page's drop zones, and is forgotten.
+    private func drop(id: Int, zone: String?, text: String) {
+        guard let window, acceptsFileDrops(window, text) else {
             return
         }
+        guard let dropped = pendingDrops.removeValue(forKey: id) else {
+            fail(nil, "the page answered a drop that wasn't asked for, \(id). JSON received: \(text)")
+            return
+        }
+        guard let zone else {
+            return
+        }
+        switch dropped {
+        case let .files(urls): window.didDropFiles(urls, on: zone)
+        case let .image(data, type): window.didDropImage(data, type: type, on: zone)
+        }
+    }
+
+    /// Gives the window the files that the page posted with the `drop` message `batch`, on Windows, whose paths came
+    /// with it, and asks the page for the bytes of those that came without one, which may be images of another
+    /// application, such as a browser.
+    ///
+    /// Without additional objects, `paths` has none, and every file is asked for.
+    private func drop(on zone: String, batch: Int, count: Int, paths: [URL?], text: String) {
+        guard let window, acceptsFileDrops(window, text) else {
+            return
+        }
+        let paths = paths.count == count ? paths : Array(repeating: nil, count: count)
+        let urls = paths.compactMap(\.self)
+        if !urls.isEmpty {
+            window.didDropFiles(urls, on: zone)
+        }
+        for (index, path) in paths.enumerated() where path == nil {
+            pendingFileData[FileDataKey(batch: batch, index: index)] = zone
+            send(#"{"t":"fileData","batch":\#(batch),"index":\#(index)}"#)
+        }
+    }
+
+    /// Gives the window the bytes of a file that came without a path, if it's an image.
+    private func fileData(batch: Int, index: Int, type: String?, data: Data?, text: String) {
+        guard let window, acceptsFileDrops(window, text) else {
+            return
+        }
+        guard let zone = pendingFileData.removeValue(forKey: FileDataKey(batch: batch, index: index)) else {
+            fail(nil, "the page sent the bytes of a file that weren't asked for. JSON received: \(text.prefix(200))")
+            return
+        }
+        guard let data, let type, type.lowercased().hasPrefix("image/") else {
+            SDLogger.swiftDuet.warning(
+                "\(windowName): a file dropped on '\(zone)' came without its path and isn't an image, so it was ignored"
+            )
+            return
+        }
+        window.didDropImage(data, type: type, on: zone)
+    }
+
+    /// Returns whether `window` accepts file drops, after a programming error if it doesn't, since only a page that
+    /// was sent `fileDrop` or that accepts them sends drops.
+    private func acceptsFileDrops(_ window: Window, _ text: String) -> Bool {
         guard window.configuration.platformAcceptsFileDrops else {
             fail(
                 nil,
                 "the page dropped files, but the window doesn't accept them: give its configuration "
-                    + "acceptsFileDrops(true). JSON received: \(text)"
+                    + "acceptsFileDrops(true). JSON received: \(text.prefix(200))"
             )
-            return
+            return false
         }
-        let urls: [URL]
-        if let id {
-            guard let kept = pendingDrops.removeValue(forKey: id) else {
-                fail(nil, "the page answered a drop that wasn't asked for, \(id). JSON received: \(text)")
-                return
-            }
-            urls = kept
-        }
-        else {
-            guard let files, !files.isEmpty else {
-                SDLogger.swiftDuet.warning(
-                    "\(windowName): files dropped on the page arrived without their paths, which on Windows only a "
-                        + "WebView2 Runtime with postMessageWithAdditionalObjects gives"
-                )
-                return
-            }
-            urls = files
-        }
-        if let zone {
-            window.didDropFiles(urls, on: zone)
-        }
+        return true
     }
 
     /// Reports a non-string message payload (such as a raw object passed directly to `postMessage`).
@@ -477,6 +524,32 @@ final class Bridge {
     }
 #endif
 
+// MARK: - Dropped
+
+/// What the user dropped on a page, in a drag that the port took before the web engine.
+enum Dropped: Equatable, Sendable {
+    /// Files and directories.
+    case files([URL])
+    /// An image's bytes, with its MIME type, such as `image/webp`.
+    case image(Data, type: String)
+
+    /// Whether there's nothing to give the window.
+    var isEmpty: Bool {
+        switch self {
+        case let .files(urls): urls.isEmpty
+        case let .image(data, _): data.isEmpty
+        }
+    }
+}
+
+/// A file of a batch that the page posted on Windows, identified by the batch and its place in it.
+private struct FileDataKey: Hashable {
+    /// The page's batch.
+    let batch: Int
+    /// The file's place in the batch.
+    let index: Int
+}
+
 // MARK: - MessageContents
 
 /// Context-dependent decoders for invocation arguments (by method name) and question answers (by question ID).
@@ -503,7 +576,9 @@ private final class MessageContents: @unchecked Sendable {
 // MARK: - IncomingMessage
 
 /// Message envelope sent from JavaScript: `{"t":"hello"}`, `{"t":"invoke","id":7,"name":"click","args":{…}}`,
-/// `{"t":"answer","id":3,"ok":…}`, `{"t":"drag","clicks":1}`, or `{"t":"drop","id":4,"zone":"attachments"}`.
+/// `{"t":"answer","id":3,"ok":…}`, `{"t":"drag","clicks":1}`, `{"t":"drop","id":4,"zone":"attachments"}`,
+/// `{"t":"drop","zone":"attachments","batch":2,"files":1}`, or
+/// `{"t":"fileData","batch":2,"index":0,"type":…,"data":…}`.
 ///
 /// Requires `MessageContents` in the decoder's `userInfo`.
 private enum IncomingMessage: Decodable {
@@ -516,9 +591,14 @@ private enum IncomingMessage: Decodable {
     case failedAnswer(id: Int, type: String, message: String)
     /// Pointer down on a page drag region with `clicks` consecutive clicks.
     case drag(clicks: Int)
-    /// Files dropped on the drop zone named `zone`, or outside the drop zones when `nil`: the reply to the `fileDrop`
-    /// message `id`, or, without `id`, a drop whose files came with the message.
-    case drop(id: Int?, zone: String?)
+    /// The reply to the `fileDrop` message `id`: what was dropped is on the drop zone named `zone`, or outside the drop
+    /// zones when `nil`.
+    case drop(id: Int, zone: String?)
+    /// Files dropped on the drop zone named `zone`, on Windows, which came with the message: the page's `batch` of
+    /// `count` files.
+    case postedDrop(zone: String, batch: Int, count: Int)
+    /// The bytes and MIME type of the file at `index` in the page's `batch`, or `nil` if the page couldn't read them.
+    case fileData(batch: Int, index: Int, type: String?, data: Data?)
 
     /// Decodes a message while rejecting unknown types and unexpected keys.
     init(from decoder: any Decoder) throws {
@@ -568,11 +648,26 @@ private enum IncomingMessage: Decodable {
         case "drag":
             try Self.checkKeys(of: container, allowed: ["t", "clicks"])
             self = try .drag(clicks: container.decode(Int.self, forKey: StringKey("clicks")))
-        case "drop":
+        case "drop" where container.contains(StringKey("id")):
             try Self.checkKeys(of: container, allowed: ["t", "id", "zone"])
             self = try .drop(
-                id: container.decodeIfPresent(Int.self, forKey: StringKey("id")),
+                id: container.decode(Int.self, forKey: StringKey("id")),
                 zone: container.decode(String?.self, forKey: StringKey("zone"))
+            )
+        case "drop":
+            try Self.checkKeys(of: container, allowed: ["t", "zone", "batch", "files"])
+            self = try .postedDrop(
+                zone: container.decode(String.self, forKey: StringKey("zone")),
+                batch: container.decode(Int.self, forKey: StringKey("batch")),
+                count: container.decode(Int.self, forKey: StringKey("files"))
+            )
+        case "fileData":
+            try Self.checkKeys(of: container, allowed: ["t", "batch", "index", "type", "data"])
+            self = try .fileData(
+                batch: container.decode(Int.self, forKey: StringKey("batch")),
+                index: container.decode(Int.self, forKey: StringKey("index")),
+                type: container.decode(String?.self, forKey: StringKey("type")),
+                data: container.decode(Data?.self, forKey: StringKey("data"))
             )
         default:
             throw DecodingError.dataCorruptedError(

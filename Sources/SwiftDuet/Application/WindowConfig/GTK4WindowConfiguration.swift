@@ -53,9 +53,10 @@ public struct GTK4WindowConfiguration: Sendable {
     /// A Boolean value indicating whether files dropped on the page reach the window's
     /// ``Window/didDropFiles(_:on:)``, through the page's elements marked with `data-be-drop`. Defaults to `false`.
     ///
-    /// When `true`, the window takes a drag that carries files itself, before WebKitGTK: the page highlights the drop
-    /// zone under the pointer, but no longer receives HTML5 `dragenter`, `dragover` or `drop` events for such a drag.
-    /// Other drags, such as text or an element of the page, reach the page as before.
+    /// When `true`, the window takes a drag from another application that carries files, or an image, which
+    /// ``Window/didDropImage(_:type:on:)`` receives, itself, before WebKitGTK: the page highlights the drop zone under
+    /// the pointer, but no longer receives HTML5 `dragenter`, `dragover` or `drop` events for such a drag. Other drags,
+    /// such as text or an element of the page, reach the page as before.
     public var webViewAcceptsFileDrops = false
 
     /// The colour shown until the page paints, instead of white, or `nil` for the system default. Defaults to `nil`.

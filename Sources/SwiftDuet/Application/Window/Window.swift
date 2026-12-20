@@ -932,6 +932,34 @@ open class Window {
     open func didDropFiles(_ urls: [URL], on zone: String) {
     }
 
+    /// Tells the window that the user dropped an image that isn't a file, such as one from a web page in a browser, on
+    /// one of the page's drop zones.
+    ///
+    /// Only a window whose configuration has ``WindowConfiguration/acceptsFileDrops(_:)`` receives dropped images, on
+    /// the zones that the page marks with `data-be-drop`, as for files (``didDropFiles(_:on:)``). An image that is a
+    /// file, such as one from the file manager, is a file. The bytes are the image's as the other application gives
+    /// them, without conversion, and the type says their format:
+    ///
+    /// ```swift
+    /// override func didDropImage(_ data: Data, type: String, on zone: String) {
+    ///     guard zone == "photos" else { return }
+    ///     let name = UUID().uuidString + "." + (type.split(separator: "/").last ?? "image")
+    ///     try? data.write(to: library.appending(path: name))
+    /// }
+    /// ```
+    ///
+    /// On macOS, the image is the first of the drag's that is an image, such as WebP or TIFF from Safari. On Windows,
+    /// the page reads it, from a file that came without a path. On Linux, it's the first `image/` format the drag
+    /// offers, or, as Chromium gives it, `application/octet-stream`, whose format SwiftDuet recognises from its first
+    /// bytes (PNG, JPEG, GIF, WebP or BMP), ignoring anything else. The default implementation does nothing.
+    ///
+    /// - Parameters:
+    ///   - data: The image's bytes; never empty.
+    ///   - type: The image's MIME type, such as `image/png` or `image/webp`.
+    ///   - zone: The value of the `data-be-drop` attribute of the zone it was dropped on.
+    open func didDropImage(_ data: Data, type: String, on zone: String) {
+    }
+
     /// Asks the window whether it should close.
     ///
     /// SwiftDuet calls this method when the user clicks the close button or presses ⌘W, and before the application
@@ -1377,17 +1405,18 @@ open class Window {
         return bridge.fileDragMoved(to: point)
     }
 
-    /// The user dropped `urls` on the page at `point`, in the page's CSS pixels, in a drag that the port took before
-    /// the web engine; the page says which drop zone is there, and ``didDropFiles(_:on:)`` receives them.
+    /// The user dropped files or an image on the page at `point`, in the page's CSS pixels, in a drag that the port
+    /// took before the web engine; the page says which drop zone is there, and ``didDropFiles(_:on:)`` or
+    /// ``didDropImage(_:type:on:)`` receives them.
     ///
-    /// - Returns: Whether the page can take the files: `false` while it hasn't said `hello`, or if the window doesn't
-    ///   accept file drops.
+    /// - Returns: Whether the page can take them: `false` while it hasn't said `hello`, if the window doesn't accept
+    ///   file drops, or if there's nothing to give.
     @discardableResult
-    func filesDropped(_ urls: [URL], at point: Point) -> Bool {
+    func dropped(_ dropped: Dropped, at point: Point) -> Bool {
         guard configuration.platformAcceptsFileDrops, let bridge else {
             return false
         }
-        return bridge.filesDropped(urls, at: point)
+        return bridge.dropped(dropped, at: point)
     }
 
     /// Presents a file/directory picker for an `<input type="file">` element and returns the selected URLs.

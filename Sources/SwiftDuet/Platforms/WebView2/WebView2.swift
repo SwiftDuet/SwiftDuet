@@ -162,7 +162,7 @@ final class WebView2: LayerWebViewOwner {
     /// Channel script bridging `be.js` to `window.chrome.webview`. WebView2 injects document-start scripts into every
     /// frame, so subframes bail out immediately. In a window that accepts file drops, `postFiles` sends a `drop`
     /// message with the dropped `File` objects, whose paths the layer reads; a runtime without
-    /// `postMessageWithAdditionalObjects` sends it alone, and the bridge logs that the paths didn't arrive.
+    /// `postMessageWithAdditionalObjects` sends it alone, and the bridge asks the page for the bytes of every file.
     private static func channel(acceptsFileDrops: Bool) -> String {
         #"""
         if (window.top !== window) return;
@@ -257,7 +257,7 @@ final class WebView2: LayerWebViewOwner {
 
     /// Forwards a message from JavaScript, with the paths of the files that came with it, to the bridge if its sender
     /// matches the loaded page's origin.
-    private func messageReceived(_ message: LayerWebViewEvent.Message, from sender: String?, files: [URL]?) {
+    private func messageReceived(_ message: LayerWebViewEvent.Message, from sender: String?, files: [URL?]) {
         let sender = sender.flatMap { URL(string: $0) }.flatMap { Origin($0) }
         guard let sender, sender == source?.origin, let bridge = owner?.bridge else {
             let name = sender.map { String(describing: $0) } ?? "an unknown origin"

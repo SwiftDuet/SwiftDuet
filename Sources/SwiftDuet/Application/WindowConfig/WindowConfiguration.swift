@@ -338,9 +338,11 @@ public struct WindowConfiguration: Sendable {
     /// configuration: .normal.acceptsFileDrops(true)
     /// ```
     ///
-    /// Drags that carry no files, such as text or an element of the page, reach the page as before. On macOS and
-    /// Linux, SwiftDuet takes a drag that carries files before the web engine, so the page no longer receives HTML5
-    /// drag events for it; on Windows, it still does.
+    /// An image that isn't a file, such as one dragged from a browser, reaches ``Window/didDropImage(_:type:on:)`` the
+    /// same way. Drags that carry neither, such as text, and drags that start in the application, such as of one of the
+    /// page's images, reach the page as before. On macOS and Linux, SwiftDuet takes a drag that carries files or an
+    /// image before the web engine, so the page no longer receives HTML5 drag events for it; on Windows, it still
+    /// does.
     ///
     /// Sets ``AppKitWindowConfiguration/webViewAcceptsFileDrops`` on macOS,
     /// ``Win32WindowConfiguration/webViewAcceptsFileDrops`` on Windows and

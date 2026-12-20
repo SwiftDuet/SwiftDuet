@@ -5,8 +5,6 @@
 #include <shlwapi.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
-#include <wchar.h>
 
 // Link the static WebView2 loader directly via `#pragma comment(lib, ...)` because SwiftPM C targets cannot specify
 // architecture-specific library search paths in `Package.swift`.
@@ -577,10 +575,12 @@ static void newWindowRequested(WLHandler *handler, HRESULT status, void *argumen
     CoTaskMemFree(url);
 }
 
-/// Returns the paths of the files that came with a message as `ICoreWebView2File` additional objects, which a page
-/// passes to `postMessageWithAdditionalObjects`, null-separated and terminated by an extra null (caller must `free`
-/// it), or `NULL` if none came or the WebView2 Runtime predates additional objects. Other objects are skipped.
-static wchar_t *messageFiles(ICoreWebView2WebMessageReceivedEventArgs *arguments) {
+/// Returns the paths of the objects that came with a message as additional objects, which a page passes to
+/// `postMessageWithAdditionalObjects`, in order, each `NULL` for an object that isn't an `ICoreWebView2File` or has no
+/// path, and sets `count`; returns `NULL` if none came or the WebView2 Runtime predates additional objects. The caller
+/// frees each path with `CoTaskMemFree` and the array with `free`.
+static wchar_t **messageFiles(ICoreWebView2WebMessageReceivedEventArgs *arguments, size_t *count) {
+    *count = 0;
     ICoreWebView2WebMessageReceivedEventArgs2 *newer = NULL;
     if (FAILED(ICoreWebView2WebMessageReceivedEventArgs_QueryInterface(
             arguments, &IID_ICoreWebView2WebMessageReceivedEventArgs2, (void **)&newer
@@ -590,17 +590,15 @@ static wchar_t *messageFiles(ICoreWebView2WebMessageReceivedEventArgs *arguments
     ICoreWebView2ObjectCollectionView *objects = NULL;
     HRESULT result = ICoreWebView2WebMessageReceivedEventArgs2_get_AdditionalObjects(newer, &objects);
     ICoreWebView2WebMessageReceivedEventArgs2_Release(newer);
-    UINT32 count = 0;
-    if (FAILED(result) || !objects || FAILED(ICoreWebView2ObjectCollectionView_get_Count(objects, &count)) || !count) {
+    UINT32 total = 0;
+    if (FAILED(result) || !objects || FAILED(ICoreWebView2ObjectCollectionView_get_Count(objects, &total)) || !total) {
         if (objects) {
             ICoreWebView2ObjectCollectionView_Release(objects);
         }
         return NULL;
     }
-    wchar_t **paths = WLAllocate(count * sizeof(wchar_t *));
-    // Each path with its null terminator, plus the final null.
-    size_t total = 1;
-    for (UINT32 index = 0; index < count; index++) {
+    wchar_t **paths = WLAllocate(total * sizeof(wchar_t *));
+    for (UINT32 index = 0; index < total; index++) {
         IUnknown *object = NULL;
         ICoreWebView2File *file = NULL;
         if (SUCCEEDED(ICoreWebView2ObjectCollectionView_GetValueAtIndex(objects, index, &object)) && object
@@ -614,28 +612,10 @@ static wchar_t *messageFiles(ICoreWebView2WebMessageReceivedEventArgs *arguments
         if (object) {
             IUnknown_Release(object);
         }
-        if (paths[index]) {
-            total += wcslen(paths[index]) + 1;
-        }
     }
     ICoreWebView2ObjectCollectionView_Release(objects);
-    wchar_t *list = NULL;
-    if (total > 1) {
-        list = WLAllocate(total * sizeof(wchar_t));
-        size_t offset = 0;
-        for (UINT32 index = 0; index < count; index++) {
-            if (paths[index]) {
-                size_t length = wcslen(paths[index]);
-                memcpy(list + offset, paths[index], length * sizeof(wchar_t));
-                offset += length + 1;
-            }
-        }
-    }
-    for (UINT32 index = 0; index < count; index++) {
-        CoTaskMemFree(paths[index]);
-    }
-    free(paths);
-    return list;
+    *count = total;
+    return paths;
 }
 
 /// Handles `WebMessageReceived` from the main frame (WebView2 ignores messages from subframes by default).
@@ -651,17 +631,22 @@ static void webMessageReceived(WLHandler *handler, HRESULT status, void *argumen
         text = NULL;
         ICoreWebView2WebMessageReceivedEventArgs_get_WebMessageAsJson(arguments, &json);
     }
-    wchar_t *files = messageFiles(arguments);
+    size_t fileCount = 0;
+    wchar_t **files = messageFiles(arguments, &fileCount);
     emitEvent(handler->view, (WLWebViewEvent){
         .kind = WLWebViewMessageReceived,
         .url = source,
         .text = text,
         .json = json,
-        .files = files,
+        .files = (const uint16_t *const *)files,
+        .fileCount = fileCount,
     });
     CoTaskMemFree(source);
     CoTaskMemFree(text);
     CoTaskMemFree(json);
+    for (size_t index = 0; index < fileCount; index++) {
+        CoTaskMemFree(files[index]);
+    }
     free(files);
 }
 
