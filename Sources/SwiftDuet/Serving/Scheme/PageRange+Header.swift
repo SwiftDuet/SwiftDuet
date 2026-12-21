@@ -9,8 +9,10 @@ extension PageRange {
         guard let header else {
             return nil
         }
-        let text = header.filter { !$0.isWhitespace }
-        guard text.lowercased().hasPrefix("bytes="), !text.contains(",") else {
+        // Printable ASCII, which headers nearly always are, has no whitespace to remove.
+        let isPlain = header.utf8.allSatisfy { $0 > 0x20 && $0 < 0x7F }
+        let text = isPlain ? header : header.filter { !$0.isWhitespace }
+        guard text.lowercased().hasPrefix("bytes="), !text.utf8.contains(UInt8(ascii: ",")) else {
             return nil
         }
         let specifier = text.dropFirst("bytes=".count)
