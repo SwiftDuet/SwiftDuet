@@ -891,6 +891,26 @@ void WLShowError(
 /// Opens `url` in the user's default browser or mail client.
 void WLOpenURL(const uint16_t *url);
 
+// Theme
+
+/// Callback invoked on the windows thread when the system announces a change of its colours: a switch between light
+/// and dark mode, or a change of the accent colour.
+typedef void (*WLAppThemeHandler)(void);
+
+/// Returns `true` if Windows is configured to use a dark theme for applications (`AppsUseLightTheme` is 0), which can
+/// differ from the taskbar's. Safe to call from any thread.
+bool WLIsAppThemeDark(void);
+
+/// Calls `handler` on the windows thread whenever the system announces a change of its colours, starting the thread if
+/// it isn't running.
+///
+/// The announcements reach a hidden top-level window of the windows thread, which is never shown. May be called at most
+/// once per process.
+///
+/// - Parameter handler: Callback invoked for each announcement; read ``WLIsAppThemeDark`` for the theme it brings.
+/// - Returns: Result code. On failure, `handler` is never called.
+WLResult WLObserveAppTheme(WLAppThemeHandler handler);
+
 // Single-instance coordination
 
 /// Callback invoked on the windows thread when a later instance sends a message. The sending instance blocks until

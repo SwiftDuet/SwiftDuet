@@ -880,6 +880,25 @@ open class Window {
     open func didChangeLocation(to url: URL) {
     }
 
+    /// Tells the window that the system's appearance changed, from light to dark or back.
+    ///
+    /// Called on each attached window, in the order of ``Desktop/windows``, after the delegate's
+    /// ``DesktopDelegate/didChangeAppearance(to:)``, when the user changes the appearance while the application runs.
+    /// ``Desktop/appearance`` is already the new one. The page doesn't need it: CSS's `prefers-color-scheme` follows
+    /// the system on its own. Use it for what the page doesn't draw, such as the image of a native overlay:
+    ///
+    /// ```swift
+    /// override func didChangeAppearance(to appearance: Appearance) {
+    ///     logo.image = appearance == .dark ? darkLogo : lightLogo
+    /// }
+    /// ```
+    ///
+    /// The default implementation does nothing.
+    ///
+    /// - Parameter appearance: The new appearance.
+    open func didChangeAppearance(to appearance: Appearance) {
+    }
+
     /// Tells the window that its ``WebSitePage`` went to the page's callback.
     ///
     /// The navigation was cancelled before anything was loaded, so the URL, with the token or the code that the site

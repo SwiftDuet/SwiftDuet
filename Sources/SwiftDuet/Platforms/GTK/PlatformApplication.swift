@@ -23,6 +23,12 @@ final class PlatformApplication {
     private let launchActivationToken: String?
     /// Relays URLs opened by secondary instances to the delegate on the primary instance.
     private let instanceRelay = EventRelay<[URL]>()
+    /// Relays the portal's changes of the colour scheme to ``Desktop``.
+    private let appearanceRelay = EventRelay<Appearance>()
+
+    /// The desktop's colour scheme, read from the XDG desktop portal when first asked for, and kept up to date from
+    /// ``run()``; light without a portal.
+    private(set) lazy var appearance: Appearance = PortalAppearance.read() ?? .light
 
     /// Starts the GTK thread and initialises GTK early so windows can be created before ``run()``.
     init() {
@@ -34,8 +40,8 @@ final class PlatformApplication {
         GTKThread.start()
     }
 
-    /// Installs the `SIGTERM` handler, forwards any command-line files and URLs to the delegate, notifies it that
-    /// launching completed, and runs the main run loop until the process terminates.
+    /// Installs the `SIGTERM` handler, starts observing the appearance, forwards any command-line files and URLs to the
+    /// delegate, notifies it that launching completed, and runs the main run loop until the process terminates.
     ///
     /// Command-line URLs are delivered before ``DesktopDelegate/didFinishLaunching()``, matching macOS. When
     /// ``DesktopDelegate/isSingleInstance`` is enabled, secondary instances forward their URLs to the primary instance
@@ -47,6 +53,7 @@ final class PlatformApplication {
             exit(EXIT_SUCCESS)
         }
         handleTerminationSignal()
+        observeAppearance()
         if !urls.isEmpty {
             Desktop.shared.delegate?.open(urls: urls)
         }
@@ -58,6 +65,16 @@ final class PlatformApplication {
             // Returns after servicing each main run loop iteration.
             _ = RunLoop.main.run(mode: .default, before: .distantFuture)
         }
+    }
+
+    /// Reports the current appearance to ``Desktop``, and each change of the portal's colour scheme after it.
+    private func observeAppearance() {
+        Desktop.shared.platformAppearanceDidChange(to: appearance)
+        appearanceRelay.handle = { [unowned self] appearance in
+            self.appearance = appearance
+            Desktop.shared.platformAppearanceDidChange(to: appearance)
+        }
+        PortalAppearance.observe(appearanceRelay.sink())
     }
 
     /// Claims single-instance ownership for `identifier`, or forwards `urls` to an already-running primary instance.

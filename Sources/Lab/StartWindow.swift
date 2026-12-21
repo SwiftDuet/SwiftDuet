@@ -23,6 +23,8 @@ final class StartWindow: Window {
     private lazy var opacity = OpacityWindow(beside: self)
     /// Demonstration window for files dropped on the page's drop zones.
     private lazy var drop = DropWindow(beside: self)
+    /// Demonstration window for ``Desktop/appearance``, which the delegate also logs to.
+    lazy var appearance = AppearanceWindow(beside: self)
     /// Demonstration status item whose click opens an ordinary window.
     private lazy var documentStatus = DocumentStatusItem()
 
@@ -33,7 +35,7 @@ final class StartWindow: Window {
 
     /// Creates the launcher window.
     init() {
-        super.init(title: "SwiftDuet Lab", size: Size(width: 300, height: 460), position: .topLeft)
+        super.init(title: "SwiftDuet Lab", size: Size(width: 300, height: 500), position: .topLeft)
     }
 
     /// Opens the dialogs demonstration window.
@@ -74,6 +76,11 @@ final class StartWindow: Window {
     /// Opens the dropped files demonstration window.
     @Invocable func openDrop() {
         drop.open()
+    }
+
+    /// Opens the appearance demonstration window.
+    @Invocable func openAppearance() {
+        appearance.open()
     }
 
     /// Shows the status item that opens a document window, unless it's already shown.

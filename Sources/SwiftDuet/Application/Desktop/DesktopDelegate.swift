@@ -2,8 +2,9 @@ import Foundation
 
 /// Delegate callbacks handling application-wide lifecycle events.
 ///
-/// Assign an instance to ``Desktop/delegate`` to respond to launch, termination, reopen events, URL/file openings, and
-/// to provide the application menu bar. Per-window events are handled by ``Window`` subclasses instead.
+/// Assign an instance to ``Desktop/delegate`` to respond to launch, termination, reopen events, URL/file openings and
+/// changes of the system's appearance, and to provide the application menu bar. Per-window events are handled by
+/// ``Window`` subclasses instead.
 ///
 /// Every method has a default no-op implementation (or returns `true` for `should…` methods), so implement only the
 /// hooks you need.
@@ -121,6 +122,21 @@ public protocol DesktopDelegate: AnyObject {
     ///
     /// Defaults to ``MenuBar/standard`` on macOS and `nil` on Windows and Linux.
     var menuBar: MenuBar? { get }
+
+    /// Tells the delegate that the system's appearance changed, from light to dark or back.
+    ///
+    /// Called on the main actor when the user changes it while the application runs, before each attached window's
+    /// ``Window/didChangeAppearance(to:)``. ``Desktop/appearance`` is already the new one. Pages don't need it: CSS's
+    /// `prefers-color-scheme` follows the system on its own.
+    ///
+    /// ```swift
+    /// func didChangeAppearance(to appearance: Appearance) {
+    ///     statusItem.update()
+    /// }
+    /// ```
+    ///
+    /// - Parameter appearance: The new appearance.
+    func didChangeAppearance(to appearance: Appearance)
 }
 
 public extension DesktopDelegate {
@@ -154,5 +170,9 @@ public extension DesktopDelegate {
     /// Platform default menu bar (``MenuBar/standard`` on macOS; `nil` on Windows and Linux).
     var menuBar: MenuBar? {
         MenuBar.platformDefault
+    }
+
+    /// Default no-op implementation.
+    func didChangeAppearance(to appearance: Appearance) {
     }
 }

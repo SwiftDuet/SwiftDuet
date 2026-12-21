@@ -28,9 +28,14 @@ final class PlatformApplication {
         }
     }
 
-    /// Registers URL schemes, forwards command-line files and URLs to the delegate (or to an existing first instance
-    /// when ``DesktopDelegate/isSingleInstance`` is `true`), signals launch completion, and runs the main loop until
-    /// exit.
+    /// The applications' theme in Windows' settings, light or dark.
+    var appearance: Appearance {
+        appThemeAppearance()
+    }
+
+    /// Registers URL schemes, starts observing the appearance, forwards command-line files and URLs to the delegate (or
+    /// to an existing first instance when ``DesktopDelegate/isSingleInstance`` is `true`), signals launch completion,
+    /// and runs the main loop until exit.
     ///
     /// Command-line URLs are delivered before ``DesktopDelegate/didFinishLaunching()``, matching macOS.
     func run() -> Never {
@@ -41,6 +46,7 @@ final class PlatformApplication {
             exit(EXIT_SUCCESS)
         }
         URLSchemeRegistration.register(Desktop.shared.validURLSchemes)
+        observeAppearance()
         if !urls.isEmpty {
             Desktop.shared.delegate?.open(urls: urls)
         }
@@ -82,6 +88,18 @@ final class PlatformApplication {
                 "The application's instances can't meet, so this one runs on its own: \(error)"
             )
             return false
+        }
+    }
+
+    /// Reports the current appearance to ``Desktop``, and each change of the applications' theme after it. If the
+    /// system's announcements can't be received, logs a warning, and ``appearance`` stays readable.
+    private func observeAppearance() {
+        Desktop.shared.platformAppearanceDidChange(to: appearance)
+        do {
+            try WindowsError.check(WLObserveAppTheme(announceAppTheme))
+        }
+        catch {
+            SDLogger.swiftDuet.warning("The application won't hear when the system's appearance changes: \(error)")
         }
     }
 
@@ -130,6 +148,20 @@ final class PlatformApplication {
         Desktop.shared.delegate?.willTerminate()
         // Cancel open dialogs so their blocking modal loops on the windows thread can exit.
         Desktop.shared.cancelDialogs()
+    }
+}
+
+/// The applications' theme in Windows' settings, read from the registry on any thread.
+private func appThemeAppearance() -> Appearance {
+    WLIsAppThemeDark() ? .dark : .light
+}
+
+/// C callback invoked on the windows thread when the system announces a change of its colours, passing the
+/// applications' theme on to the main actor.
+private func announceAppTheme() {
+    let appearance = appThemeAppearance()
+    onMainActor {
+        Desktop.shared.platformAppearanceDidChange(to: appearance)
     }
 }
 

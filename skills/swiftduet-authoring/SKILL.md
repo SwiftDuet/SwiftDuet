@@ -30,16 +30,16 @@ description: "Author SwiftDuet applications and headless tests: Desktop, Desktop
     func didFinishLaunching() { Desktop.shared.attach(MainWindow()) }
 }
 ```
-- `DesktopDelegate` (`@MainActor AnyObject`, all methods have defaults): `didFinishLaunching()`, `shouldTerminate() async -> Bool`, `willTerminate()`, `shouldReopen(hasVisibleWindows: Bool) -> Bool`, `open(urls: [URL])`, `isSingleInstance: Bool` (Win/Linux), `menuBar: MenuBar?` (default `.standard` on macOS, `nil` on Win/Linux).
+- `DesktopDelegate` (`@MainActor AnyObject`, all methods have defaults): `didFinishLaunching()`, `shouldTerminate() async -> Bool`, `willTerminate()`, `shouldReopen(hasVisibleWindows: Bool) -> Bool`, `open(urls: [URL])`, `isSingleInstance: Bool` (Win/Linux), `menuBar: MenuBar?` (default `.standard` on macOS, `nil` on Win/Linux), `didChangeAppearance(to: Appearance)` (before each window's).
 - **Termination order:** every attached window's `shouldClose()` → delegate's `shouldTerminate()` → any `false` cancels. Tool windows (`WindowConfiguration.tool`) and status-item windows do NOT count toward `terminatesAfterLastWindowClosed` (default `true`) and close with the app.
-- `Desktop.shared`: `attach(_:)` / `attach(_:in: WebProcessGroup)`, `makeWebProcessGroup()`, `detach(_:)`, `openExternally(_:)`, `updateMenuBar()`, `terminate()`, `showsDockIcon` (macOS), `standardTexts` (set before `run()` for localization).
+- `Desktop.shared`: `attach(_:)` / `attach(_:in: WebProcessGroup)`, `makeWebProcessGroup()`, `detach(_:)`, `openExternally(_:)`, `updateMenuBar()`, `terminate()`, `showsDockIcon` (macOS), `standardTexts` (set before `run()` for localization), `appearance` (`Appearance`: `.light`/`.dark`, `@nonexhaustive`, so a `switch` needs `@unknown default`; the page needs none of it, CSS `prefers-color-scheme` already follows the system).
 
 ## 3. `Window` Subclasses & `WindowConfiguration`
 Lifecycle: `Detached` → `Desktop.shared.attach(w)` → `Attached` (native window hidden, `didAttach()`, loads `page`) → `didLoad()` (calls `show()` by default!) → `Visible` → `close()` → `didClose()` → `Detached` (Swift state retained; re-attachable).
 
 - **Required override:** `open var page: any Page { get }` (omitting is a programming error). Call `updatePage()` to re-read `page` (compares via `AnyHashable`; skips reload if equal).
 - **Size & Position:** `size` = content area (no title bar); `size: nil` auto-fits content once before `didLoad()` (min 200×100, clamped to screen/max). `position` = top-left from main screen top-left (`WindowPosition`: `.cascade`, `.center`, `.topLeft(margin:)`, `.beside(win, .rightTop, spacing: 8)`, `.point(Point)`).
-- **Events (`override`):** `didAttach()`, `didLoad()` (runs on EVERY reload—override to keep hidden), `didResize(to:)`, `didMove(to:)`, `didMinimize()`, `didMaximize()`, `didRestore()`, `didGainFocus()`, `didLoseFocus()`, `mouseDidEnter()`, `mouseDidLeave()`, `didChangeLocation(to:)`, `didReachCallback(_:)`, `didDropFiles(_:on:)`, `didDropImage(_:type:on:)`, `shouldClose() async -> Bool` (user close/quit only; `close()` skips it), `didClose()`.
+- **Events (`override`):** `didAttach()`, `didLoad()` (runs on EVERY reload—override to keep hidden), `didResize(to:)`, `didMove(to:)`, `didMinimize()`, `didMaximize()`, `didRestore()`, `didGainFocus()`, `didLoseFocus()`, `mouseDidEnter()`, `mouseDidLeave()`, `didChangeLocation(to:)`, `didChangeAppearance(to:)`, `didReachCallback(_:)`, `didDropFiles(_:on:)`, `didDropImage(_:type:on:)`, `shouldClose() async -> Bool` (user close/quit only; `close()` skips it), `didClose()`.
 - **Actions:** `show()`, `hide()`, `activate()`, `minimize()`, `maximize()`, `restore()`, `close()`, `requestAttention(_:)`, `cancelAttentionRequest()`, `updateMenuBar()`, `updatePage()`, `invalidateShape()`.
 - **`WindowConfiguration`** (immutable after `init`):
   - Presets: `.normal`, `.tool`, `.tool(hud:)`, `.tool(owner:hud:)`.
