@@ -5,6 +5,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wchar.h>
 
 WLWindow *WLWindows;
 
@@ -608,6 +609,44 @@ static void showFollowers(const WLWindow *window) {
     }
 }
 
+// Theme
+
+/// `DWMWA_USE_IMMERSIVE_DARK_MODE` for Windows 10 20H1 and later; absent from older SDK headers.
+#define IMMERSIVE_DARK_MODE 20
+/// The same attribute under the undocumented identifier that Windows 10 versions 1809 and 1903 answer to.
+#define IMMERSIVE_DARK_MODE_LEGACY 19
+
+/// Returns `true` if Windows is configured to use a dark theme for applications.
+static bool isAppThemeDark(void) {
+    DWORD value = 1;
+    DWORD size = sizeof(value);
+    LSTATUS status = RegGetValueW(
+        HKEY_CURRENT_USER,
+        L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+        L"AppsUseLightTheme",
+        RRF_RT_REG_DWORD,
+        NULL,
+        &value,
+        &size
+    );
+    // Applications default to the light theme if the registry value is absent.
+    return status == ERROR_SUCCESS && value == 0;
+}
+
+/// Makes the title bar of a framed `window` follow the system's app theme (dark or light).
+///
+/// Windows draws a light title bar unless the window asks for a dark one, even when the system is in dark mode. The
+/// request is ignored on Windows versions without dark title bars.
+static void applyTheme(const WLWindow *window) {
+    if (!window->hasFrame) {
+        return;
+    }
+    BOOL dark = isAppThemeDark();
+    if (FAILED(DwmSetWindowAttribute(window->handle, IMMERSIVE_DARK_MODE, &dark, sizeof(dark)))) {
+        DwmSetWindowAttribute(window->handle, IMMERSIVE_DARK_MODE_LEGACY, &dark, sizeof(dark));
+    }
+}
+
 // Message handling
 
 /// Handles window messages for `window`.
@@ -718,6 +757,12 @@ static bool receive(WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam
         }
         else if (lParam == SW_PARENTOPENING) {
             window->isHiddenWithOwner = false;
+        }
+        return false;
+    case WM_SETTINGCHANGE:
+        // The system broadcasts `"ImmersiveColorSet"` when the user switches between light and dark mode.
+        if (lParam && wcscmp((const wchar_t *)lParam, L"ImmersiveColorSet") == 0) {
+            applyTheme(window);
         }
         return false;
     case WM_DPICHANGED: {
@@ -894,6 +939,7 @@ static void create(void *payload) {
     // Attach `window` before configuring appearance/size so subsequent messages reach `receive`.
     SetWindowLongPtrW(handle, GWLP_USERDATA, (LONG_PTR)window);
     applyAppearance(window);
+    applyTheme(window);
     applyIcons(window, GetDpiForWindow(handle));
     applyContentSize(window, options->contentSize);
     if (!options->canClose) {
