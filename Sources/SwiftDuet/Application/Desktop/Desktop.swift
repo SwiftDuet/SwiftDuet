@@ -145,6 +145,21 @@ public final class Desktop {
     /// forwarded to the already-running instance.
     public var urlSchemes: [String] = []
 
+    /// The system's current appearance, light or dark.
+    ///
+    /// It can be read before ``run()``. When the user changes it while the application runs, SwiftDuet tells the
+    /// ``delegate`` with ``DesktopDelegate/didChangeAppearance(to:)`` and then each attached window, in the order of
+    /// ``windows``, with ``Window/didChangeAppearance(to:)``:
+    ///
+    /// ```swift
+    /// let isDark = Desktop.shared.appearance == .dark
+    /// ```
+    ///
+    /// See ``Appearance``.
+    public var appearance: Appearance {
+        platform.appearance
+    }
+
     /// Currently attached status items, in attachment order.
     ///
     /// `Desktop` keeps each item alive and visible while attached; see ``StatusItem``.
@@ -508,6 +523,34 @@ public final class Desktop {
                 return false
             }
             return true
+        }
+    }
+
+    // MARK: Appearance
+
+    /// The appearance last told to the delegate and the windows, or `nil` until the platform first reports one.
+    private var toldAppearance: Appearance?
+
+    /// Records the platform's appearance, and tells the delegate and then each attached window when it differs from the
+    /// one they were last told.
+    ///
+    /// The platforms call it when the system announces a change, which on Windows also happens when only the accent
+    /// colour changes, so an unchanged appearance tells no one. The first call, which the platform makes when it starts
+    /// observing, only records it.
+    ///
+    /// - Parameter appearance: The system's appearance now.
+    func platformAppearanceDidChange(to appearance: Appearance) {
+        guard let told = toldAppearance else {
+            toldAppearance = appearance
+            return
+        }
+        guard appearance != told else {
+            return
+        }
+        toldAppearance = appearance
+        delegate?.didChangeAppearance(to: appearance)
+        for window in windows where window.isAttached {
+            window.didChangeAppearance(to: appearance)
         }
     }
 

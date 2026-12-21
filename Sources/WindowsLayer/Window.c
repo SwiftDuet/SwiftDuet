@@ -616,23 +616,6 @@ static void showFollowers(const WLWindow *window) {
 /// The same attribute under the undocumented identifier that Windows 10 versions 1809 and 1903 answer to.
 #define IMMERSIVE_DARK_MODE_LEGACY 19
 
-/// Returns `true` if Windows is configured to use a dark theme for applications.
-static bool isAppThemeDark(void) {
-    DWORD value = 1;
-    DWORD size = sizeof(value);
-    LSTATUS status = RegGetValueW(
-        HKEY_CURRENT_USER,
-        L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
-        L"AppsUseLightTheme",
-        RRF_RT_REG_DWORD,
-        NULL,
-        &value,
-        &size
-    );
-    // Applications default to the light theme if the registry value is absent.
-    return status == ERROR_SUCCESS && value == 0;
-}
-
 /// Makes the title bar of a framed `window` follow the system's app theme (dark or light).
 ///
 /// Windows draws a light title bar unless the window asks for a dark one, even when the system is in dark mode. The
@@ -641,7 +624,7 @@ static void applyTheme(const WLWindow *window) {
     if (!window->hasFrame) {
         return;
     }
-    BOOL dark = isAppThemeDark();
+    BOOL dark = WLIsAppThemeDark();
     if (FAILED(DwmSetWindowAttribute(window->handle, IMMERSIVE_DARK_MODE, &dark, sizeof(dark)))) {
         DwmSetWindowAttribute(window->handle, IMMERSIVE_DARK_MODE_LEGACY, &dark, sizeof(dark));
     }

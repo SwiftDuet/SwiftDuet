@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>SwiftDuet Lab: Appearance</title>
+  <link rel="stylesheet" href="lab.css">
+</head>
+<body>
+  <main>
+    <section>
+      <h2>Desktop.shared.appearance</h2>
+      <p><code id="appearance">…</code></p>
+    </section>
+
+    <section>
+      <h2>prefers-color-scheme <small>of this page</small></h2>
+      <p><code id="scheme">…</code></p>
+      <p class="note">
+        Switch between light and dark mode in the system's settings. Both should change together; the log shows the
+        order of the events.
+      </p>
+    </section>
+
+    <section class="events">
+      <h2>Events <button id="clearEvents">Clear</button></h2>
+      <ol id="events"></ol>
+    </section>
+  </main>
+  <script type="module" src="appearance.js"></script>
+</body>
+</html>

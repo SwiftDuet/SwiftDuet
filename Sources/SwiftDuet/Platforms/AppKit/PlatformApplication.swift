@@ -22,17 +22,42 @@ final class PlatformApplication {
     let menuBar = MenuBarRenderer()
     /// Renderer whose menu is currently installed on `NSApp.mainMenu`.
     private(set) var shownMenuBar: MenuBarRenderer?
+    /// Observation of the application's effective appearance, from ``run()`` until the process exits.
+    private var appearanceObservation: NSKeyValueObservation?
 
     /// Creates the platform application wrapper and binds its AppKit delegate adapter.
     init() {
         adapter.platform = self
     }
 
-    /// Installs the AppKit delegate and starts the main event loop.
+    /// The application's effective appearance, light or dark.
+    var appearance: Appearance {
+        Self.appearance(of: application.effectiveAppearance)
+    }
+
+    /// Installs the AppKit delegate, starts observing the appearance and starts the main event loop.
     func run() -> Never {
         application.delegate = adapter
+        observeAppearance()
         application.run()
         exit(EXIT_SUCCESS)
+    }
+
+    /// Reports the current appearance to ``Desktop``, and each change of the application's effective appearance after
+    /// it.
+    private func observeAppearance() {
+        Desktop.shared.platformAppearanceDidChange(to: appearance)
+        appearanceObservation = application.observe(\.effectiveAppearance) { application, _ in
+            // AppKit changes the effective appearance on the main thread.
+            MainActor.assumeIsolated {
+                Desktop.shared.platformAppearanceDidChange(to: Self.appearance(of: application.effectiveAppearance))
+            }
+        }
+    }
+
+    /// Whether `appearance` is light or dark; the high-contrast variants match the nearer of Aqua and Dark Aqua.
+    private static func appearance(of appearance: NSAppearance) -> Appearance {
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light
     }
 
     /// Switches between a regular Dock-icon app (`.regular`) and a background/menu-bar accessory app (`.accessory`).
