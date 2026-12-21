@@ -365,13 +365,16 @@ package extension CassetteReader {
     /// - Parameters:
     ///   - entry: An entry from ``entries`` compressed with ``CassetteMethod/lz4``.
     ///   - data: The cassette data backing this reader.
-    /// - Returns: The decompressed file content, or `nil` if decompression fails.
-    func decompress(_ entry: CassetteEntry, in data: Data) -> Data? {
+    ///   - end: How many of the content's first bytes to decompress, or `nil` for all of them. The rest of the block
+    ///     isn't decompressed, so damage in it isn't found.
+    /// - Returns: The decompressed file content, or its first `end` bytes, or `nil` if decompression fails.
+    func decompress(_ entry: CassetteEntry, in data: Data, upTo end: Int? = nil) -> Data? {
         precondition(entry.method == .lz4)
         return data.withUnsafeBytes { buffer in
             LZ4.decompress(
                 UnsafeRawBufferPointer(rebasing: buffer[entry.storedRange]),
                 length: entry.length,
+                upTo: end,
                 dictionary: UnsafeRawBufferPointer(rebasing: buffer[dictionary])
             )
         }

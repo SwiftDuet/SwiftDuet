@@ -160,10 +160,10 @@ public final class Cassette: Sendable, Hashable, CustomStringConvertible {
             let start = data.startIndex + entry.storedRange.lowerBound
             return data.subdata(in: start + range.lowerBound ..< start + range.upperBound)
         case .lz4:
-            guard let content = reader.decompress(entry, in: data) else {
+            guard let content = reader.decompress(entry, in: data, upTo: range.upperBound) else {
                 return nil
             }
-            return range == 0 ..< entry.length ? content : content.subdata(in: range)
+            return range.lowerBound == 0 ? content : content.subdata(in: range)
         }
     }
 
