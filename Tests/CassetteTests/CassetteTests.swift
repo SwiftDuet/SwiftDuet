@@ -180,6 +180,34 @@ struct CassetteFormatTests {
         #expect(crc.value == 0xCBF4_3926)
     }
 
+    /// The CRC-32 of `bytes` as it's defined, a bit at a time.
+    private func bitwiseCRC32(of bytes: ArraySlice<UInt8>) -> UInt32 {
+        var remainder = UInt32.max
+        for byte in bytes {
+            remainder ^= UInt32(byte)
+            for _ in 0 ..< 8 {
+                remainder = remainder & 1 == 1 ? (remainder >> 1) ^ 0xEDB8_8320 : remainder >> 1
+            }
+        }
+        return ~remainder
+    }
+
+    @Test func crc32IsTheSameForEveryLengthAndSplit() {
+        // Lengths, alignments and splits around the sixteen bytes that are taken at a time.
+        let bytes = (0 ..< 80).map { UInt8(truncatingIfNeeded: $0 * 151 + 43) }
+        for start in 0 ..< 4 {
+            for end in start ... bytes.count {
+                let expected = bitwiseCRC32(of: bytes[start ..< end])
+                #expect(CRC32.checksum(of: bytes[start ..< end]) == expected, "\(start) ..< \(end)")
+                var crc = CRC32()
+                let middle = start + (end - start) / 3
+                crc.update(bytes[start ..< middle])
+                crc.update(bytes[middle ..< end])
+                #expect(crc.value == expected, "\(start) ..< \(middle) ..< \(end)")
+            }
+        }
+    }
+
     @Test func recordsTheCRC32OfEachFile() throws {
         let fixture = try Fixture()
         let url = try fixture.pack()
