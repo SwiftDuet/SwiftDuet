@@ -26,9 +26,24 @@ final class AppleWebView: NSObject {
     private var locationObservation: NSKeyValueObservation?
     /// The opacity the window asks for (`0` to `1`), applied once the webview is no longer concealed.
     private var opacity = 1.0
-    /// Whether the webview stays invisible until its first page loads or fails to, so the window's background shows
-    /// instead of WebKit's white.
+    /// Whether the webview is concealed until WebKit draws its page, at first and again after its web process ends,
+    /// because it draws a background, which is WebKit's white until then.
+    private let concealsUntilDrawn: Bool
+    /// Whether the webview is invisible until WebKit has drawn its page in a visible window, so that the window's
+    /// background shows instead of WebKit's white.
     private var isConcealed: Bool
+    /// Whether the page that the concealed webview waits for has finished loading, or failed to.
+    private var hasLoadedPage = false
+    /// Identifies the current concealment, so that the answer to a wait for a frame that began before the webview was
+    /// concealed again is ignored.
+    private var concealment = 0
+    /// Whether the webview is waiting for WebKit to draw a frame, so that it waits only once at a time.
+    private var isWaitingForFrame = false
+    /// Whether the window or the popover that shows the webview has been shown, so that WebKit may draw the page.
+    /// WebKit
+    /// pauses animation frames while a window can't be seen, so a wait that begins after the window is hidden ends only
+    /// once it's shown again.
+    private var hasBeenShown = false
     /// Callback invoked to open an external URL in the system browser or mail client; assigned by the native window.
     var openExternally: (URL) -> Void = { _ in }
 
@@ -39,7 +54,8 @@ final class AppleWebView: NSObject {
 
     /// Creates the webview of `owner`, with the given initial size, drawing a background under the page or not,
     /// inspectable with Safari's Web Inspector or not, taking drags that carry files before WebKit or not, invisible
-    /// until its first page loads or not, letting the click that activates the window reach the page or not, and
+    /// until WebKit draws its page in a visible window or not, letting the click that activates the window reach the
+    /// page or not, and
     /// sharing the web process of `peer` if it's given and WebKit can.
     init(
         owner: Window,
@@ -47,7 +63,7 @@ final class AppleWebView: NSObject {
         drawsBackground: Bool,
         isInspectable: Bool,
         acceptsFileDrops: Bool,
-        concealsUntilLoaded: Bool,
+        concealsUntilDrawn: Bool,
         acceptsFirstMouse: Bool,
         sharingProcessWith peer: AppleWebView?
     ) {
@@ -69,7 +85,8 @@ final class AppleWebView: NSObject {
             webView.isInspectable = isInspectable
         }
         self.webView = webView
-        isConcealed = concealsUntilLoaded
+        self.concealsUntilDrawn = concealsUntilDrawn
+        isConcealed = concealsUntilDrawn
         super.init()
         applyOpacity()
         messageHandler.target = self
@@ -85,18 +102,73 @@ final class AppleWebView: NSObject {
         }
     }
 
-    /// Sets the webview's opacity (`0` to `1`), which shows once the first page loads if the webview is concealed.
+    /// Sets the webview's opacity (`0` to `1`), which shows once WebKit draws the page if the webview is concealed.
     func setOpacity(_ opacity: Double) {
         self.opacity = opacity
         applyOpacity()
     }
 
-    /// Makes the webview visible at its opacity if it was concealed until its first page loaded.
+    /// The window or the popover that shows the webview was shown: a concealed webview whose page has loaded waits for
+    /// WebKit to draw it there.
+    func windowDidShow() {
+        hasBeenShown = true
+        revealWhenDrawn()
+    }
+
+    /// The page that a concealed webview waits for has finished loading, or failed to: it waits for WebKit to draw it,
+    /// once its window has been shown.
+    private func pageDidSettle() {
+        hasLoadedPage = true
+        revealWhenDrawn()
+    }
+
+    /// Reveals a concealed webview once WebKit has drawn a frame of its loaded page in a window that was shown.
+    ///
+    /// WebKit draws nothing in a window that isn't on the screen, so a page that has loaded may not have been drawn,
+    /// and revealing it then shows WebKit's white until the first frame comes. In a world of its own, so that it
+    /// touches nothing of the page's, a script waits for two animation frames: the second runs only after the first
+    /// was handed to this process, and the answer comes after it, so the page and the webview appear together. WebKit
+    /// pauses animation frames while the window can't be seen, so the webview waits until it can. If the script fails,
+    /// the webview is revealed all the same, so that it never stays invisible; an answer that comes after the webview
+    /// was concealed again is ignored.
+    private func revealWhenDrawn() {
+        guard isConcealed, hasLoadedPage, hasBeenShown, !isWaitingForFrame else {
+            return
+        }
+        isWaitingForFrame = true
+        let current = concealment
+        webView.callAsyncJavaScript(
+            "await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))",
+            arguments: [:],
+            in: nil,
+            in: .defaultClient
+        ) { [weak self] _ in
+            guard let self, concealment == current else {
+                return
+            }
+            isWaitingForFrame = false
+            reveal()
+        }
+    }
+
+    /// Makes the webview visible at its opacity if it was concealed until WebKit drew its page.
     private func reveal() {
         guard isConcealed else {
             return
         }
         isConcealed = false
+        applyOpacity()
+    }
+
+    /// Conceals the webview again, if it conceals itself until drawn, until WebKit draws the page that loads next.
+    private func concealAgain() {
+        guard concealsUntilDrawn else {
+            return
+        }
+        concealment += 1
+        isConcealed = true
+        hasLoadedPage = false
+        isWaitingForFrame = false
         applyOpacity()
     }
 
@@ -297,8 +369,8 @@ extension AppleWebView: WKNavigationDelegate {
         owner?.bridge?.navigationStarted()
     }
 
-    /// Re-enables the bridge on the previous page after a provisional load fails, revealing a concealed webview and
-    /// logging the error unless the load was cancelled.
+    /// Re-enables the bridge on the previous page after a provisional load fails, revealing a concealed webview once
+    /// WebKit draws it and logging the error unless the load was cancelled.
     func webView(
         _ webView: WKWebView,
         didFailProvisionalNavigation navigation: WKNavigation?,
@@ -306,29 +378,32 @@ extension AppleWebView: WKNavigationDelegate {
     ) {
         owner?.bridge?.navigationFailed()
         if (error as? URLError)?.code != .cancelled {
-            reveal()
+            pageDidSettle()
             SDLogger.swiftDuet.warning("\(ownerName): the page could not be loaded: \(error)")
         }
     }
 
-    /// Reveals a concealed webview and notifies the owning window when the main page finishes loading.
+    /// Reveals a concealed webview once WebKit draws it, and notifies the owning window when the main page finishes
+    /// loading.
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation?) {
-        reveal()
+        pageDidSettle()
         owner?.pageDidLoad()
     }
 
-    /// Reveals a concealed webview and logs navigation failures occurring after loading started (excluding
-    /// cancellations).
+    /// Reveals a concealed webview once WebKit draws it, and logs navigation failures occurring after loading started
+    /// (excluding cancellations).
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation?, withError error: any Error) {
         if (error as? URLError)?.code != .cancelled {
-            reveal()
+            pageDidSettle()
             SDLogger.swiftDuet.warning("\(ownerName): the page failed to load: \(error)")
         }
     }
 
-    /// Logs WebKit content process termination and lets the owning window recover.
+    /// Logs WebKit content process termination, conceals the webview again until the page that loads next is drawn,
+    /// and lets the owning window recover.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         SDLogger.swiftDuet.error("\(ownerName): the webview's content process terminated")
+        concealAgain()
         owner?.contentProcessDidEnd()
     }
 }

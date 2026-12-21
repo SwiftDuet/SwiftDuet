@@ -440,7 +440,11 @@ struct WebViewTests {
 
     @Test func theWebViewHasTheWindowsOpacity() throws {
         Desktop.shared.terminatesAfterLastWindowClosed = false
-        let window = ProbeWindow(page: LiteralPage(html: "<p>faded</p>"), size: Size(width: 200, height: 100))
+        let window = ProbeWindow(
+            page: LiteralPage(html: "<p>faded</p>"),
+            size: Size(width: 200, height: 100),
+            configuration: .normal.transparent(true)
+        )
         window.webViewOpacity = 0.4
         Desktop.shared.attach(window)
         let webView = try #require(window.native?.webView.webView)
@@ -457,7 +461,7 @@ struct WebViewTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func aBackgroundColorShowsUntilThePageLoads() async throws {
+    func aBackgroundColorShowsUntilThePageIsDrawn() async throws {
         Desktop.shared.terminatesAfterLastWindowClosed = false
         let dark = Color(red: 30, green: 40, blue: 50)
         let window = ProbeWindow(html: "<p>dark</p>", configuration: .normal.backgroundColor(dark))
@@ -472,15 +476,58 @@ struct WebViewTests {
         #expect(native.webView.webView.alphaValue == 0)
 
         try await waitForLoads(window, 1)
-        #expect(native.webView.webView.alphaValue == 0.6)
+        #expect(native.webView.webView.alphaValue == 0)
+
+        window.show()
+        try await waitForReveal(of: native, at: 0.6)
     }
 
-    @Test func withoutABackgroundColorTheWebViewShowsAtOnce() throws {
+    @Test(.timeLimit(.minutes(1)))
+    func withoutABackgroundColorTheWebViewIsAlsoConcealed() async throws {
         Desktop.shared.terminatesAfterLastWindowClosed = false
         let window = ProbeWindow(html: "<p>white</p>")
         Desktop.shared.attach(window)
         defer { window.close() }
+        let native = try #require(window.native)
+        #expect(native.webView.webView.alphaValue == 0)
+
+        try await waitForLoads(window, 1)
+        window.show()
+        try await waitForReveal(of: native, at: 1)
+    }
+
+    @Test func aWebViewWithoutABackgroundShowsAtOnce() throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = ProbeWindow(html: "<p>clear</p>", configuration: .normal.transparent(true))
+        Desktop.shared.attach(window)
+        defer { window.close() }
         #expect(window.native?.webView.webView.alphaValue == 1)
+    }
+
+    /// Serves a short HTML page after a second, away from the main actor.
+    private struct SlowPage: Page {
+        /// The page, after a second.
+        @concurrent
+        func response(to request: PageRequest) async throws -> PageResponse {
+            try await Task.sleep(for: .seconds(1))
+            return PageResponse(Data("<p>slow</p>".utf8), fileExtension: "html")
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aWindowShownBeforeItsPageLoadsRevealsItOnceDrawn() async throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = ProbeWindow(page: SlowPage(), size: Size(width: 200, height: 100))
+        Desktop.shared.attach(window)
+        defer { window.close() }
+        let native = try #require(window.native)
+        window.show()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(window.loads == 0)
+        #expect(native.webView.webView.alphaValue == 0)
+
+        try await waitForLoads(window, 1)
+        try await waitForReveal(of: native, at: 1)
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -622,6 +669,23 @@ struct WebViewTests {
         while window.loads < count, Date.now < deadline {
             try await Task.sleep(for: .milliseconds(50))
         }
+    }
+
+    /// Waits until the webview of `native`, whose window was shown, is revealed at `alpha`.
+    ///
+    /// WebKit draws nothing in a window that can't be seen, such as one on a locked screen, so there the webview stays
+    /// concealed, which is checked, and the test is cancelled.
+    private func waitForReveal(of native: NativeWindow, at alpha: CGFloat) async throws {
+        let webView = native.webView.webView
+        let deadline = Date.now.addingTimeInterval(10)
+        while webView.alphaValue != alpha, Date.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        if webView.alphaValue != alpha, !native.window.occlusionState.contains(.visible) {
+            #expect(webView.alphaValue == 0)
+            try Test.cancel("The window can't be seen, so WebKit doesn't draw its page")
+        }
+        #expect(webView.alphaValue == alpha)
     }
 
     // MARK: Media

@@ -285,8 +285,9 @@ public struct WindowConfiguration: Sendable {
     /// ```
     ///
     /// Sets ``AppKitWindowConfiguration/backgroundColor`` to ``AppKitWindowConfiguration/BackgroundColor/color(_:)`` on
-    /// macOS, where the webview stays invisible until its first page loads, showing the window's background instead;
-    /// and ``Win32WindowConfiguration/backgroundColor`` on Windows and ``GTK4WindowConfiguration/backgroundColor`` on
+    /// macOS, where the webview stays invisible until WebKit has drawn its first page in the shown window, showing the
+    /// window's background instead (without a colour, AppKit's default background shows there); and
+    /// ``Win32WindowConfiguration/backgroundColor`` on Windows and ``GTK4WindowConfiguration/backgroundColor`` on
     /// Linux, where the colour paints both the window and the webview, so it also shows wherever a loaded page's CSS
     /// does not paint. Has no effect on a ``transparent(_:)`` window, and ``transparent(_:)`` replaces it.
     ///
