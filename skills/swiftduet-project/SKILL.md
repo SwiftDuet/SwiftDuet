@@ -16,9 +16,9 @@ description: Configure SwiftDuet project layout, Package.swift manifests, SwiftD
 ## 2. SwiftDuet Package Products & Traits
 Dependency in `Package.swift`:
 ```swift
-.package(url: "https://github.com/SwiftDuet/SwiftDuet.git", from: "1.3.2")
+.package(url: "https://github.com/SwiftDuet/SwiftDuet.git", from: "1.4.0")
 // With optional traits:
-.package(url: "https://github.com/SwiftDuet/SwiftDuet.git", from: "1.3.2", traits: [.defaults, "ApplePrivateAPIs"])
+.package(url: "https://github.com/SwiftDuet/SwiftDuet.git", from: "1.4.0", traits: [.defaults, "ApplePrivateAPIs"])
 ```
 
 | Product | Kind | Purpose |
