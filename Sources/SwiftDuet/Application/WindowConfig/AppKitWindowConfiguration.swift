@@ -76,18 +76,20 @@ public struct AppKitWindowConfiguration: Sendable {
     /// The window background colour behind the page, matching AppKit's `NSWindow.backgroundColor`.
     public enum BackgroundColor: Sendable, Hashable {
         /// AppKit's default background for the window kind (standard window background or HUD background).
+        ///
+        /// It shows until WebKit has drawn the page, as ``color(_:)`` does.
         case standard
 
         /// Transparent background: reveals whatever is behind the window wherever neither the page nor a visual effect
         /// paints. Pair with ``AppKitWindowConfiguration/isOpaque`` set to `false`.
         case clear
 
-        /// A colour shown until the page first loads, instead of the webview's white, ignoring its alpha channel.
+        /// A colour shown until WebKit draws the page, instead of the webview's white, ignoring its alpha channel.
         ///
-        /// Because WebKit has no public API for the colour the webview draws before the page, the webview stays
-        /// invisible until its first page finishes loading (or fails to), and the window's background, in this colour,
-        /// shows instead. Has no effect on the webview when ``AppKitWindowConfiguration/webViewDrawsBackground`` is
-        /// `false`. Set by ``WindowConfiguration/backgroundColor(_:)``.
+        /// Because WebKit has no public API for the colour the webview draws before the page, a webview that draws a
+        /// background stays invisible until its first page has finished loading (or failed to) and WebKit has drawn
+        /// it in the shown window, and again after its web process ends, until the page that loads next is drawn; the
+        /// window's background, in this colour, shows instead. Set by ``WindowConfiguration/backgroundColor(_:)``.
         case color(Color)
     }
 

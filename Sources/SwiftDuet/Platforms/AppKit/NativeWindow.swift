@@ -67,7 +67,7 @@ final class NativeWindow: NSObject {
             drawsBackground: settings.webViewDrawsBackground,
             isInspectable: settings.webViewIsInspectable,
             acceptsFileDrops: settings.webViewAcceptsFileDrops,
-            concealsUntilLoaded: settings.webViewDrawsBackground && settings.backgroundColor.isColor,
+            concealsUntilDrawn: settings.webViewDrawsBackground,
             acceptsFirstMouse: settings.acceptsFirstMouse,
             sharingProcessWith: peer?.webView
         )
@@ -313,6 +313,7 @@ final class NativeWindow: NSObject {
         }
         isShown = true
         window.makeKeyAndOrderFront(nil)
+        webView.windowDidShow()
     }
 
     /// Displays the status item popover, activates the application so the web page can receive keyboard focus, and
@@ -332,6 +333,7 @@ final class NativeWindow: NSObject {
             }
         }
         contentView.window?.makeKey()
+        webView.windowDidShow()
     }
 
     /// Subscribes to key window notifications on the popover's window until the popover closes.
@@ -774,17 +776,5 @@ extension NativeWindow: NSWindowDelegate {
     /// Notifies the owner when the window resigns key status.
     func windowDidResignKey(_ notification: Notification) {
         owner?.didLoseFocus()
-    }
-}
-
-// MARK: - BackgroundColor
-
-private extension AppKitWindowConfiguration.BackgroundColor {
-    /// Whether this is a colour of the application's (``color(_:)``).
-    var isColor: Bool {
-        if case .color = self {
-            return true
-        }
-        return false
     }
 }
