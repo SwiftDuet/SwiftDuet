@@ -2,7 +2,7 @@
 
 SwiftDuet is a Swift framework for desktop applications whose interface is made with web technologies (HTML, CSS and JavaScript) and shown in the operating system's own webview. The name evokes the HTML `<div>` element.
 
-This document is for people who work on SwiftDuet. It explains the ideas behind the design, the pieces that follow from them, and how those pieces work inside. The exact interfaces, message formats and rules are gathered in the [appendix](#appendix-reference). The alternatives that were discarded, and the questions that are still open, are in [Decisions.md](Decisions.md). How to *use* SwiftDuet is told by the documentation in the code.
+This document is for people who work on SwiftDuet. It explains the ideas behind the design, the pieces that follow from them, and how those pieces work inside. The message formats and rules are gathered in the [appendix](#appendix-reference); the exact interfaces are in the code. The alternatives that were discarded, and the questions that are still open, are in [Decisions.md](Decisions.md). How to *use* SwiftDuet is told by the documentation in the code.
 
 ## 1. The idea
 
@@ -131,7 +131,7 @@ The user closes a window with the close button or ⌘W, and the window is first 
 
 **Size and position** follow the conventions of Windows and Linux rather than macOS's, because they are the more common ones: `size` is the size of the content area, where the page is, without the title bar; `position` is the window's top-left corner, measured from the top-left corner of the main screen. The limits of the size, set in the configuration, bound what the user, and the code, can do. A window created without a size fits its page once, when the page first loads: a better starting point than a fixed size, though not a promise to follow the page afterwards. `position` is optional because some platforms, such as Linux with GTK 4, don't let applications know or choose where their windows are; there, setting it is ignored, with a warning in the log.
 
-**Where a window appears** is a `WindowPosition`, given to `init`: a corner or side of the screen's visible area (`.bottomRight`, `.topLeft(margin: 40)`…), beside another window, aligned along that side (`.beside(main, .rightTop)`, `.beside(main, .rightMiddle)`, `.beside(main, .belowCenter)`…), or a point. Without one, windows cascade: the first is centred, and each of the next appears down and to the right of the last attached window, so windows never appear on top of each other. Positions are worked out in the core, from the frame and the screen's visible area that each port reports, so they mean the same everywhere. A window sized to fit its page is placed again with its new size, and a window attached again appears where it was.
+**Where a window appears** is a `WindowPosition`, given to `init`: a corner or side of the screen's visible area, beside another window, or a point (A.4). Without one, windows cascade from the last attached window, so they never appear on top of each other. Positions are worked out in the core, from the frame and the screen's visible area that each port reports, so they mean the same everywhere. A window sized to fit its page is placed again with its new size, and a window attached again appears where it was.
 
 **Maximising** has no exact equivalent on macOS, where the green button means full screen. So a macOS window counts as maximised when it is in full screen or covers more than 90% of its screen's available area. The rule is evaluated when a resize ends, and `didMaximize()` and `didRestore()` report only changes. A window minimises, maximises and restores itself with `minimize()`, `maximize()` and `restore()`, which a page that draws its own buttons calls through an `@Invocable`, as it calls `close()`; on macOS, `maximize()` zooms the window, as double-clicking its title bar does, and `restore()` zooms it back or takes it out of full screen. They do what the window's buttons would, so a window can't be minimised without its minimise button, nor maximised if the user can't resize it, and a hidden window or a status item's is neither. The system does it a moment later, after its animation, so `isMinimized` and `isMaximized` are what the window was last told, and change just before `didMinimize()`, `didMaximize()` or `didRestore()` is called.
 
@@ -145,9 +145,9 @@ The user closes a window with the close button or ⌘W, and the window is first 
 
 **Shapes** cut a window without a frame to something other than a rectangle, without transparency. The window says its shape by overriding `shape(for:)`, which receives the size of the content area and returns a `WindowShape`: the whole `.rectangle`, the default; a `.roundedRectangle` whose corners are quarter circles or continuous curves, like those of macOS's windows; the inside of a `ShapePath`, of lines and Bézier curves measured from the content area's top-left corner; or the opaque parts of a PNG image, cut in nine parts by `EdgeInsets`, whose corners keep their size while the rest stretches. SwiftDuet asks for the shape when the window is attached, at each new size, while the user resizes it too, and after `invalidateShape()`, so the shape follows the window and can depend on its size and its state. On macOS, the window's content view holds the page in a view whose layer's mask is the shape, so the page, background and all, is cut, and no private API is needed: the window around it is made transparent and its shadow is worked out again. AppKit sends a window the clicks of its whole rectangle, so, while it has a shape, SwiftDuet follows the mouse with event monitors and makes the window ignore it over the parts that the shape leaves out, where the clicks reach what is behind; the mouse counts as outside there for `mouseDidEnter()` and `mouseDidLeave()`. AppKit resizes a window by the edges and corners of its rectangle, which large rounded corners leave out, so a window that the user can resize keeps the mouse in a margin along its rectangle, 4 points wide and 8 at the corners, as ordinary windows have an invisible margin to be resized by; its content view leaves out the points outside the shape, so their clicks reach the window's frame view, which resizes it, and never the page. In full screen, the window is a rectangle. A shape for a window with a frame, or for a status item's, and a shape that can't be drawn, such as a negative radius, are programming errors, and the window stays rectangular. Windows and Linux don't draw shapes yet: there `shape(for:)` isn't called.
 
-**Native views above the page** are the platform's own views that a window shows over its page, for what the page can't show itself, such as a map or a view of SwiftUI. Every platform has the same two methods, each taking its own type of view: `addOverlay(_:)` adds a view above the page and the views added before it, and `removeOverlays(where:)` removes those that a closure chooses. macOS has them, with AppKit's `NSView`; Windows, with a `Win32Overlay`, a window of Win32's that the application fills; and Linux, with a `GTKOverlay`, a widget of GTK's that the application fills. On macOS, they're views rather than view controllers, because the window is already the controller, and an `NSHostingView`, a controller's `view` or any view of the application's fits. The page keeps the layout: it leaves an empty element where the view goes, measures it with `getBoundingClientRect()`, and tells the window through an `@Invocable` method, which gives the view that frame. So a frame is measured in points from the top-left corner of the content area, as the page measures its elements: on macOS, the webview and the overlays share a flipped container, which is the effect's subview with a visual effect; on Windows, the layer turns the points into the pixels of the window's screen; on Linux, GTK measures in points too, and the frame is measured from the webview's corner, below the menu bar. An overlay takes the clicks within its frame, and the rest reach the page, without hit testing of SwiftDuet's own. It stays above everything that the page draws, isn't clipped or scrolled by the page's elements, and follows the page's layout a moment later, the time that a message takes. The overlays belong to the native window: closing the window removes them, and leaves the views, with what is in them, to the application, so a window adds them again in `didAttach()`, and adding one to a window that isn't attached is a programming error. A status item's window shows them in its popover. The two methods take a platform's own types, so each platform declares them in an extension of `Window` in its own directory, `Platforms/AppKit/Window+AppKitSpecific.swift`, `Platforms/Win32/Window+Win32Specific.swift` and `Platforms/GTK/Window+GTKSpecific.swift`, and an application calls them within the platform's condition, such as `#if os(macOS)`. How Windows's and Linux's work is in section 4.7.
+**Native views above the page** are the platform's own views that a window shows over its page, for what the page can't show itself, such as a map or a view of SwiftUI. Every platform has the same two methods, each taking its own type of view: `addOverlay(_:)` adds a view above the page and the views added before it, and `removeOverlays(where:)` removes those that a closure chooses. The view is AppKit's `NSView` on macOS, a `Win32Overlay` on Windows and a `GTKOverlay` on Linux, the last two a window or a widget that the application fills. On macOS, they're views rather than view controllers, because the window is already the controller, and an `NSHostingView`, a controller's `view` or any view of the application's fits. The page keeps the layout: it leaves an empty element where the view goes, measures it with `getBoundingClientRect()`, and tells the window through an `@Invocable` method, which gives the view that frame. So a frame is measured in points from the top-left corner of the content area, as the page measures its elements: on macOS, the webview and the overlays share a flipped container, which is the effect's subview with a visual effect; on Windows, the layer turns the points into the pixels of the window's screen; on Linux, GTK measures in points too, and the frame is measured from the webview's corner, below the menu bar. An overlay takes the clicks within its frame, and the rest reach the page, without hit testing of SwiftDuet's own. It stays above everything that the page draws, isn't clipped or scrolled by the page's elements, and follows the page's layout a moment later, the time that a message takes. The overlays belong to the native window: closing the window removes them, and leaves the views, with what is in them, to the application, so a window adds them again in `didAttach()`, and adding one to a window that isn't attached is a programming error. A status item's window shows them in its popover. The two methods take a platform's own types, so each port declares them in its own `Window+…Specific.swift`, and an application calls them within the platform's condition, such as `#if os(macOS)`. How Windows's and Linux's work is in section 4.7.
 
-**File dialogs** are the system's own, and only Swift shows them: `await present(.openFile)` shows one over the window and returns what the user chose, and `Desktop.shared.present(_:)` shows one without a window. They need no new piece between the two halves: the page invokes a method, which shows the dialog in a `Task` and publishes the result with `@Tell`, so the page learns only what Swift tells it. A `FileDialog` follows the pattern of `WindowConfiguration`: presets that say what the user chooses, modifiers, and each platform's settings underneath. The preset also decides the type of the answer, `URL?` or `[URL]`, and cancelling is an answer like any other, `nil` or an empty array. A window shows one dialog at a time and ignores a request made meanwhile, as it does with a second request to close. Closing the window, or cancelling the task, dismisses the dialog as if the user had cancelled it. On macOS, a dialog over a window on the screen is a sheet, and never stops the application from being asked to terminate. On Windows, it's shown by a call that returns when the dialog ends, made from the message loop rather than from a main-actor task, so that the other tasks go on. On Linux, it's GTK's `GtkFileDialog`, the desktop's own through its portal, which answers asynchronously on GTK's thread.
+**File dialogs** are the system's own, and only Swift shows them: `await present(.openFile)` shows one over the window and returns what the user chose, and `Desktop.shared.present(_:)` shows one without a window. They need no new piece between the two halves: the page invokes a method, which shows the dialog in a `Task` and publishes the result with `@Tell`, so the page learns only what Swift tells it. A `FileDialog` follows the pattern of `WindowConfiguration`: presets that say what the user chooses, modifiers, and each platform's settings underneath. The preset also decides the type of the answer, `URL?` or `[URL]`, and cancelling is an answer like any other, `nil` or an empty array. A window shows one dialog at a time and ignores a request made meanwhile, as it does with a second request to close. Closing the window, or cancelling the task, dismisses the dialog as if the user had cancelled it. On macOS, a dialog over a window on the screen is a sheet, and never stops the application from being asked to terminate. On Windows, it's shown on the windows' thread (section 4.7). On Linux, it's GTK's `GtkFileDialog`, the desktop's own through its portal, which answers asynchronously on GTK's thread.
 
 **Dropped files and images** reach a window whose configuration enables `.acceptsFileDrops(true)`. The option is off by default so that other windows keep the web engine's standard HTML5 drag and drop unchanged.
 
@@ -162,7 +162,7 @@ File paths and image bytes never reach the page; the page only reports which zon
 
 On macOS, `PageWebView` (the webview subclass) intercepts drags from other applications that carry file URLs or an image before WebKit sees them. It handles `draggingEntered(_:)`, `draggingUpdated(_:)`, `draggingExited(_:)`, `prepareForDragOperation(_:)`, `performDragOperation(_:)` and `concludeDragOperation(_:)` without calling `super`, and forwards every other drag to WebKit. As a result, the page receives no HTML5 drag events for intercepted drags. Files take precedence over images; when only an image is present, SwiftDuet picks the first type on the drag's first item that maps to an image MIME type (for example, `org.webmproject.webp` from Safari before its fallback `public.tiff`). The drag offers the copy operation only after the page has sent `hello`. How `be.js` resolves the active zone is described in section 4.3, and the Windows and Linux implementations are in section 4.7.
 
-**Printing** shows the system's print dialog over the window and prints a document that Swift gives it: `await present(.print(.pdf(data)))`, an overload of the same `present(_:)`, which leaves Swift's own `print` free in a window's code. Like a file dialog, it needs no new piece between the two halves: the page asks by invoking a method, and what it made, such as a PDF document from a JavaScript library, arrives as an argument (`Data` travels as Base64). The document is a `PrintDocument`: a `Page`, of any kind, or a PDF document, as bytes or a file. A page is loaded by a hidden webview of its own, served as the window's page would be, with the window's `Content-Security-Policy` and the files beside a `LocalPage`, but without `be.js` or the bridge, and it's printed after its `load` event, laid out by its CSS for print (`@page`, `@media print`). A `PrintDialog` follows the pattern of `FileDialog`, with each platform's settings under a few modifiers, such as `.orientation(_:)` and `.showsDialog(false)`, which prints at once to the default printer. The answer is a `PrintOutcome`: printed, cancelled or failed. A window shows one dialog at a time, whether it chooses files or prints, and closing the window, or cancelling the task, dismisses it. The window must be on the screen: a minimised one is restored first. On macOS, the print panel is a sheet, run with `runModal(for:…)`, never with `run()`, whose nested loop would stop the main actor; a page is printed by WebKit, and a PDF document by PDFKit. On Windows, the system's `PrintDlgEx` is shown on the windows' thread, while the document loads, and WebView2 prints it, a PDF document in its own viewer, with what the user chose. On Linux, GTK's `GtkPrintDialog` is shown while the document loads, a page is printed by WebKit's `WebKitPrintOperation` with what the user chose, and a PDF document by GTK, after the dialog with `gtk_print_dialog_print_file`, or to the default printer with a `GtkPrintJob`; a file that doesn't start as a PDF document does fails, since a printer may take it as it is. Printing the window's own page, as `window.print()` would, isn't part of it: the document is always the application's.
+**Printing** shows the system's print dialog over the window and prints a document that Swift gives it: `await present(.print(.pdf(data)))`, an overload of the same `present(_:)`, which leaves Swift's own `print` free in a window's code. Like a file dialog, it needs no new piece between the two halves: the page asks by invoking a method, and what it made, such as a PDF document from a JavaScript library, arrives as an argument (`Data` travels as Base64). The document is a `PrintDocument`: a `Page`, of any kind, or a PDF document, as bytes or a file. A page is loaded by a hidden webview of its own, served as the window's page would be, with the window's `Content-Security-Policy` and the files beside a `LocalPage`, but without `be.js` or the bridge, and it's printed after its `load` event, laid out by its CSS for print (`@page`, `@media print`). A `PrintDialog` follows the pattern of `FileDialog`, with each platform's settings under a few modifiers, such as `.orientation(_:)` and `.showsDialog(false)`, which prints at once to the default printer. The answer is a `PrintOutcome`: printed, cancelled or failed. A window shows one dialog at a time, whether it chooses files or prints, and closing the window, or cancelling the task, dismisses it. The window must be on the screen: a minimised one is restored first. On macOS, the print panel is a sheet, run with `runModal(for:…)`, never with `run()`, whose nested loop would stop the main actor; a page is printed by WebKit, and a PDF document by PDFKit. On Windows, the system's `PrintDlgEx` is shown and WebView2 prints (section 4.7). On Linux, GTK's `GtkPrintDialog` is shown while the document loads, a page is printed by WebKit's `WebKitPrintOperation` with what the user chose, and a PDF document by GTK, after the dialog with `gtk_print_dialog_print_file`, or to the default printer with a `GtkPrintJob`; a file that doesn't start as a PDF document does fails, since a printer may take it as it is. Printing the window's own page, as `window.print()` would, isn't part of it: the document is always the application's.
 
 **Modal dialogs** ask the user something over a window and do what the chosen button says: `await present(.binaryOption(message: "Leave without saving?", primaryTitle: "Leave", primaryAction: { _ in close() }))`, another overload of `present(_:)`. Like the other dialogs, they need no new piece between the two halves: the page invokes a method, which presents the dialog in a `Task`. A `ModalDialog` has a `ModalDialogMessage`, a title and a message, where an empty title shows `Desktop.shared.standardTexts.dialogTitle`, “Dialog” unless the application translates it; its `inputs`, `ModalDialogField`s, text fields in which the user types besides choosing a button, none by default, each with a title shown over it, or none if it's empty, a text it starts with, and `hideCharacters`, which shows dots instead of the characters, as for a password; and its buttons, `ModalDialogAction`s, each with an action of its own, which receives the texts of the fields as `[String]`, in the order of `inputs`, or an empty array without fields. The application converts the texts, to numbers for instance. The order of the actions has a meaning: the last is the primary one, which the Return key chooses, and each platform lays out the others in its own way. One action may be the cancel action, marked with `.cancel()`, which the Escape key chooses; more than one is a programming error, which leaves none. When the dialog ends, its `beforeAnyAction` runs, then the action, and `present(_:)` returns after both. `.acknowledgement(message:)` has one button, and `.binaryOption(message:)` a secondary one, which is the cancel action, and a primary one; unless they're given titles of their own, the buttons have the standard texts' `okButton` and `cancelButton`, read when the dialog is made. A window shows one dialog at a time, of any kind. A dialog that is ignored, or dismissed because the window closes or the task is cancelled, runs the cancel action, if there's one, and no action otherwise, as a file dialog answers as if the user had cancelled; the action receives the texts the fields had when the dialog was dismissed, or their initial values if it wasn't shown. The window must be on the screen: a minimised one is restored first. On macOS, the dialog is an `NSAlert`, shown as a sheet, never with `runModal()`; its buttons are added in the reverse order, since its first is the primary one, and the dialog takes the Escape key itself, with a local monitor of events, because `NSAlert` gives it to a button titled “Cancel”, and the Return key in a field, which reaches no button otherwise, to choose the primary one, unless an input method is composing text; the fields are its accessory view, a column of `NSTextField`s, or `NSSecureTextField`s, each under its title, and the first has the keyboard. On Windows and Linux, neither `TaskDialogIndirect` nor `GtkAlertDialog` has text fields, so the dialog is one of SwiftDuet's own. On Linux, it's drawn inside the window, as libadwaita's `AdwAlertDialog` is, by widgets of GTK's own on GTK's thread: a layer in a `GtkOverlay` over the menu bar and the content, slightly darkened, with a panel in its centre in the theme's colours, the title in bold and the message centred above the fields, each under its title, and the buttons in a row in the actions' order, the primary one at the trailing end, as GNOME puts it, with the style of a suggested action. It creates no surface of its own, because with GTK's OpenGL renderer creating and destroying one can block GTK's thread in the graphics driver for more than a second. While it's shown, the content and the menu bar receive none of the user's clicks and keys, and the menu bar's shortcuts don't work; the application's other windows go on. The primary button is the window's default, which the Return key in a field chooses, and has the keyboard when there's no field, and the first field otherwise; the dialog takes the Escape key, and chooses the cancel action's button, or nothing. On Windows, it's a dialog of the system's class, made from an empty template on the windows' thread, with the system's controls: the title in bold, the message under it and the fields under the message, each under its title, on the window's colour, and the buttons on a band below, at the trailing end, in the actions' order, the primary one at the end, as on Linux and macOS, although Windows's own dialogs put it first; its caption is the window's title. It's modeless, so it holds no thread: the thread's loop gives it the keyboard's messages, which the dialog manager turns into moving between the controls with Tab and choosing the default button, the primary one, with Return and the cancel action's with Escape or the close button, which is disabled when there's no cancel action. The window is disabled while it's shown, as a modal dialog's owner is, so it receives none of the user's clicks and keys, and the menu bar's shortcuts don't work there; the application's other windows go on. The first field has the keyboard, with its text selected, or else the primary button. The fonts and the places of the controls follow the scale of the window's screen.
 
@@ -170,7 +170,7 @@ On macOS, `PageWebView` (the webview subclass) intercepts drags from other appli
 
 macOS has a single menu bar, at the top of the screen. It's the main window's, if that window has one, and otherwise the application's, whose default is `MenuBar.standard`, with the Edit menu without which the page has no copy and paste. A panel never becomes the main window, so its own menu bar is never shown. On Windows and Linux, a menu bar belongs to a window: a window shows its own, and the application's is shown by the window attached when no other was, if it has none of its own, and its shortcuts work only there; when that window closes, the others have none. A window without a frame has no room for a menu bar, but its shortcuts work. Each platform has its own standard items, and leaves out the others, with the separators and the menus left empty: the application menu and the Window menu are macOS's, and Exit, which belongs at the end of the File menu on Windows, is written with `#if`. In a title, `&` marks the mnemonic that Windows and GTK underline, and macOS leaves out the first `&` of a title, with `wmm`, an internal modifier of `String`, when it makes the menus.
 
-A shortcut is a key and its modifiers, of which `.command` is ⌘ on macOS and Ctrl on Windows and Linux. Those of the application's items, and of the standard items that don't edit, reach the menu before the page, which doesn't receive the key; those of the editing items reach the page first, and then the webview, as in a browser. The order is the same on both platforms, because WebView2 offers only that one: on macOS, the webview asks the menu bar before WebKit gives the page the key. A disabled item leaves its key to the page. The shortcuts are checked when the menu bar is read, and these are programming errors: an uppercase letter, a shortcut that reaches the menu first without a modifier other than Shift, unless it's a function key, because it would take from the page a key that types or edits, and a shortcut that another item of the menu bar has.
+A shortcut is a key and its modifiers, of which `.command` is ⌘ on macOS and Ctrl on Windows and Linux. Which shortcuts reach the menu before the page, and which are programming errors, checked when the menu bar is read, are in A.15. The order is the same on every platform, because WebView2 offers only that one: on macOS, the webview asks the menu bar before WebKit gives the page the key.
 
 ### 3.3 `Page`: what a window shows
 
@@ -240,7 +240,7 @@ The generator reads syntax, not compiled types, so it knows only what the files 
 
 The generator runs in three ways. From the command line, or with the package's command plugin (`swift package sd-cli generate`), it writes each file where its path says, in TypeScript or JavaScript; the files are then committed with the frontend, which may have its own build, such as Vite's. With the build-tool plugin, it runs on every build instead, and its files are added to the target's resources. A build-tool plugin can only write inside its own work directory, and SwiftPM puts the files it generates at the root of the target's resource bundle, so in that case only the file name of each path counts, the language is JavaScript, and the pages that import the generated modules must be at the root of the bundle too, for example with `.process("Web")`. The plugin can't use swift-syntax to find the paths it must declare before the generator runs, so it scans the `@Exposed` attributes itself, and the generator checks that it wrote exactly those files.
 
-With `--watch`, from the command line or the command plugin, the generator keeps running and regenerates the files whenever a Swift file, a directory or a symbolic link among its inputs is created, changed, removed or renamed; the files it writes itself, and any other file, don't wake it. It waits for a burst of changes to settle, prints the time and what it wrote or the errors it found, and stops with Ctrl+C or `SIGTERM`, with status 0, so that tools that run it alongside a frontend's development server don't take it for a failure. On macOS it learns about changes from FSEvents, which watches each root recursively; on Linux from inotify, which watches each directory alone, so the watcher adds and removes a watch for each directory that it reads, and remembers the symbolic links that it followed, because inotify doesn't say that a removed entry was one. Where they're unavailable, as in the sandbox of a SwiftPM plugin on macOS or when Linux's watches run out, and on Windows until it has its own notifications, it compares modification dates twice a second.
+With `--watch`, the generator keeps running and regenerates the files whenever its inputs change, learning of changes from FSEvents on macOS and inotify on Linux, and comparing modification dates twice a second where they're unavailable, as on Windows; a watch that ends is not a failure, so it exits with status 0 ([GeneratorManual.md](GeneratorManual.md), section 6.4). inotify watches each directory alone, so the watcher adds and removes a watch for each directory that it reads, and remembers the symbolic links that it followed, because inotify doesn't say that a removed entry was one.
 
 ### 3.7 Testing a window: `TestPage`
 
@@ -270,7 +270,7 @@ extension TestPage.Invocations where W: VendingMachine { ... }
 
 Because the extensions are constrained with `W: WindowClass`, subclasses automatically inherit their superclasses' members via Swift's standard overload resolution, with more specific extensions taking precedence.
 
-The `SwiftDuetTestPagePlugin` build-tool plugin runs this generator for the test target, scanning both the test target and its local package dependencies (importing the latter with `@testable import`). All generated code lives strictly inside the test target and never enters the application's debug or release builds. Nested types are emitted with their enclosing qualifiers (such as `EditorWindow.Mode`), while external types (such as `Foundation.Date`) are emitted as written alongside the window file's imports. Private or `fileprivate` types referenced in exposed members fail generation with an error because the test target cannot name them; private or generic windows are skipped.
+The `SwiftDuetTestPagePlugin` build-tool plugin runs this generator for the test target and its local package dependencies ([GeneratorManual.md](GeneratorManual.md), section 6.5), so the generated code lives only in the test target and never enters the application's builds.
 
 #### Runtime behaviour and scope
 
@@ -297,9 +297,9 @@ Every page that SwiftDuet serves answers its requests through `Page`'s one metho
 
 A cassette carries the files of one or more pages inside the executable. `sd-cli cassette pack` writes a directory into a `.cassette` file, and a C file beside it that embeds the file with C23's `#embed` and registers it, under its name, from a constructor that runs before `main`. Both live in a C target of the application's package, which the command plugin fills (`swift package --allow-writing-to-package-directory sd-cli cassette`). The C compiler copies the bytes into the executable's data without reading them as code, so a cassette of hundreds of mebibytes is embedded in seconds, the same way on every platform; Swift would take minutes or more over an array or a string of that size. `Cassette.embedded(_:)` finds a cassette by its name in the registry, a small C target, and reads it in place, without copying it. SwiftPM 6.4 doesn't compile C files that a build-tool plugin generates, so the cassettes are packed again by hand, or by the frontend's own build, whenever the page changes; the C file changes only with the cassette's name, and the compiler's dependencies make the build follow the cassette.
 
-The format, specified in [Cassette.md](Cassette.md), is made of TLV records, big-endian: a `u16` tag, whose bits say whether the length is a `u16` or a `u64` and whether a reader that doesn't know the record must refuse the cassette, a length and a value. A cassette is three or four records: a header (the magic `CASSETTE`, the version and the table's length), an optional dictionary, a table with an entry for each file (its path, MIME type, method, offset, lengths and CRC-32), sorted by the paths' bytes, and the data, the files' content, from whose start the offsets count. Nothing depends on the time, so packing the same files gives the same bytes. Each file is stored as it is or as one LZ4 block, compressed at LZ4's highest level, since decompression is as fast at every level; the blocks may refer to a single dictionary of up to 64 KiB, made of the starts of the files, since a page's files are many and small, and kept only when it saves more than its length. Files of types that are already compressed (PNG, JPEG, WOFF2, audio, video), those longer than 16 MiB, and those that LZ4 wouldn't shorten are stored, so media are served a part at a time without copies. LZ4 is Yann Collet's library, 1.11.1, its block format and high-compression compressor, unchanged, from SwiftDuet's fork, [SwiftDuet/lz4](https://github.com/SwiftDuet/lz4), which adds a Swift package with an `LZ4` module. A reader refuses the methods it doesn't know. The paths are relative, in Unicode's normalisation form C, without `.` or `..`; the MIME types are recorded at packing, from the extension, with the same table as `LocalPage`'s, kept in the `MIMETypes` target that both use. `pack` leaves a cassette that already holds the files as it is, so that neither the cassette nor the executable is made again when nothing changed; `--force` writes it anyway. It packs again at the first difference, checked in this order, from the cheapest: a new file, a removed file, a file whose length differs, by the file system, a file whose MIME type differs, and a file whose CRC-32 differs, read one at a time; when the paths, the lengths or the MIME types already differ, no file is read. A reader doesn't check the CRC-32s, which are there for `pack` to compare files: checking them at launch would mean reading every file, and checking a compressed file's each time it's decompressed would take longer than decompressing it; `unpack` checks them. A cassette's table is read whole when it's opened: a damaged one is refused then, rather than answered wrongly later. A `CassettePage` serves the directory of its index file within the cassette under `LocalPage`'s rules: 403 for a path that leaves it, 404 for a missing file, 500 for a compressed file whose block can't be decompressed, and parts of at most 1 MiB. It answers away from the main actor, with `@concurrent`, so the files that a page asks for at once are decompressed in parallel.
+The format, specified in [Cassette.md](Cassette.md), is made of TLV records, so it can grow without breaking older readers. Each file is stored as it is or as one LZ4 block, at LZ4's highest level, sharing a dictionary; media and files over 16 MiB are stored, so they're served a part at a time without copies. A cassette's table is read whole when it's opened, and the CRC-32 of each file is there for `pack`, which leaves an unchanged cassette as it is, not for the reader. A `CassettePage` serves the directory of its index file within the cassette under `LocalPage`'s rules, away from the main actor, so the files that a page asks for at once are decompressed in parallel.
 
-Audio and video ask for their content a part at a time, with the `Range` header, to start playing early and to seek. Only a `GET` has a range, as HTTP says. A `LocalPage` answers them with `206 Partial Content`, reading only the part that it sends from the file, of at most 1 MiB even when more is asked for: the media ask for the rest with other requests, so a long video is never in memory whole. A `HEAD` reads nothing, so it gets no `Content-Length`. A `LiteralPage` answers ranges with parts of its HTML. On Linux, WebKitGTK plays audio and video only from `blob`, `data`, `file`, `http` and `https` URLs, so the media of a page that SwiftDuet serves don't play there yet ([Decisions.md](Decisions.md#open-questions-and-future-work)).
+Audio and video ask for their content a part at a time, with the `Range` header, to start playing early and to seek. A `LocalPage` reads only the part that it sends, of at most 1 MiB even when more is asked for: the media ask for the rest with other requests, so a long video is never in memory whole (A.5). On Linux, WebKitGTK plays audio and video only from `blob`, `data`, `file`, `http` and `https` URLs, so the media of a page that SwiftDuet serves don't play there yet ([Decisions.md](Decisions.md#open-questions-and-future-work)).
 
 A page of the application's own starts at the root, and answers each request, as a web server would. SwiftDuet keeps its own rules around it: only `GET` and `HEAD` requests to its origin reach the page, a `HEAD` is answered without the body, and SwiftDuet adds the headers, the `Content-Security-Policy` among them. Its source may be expensive to read, so the page is the one that knows what to read, and reads no more than the request wants. The request says whether it's a `HEAD`, which the page may answer without reading, and the range it asks for, already read from the header. The page answers a range with a part, which starts where the range does and may stop before its end, or with `416`; SwiftDuet only writes the `Content-Range` that it says, after checking it. A page that answers a range with the whole content, or a request without one with a part, has made a programming error. The page answers asynchronously, so a slow source doesn't hold up the interface. While a page works on a request, its task is cancelled if the webview stops the request, if the window loads another page or if it closes, and its answer is then never sent. On macOS that matters, because WebKit raises an exception when a request it stopped receives anything. A page that throws, a status that can't be sent here (such as a redirection), and an answer that doesn't fit the request's range, give the page a 500.
 
@@ -360,14 +360,14 @@ The code is divided into a platform-neutral core and one directory per platform 
 | `Platforms/AppleWK` | `AppleWebView`, `PrintWebView` and the scheme handler, for WebKit on Apple platforms |
 | `Platforms/Win32` | `PlatformApplication`, `NativeWindow`, `NativeFileDialog`, `NativePrintDialog`, `NativeModalDialog`, `NativeStatusItem`, `NativeClipboard`, the user's settings in the registry, the secrets in the Credential Manager, the native views above the page (`Win32Overlay` and `Window+Win32Specific.swift`, public), and what the core reads from a configuration and about the standard menu items, for Windows |
 | `Platforms/WebView2` | `WebView2`, `PrintWebView2` and the answers to the pages' requests, for WebView2 on Windows |
-| `Platforms/GTK` | `GTKThread`, `PlatformApplication`, `NativeWindow` and `GTKWindow`, `NativeFileDialog`, `NativePrintDialog`, `NativeModalDialog` and `GTKModalDialog`, `NativeStatusItem`, which doesn't show the item yet, `NativeClipboard`, where the file of the user's settings is, the secrets in the Secret Service, the native views above the page (`GTKOverlay` and `Window+GTKSpecific.swift`, public), the settings of the process that only Linux has (`Desktop+GTKSpecific.swift`, public), and what the core reads from a configuration and about the standard menu items, for Linux |
+| `Platforms/GTK` | `GTKThread`, `PlatformApplication`, `NativeWindow` and `GTKWindow`, `NativeFileDialog`, `NativePrintDialog`, `NativeModalDialog` and `GTKModalDialog`, `NativeStatusItem` and `GTKStatusItem`, `NativeClipboard`, where the file of the user's settings is, the secrets in the Secret Service, the native views above the page (`GTKOverlay` and `Window+GTKSpecific.swift`, public), the settings of the process that only Linux has (`Desktop+GTKSpecific.swift`, public), and what the core reads from a configuration and about the standard menu items, for Linux |
 | `Platforms/WebKitGTK` | `WebKitGTKWebView` and `WebKitView`, the requests to SwiftDuet's scheme and their answers, for WebKitGTK on Linux |
 
 Three more targets sit beside the framework: `SwiftDuetSyntax`, the rules for reading the declarations of `@Exposed`, `@Tell`, `@Invocable` and `@Ask`, shared by the macros and the generator; `SwiftDuetGenerator`, the generator; and `sd-cli`, in `Sources/SwiftDuetCLI`, SwiftDuet's command line, whose subcommands `generate`, `cassette` and `bundle` run the generator, the cassettes' packer and the bundler. Two plugins in `Plugins` run it: `SwiftDuetGenPlugin`, a build-tool plugin, and `SwiftDuetCommand`, a command plugin, whose verb is `sd-cli`. Another target exists only on Windows: `WindowsLayer`, in C, which SwiftDuet's Windows directories use, and which uses the system. On Linux, `CGTK` is a system library target, which gives Swift the C headers of GTK 4 and WebKitGTK through `pkg-config`.
 
-The core never imports AppKit or WebKit. A port provides its own `PlatformApplication`, the application object and its event loop, its own `NativeWindow`, the window and its webview, its own `NativeFileDialog`, `NativePrintDialog`, `NativeStatusItem` and `NativeClipboard`, the stores of the user's settings and of the secrets, and the properties through which the core reads a `WindowConfiguration` and learns which standard menu items the platform has, with their shortcuts, with the same internal interface, in directories of its own, such as `Platforms/Win32` for Windows or `Platforms/GTK` for Linux. The package's manifest leaves out the directories and the targets of the platforms other than the one it is built on, which is the one it is built for: SwiftDuet isn't cross-compiled. What a port declares is internal, except its extension of `Window` with the native views above the page, whose methods take the platform's own types: macOS's, `Window+AppKitSpecific.swift` in `Platforms/AppKit`, Windows's, `Window+Win32Specific.swift` in `Platforms/Win32`, with its `Win32Overlay`, and Linux's, `Window+GTKSpecific.swift` in `Platforms/GTK`, with its `GTKOverlay`.
+The core never imports AppKit or WebKit. Each port provides the same internal interface: `PlatformApplication`, the application object and its event loop; `NativeWindow`, the window and its webview; the native dialogs, status item and clipboard; the stores of the user's settings and of the secrets; and the properties through which the core reads a `WindowConfiguration` and learns which standard menu items the platform has. The package's manifest leaves out the directories and the targets of the platforms other than the one it is built on, which is the one it is built for: SwiftDuet isn't cross-compiled. What a port declares is internal, except the native views above the page (section 3.2) and `Desktop.Linux`.
 
-Three lessons from macOS are worth keeping in mind when porting. Termination asks the windows and the delegate first, and only then tells the platform to terminate: on AppKit, waiting for the answer inside the platform's own termination call would deadlock when termination starts inside a main-actor task. For the same reason, a file or print dialog is shown and waited for without a nested event loop, such as that of AppKit's `runModal()` or `NSPrintOperation`'s `run()`, which wouldn't run other main-actor tasks while the dialog is open. AppKit may still end a print operation on a thread of its own, so its answer is passed to the main actor. And outside Apple's platforms, the native event loop doesn't run the main actor, a problem described in [Decisions.md](Decisions.md#linux-and-windows-the-event-loop).
+Three lessons from macOS are worth keeping in mind when porting. Termination asks the windows and the delegate first, and only then tells the platform to terminate: on AppKit, waiting for the answer inside the platform's own termination call would deadlock when termination starts inside a main-actor task. For the same reason, a file or print dialog is shown and waited for without a nested event loop, such as that of AppKit's `runModal()` or `NSPrintOperation`'s `run()`, which wouldn't run other main-actor tasks while the dialog is open. AppKit may still end a print operation on a thread of its own, so its answer is passed to the main actor. And outside Apple's platforms, the native event loop doesn't drain Dispatch's main queue, which runs the main actor: while GTK's or Win32's loop waits for events on the main thread, a `Task` never runs and an `await` never returns, and with only `dispatchMain()` the windows would stop responding instead. So on Windows and Linux the windows have a thread of their own, and the main thread runs Foundation's `RunLoop`, which drains the main queue. The main thread may wait for the windows' thread, never the opposite. An application's entry point can't be `async` on Windows, because Swift then ends the main thread and `RunLoop` has nowhere to run.
 
 **Windows** has a layer below SwiftDuet. `WindowsLayer` is in C, the language of the headers of Win32 and WebView2, which only its own files include. It isn't a list of the system's functions: it has a few objects, which are windows with their menu bars, webviews, status items with their menus, file and print dialogs, and the clipboard, and the mechanics of each. It also reads and writes the values of a key of `HKEY_CURRENT_USER`, on the calling thread, for the user's settings; which type of the registry's keeps which `UserSetting` is decided in SwiftDuet. What they're for stays in SwiftDuet: when a window closes, what a page may open, what is served. `Platforms/Win32` and `Platforms/WebView2` use it directly: each native object, such as `NativeWindow` or `WebView2`, holds the layer's, and turns what it passes into SwiftDuet's types; the layer's handlers are functions of their files, which pass the events on to the main actor. The layer links the system's libraries and uses only documented functions.
 
@@ -377,7 +377,7 @@ Three lessons from macOS are worth keeping in mind when porting. Termination ask
 
 **Native views above the page**, on Windows, are windows of Win32's in front of WebView2's, children of the same window. A child whose parent belongs to another thread ties the two threads' input together, and each would wait for the other: the main thread waits for the windows' thread, which would send messages to a window of the main one's. So an application doesn't give SwiftDuet a window: a `Win32Overlay` has a host, a window that the layer creates on the windows' thread, and a closure of the application's fills it there, with controls, or with a library that draws in a window that it's given, as video players and Direct3D do. Another closure receives the host's messages, such as `WM_SIZE` and the controls' `WM_NOTIFY`. The host lasts as long as the overlay: when the overlay is removed, or its window closes, the host goes to the hub, with what is in it, and comes back with `SetParent` when the overlay is added again. The layer keeps a window's overlays in their order, above the webview, whose own window appears later, and below the edges of a window without a frame; gives them their places again when the screen's scale changes; and gives the keyboard back to the control that had it when the window is active again. A child window is opaque, so the page can't draw over an overlay.
 
-**Dropped files and images**, on Windows, reach the page through standard HTML5 drag and drop. `be.js` posts the files dropped on a drop zone with `postMessageWithAdditionalObjects` (section 4.3). In `WebMessageReceived`, the C layer queries `ICoreWebView2WebMessageReceivedEventArgs2` and forwards the path of each additional object in order—leaving it empty if the object is not an `ICoreWebView2File` or has no path (as with an image dragged from a browser, which Chromium keeps in memory). The bridge passes entries with paths to `didDropFiles(_:on:)`, and requests the bytes of the remaining entries from the page; any that are images reach `didDropImage(_:type:on:)`. SwiftDuet does not replace WebView2's `IDropTarget`, because doing so would break HTML5 drag and drop for every page. If the WebView2 Runtime lacks additional-object support or refuses the files with an exception, the layer sends the `drop` message alone, and the bridge requests bytes for every file from the page.
+**Dropped files and images**, on Windows, reach the page through standard HTML5 drag and drop, and `be.js` posts them (section 4.3). In `WebMessageReceived`, the C layer queries `ICoreWebView2WebMessageReceivedEventArgs2` and forwards the path of each additional object in order—leaving it empty if the object is not an `ICoreWebView2File` or has no path (as with an image dragged from a browser, which Chromium keeps in memory). The bridge passes entries with paths to `didDropFiles(_:on:)`, and requests the bytes of the remaining entries from the page; any that are images reach `didDropImage(_:type:on:)`. SwiftDuet does not replace WebView2's `IDropTarget`, because doing so would break HTML5 drag and drop for every page. If the WebView2 Runtime lacks additional-object support or refuses the files with an exception, the layer sends the `drop` message alone, and the bridge requests bytes for every file from the page.
 
 **Menu bars** are Win32's `HMENU`s, which the layer makes on the windows' thread from the items in order, each menu followed by its items, with the shortcut after a tab, in the names that the keyboard's layout gives the keys. While one of its menus is open, a window's new menu bar waits for it to close, and a menu bar that comes or goes keeps the content area's size. The page's keys don't reach the window, because the webview's windows belong to another process. WebView2 reports them before the page, with `AcceleratorKeyPressed`: the layer chooses the item whose shortcut the key is, and opens the menu bar with Alt, F10 and the mnemonics, as the window's own messages would, and then the page doesn't receive the key. The thread's message loop does the same with the keys that reach the window itself. The shortcuts of the editing items are left to WebView2. Choosing one of them with the mouse gives the page its key with its edit command, through the DevTools protocol's `Input.dispatchKeyEvent`, which can paste, unlike a script.
 
@@ -409,861 +409,7 @@ Three lessons from macOS are worth keeping in mind when porting. Termination ask
 
 ### A.1 Public interfaces
 
-```swift
-@MainActor public final class Desktop {
-    public static let shared: Desktop
-    public var delegate: (any DesktopDelegate)?
-    public private(set) var windows: [Window]
-    public var terminatesAfterLastWindowClosed: Bool   // true by default; tool windows don't count
-    public var showsDockIcon: Bool                      // true by default; macOS only
-    public var standardTexts: StandardTexts             // the platform's, in English; read when items, menus and dialogs are made
-    public var applicationID: String?                   // in reverse DNS; isSingleInstance needs it
-    public var urlSchemes: [String]                     // registered by run() on Windows; declared by sd-cli bundle elsewhere
-    public private(set) var statusItems: [StatusItem]
-    public var userSettings: UserSettings               // configure it first; using it before is a programming error
-    public let secrets: Secrets                        // under applicationID; using them without it is a programming error
-    public var webProcessGroups: [WebProcessGroup]     // those that have attached windows
-    public func attach(_ window: Window)
-    public func attach(_ window: Window, in group: WebProcessGroup)   // shares its web process, where it can
-    public func makeWebProcessGroup() -> WebProcessGroup
-    public func detach(_ window: Window)
-    public func attach(_ statusItem: StatusItem)
-    public func detach(_ statusItem: StatusItem)
-    public func present<Answer>(_ dialog: FileDialog<Answer>) async -> Answer
-    public func updateMenuBar()                         // reads the delegate's menuBar again
-    public func terminate()
-    public func openExternally(_ url: URL)               // in the browser, the mail client or the scheme's application
-    public func run() -> Never
-}
-
-@MainActor public final class WebProcessGroup {}       // made by Desktop.makeWebProcessGroup()
-
-@MainActor public protocol DesktopDelegate: AnyObject {
-    func didFinishLaunching()
-    func shouldTerminate() async -> Bool
-    func willTerminate()
-    func shouldReopen(hasVisibleWindows: Bool) -> Bool
-    func open(urls: [URL])
-    var isSingleInstance: Bool { get }                  // false; Windows and Linux only
-    var menuBar: MenuBar? { get }                       // MenuBar.standard on macOS, nil on Windows
-}
-
-@MainActor open class Window {
-    public init(title: String = "",
-                size: Size? = nil,
-                position: WindowPosition = .cascade,
-                configuration: WindowConfiguration = .normal)
-
-    public var title: String
-    public var size: Size
-    public var position: Point?
-    public let configuration: WindowConfiguration
-    public var contentSecurityPolicy: String?
-    public var webViewOpacity: Double                   // 0...1, 1 by default; on Windows hidden below 0.5, opaque above
-    public var currentLocation: URL? { get }            // nil until the webview shows a page
-    public var isAttached: Bool { get }
-    public var isVisible: Bool { get }
-    public var isMinimized: Bool { get }               // as the window was last told
-    public var isMaximized: Bool { get }
-
-    public func show()
-    public func activate()
-    public func requestAttention(_ request: AttentionRequest = .informational)   // the window must be attached
-    public func cancelAttentionRequest()
-    public func hide()
-    public func minimize()                              // only a window that is shown and has the button
-    public func maximize()                              // only a window that is shown and the user can resize
-    public func restore()
-    public func close()
-    public func present<Answer>(_ dialog: FileDialog<Answer>) async -> Answer
-    @discardableResult
-    public func present(_ dialog: PrintDialog) async -> PrintOutcome   // the window must be visible
-    public func present(_ dialog: ModalDialog) async    // runs the chosen action; the window must be visible
-    public func updateMenuBar()                         // reads menuBar again, if the window is attached
-    public func updatePage()                            // reads page again, and loads it if it differs
-    public func invalidateShape()                       // asks shape(for:) again, if the window is attached
-
-    open var page: any Page { get }                     // a subclass overrides it; otherwise a programming error
-    open var menuBar: MenuBar? { get }                  // nil
-    open func shape(for size: Size) -> WindowShape      // .rectangle; asked at each size, macOS only for now
-    open func didAttach()
-    open func didLoad()                          // shows the window by default
-    open func didResize(to size: Size)
-    open func didMove(to position: Point)
-    open func didMinimize()
-    open func didMaximize()
-    open func didRestore()
-    open func didGainFocus()
-    open func didLoseFocus()
-    open func mouseDidEnter()
-    open func mouseDidLeave()
-    open func didChangeLocation(to url: URL)
-    open func didReachCallback(_ url: URL)              // a WebSitePage's navigation reached its callback
-    open func didDropFiles(_ urls: [URL], on zone: String) // files dropped on a data-be-drop zone
-    open func didDropImage(_ data: Data, type: String, on zone: String) // an image that isn't a file, dropped there
-    open func shouldClose() async -> Bool
-    open func didClose()
-}
-
-extension Window {                                      // macOS's, in Platforms/AppKit/Window+AppKitSpecific.swift
-    public func addOverlay(_ view: NSView)              // above the page; the window must be attached
-    public func removeOverlays(where shouldBeRemoved: (NSView) -> Bool = { _ in true })   // never offers the page
-}
-
-extension Window {                                      // Windows's, in Platforms/Win32/Window+Win32Specific.swift
-    public func addOverlay(_ overlay: Win32Overlay)
-    public func removeOverlays(where shouldBeRemoved: (Win32Overlay) -> Bool = { _ in true })
-}
-
-public final class Win32Overlay {                       // Windows's, in Platforms/Win32
-    public init(                                        // the closures run on the windows' thread
-        fill: @escaping @Sendable (HWND) -> Void,       // once, when it's first added
-        handleMessage: (@Sendable (HWND, UINT, WPARAM, LPARAM) -> LRESULT?)? = nil
-    )
-    public var handle: HWND? { get }                    // the host; nil until it's first added
-    public var isHidden: Bool
-    public func setFrame(x: Double, y: Double, width: Double, height: Double)   // in points, as the page measures
-}
-
-extension Desktop {                                     // Linux's, in Platforms/GTK/Desktop+GTKSpecific.swift
-    public enum Linux {
-        public static func disableTransparentHugePages()   // call it before the first use of Desktop.shared
-    }
-}
-
-extension Window {                                      // Linux's, in Platforms/GTK/Window+GTKSpecific.swift
-    public func addOverlay(_ overlay: GTKOverlay)
-    public func removeOverlays(where shouldBeRemoved: (GTKOverlay) -> Bool = { _ in true })
-}
-
-public final class GTKOverlay {                         // Linux's, in Platforms/GTK
-    public init(fill: @escaping @Sendable (OpaquePointer) -> Void)   // on GTK's thread, once, when it's first added;
-                                                        // the host is a vertical GtkBox
-    public var isHidden: Bool
-    public func perform(_ work: @escaping @Sendable (OpaquePointer) -> Void)   // with the host, on GTK's thread
-    public func setFrame(x: Double, y: Double, width: Double, height: Double)   // in points, from the webview's corner
-}
-
-public struct WindowConfiguration: Sendable {
-    public var appKit: AppKitWindowConfiguration
-    public var win32: Win32WindowConfiguration
-    public var gtk: GTK4WindowConfiguration
-    public init(appKit: AppKitWindowConfiguration = .init(),
-                win32: Win32WindowConfiguration = .init(),
-                gtk: GTK4WindowConfiguration = .init())
-
-    public static let normal: WindowConfiguration
-    public static let tool: WindowConfiguration       // the application's tool window
-    public static func tool(hud: Bool) -> WindowConfiguration
-    public static func tool(owner: Window, hud: Bool = false) -> WindowConfiguration
-
-    public func minimumSize(_ size: Size?) -> WindowConfiguration
-    public func maximumSize(_ size: Size?) -> WindowConfiguration
-    public func resizable(_ isResizable: Bool) -> WindowConfiguration
-    public func minimizable(_ isMinimizable: Bool) -> WindowConfiguration
-    public func closable(_ isClosable: Bool) -> WindowConfiguration
-    public func floating(_ isFloating: Bool) -> WindowConfiguration
-    public func transparent(_ isTransparent: Bool) -> WindowConfiguration
-    public func backgroundColor(_ color: Color?) -> WindowConfiguration   // until the page paints; alpha ignored
-    public func inspectable(_ isInspectable: Bool) -> WindowConfiguration // the web engine's developer tools
-    public func acceptsFileDrops(_ acceptsFileDrops: Bool) -> WindowConfiguration // didDropFiles(_:on:) and didDropImage(_:type:on:)
-    public func frameless(_ isFrameless: Bool) -> WindowConfiguration
-    public func icon(png: Data) -> WindowConfiguration
-    public func icon(png: URL) -> WindowConfiguration   // reads the file now
-    public func appKit(_ change: (inout AppKitWindowConfiguration) -> Void) -> WindowConfiguration
-    public func win32(_ change: (inout Win32WindowConfiguration) -> Void) -> WindowConfiguration
-    public func gtk(_ change: (inout GTK4WindowConfiguration) -> Void) -> WindowConfiguration
-}
-
-public struct AppKitWindowConfiguration: Sendable {
-    public enum Kind { case window, panel }   // NSWindow or NSPanel
-    public struct StyleMask: OptionSet { }    // titled, closable, miniaturizable, resizable,
-                                              // utilityWindow, hudWindow (the last two only for panels)
-    public enum Level { case normal, floating }
-    public enum BackgroundColor { case standard, clear, color(Color) }
-    public struct VisualEffect {              // NSVisualEffectView
-        public var material: Material         // titlebar, sidebar, hudWindow, popover…
-        public var blendingMode: BlendingMode // .behindWindow or .withinWindow
-        public var state: State               // .followsWindowActiveState, .active or .inactive
-    }
-
-    public var kind: Kind                     // .window
-    public var styleMask: StyleMask           // [.titled, .closable, .miniaturizable, .resizable]
-    public var level: Level                   // .normal
-    public var hidesOnDeactivate: Bool        // false
-    public var acceptsFirstMouse: Bool        // false; true for tool windows
-    public var isOpaque: Bool                 // true
-    public var backgroundColor: BackgroundColor   // .standard
-    public var hasShadow: Bool                // true
-    public var webViewDrawsBackground: Bool   // true; false needs the ApplePrivateAPIs trait
-    public var webViewIsInspectable: Bool     // true in debug builds; WKWebView's isInspectable, macOS 13.3+
-    public var webViewAcceptsFileDrops = false // PageWebView takes drags that carry files or an image before WebKit
-    public var visualEffect: VisualEffect?    // needs webViewDrawsBackground == false
-    public var contentMinSize: Size?
-    public var contentMaxSize: Size?
-    public weak var owner: Window?
-    public init()
-}
-
-public struct Win32WindowConfiguration: Sendable {
-    public struct Style: OptionSet { }        // caption, minimizeBox, maximizeBox, thickFrame
-    public struct ExtendedStyle: OptionSet { }   // toolWindow, topmost
-    public var style: Style                   // all of them
-    public var extendedStyle: ExtendedStyle   // none
-    public var isOpaque: Bool                 // true
-    public var webViewDrawsBackground: Bool   // true
-    public var webViewIsInspectable: Bool     // true in debug builds; WebView2's AreDevToolsEnabled
-    public var webViewAcceptsFileDrops = false // be.js posts dropped files with postMessageWithAdditionalObjects
-    public var backgroundColor: Color?        // nil; the window's and WebView2's DefaultBackgroundColor
-    public var isCloseEnabled: Bool           // true
-    public var minimumClientSize: Size?
-    public var maximumClientSize: Size?
-    public weak var owner: Window?
-    public var isOwnedByActiveWindow: Bool    // false; true for .tool, whose owner is the window activated last
-    public var icon: URL?                     // the file of the window's icon, an .ico; nil for the system's
-    public var pngIcon: Data?                 // the bytes of a PNG image that is the icon; used instead of icon
-    public init()
-}
-
-public struct GTK4WindowConfiguration: Sendable {
-    public var isResizable: Bool              // true; GTK's resizable
-    public var isDeletable: Bool              // true; GTK's deletable, without which the user can't close it
-    public var isDecorated: Bool              // true; GTK's decorated, without which the page fills the window
-    public var isOpaque: Bool                 // true; false needs webViewDrawsBackground == false too
-    public var webViewDrawsBackground: Bool   // true
-    public var webViewIsInspectable: Bool     // true in debug builds; WebKitGTK's enable-developer-extras
-    public var webViewAcceptsFileDrops = false // a GtkDropTargetAsync takes drags that carry files or an image first
-    public var backgroundColor: Color?        // nil; the window's and the webview's
-    public var minimumContentSize: Size?      // the webview's size request
-    public var maximumContentSize: Size?      // only for size and fitting: GTK 4 has no maximum
-    public weak var transientFor: Window?     // the window that GTK keeps this one above
-    public var isTransientForActiveWindow: Bool   // false; true for .tool, transient for the window activated last
-    public init()
-}
-
-public struct WindowPosition: Sendable {
-    public enum Side {
-        case leftTop, leftMiddle, leftBottom, rightTop, rightMiddle, rightBottom
-        case aboveLeft, aboveCenter, aboveRight, belowLeft, belowCenter, belowRight
-    }
-
-    public static let cascade: WindowPosition            // the default
-    public static let center: WindowPosition
-    public static let topLeft, top, topRight, left, right, bottomLeft, bottom, bottomRight: WindowPosition
-    public static func topLeft(margin: Double) -> WindowPosition   // and so on for each corner and side
-    public static func beside(_ window: Window, _ side: Side, spacing: Double = 8) -> WindowPosition
-    public static func point(_ point: Point) -> WindowPosition
-}
-
-public enum AttentionRequest: Sendable, Hashable { case informational, critical }
-
-public enum WindowShape: Sendable, Hashable {          // only for a window without a frame
-    public enum CornerStyle { case circular, continuous }
-    case rectangle
-    case roundedRectangle(cornerRadius: Double, style: CornerStyle = .continuous)
-    case path(ShapePath)                                // filled with the nonzero winding rule
-    case image(png: Data, scale: Double = 1, insets: EdgeInsets = .zero)   // stretched in nine parts
-}
-
-public struct ShapePath: Sendable, Hashable {          // points from the content area's top-left corner, y downwards
-    public init()
-    public init(_ draw: (inout ShapePath) -> Void)
-    public var isEmpty: Bool { get }
-    public mutating func move(to point: Point)
-    public mutating func addLine(to point: Point)
-    public mutating func addQuadCurve(to point: Point, control: Point)
-    public mutating func addCurve(to point: Point, control1: Point, control2: Point)
-    public mutating func closeSubpath()
-    public mutating func addRect(_ rect: Rect)
-    public mutating func addEllipse(in rect: Rect)
-}
-
-public struct Rect: Sendable, Hashable { public var origin: Point; public var size: Size }
-public struct EdgeInsets: Sendable, Hashable { public var top, left, bottom, right: Double }
-
-public struct FileDialog<Answer: Sendable>: Sendable {
-    public var appKit: AppKitFileDialogConfiguration
-    public var win32: Win32FileDialogConfiguration
-    public var gtk: GTK4FileDialogConfiguration
-
-    public static var openFile: FileDialog                           // Answer is URL?
-    public static var openDirectory: FileDialog                      // URL?
-    public static func saveFile(name: String = "") -> FileDialog     // URL?
-    public static var openFiles: FileDialog                          // [URL]
-    public static var openDirectories: FileDialog                    // [URL]
-
-    public func title(_ title: String?) -> FileDialog
-    public func buttonLabel(_ label: String?) -> FileDialog
-    public func directory(_ url: URL?) -> FileDialog
-    public func types(_ types: [FileType]) -> FileDialog
-    public func appKit(_ change: (inout AppKitFileDialogConfiguration) -> Void) -> FileDialog
-    public func win32(_ change: (inout Win32FileDialogConfiguration) -> Void) -> FileDialog
-    public func gtk(_ change: (inout GTK4FileDialogConfiguration) -> Void) -> FileDialog
-}
-
-public struct MenuBar: Sendable {
-    public var menus: [Menu]
-    public init(_ menus: [Menu])
-    public init(@MenuBarBuilder _ menus: () -> [Menu])
-    @MainActor public static var standard: MenuBar    // application, File (Close), Edit, Window
-}
-
-public struct Menu: Sendable {
-    public var title: String                          // & marks the mnemonic; && is an &
-    public var items: [MenuItem]
-    public var isEnabled: Bool                        // true; false disables its items too
-    public init(_ title: String, items: [MenuItem])
-    public init(_ title: String, @MenuBuilder items: () -> [MenuItem])
-    public init(@MenuBuilder items: () -> [MenuItem])  // without a title, for a status item's menu
-    @MainActor public static var application: Menu    // macOS only
-    public static func application(@MenuBuilder _ items: () -> [MenuItem]) -> Menu
-    @MainActor public static var edit: Menu
-    @MainActor public static var window: Menu         // macOS only
-    @MainActor public static func window(@MenuBuilder _ items: () -> [MenuItem]) -> Menu
-    @MainActor public static func help(_ title: String? = nil, @MenuBuilder _ items: () -> [MenuItem]) -> Menu   // nil: helpMenu
-    public func enabled(_ isEnabled: Bool) -> Menu
-}
-
-public struct MenuItem: Sendable {
-    public var title: String
-    public var shortcut: KeyboardShortcut?
-    public var isEnabled: Bool                        // true
-    public var isChecked: Bool                        // false
-    public var submenu: Menu? { get }
-    public var isSeparator: Bool { get }
-    public init(_ title: String, shortcut: KeyboardShortcut? = nil, action: @escaping @MainActor () -> Void)
-    public init(submenu: Menu)
-    public static var separator: MenuItem
-    @MainActor public static var about, services, hide, hideOthers, showAll, quit: MenuItem   // see A.15
-    @MainActor public static var undo, redo, cut, copy, paste, delete, selectAll: MenuItem
-    @MainActor public static var close, minimize, zoom, toggleFullScreen, bringAllToFront: MenuItem
-    @MainActor public static func settings(action: @escaping @MainActor () -> Void) -> MenuItem
-    public func title(_ title: String) -> MenuItem
-    public func shortcut(_ shortcut: KeyboardShortcut?) -> MenuItem
-    public func enabled(_ isEnabled: Bool) -> MenuItem
-    public func checked(_ isChecked: Bool) -> MenuItem
-}
-
-public struct StandardTexts: Sendable, Hashable {    // Desktop.shared.standardTexts; & marks the mnemonic
-    public var about, settings, services, hide, hideOthers, showAll, quit: String
-    public var undo, redo, cut, copy, paste, delete, selectAll: String
-    public var close, minimize, zoom, toggleFullScreen, bringAllToFront: String
-    public var fileMenu, editMenu, windowMenu, helpMenu: String      // "&File", "&Edit", "&Window", "&Help"
-    public var dialogTitle, okButton, cancelButton: String           // "Dialog", "OK", "Cancel"
-    public init()                                                    // the platform's, in English; see A.15
-}
-
-@MainActor open class StatusItem {
-    public init()
-    public var isAttached: Bool { get }
-    open var icon: StatusItemIcon { get }              // without images; one for the platform is needed
-    open var toolTip: String? { get }                  // nil; also the label for accessibility
-    open var menu: Menu? { get }                       // nil
-    open var opensMenuOnClick: Bool { get }            // true; false: with a menu and no window, the click calls didClick()
-    open var window: Window? { get }                   // nil; attached by the item, shown by a click
-    open var keepsWindowLoaded: Bool { get }           // true; when false, attached by a click and closed when hidden
-    open var showsWindowBeforeLoading: Bool { get }    // false: shown by a click once its page has loaded
-    open func didClick()                               // a click that doesn't open the menu; shows or hides the window
-    public func update()                               // reads them again, if the item is attached
-}
-
-public struct StatusItemIcon: Sendable, Hashable {
-    public var appKit: AppKitStatusItemIcon
-    public var win32: Win32StatusItemIcon
-    public var gtk: GTK4StatusItemIcon
-    public init(appKit: AppKitStatusItemIcon = .init(), win32: Win32StatusItemIcon = .init(), gtk: GTK4StatusItemIcon = .init())
-    public static func png(_ any: Data, light: Data? = nil, dark: Data? = nil) -> StatusItemIcon
-    public static func png(_ any: URL, light: URL? = nil, dark: URL? = nil) -> StatusItemIcon
-    public static func appleSFSymbol(_ name: String) -> StatusItemIcon
-    public func png(_ any: Data, light: Data? = nil, dark: Data? = nil) -> StatusItemIcon   // every platform
-    public func png(_ any: URL, light: URL? = nil, dark: URL? = nil) -> StatusItemIcon     // read now
-    public func appleSFSymbol(_ name: String) -> StatusItemIcon                            // macOS's; the last wins
-    public func appKit(_ change: (inout AppKitStatusItemIcon) -> Void) -> StatusItemIcon
-    public func win32(_ change: (inout Win32StatusItemIcon) -> Void) -> StatusItemIcon
-    public func gtk(_ change: (inout GTK4StatusItemIcon) -> Void) -> StatusItemIcon
-}
-
-public struct AppKitStatusItemIcon: Sendable, Hashable {
-    public enum Image: Sendable, Hashable { case sfSymbol(String), png(Data) }
-    public var image: Image?                           // on either appearance, without its own
-    public var lightImage: Image?
-    public var darkImage: Image?
-    public var scale: Double                           // 2: pixels in a point
-    public var isTemplate: Bool                        // true
-}
-
-public struct Win32StatusItemIcon: Sendable, Hashable {
-    public enum Image: Sendable, Hashable { case ico(URL), png(Data) }
-    public var image: Image?                           // on a taskbar of either colour, without its own
-    public var lightImage: Image?
-    public var darkImage: Image?
-}
-
-public struct GTK4StatusItemIcon: Sendable, Hashable {
-    public var themeName: String?                      // in the icon theme
-    public var png: Data?                              // when the theme has no icon of that name
-}
-
-@resultBuilder public enum MenuBarBuilder { }         // menus, with if, for and #if
-@resultBuilder public enum MenuBuilder { }            // items and menus, which become submenus
-
-public struct KeyboardShortcut: Sendable, Hashable, ExpressibleByExtendedGraphemeClusterLiteral {   // "s" is ⌘S, Ctrl+S
-    public struct Modifiers: OptionSet { }            // command, shift, option, control
-    public enum Key {
-        case character(Character)                     // in lowercase
-        case delete, backspace, forwardDelete, escape, `return`, tab, space
-        case upArrow, downArrow, leftArrow, rightArrow, home, end, pageUp, pageDown
-        case function(Int)                            // F1–F12
-    }
-    public let key: Key
-    public let modifiers: Modifiers
-    public init(_ key: Key, modifiers: Modifiers = .command)
-    public init(_ character: Character, modifiers: Modifiers = .command)
-}
-
-public struct FileType: Sendable, Hashable {
-    public let name: String
-    public let extensions: [String]           // without dots: "png"
-    public init(_ name: String, extensions: [String])
-}
-
-public struct AppKitFileDialogConfiguration: Sendable {
-    public var message: String?               // set by title(_:); the panels don't show their titles
-    public var prompt: String?
-    public var directoryURL: URL?
-    public var identifier: String?
-    public var allowedContentTypes: [FileType]
-    public var canCreateDirectories: Bool     // false; true to choose directories or save
-    public var showsHiddenFiles: Bool         // false
-    public var treatsFilePackagesAsDirectories: Bool   // false
-    public var canChooseFiles: Bool           // only to open; set by the presets
-    public var canChooseDirectories: Bool     // only to open; set by the presets
-    public var resolvesAliases: Bool          // only to open; true
-    public var nameFieldStringValue: String   // only to save
-    public var nameFieldLabel: String?        // only to save
-    public var allowsOtherFileTypes: Bool     // only to save; false
-    public var showsContentTypes: Bool        // only to save, on macOS 15 and later; false
-    public init()
-}
-
-public struct Win32FileDialogConfiguration: Sendable {
-    public var title: String?
-    public var okButtonLabel: String?
-    public var folder: URL?
-    public var clientGUID: UUID?
-    public var fileTypes: [FileType]
-    public var forcesShowHidden: Bool         // false
-    public var dereferencesLinks: Bool        // true
-    public var addsToRecent: Bool             // true
-    public var fileName: String               // only to save
-    public var fileNameLabel: String?         // only to save
-    public var isStrictAboutFileTypes: Bool   // only to save; false
-    public init()
-}
-
-public struct GTK4FileDialogConfiguration: Sendable {   // GtkFileDialog's
-    public var title: String?
-    public var acceptLabel: String?
-    public var initialFolder: URL?
-    public var filters: [FileType]
-    public var isModal: Bool                  // true
-    public var initialName: String            // only to save
-    public init()
-}
-
-public struct PrintDialog: Sendable {
-    public let document: PrintDocument
-    public var appKit: AppKitPrintConfiguration
-    public var win32: Win32PrintConfiguration
-    public var gtk: GTK4PrintConfiguration
-
-    public static func print(_ document: PrintDocument) -> PrintDialog
-
-    public func jobName(_ name: String?) -> PrintDialog                // macOS only; Windows uses the page's title
-    public func orientation(_ orientation: PrintOrientation?) -> PrintDialog
-    public func showsDialog(_ shows: Bool) -> PrintDialog              // false prints to the default printer
-    public func printsBackgrounds(_ prints: Bool) -> PrintDialog
-    public func appKit(_ change: (inout AppKitPrintConfiguration) -> Void) -> PrintDialog
-    public func win32(_ change: (inout Win32PrintConfiguration) -> Void) -> PrintDialog
-    public func gtk(_ change: (inout GTK4PrintConfiguration) -> Void) -> PrintDialog
-}
-
-public enum PrintDocument: Sendable, Hashable {
-    case page(Page)                 // printed by a hidden webview, after its load event
-    case pdf(Data)
-    case pdfFile(URL)               // a file URL
-}
-
-public enum PrintOutcome: Sendable, Hashable { case printed, cancelled, failed }
-public enum PrintOrientation: Sendable, Hashable { case portrait, landscape }
-
-public struct AppKitPrintConfiguration: Sendable {
-    public enum PDFScaling: Sendable, Hashable { case none, toFit, downToFit }
-    public var jobTitle: String?
-    public var orientation: PrintOrientation?          // nil for the system's
-    public var showsPrintPanel: Bool                   // true
-    public var showsProgressPanel: Bool                // true
-    public var printsBackgrounds: Bool                 // true
-    public var pdfScaling: PDFScaling                  // downToFit
-    public var rotatesPDFPages: Bool                   // true
-    public init()
-}
-
-public struct Win32PrintConfiguration: Sendable {
-    public var orientation: PrintOrientation?          // nil for the printer's
-    public var showsDialog: Bool                       // true
-    public var printsBackgrounds: Bool                 // true
-    public var printsHeaderAndFooter: Bool             // false
-    public var scaleFactor: Double                     // 1, from 0.1 to 2
-    public init()
-}
-
-public struct GTK4PrintConfiguration: Sendable {
-    public var orientation: PrintOrientation?          // nil for the system's
-    public var showsDialog: Bool                       // true; GtkPrintDialog
-    public var printsBackgrounds: Bool                 // true; WebKitGTK's print-backgrounds
-    public var title: String?                          // the dialog's title, nil for the system's
-    public init()
-}
-
-public struct ModalDialog: Sendable {
-    public let message: ModalDialogMessage
-    public let inputs: [ModalDialogField]                       // the actions receive their texts in this order
-    public let beforeAnyAction: @MainActor () async -> Void   // runs before the action that ends the dialog
-    public let actions: [ModalDialogAction]                     // the last is the primary one
-
-    public init(message: ModalDialogMessage,
-                inputs: [ModalDialogField] = [],
-                beforeAnyAction: @escaping @MainActor () async -> Void = {},
-                actions: [ModalDialogAction])                   // none is a programming error
-
-    @MainActor public static func acknowledgement(title: String = "", message: String,
-                                                  okButtonTitle: String? = nil) -> ModalDialog   // nil: okButton
-    @MainActor public static func binaryOption(title: String = "",
-                                    message: String,
-                                    beforeAnyAction: @escaping @MainActor () async -> Void = {},
-                                    secondaryTitle: String? = nil,            // the cancel action; nil: cancelButton
-                                    secondaryAction: @escaping @MainActor ([String]) async -> Void = { _ in },
-                                    primaryTitle: String? = nil,              // nil: okButton
-                                    primaryAction: @escaping @MainActor ([String]) async -> Void = { _ in }) -> ModalDialog
-}
-
-public struct ModalDialogMessage: Sendable, Hashable {
-    public let title: String
-    public let message: String
-    public init(_ title: String, _ message: String)
-}
-
-public struct ModalDialogField: Sendable, Hashable {
-    public let title: String                                    // over the field; empty for none
-    public let initialValue: String
-    public let hideCharacters: Bool                             // dots instead of the characters, as for a password
-    public init(_ title: String, initialValue: String = "", hideCharacters: Bool = false)
-}
-
-public struct ModalDialogAction: Sendable {
-    public let title: String
-    public let action: @MainActor ([String]) async -> Void    // receives the fields' texts, in their order
-    public private(set) var isCancel: Bool                      // false; the Escape key's, and the dismissed dialog's
-
-    public init(_ title: String, _ action: @escaping @MainActor ([String]) async -> Void = { _ in })
-    public func cancel(_ isCancel: Bool = true) -> ModalDialogAction   // more than one is a programming error
-}
-
-@MainActor public final class UserSettings {
-    public init(appKit: AppKitUserSettingsConfiguration?,     // nil: kept only in memory on that platform
-                win32: Win32UserSettingsConfiguration?,
-                linux: LinuxUserSettingsConfiguration?)
-    public subscript(key: String) -> UserSetting? { get set }  // nil removes; "" or "Zoom" beside "zoom": programming errors
-    public var allKeys: [String] { get }                       // sorted
-    public func removeAll()
-}
-
-@MainActor public final class Secrets {          // Desktop.shared.secrets, in the system's store
-    public nonisolated static let maximumSize = 2560   // bytes, on every platform: the Credential Manager's limit
-    public func data(for key: String) async throws(SecretsError) -> Data?     // nil if there's none
-    public func string(for key: String) async throws(SecretsError) -> String? // nil if none or not UTF-8
-    public func keys() async throws(SecretsError) -> [String]                 // in alphabetical order
-    public func set(_ value: Data, for key: String) async throws(SecretsError)
-    public func set(_ value: String, for key: String) async throws(SecretsError)
-    public func remove(_ key: String) async throws(SecretsError)              // none isn't an error
-    public func removeAll() async throws(SecretsError)
-}                                                 // keys: lower-case ASCII letters, digits, ".", "_" and "-"
-
-public enum SecretsError: Error, Equatable, Sendable, CustomStringConvertible {
-    case invalidName(String)                   // programming error: no applicationID, or a key that breaks the rule
-    case tooLarge                              // more than Secrets.maximumSize bytes
-    case unavailable(UnavailableReason)        // no store, and what is missing
-    case denied                                // the user refused
-    case failed(String)                        // what the system said, also in SwiftDuet's log
-    public enum UnavailableReason: Hashable, Sendable, CaseIterable, CustomStringConvertible {
-        case noSessionBus, noSecretService, noDefaultCollection   // Linux
-        case lockedKeychain, noKeychain                           // macOS
-        case noLogonSession                                       // Windows
-    }
-}
-
-public enum UserSetting: Sendable, Equatable,                  // literals of each case; .int(1) == .double(1)
-                         ExpressibleByBooleanLiteral, ExpressibleByIntegerLiteral, ExpressibleByFloatLiteral,
-                         ExpressibleByStringLiteral, ExpressibleByArrayLiteral {
-    case bool(Bool), int(Int), double(Double), string(String), strings([String]), data(Data)   // Double finite
-    public var bool: Bool? { get }
-    public var int: Int? { get }                               // also a whole Double, and their texts
-    public var double: Double? { get }                         // also an Int, and their texts (Windows)
-    public var string: String? { get }
-    public var strings: [String]? { get }
-    public var data: Data? { get }
-}
-
-public struct AppKitUserSettingsConfiguration: Sendable, Hashable {
-    public var suiteName: String?                      // a domain of UserDefaults; nil for the standard one
-    public init(suiteName: String? = nil)
-}
-
-public struct Win32UserSettingsConfiguration: Sendable, Hashable {
-    public var company: String
-    public var application: String
-    public var keyPath: String { get }                 // Software\<company>\<application>, under HKEY_CURRENT_USER
-    public init(company: String, application: String)
-}
-
-public struct LinuxUserSettingsConfiguration: Sendable, Hashable {
-    public var directory: String                       // $XDG_CONFIG_HOME/<directory>/settings.json
-    public init(directory: String)
-}
-
-@MainActor public final class Clipboard {              // used before Desktop.run(): programming error
-    public static let shared: Clipboard
-    public func text() async -> String?                // nil while the clipboard has files
-    public func setText(_ text: String)
-    public func pngImage() async -> Data?              // converted to PNG; nil while the clipboard has files
-    public func setPNGImage(_ png: Data)               // offered as PNG and the platform's usual format
-    public func fileURLs() async -> [URL]?             // files that were cut too
-    public func setFileURLs(_ urls: [URL])             // as a copy; none, or a URL not of a file: programming error
-    public func clear()
-}
-
-public protocol Page: Sendable, Hashable {     // what a Window's page returns
-    var startPath: String { get }              // where the window starts; "/" by default; a "?": programming error
-    var startQueryItems: [URLQueryItem] { get }  // the query it starts with, encoded by SwiftDuet; none by default
-    func response(to request: PageRequest) async throws -> PageResponse
-}
-
-public struct LocalPage: Page {                // serves the whole directory of the index file
-    public let index: URL                      // equal when the index files and the queries are
-    public let startQueryItems: [URLQueryItem]
-    public init(index: URL, queryItems: [URLQueryItem] = [],   // overrides: asked first; nil leaves it to the page
-                overrides: @escaping @Sendable (PageRequest) async throws -> PageResponse? = { _ in nil })
-}
-
-public struct LiteralPage: Page {              // HTML in UTF-8, at the root, whatever the query
-    public let startQueryItems: [URLQueryItem]   // equal when the HTML and the queries are
-    public init(html: Data, queryItems: [URLQueryItem] = [],
-                overrides: @escaping @Sendable (PageRequest) async throws -> PageResponse? = { _ in nil })
-    public init(html: String, queryItems: [URLQueryItem] = [],
-                overrides: @escaping @Sendable (PageRequest) async throws -> PageResponse? = { _ in nil })
-}
-
-public struct ExternalPage: Page {             // development only; loaded from its URL, answers 404 at SwiftDuet's origin
-    public let url: URL
-    public init(url: URL)
-}
-
-public struct WebSitePage: Page {              // another site's page, without the bridge; answers 404 at SwiftDuet's origin
-    public let url: URL                        // http or https, with a host
-    public let callback: URL?
-    public init(url: URL, callback: URL? = nil)
-}
-
-// The Cassette module (import Cassette)
-public final class Cassette: Sendable, Hashable, CustomStringConvertible {   // equal when the same instance
-    public static var embeddedNames: [String] { get }
-    public static func embedded(_ name: String) -> Cassette?   // the same instance each time
-    public convenience init(data: Data) throws                 // throws CassetteError
-    public convenience init(contentsOf url: URL) throws        // mapped, not read whole
-    public let paths: [String]
-    public func contents(at path: String) -> Data?
-    public func mimeType(at path: String) -> String?
-    public var entries: [Cassette.Entry] { get }               // path, mimeType, length, storedLength, isCompressed, crc32
-    public var dictionaryLength: Int { get }
-    public func extract(to directory: URL, replacing: Bool = false) throws
-}
-
-public struct CassetteError: Error, Hashable, CustomStringConvertible { public let description: String }
-
-// The CassettePacking module (import CassettePacking)
-public extension Cassette {
-    @discardableResult static func pack(_ directory: URL, to destination: URL,
-                                        mimeTypes: [String: String] = [:], force: Bool = false) throws -> Bool
-}
-
-// The LoopbackRedirect module (import LoopbackRedirect)
-public struct LoopbackRedirectListener: ~Copyable, Sendable {   // one listener, one redirect
-    public let redirectURI: URL                // http://127.0.0.1:<port><path>
-    public init(path: String = "/") throws(LoopbackRedirectError)   // listens at once, at a free port
-    public consuming func waitForRedirect(respondingWith page: String, timeout: TimeInterval) async throws -> URL
-                                               // the GET of path; others get 404 or 405; CancellationError;
-                                               // closes the socket when it ends
-    @available(macOS 13, *)
-    public consuming func waitForRedirect(respondingWith page: String, timeout: Duration) async throws -> URL
-}
-
-public enum LoopbackRedirectError: Error, Equatable, Sendable, CustomStringConvertible {
-    case socketFailed(String)                  // the function that failed, such as "bind"
-    case timedOut
-}
-
-// SwiftDuetTesting module (import SwiftDuetTesting) — debug builds only.
-// SwiftDuetTestPagePlugin generates typed extensions on State, History, Invocations, Answers and Questions.
-@MainActor public final class TestPage<W: Window> {   // simulated page connected to an unattached window
-    public let window: W
-    public private(set) var messages: [String]  // raw outgoing JSON messages, in order
-    public init(for window: W) throws           // sends hello; throws TestPageError if attached or WebSitePage
-    public var state: State                     // latest @Tell values: try page.state.credit
-    public var history: History                 // every received @Tell value: try page.history.credit
-    public var invoke: Invocations              // @Invocable methods: try page.invoke.buy(.cola)
-    public var answer: Answers                  // @Ask handlers: page.answer.wantsReceipt { soda in true }; nil removes
-    public var question: Questions              // hold next @Ask question: page.question.wantsReceipt()
-    public var isConnected: Bool
-    public var pendingQuestions: [PendingQuestion]   // unanswered questions, in order (name + JSON arguments)
-    public func reload(sourceLocation: SourceLocation = #_sourceLocation)   // cancels pending asks; re-sends hello
-    public func failNavigation(sourceLocation: SourceLocation = #_sourceLocation)   // cancels pending asks; resends state
-    public func disconnect()                    // simulates closing the window
-    public func wait(timeout: TimeInterval = 5, until condition: (State) throws -> Bool) async throws
-    @available(macOS 13, *)
-    public func wait(timeout: Duration, until condition: (State) throws -> Bool) async throws
-    public func expireAll(sourceLocation: SourceLocation = #_sourceLocation)   // records an issue for timeout-less asks
-}
-
-@MainActor public final class TestQuestion<Arguments, Answer> {   // Arguments: Void, single type, or named tuple
-    public let name: String                    // JavaScript question name
-    public var isAsked: Bool
-    public var isPending: Bool
-    @discardableResult public func asked(timeout: TimeInterval = 5) async throws -> Arguments
-    @available(macOS 13, *) @discardableResult public func asked(timeout: Duration) async throws -> Arguments
-    public func answer(_ answer: Answer, sourceLocation: SourceLocation = #_sourceLocation)
-    public func fail(type: String, message: String, sourceLocation: SourceLocation = #_sourceLocation)
-    public func expire(sourceLocation: SourceLocation = #_sourceLocation)   // immediately fails with AskError.timeout
-}
-
-public struct BeError: Error, Hashable, Sendable, CustomStringConvertible, LocalizedError {
-    public let type: String                    // e.g. Swift error type name or "ProtocolError"
-    public let message: String
-    public init(type: String, message: String)
-}
-
-public struct TestPageError: Error, Hashable, Sendable, CustomStringConvertible, LocalizedError {
-    public let description: String
-    public init(_ description: String)
-}
-
-public struct CassettePage: Page {             // serves the directory of the index file in the cassette
-    public let cassette: Cassette?             // nil if no embedded cassette had the name
-    public let index: String                   // such as "index.html" or "settings/index.html"
-    public let startQueryItems: [URLQueryItem]
-    public init(_ cassette: Cassette, index: String = "index.html", queryItems: [URLQueryItem] = [],
-                overrides: @escaping @Sendable (PageRequest) async throws -> PageResponse? = { _ in nil })
-    public init(embedded name: String = "Main", index: String = "index.html", queryItems: [URLQueryItem] = [],
-                overrides: @escaping @Sendable (PageRequest) async throws -> PageResponse? = { _ in nil })
-}
-
-public struct PageRequest: Sendable, Hashable {
-    public enum Method: Sendable, Hashable { case get, head }   // a HEAD needn't read the content
-    public let url: URL                  // at SwiftDuet's origin
-    public let method: Method
-    public let path: String              // decoded; always starts with "/"
-    public let queryItems: [URLQueryItem]
-    public let range: PageRange?         // from the Range header; nil for the whole resource
-    public init(url: URL, method: Method = .get, range: PageRange? = nil)
-}
-
-public enum PageRange: Sendable, Hashable {
-    case from(Int)                       // bytes=500-
-    case between(ClosedRange<Int>)       // bytes=500-999
-    case last(Int)                       // bytes=-500
-    public func bytes(in length: Int) -> Range<Int>?   // nil if it selects nothing
-}
-
-public struct PageResponse: Sendable, Hashable {
-    public enum ContentRange: Sendable, Hashable {
-        case part(offset: Int, length: Int?)   // nil: the length isn't known
-        case unsatisfiable(length: Int)
-    }
-    public static let notFound: PageResponse
-    public var status: Int               // 200–299 or 400–599
-    public var mimeType: String
-    public var body: Data
-    public var contentRange: ContentRange?
-    public init(_ body: Data, mimeType: String, status: Int = 200)
-    public init(_ body: Data, fileExtension: String, status: Int = 200)
-    public init(status: Int)             // the status in plain text, as SwiftDuet's own errors
-    public static func part(_ body: Data, at offset: Int, of length: Int?, mimeType: String) -> PageResponse        // 206
-    public static func part(_ body: Data, at offset: Int, of length: Int?, fileExtension: String) -> PageResponse
-    public static func rangeNotSatisfiable(length: Int) -> PageResponse                                             // 416
-}
-
-public enum AskError: Error {
-    case noAnswer
-    case timeout
-    case cancelled
-    case failed(type: String, message: String)
-    case protocolError(String)   // thrown only in release builds
-}
-
-public struct SDLogger: Sendable {
-    public enum Level: String, Sendable, Hashable, CaseIterable, Comparable, CustomStringConvertible {
-        case trace, debug, info, notice, warning, error, critical   // swift-log's, from the least severe
-    }
-    public enum Destination: Sendable, Hashable {
-        case systemLog        // on Apple's platforms: os.Logger
-        case swiftLog         // elsewhere, with the optional WithAppleSwiftLog trait
-        case standardOutput   // elsewhere, without it: written by a queue of its own
-    }
-    public static var defaultMinimumLevel: Level   // debug in debug builds, info in release builds
-    public let subsystem: String                   // such as com.example.Clicker
-    public let category: String                    // such as Counter
-    public var minimumLevel: Level                 // less severe messages aren't built
-    public let sinks: [SDLoggerSink]               // destinations; defaults to [.console]
-    public var destination: Destination           // console backend selected at build time
-    public init(subsystem: String, category: String, minimumLevel: Level = SDLogger.defaultMinimumLevel,
-                sinks: [SDLoggerSink] = [.console])
-    public func log(level: Level, _ message: @autoclosure () -> String,
-                    file: String = #fileID, function: String = #function, line: UInt = #line)
-    // trace, debug, info, notice, warning, error, and critical, with the same parameters except level;
-    // on standard output and in files, critical flushes synchronously before returning
-}
-
-public enum SDLoggerSink: Sendable {
-    case console                   // platform console: system log, swift-log, or standard output (per Destination)
-    case file(URL)                 // appends to file (creating parent directories) on a shared per-file serial queue
-    case array(SDLoggerLogArray)   // in-memory array for tests; appends synchronously on the calling thread
-}
-
-public final class SDLoggerLogArray: Sendable {   // thread-safe
-    public init()
-    public var entries: [SDLoggerLogEntry] { get }   // snapshot copy in submission order
-    public func removeAll()
-}
-
-public struct SDLoggerLogEntry: Sendable, Hashable {
-    public let date: Date, level: SDLogger.Level, subsystem: String, category: String, message: String
-    public var label: String { get }                 // "<subsystem>.<category>", or subsystem if category is empty
-    public init(date: Date, level: SDLogger.Level, subsystem: String, category: String, message: String)
-}
-
-@attached(member) public macro Exposed(_ path: String? = nil)
-@attached(accessor) @attached(peer) public macro Tell(_ name: String? = nil, emit: TellEmission = .onChange)
-@attached(peer) public macro Invocable(_ name: String? = nil, arguments: JavaScriptArguments = .positional)
-@attached(body) public macro Ask(_ name: String? = nil,
-                                 arguments: JavaScriptArguments = .positional,
-                                 timeout: TimeInterval? = 10)      // seconds; nil waits without limit
-@available(macOS 13, *)
-@attached(body) public macro Ask(_ name: String? = nil,
-                                 arguments: JavaScriptArguments = .positional,
-                                 timeout: Duration)
-public enum TellEmission: Sendable { case onChange, always }
-public enum JavaScriptArguments: Sendable { case positional, object }
-```
+The public declarations, with their documentation, are in the code, organised by each module's DocC catalogue (`Sources/SwiftDuet/SwiftDuet.docc`, and those of `Cassette`, `CassettePacking`, `LoopbackRedirect` and `SwiftDuetTesting`), which `Scripts/Documentation.sh` builds. They aren't copied here, so that they can't drift apart. The only public declarations of the ports are `Window`'s `addOverlay(_:)` and `removeOverlays(where:)`, with `Win32Overlay` and `GTKOverlay`, and `Desktop.Linux.disableTransparentHugePages()` (sections 3.2 and 4.7).
 
 ### A.2 Application events
 
@@ -1338,7 +484,7 @@ Except at a point, a window that would leave the visible area is moved back into
 |---|---|
 | `LocalPage` | The start page is `be://be.localhost/<index file>`, followed by its query, if it has one. Every file inside the index file's directory, including subdirectories, with its MIME type, whatever the request's query. Missing files: 404. Paths that leave the directory (`..`, `%2e%2e`, `%2f`, symbolic links pointing outside): 403. On Windows, names with control characters or any of `\ : * ? " < > \|`, names that end with a dot or a space, and the names of devices (`NUL`, `COM1.js`…): 403. Methods other than `GET` and `HEAD`: 405. |
 | `LiteralPage` | The start page is `be://be.localhost/`, followed by its query, if it has one. The root returns the HTML, whatever the request's query, or a part of it for a range; every other path: 404. |
-| `CassettePage` | The start page is `be://be.localhost/<index file's name>`, followed by its query, if it has one. Every file of the cassette inside the index file's directory, with the MIME type that the cassette records, whatever the request's query. Missing files and directories: 404. Paths that leave the directory (`..`, `%2e%2e`, `%2f`, `%00`): 403. Ranges: 206 with at most 1 MiB, or 416. A compressed file whose block can't be decompressed: 500. A missing index file, an index that isn't a relative path, or a name that no embedded cassette has: programming errors; without a cassette, every path is 404. |
+| `CassettePage` | As a `LocalPage`, from the cassette, with the MIME types it records; see [Cassette.md](Cassette.md), section 6. |
 | Any other page | The start page is `be://be.localhost` followed by its `startPath`, `/` by default, and the query of its `startQueryItems`, whose names and values are percent-encoded, `&`, `=`, `+` and `#` included, with no `?` when there are none; a start path that doesn't start with `/` is a programming error, and the window starts at `/`, and one with a `?` is too, and the window starts at what comes before it. Every `GET` and `HEAD` to the origin goes to the page's `response(to:)`, with its method, its query and its range, whose response is sent with `Content-Type` (UTF-8 for text without parameters), `Content-Length` and, for HTML, the `Content-Security-Policy`; a `HEAD` gets no body, and no `Content-Length` if the page sent an empty body. A part gets `Content-Range: bytes <first>-<last>/<length or *>`, and a range that can't be satisfied `Content-Range: bytes */<length>`, both with `Accept-Ranges: bytes`. Other methods: 405, without asking the page. An error thrown by the page: 500, with a warning in the log. A programming error, then 500: a status outside 200–299 and 400–599; a request with a range answered with the whole content (a status of 200–299 that isn't a part); a request without one answered with a part or 416; a part that's empty, outside the content, that doesn't start where the range does or goes past its end; a 416 for a range that selects bytes. |
 | Ranges | The `Range` header is read when it has one range (`bytes=0-499`, `bytes=500-`, `bytes=-500`); one that can't be read, or with several ranges, asks for the whole resource. Only a `GET` has a range: a `HEAD`'s is ignored. `LocalPage`: 206 with `Content-Range`, at most 1 MiB, or 416 with `Content-Range: bytes */<length>` when the range selects nothing; only the part sent is read, and nothing for a `HEAD`, which then has no `Content-Length`; the file read last stays open until another is asked for. `LiteralPage`: 206 with a part of the HTML, or 416. Any other page answers them itself. |
 | `ExternalPage` | Loaded directly from its URL, with its query, with the bridge on any host. Release builds write a warning in the log. |
@@ -1479,58 +625,7 @@ Error messages name the window, the method or property, the expected type and th
 
 ### A.14 `sd-cli generate`
 
-```text
-sd-cli generate <inputs>... [-e|--emit ts|js|swift] [-r|--emit-root <directory>] [-o|--output-directory <directory>]
-                [--module <name>] [--testable] [-w|--watch]
-```
-
-| Option | Meaning |
-|---|---|
-| `<inputs>` | Swift files and directories. A directory is read recursively, following symbolic links; only `.swift` files are read, and entries whose names start with `.`, such as `.build`, are skipped. Each real file is read once. |
-| `-e`, `--emit` | `ts` for TypeScript (the default), `js` for an ES module with JSDoc types, or `swift` to emit `TestPage` extensions for every `@Exposed` window (with or without a path) into `<module>TestPages.swift` in the output directory (or the current directory if omitted). |
-| `--module` | Required with `--emit swift` (and invalid otherwise): the Swift module declaring the windows; also sets the output file name (`<module>TestPages.swift`). |
-| `--testable` | With `--emit swift`: emits `@testable import <module>` so a test target can access `internal` windows and types. |
-| `-r`, `--emit-root` | The directory that paths starting with `/` are relative to. The default is the current directory. |
-| `-o`, `--output-directory` | Writes every file into this directory, with only the file name of its path. The build-tool plugin uses it. |
-| `-w`, `--watch` | Keeps running, and generates the files again whenever the inputs change, until Ctrl+C, `SIGTERM`, or the end of the process that started it (the command plugin, for example). Errors don't stop it. It exits with status 0, or 1 if an input doesn't exist when it starts. |
-
-| `@Exposed` path | File written |
-|---|---|
-| none | None. The class can still be the superclass of one that has a path. |
-| `"../Web/Main.ts"` | Relative to the directory of the Swift file, after resolving its symbolic links. |
-| `"/Main.ts"` | Relative to the emit root. |
-| any | The extension is replaced with the emitted language's, or added. Classes with the same path share the file. |
-
-Files whose contents haven't changed aren't written again. Errors are printed as `path:line:column: error: message`, and then no file is written.
-
-| Plugin | Use | What it does |
-|---|---|---|
-| `SwiftDuetGenPlugin` (build tool) | `plugins: [.plugin(name: "SwiftDuetGenPlugin", package: "SwiftDuet")]` in the target | On every build where the target's Swift files changed, generates JavaScript for its `@Exposed` classes and adds it to the root of its resource bundle, with only the file name of each path. |
-| `SwiftDuetCommand` (command) | `swift package --allow-writing-to-package-directory sd-cli generate [--target <name>]... [-e ts\|js] [-r <dir>] [-w]` | Runs the generator over the chosen targets, or every target except the tests, and writes each file where its path says. The emit root is the package's directory unless `-r` gives another. |
-| `SwiftDuetTestPagePlugin` (build tool) | `plugins: [.plugin(name: "SwiftDuetTestPagePlugin", package: "SwiftDuet")]` in a test target depending on `SwiftDuetTesting` | On every build where relevant Swift sources changed, runs `sd-cli generate -e swift` for the test target and each local package target it depends on (using `--testable` for dependencies) and compiles the generated `<module>TestPages.swift` files into the test target. |
-
-| Generated for a window `W` | Contents |
-|---|---|
-| `W` | A frozen object with `ready`, `state` and `listen` (when there is state), `answer` (when there are questions), and one method per `@Invocable`, which returns a `Promise`. Inherited state, methods and questions are included. |
-| `WState` | The state's interface. Every property is `readonly`. |
-| `WAnswers` | The type of each question's handler, which returns the answer or a `Promise` of it. |
-| Types | An interface or union for each structure or enum the window uses, in each file that needs it. |
-
-| Swift | TypeScript |
-|---|---|
-| `String`, `Character`, `Date`, `URL`, `UUID`, `Data` | `string` |
-| `Int`, `Double` and the other numeric types, `Decimal` | `number` |
-| `Bool` | `boolean` |
-| `Optional` | `T \| null`; a property of a structure becomes optional (`?`), because `nil` is left out |
-| `Array`, `Set` | `readonly T[]` |
-| `Dictionary` with `String` or `Int` keys | `{ readonly [key: string]: T }` |
-| `enum` with a `String` or integer raw value | the union of its raw values |
-| `enum` with associated values and synthesized `Codable` | a union of objects, one per case, whose only key is the case's and whose value holds the associated values, following `CodingKeys`; generic parameters are kept |
-| `struct` or `class` with synthesized `Codable` | an interface of its stored properties, following `CodingKeys`; generic parameters are kept |
-| `typealias` | the type it stands for |
-| a nested type `Outer.Inner` | `OuterInner` |
-
-Not supported, and reported as errors: types not declared in the files read, ambiguous names, enums with neither a raw value nor associated values, types with their own `encode(to:)` or `init(from:)`, dictionaries with other keys, tuples, functions, `Any` and protocols. A `@Tell` property without a type annotation needs a literal or an initializer call, such as `Model()`, as its initial value.
+The command's options, the `@Exposed` paths, the three plugins, what is generated for each window and how Swift types become TypeScript are in [GeneratorManual.md](GeneratorManual.md) (sections 3 to 7).
 
 ### A.15 Menus
 
