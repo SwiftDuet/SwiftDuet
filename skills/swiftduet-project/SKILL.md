@@ -1,6 +1,6 @@
 ---
 name: swiftduet-project
-description: Configure SwiftDuet project layout, Package.swift manifests, SwiftDuet/app traits (ApplePrivateAPIs, WithAppleSwiftLog, HotReloadable), frontend delivery modes (LocalPage, bundled/linked CassettePage, Vite FrontendSource), SDBundlerMailbox, helper Scripts/*.py, sd-cli (generate, cassette, bundle), and Distribute.yaml packaging profiles. Use when scaffolding or restructuring a SwiftDuet app, editing Package.swift or Distribute.yaml, wiring cassettes/plugins/traits, or setting up dev/release scripts.
+description: Configure SwiftDuet project layout, Package.swift manifests, SwiftDuet/app traits (ApplePrivateAPIs, WithAppleSwiftLog, HotReloadable), frontend delivery modes (LocalPage, bundled/linked CassettePage, Vite FrontendSource), SDBundlerMailbox, helper Scripts/*.py, sd-cli (generate, cassette, bundle), and Distribute.yaml packaging profiles; update SwiftDuet to a newer release (release notes, migration guides, installed skills). Use when scaffolding or restructuring a SwiftDuet app, editing Package.swift or Distribute.yaml, wiring cassettes/plugins/traits, setting up dev/release scripts, or updating or upgrading SwiftDuet.
 ---
 
 # SwiftDuet Project, Build System & Packaging
@@ -119,3 +119,8 @@ Dictionary of profiles. Keys are `PascalCase`. Inheritance MUST be quoted: `"Mac
 ## 6. Standard Helper Scripts (`Scripts/`)
 - **Always:** `Run.py` (prep frontend/bindings/cassette → `swift run`), `Gen.py` (`sd-cli generate`), `HotGen.py` (`sd-cli generate -w`).
 - **Conditional:** `BuildFrontend.py` / `HotRunFrontend.py` (Vite), `HotRun.py` (Vite + `swift run --traits HotReloadable --scratch-path .build/HotRun`), `Distribute.py` (prep → `sd-cli bundle`), `Format.py` (`swiftformat`).
+
+## 7. Updating SwiftDuet
+- Latest release: https://github.com/SwiftDuet/SwiftDuet/releases. Raise `from:` in `Package.swift`, run `swift package update`.
+- SemVer. The release notes of every version skipped list what's new (adopt it to pay down tech debt) and, for major versions, a migration guide.
+- Installed SwiftDuet skills: replace them with `skills/` from the resolved checkout (`.build/checkouts/SwiftDuet/skills/`) so they match the version in use. Checkout files are read-only: copy contents only (e.g. `dd`), leaving no read-only files in the skills directory.
