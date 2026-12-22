@@ -527,6 +527,7 @@ struct MacOSAppBundle: DistributableFormat {
                 ["CFBundleURLName": profile.appID, "CFBundleURLSchemes": profile.urlSchemes],
             ]
         }
+        plist.merge(DocumentType.infoPlistKeys(for: profile.documentTypes)) { _, types in types }
         plist.merge(iconKeys) { _, icon in icon }
         plist.merge(options.capabilities.infoPlistKeys) { _, description in description }
         for entry in options.infoPlist.entries {

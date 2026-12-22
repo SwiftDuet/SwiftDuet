@@ -891,6 +891,10 @@ void WLShowError(
 /// Opens `url` in the user's default browser or mail client.
 void WLOpenURL(const uint16_t *url);
 
+/// Tells the shell that the registered file associations changed, so that it reads them again. Safe to call from any
+/// thread.
+void WLNotifyFileAssociationsChanged(void);
+
 // Theme
 
 /// Callback invoked on the windows thread when the system announces a change of its colours: a switch between light
@@ -1104,6 +1108,10 @@ WLResult WLWriteRegistryValue(
 /// Deletes a value under `HKEY_CURRENT_USER\<path>`. Succeeds if the key or value does not exist. Safe to call from
 /// any thread.
 WLResult WLDeleteRegistryValue(const uint16_t *path, const uint16_t *name);
+
+/// Returns whether the value `name` of `HKEY_CLASSES_ROOT\<path>`, which merges the user's classes with the machine's,
+/// is a string that isn't empty. Safe to call from any thread.
+bool WLHasClassText(const uint16_t *path, const uint16_t *name);
 
 // Credentials
 

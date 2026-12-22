@@ -14,6 +14,7 @@ Native, multi-platform desktop applications in Swift with a web frontend.
 - ``Desktop``
 - ``Window``
 - ``DesktopDelegate``
+- ``DocumentType``
 - ``Appearance``
 - ``Page``
 

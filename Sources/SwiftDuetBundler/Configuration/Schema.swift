@@ -173,6 +173,7 @@ enum Schema {
         SchemaField("Icon", .string),
         SchemaField("Copyright", .string),
         SchemaField("URLSchemes", .stringList),
+        SchemaField("DocumentTypes", .dictionaryList(DocumentType.schema)),
         SchemaField("Licenses", .boolOrDictionary([
             SchemaField("SwiftDuetLicenses", .bool),
             SchemaField("Copy", .stringList),

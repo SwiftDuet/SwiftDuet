@@ -66,11 +66,28 @@ enum Mailbox {
             public static let copyright: String? = \(profile.copyright.map(literal) ?? "nil")
             /// The schemes of the URLs that the application opens, for `Desktop.shared.urlSchemes`.
             public static let urlSchemes: [String] = [\(profile.urlSchemes.map(literal).joined(separator: ", "))]
+            /// The types of the documents that the application opens, for `Desktop.shared.documentTypes`.
+            public static let documentTypes: [(name: String, extensions: [String], mimeType: String?)] = \(
+                documentTypes(profile.documentTypes)
+            )
             /// The profile that made the distributable.
             public static let profile = \(literal(profile.name))
         }
         
         """
+    }
+
+    /// The array literal of `types`, with each in a line of its own, as swiftformat writes it.
+    private static func documentTypes(_ types: [DocumentType]) -> String {
+        guard !types.isEmpty else {
+            return "[]"
+        }
+        let elements = types.map { type in
+            let extensions = type.extensions.map(literal).joined(separator: ", ")
+            let mimeType = type.mimeType.map(literal) ?? "nil"
+            return "        (name: \(literal(type.name)), extensions: [\(extensions)], mimeType: \(mimeType)),\n"
+        }
+        return "[\n\(elements.joined())    ]"
     }
 
     /// Writes `AppIdentity.swift` into the package's mailbox target (``target(in:)``) if present and changed.

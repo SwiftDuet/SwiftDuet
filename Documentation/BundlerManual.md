@@ -30,6 +30,7 @@ Distributables/
     UUIDBar_UUIDBar.bundle         the resource bundles, which Bundle.module finds beside the executable
     org.swiftduet.uuidbar.desktop  the name, the icon, the categories, the keys you add
     icons/hicolor/48x48/apps/org.swiftduet.uuidbar.png …
+    mime/packages/org.swiftduet.uuidbar.xml  the document types, with DocumentTypes
     Licenses/SwiftDuet.txt         the licences of what SwiftDuet brings
 ```
 
@@ -189,10 +190,39 @@ Within one file, a profile is still declared only once.
 | `Icon` | no | the system's generic icon | A PNG, from which each format makes its icon (section 6). |
 | `Copyright` | no | | The copyright notice. On macOS, `NSHumanReadableCopyright`, which the About panel shows. On Windows, the executable's `LegalCopyright`. |
 | `URLSchemes` | no | | A list of the schemes of the URLs that the application opens, such as `[myapp]` for `myapp://callback`: an ASCII letter followed by ASCII letters, digits, `+`, `-` and `.`, and not `http`, `https`, `file` or `mailto`. On macOS, `CFBundleURLTypes` in `Info.plist`; on Linux, `x-scheme-handler/<scheme>` in the `.desktop` file's `MimeType`, with `%U` in `Exec`. Windows has no file that declares them: the application registers them as it runs, from `Desktop.shared.urlSchemes`, which `AppIdentity.urlSchemes` gives it (section 8). |
+| `DocumentTypes` | no | | A list of the types of the documents that the application opens, each a dictionary: see below. |
 | `Licenses` | no | SwiftDuet's licences, and nothing else | Which licences go with the application: SwiftDuet's, and the files and directories you name (section 7). A dictionary, or `true` or `false` for `SwiftDuetLicenses`. |
 | `MacOSAppBundle` | one format | | An application bundle for macOS (section 4.1). |
 | `WindowsExeFolder` | one format | | A folder with the executable for Windows (section 4.5). |
 | `LinuxElfFolder` | one format | | A folder with the executable for Linux (section 4.4). |
+
+`DocumentTypes` associates files with the application, so that opening one, with a double click for example, reaches the delegate's `open(urls:)`:
+
+```yaml
+Base:
+  DocumentTypes:
+    - Name: Vending Machine Document
+      Extensions: [vending]
+      UTI: org.example.vending
+      MIMEType: application/x-vending
+      Declaration: Exported
+```
+
+| Key | Required | Default | Meaning |
+|---|---|---|---|
+| `Name` | yes | | The type's name, as people see it. |
+| `Extensions` | yes | | A list of file name extensions, without dots, wildcards or spaces, such as `[jpg, jpeg]`. Two types can't have the same one. |
+| `UTI` | on macOS | | The uniform type identifier by which macOS knows the type, such as `org.example.vending` or `public.png`. It isn't derived from `MIMEType`, nor the other way round. |
+| `MIMEType` | on Linux | | The MIME type by which Linux knows the type, such as `application/x-vending` or `image/png`. |
+| `Declaration` | yes | | Whose type it is: `Exported`, the application's own format; `Imported`, another application's, which may not be installed; or `System`, one that the system already knows, which is only referred to. An `Exported` or `Imported` `UTI` can't start with `public.`, `dyn.` or `com.apple.`, which are Apple's. |
+| `ConformsTo` | no | `[public.data, public.content]` | The identifiers of the types that this one conforms to, on macOS, when it's `Exported` or `Imported`. |
+| `Role` | no | `Editor` | What the application does with the documents, on macOS: `Editor` or `Viewer`. |
+
+A profile's list replaces its parent's, as every list does. Each platform takes from it what it needs:
+
+- On macOS, `CFBundleDocumentTypes` in `Info.plist`, with the rank `Owner` for an `Exported` type and `Default` for the others, and `UTExportedTypeDeclarations` or `UTImportedTypeDeclarations`.
+- On Linux, the MIME types in the `.desktop` file's `MimeType`, with `%U` in `Exec`, and, for the `Exported` and `Imported` types, `mime/packages/<AppID>.xml`, for freedesktop.org's shared MIME-info database. They take effect once installed: the `.desktop` file in `~/.local/share/applications`, and the XML in `~/.local/share/mime/packages`, followed by `update-mime-database ~/.local/share/mime`.
+- Windows has no file that declares them: the application registers them as it runs, from `Desktop.shared.documentTypes`, which `AppIdentity.documentTypes` gives it (section 8). An extension that no application has opens with this one; for any other, the application appears in "Open with", and the user chooses.
 
 ### 4.1 `MacOSAppBundle`
 
@@ -214,7 +244,7 @@ Within one file, a profile is still declared only once.
 | `InstallerPackage` | none | An installer package for the App Store that holds the finished bundle, which the output directory holds instead of it ([BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 7). |
 | `ZipArchive` | not archived | A zip into which the finished bundle, or its disk image or installer package, is packed, which the output directory holds instead of it (section 4.7). |
 
-sd-cli bundle writes these keys in `Info.plist`: `CFBundleIdentifier`, `CFBundleName`, `CFBundleDisplayName`, `CFBundleExecutable`, `CFBundlePackageType` (`APPL`), `CFBundleShortVersionString`, `CFBundleVersion`, `CFBundleDevelopmentRegion` (`en`), `CFBundleInfoDictionaryVersion`, `LSMinimumSystemVersion`, `NSHighResolutionCapable`, `NSPrincipalClass` (`NSApplication`), and, when the profile gives them, `NSHumanReadableCopyright`, `LSApplicationCategoryType`, `CFBundleIconFile`, `CFBundleIconName` and `CFBundleURLTypes`, with one type named after the `AppID` that has the `URLSchemes`. `InfoPlist` adds keys and replaces any of them:
+sd-cli bundle writes these keys in `Info.plist`: `CFBundleIdentifier`, `CFBundleName`, `CFBundleDisplayName`, `CFBundleExecutable`, `CFBundlePackageType` (`APPL`), `CFBundleShortVersionString`, `CFBundleVersion`, `CFBundleDevelopmentRegion` (`en`), `CFBundleInfoDictionaryVersion`, `LSMinimumSystemVersion`, `NSHighResolutionCapable`, `NSPrincipalClass` (`NSApplication`), and, when the profile gives them, `NSHumanReadableCopyright`, `LSApplicationCategoryType`, `CFBundleIconFile`, `CFBundleIconName`, `CFBundleURLTypes`, with one type named after the `AppID` that has the `URLSchemes`, and `CFBundleDocumentTypes`, `UTExportedTypeDeclarations` and `UTImportedTypeDeclarations`, from `DocumentTypes`. `InfoPlist` adds keys and replaces any of them:
 
 ```yaml
 MacOSAppBundle:
@@ -253,7 +283,7 @@ SwiftPM's own `--traits` replaces the default traits unless its list names `defa
 | `PNGIcons` | | A dictionary of PNGs drawn for particular sizes, from size in pixels to file, such as `{16: Icons/App-16.png}`. Each is installed as it is, instead of the image of that size made from `Icon` (section 6). |
 | `TapeArchive` | not archived | A tar into which the folder is packed, compressed if you ask, which the output directory holds instead of it (section 4.7). |
 
-sd-cli bundle writes these keys in the `[Desktop Entry]` group of `<AppID>.desktop`: `Type` (`Application`), `Name`, `Exec` (the executable's name, followed by `%U` when the profile has `URLSchemes`), `Icon` (the `AppID`, when the profile has `Icon`, `SVGIcon` or `PNGIcons`), `Terminal` (`false`), `Categories`, `StartupWMClass` (the executable's name), `X-AppVersion` (the whole version) and `MimeType` (`x-scheme-handler/<scheme>` for each of `URLSchemes`). `DesktopEntry` adds keys and replaces any of them, except that the handlers of `URLSchemes` are added to its `MimeType`, after its own types:
+sd-cli bundle writes these keys in the `[Desktop Entry]` group of `<AppID>.desktop`: `Type` (`Application`), `Name`, `Exec` (the executable's name, followed by `%U` when the profile has `URLSchemes` or `DocumentTypes`), `Icon` (the `AppID`, when the profile has `Icon`, `SVGIcon` or `PNGIcons`), `Terminal` (`false`), `Categories`, `StartupWMClass` (the executable's name), `X-AppVersion` (the whole version) and `MimeType` (`x-scheme-handler/<scheme>` for each of `URLSchemes`, and the `MIMEType` of each of `DocumentTypes`). `DesktopEntry` adds keys and replaces any of them, except that the handlers and the MIME types are added to its `MimeType`, after its own types:
 
 ```yaml
 LinuxElfFolder:
@@ -509,6 +539,7 @@ public struct AppIdentity: Sendable {
     public static let buildNumber: Int? = nil
     public static let copyright: String? = "© 2026 Rui Nelson Carneiro"
     public static let urlSchemes: [String] = []
+    public static let documentTypes: [(name: String, extensions: [String], mimeType: String?)] = []
     public static let profile = "Mac"
 }
 ```
@@ -528,11 +559,12 @@ import SDBundlerMailbox
 let title = "\(AppIdentity.name) \(AppIdentity.version)"
 ```
 
-An application that opens URLs of its own schemes, or runs as a single instance, gives SwiftDuet its identifier and schemes from it, before `Desktop.shared.run()`:
+An application that opens URLs of its own schemes, opens documents, or runs as a single instance, gives SwiftDuet its identifier, schemes and document types from it, before `Desktop.shared.run()`:
 
 ```swift
 Desktop.shared.applicationID = AppIdentity.appID
 Desktop.shared.urlSchemes = AppIdentity.urlSchemes
+Desktop.shared.documentTypes = AppIdentity.documentTypes.map(DocumentType.init)
 ```
 
 Its header says that sd-cli bundle generated it and that it shouldn't be changed or deleted, after a directive that stops swiftformat's `fileHeader` rule, which `--header strip` would apply, from removing that comment. The file stays as sd-cli bundle wrote it, and is committed with the package, so that you and the compiler see what the application gets, and the everyday build, which sd-cli bundle doesn't touch, compiles. It's rewritten only when its text changes, so it changes in the repository only when the identity does; a value with `#GitCommit`, such as the version, changes it with every commit. The values are the same on every platform, inside the executable, with no file beside it. If the product doesn't depend on the target, sd-cli bundle warns that `AppIdentity` doesn't reach it. A package without the target gets nothing.
@@ -634,6 +666,7 @@ The errors of signing, notarisation, the provisioning profile, `Distribution`, `
 | `the profile Windows makes a WindowsExeFolder, which can only be made on Windows, until Swift cross-compiles` | Run sd-cli bundle on that platform. |
 | `the profile needs tools that aren't on this system` | Install the tools listed, as section 10 says. |
 | `Mac.URLSchemes has "…", which isn't a URL scheme` or `… which is the browser's, not the application's` | Give schemes of the application's own, such as `myapp`, made of ASCII letters, digits, `+`, `-` and `.`, starting with a letter. |
+| `Mac.DocumentTypes[0] needs …`, `… isn't …` or `… which another type of the list has` | Correct the type that the number says, counting from 0, as section 4 says. `needs UTI` appears only for macOS, and `needs MIMEType` only for Linux. |
 | `… names …, which doesn't exist` | A path of the profile, such as `Icon` or an element of `Licenses.Copy`, is wrong; it's relative to the configuration file. |
 | `… Licenses.Copy would write … from …, and … from …, into the same place` | Rename one of the files, or leave one out of `Copy`. |
 | `the package has no SDBundlerMailbox, SDBundleMailbox or SDMailbox target` | With `sd-cli bundle mailbox`: declare one of them (section 8). |

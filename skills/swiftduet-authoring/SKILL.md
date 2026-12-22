@@ -19,6 +19,7 @@ description: "Author SwiftDuet applications and headless tests: Desktop, Desktop
         // Configure BEFORE run():
         Desktop.shared.applicationID = AppIdentity.appID          // required by Secrets & isSingleInstance
         Desktop.shared.urlSchemes = AppIdentity.urlSchemes        // auto-registered on Windows in run()
+        Desktop.shared.documentTypes = AppIdentity.documentTypes.map(DocumentType.init)  // same; needs applicationID
         Desktop.shared.userSettings = UserSettings(
             appKit: .init(),
             win32: .init(company: "Acme", application: "App"),
@@ -30,7 +31,7 @@ description: "Author SwiftDuet applications and headless tests: Desktop, Desktop
     func didFinishLaunching() { Desktop.shared.attach(MainWindow()) }
 }
 ```
-- `DesktopDelegate` (`@MainActor AnyObject`, all methods have defaults): `didFinishLaunching()`, `shouldTerminate() async -> Bool`, `willTerminate()`, `shouldReopen(hasVisibleWindows: Bool) -> Bool`, `open(urls: [URL])`, `isSingleInstance: Bool` (Win/Linux), `menuBar: MenuBar?` (default `.standard` on macOS, `nil` on Win/Linux), `didChangeAppearance(to: Appearance)` (before each window's), `didRespond(to: UserNotificationResponse)`.
+- `DesktopDelegate` (`@MainActor AnyObject`, all methods have defaults): `didFinishLaunching()`, `shouldTerminate() async -> Bool`, `willTerminate()`, `shouldReopen(hasVisibleWindows: Bool) -> Bool`, `open(urls: [URL])` (files of `DocumentTypes`, URLs of `URLSchemes`; at launch, BEFORE `didFinishLaunching()`), `isSingleInstance: Bool` (Win/Linux), `menuBar: MenuBar?` (default `.standard` on macOS, `nil` on Win/Linux), `didChangeAppearance(to: Appearance)` (before each window's), `didRespond(to: UserNotificationResponse)`.
 - **Termination order:** every attached window's `shouldClose()` → delegate's `shouldTerminate()` → any `false` cancels. Tool windows (`WindowConfiguration.tool`) and status-item windows do NOT count toward `terminatesAfterLastWindowClosed` (default `true`) and close with the app.
 - `Desktop.shared`: `attach(_:)` / `attach(_:in: WebProcessGroup)`, `makeWebProcessGroup()`, `detach(_:)`, `openExternally(_:)`, `updateMenuBar()`, `terminate()`, `showsDockIcon` (macOS), `standardTexts` (set before `run()` for localization), `appearance` (`Appearance`: `.light`/`.dark`, `@nonexhaustive`, so a `switch` needs `@unknown default`; the page needs none of it, CSS `prefers-color-scheme` already follows the system).
 

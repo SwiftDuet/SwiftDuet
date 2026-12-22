@@ -14,6 +14,7 @@ import PathWorks
 ///     <AppID>.desktop
 ///     icons/hicolor/<N>x<N>/apps/<AppID>.png    (PNGIcons, and the other sizes made from Icon)
 ///     icons/hicolor/scalable/apps/<AppID>.svg   (SVGIcon)
+///     mime/packages/<AppID>.xml                 (DocumentTypes that the system may not know)
 ///     Licenses/
 /// ```
 ///
@@ -21,8 +22,8 @@ import PathWorks
 /// the executable load adjacent shared libraries.
 ///
 /// When `Packaging: wrappe` is active, the executable, libraries, and resource bundles are packed into a single
-/// self-extracting binary targeting `~/.local/share/<AppID>`, while the `.desktop` entry, icons, and `Licenses` remain
-/// alongside it.
+/// self-extracting binary targeting `~/.local/share/<AppID>`, while the `.desktop` entry, icons, MIME types, and
+/// `Licenses` remain alongside it.
 struct LinuxElfFolder: DistributableFormat {
     /// Bundler profile.
     let profile: Profile
@@ -181,6 +182,7 @@ struct LinuxElfFolder: DistributableFormat {
         }
 
         try installIcons(in: destination, context: context)
+        try writeMIMETypes(in: destination, context: context)
         try copyLicences(
             for: .linux,
             to: destination.appendingPathComponent("Licenses"),
@@ -202,8 +204,8 @@ struct LinuxElfFolder: DistributableFormat {
     /// Builds the `.desktop` entry file by merging generated fields with the profile's `DesktopEntry` overrides.
     ///
     /// Sets `Exec` to the bare executable name and `StartupWMClass` to match Wayland `app_id` / X11 class until GTK
-    /// registers an application ID. When `URLSchemes` are set, appends `%U` to `Exec` and merges
-    /// `x-scheme-handler/<scheme>` into `MimeType`.
+    /// registers an application ID. When `URLSchemes` or `DocumentTypes` are set, appends `%U` to `Exec` and merges
+    /// `x-scheme-handler/<scheme>` and the documents' MIME types into `MimeType`.
     ///
     /// - Parameters:
     ///   - profile: Active profile.
@@ -218,6 +220,7 @@ struct LinuxElfFolder: DistributableFormat {
         executableName: String
     ) -> String {
         let handlers = profile.urlSchemes.map { "x-scheme-handler/\($0)" }
+            + profile.documentTypes.compactMap(\.mimeType)
         let exec = DesktopEntry.execArgument(executableName) + (handlers.isEmpty ? "" : " %U")
         var keys: [(key: String, value: String)] = [
             ("Type", "Application"),
@@ -256,6 +259,20 @@ struct LinuxElfFolder: DistributableFormat {
             }
         }
         return "[Desktop Entry]\n" + keys.map { "\($0.key)=\($0.value)\n" }.joined()
+    }
+
+    // MARK: MIME types
+
+    /// Writes the declarations of the document types that the system may not know into `mime/packages` in `folder`.
+    private func writeMIMETypes(in folder: String, context: AssemblyContext) throws(BundlerError) {
+        guard let xml = DocumentType.sharedMIMEInfo(for: profile.documentTypes) else {
+            return
+        }
+        let directory = folder.appendingPathComponents(["mime", "packages"])
+        try FileSystem.createDirectory(directory)
+        let name = profile.appID + ".xml"
+        try FileSystem.write(Data(xml.utf8), to: directory.appendingPathComponent(name))
+        context.report(.progress("Wrote the MIME types of DocumentTypes, mime/packages/\(name)"))
     }
 
     // MARK: Icons

@@ -1,7 +1,8 @@
-// Error/confirmation message boxes and shell URL launching.
+// Error/confirmation message boxes, shell URL launching and file associations.
 
 #include "Internal.h"
 #include <shellapi.h>
+#include <shlobj.h>
 #include <stdlib.h>
 
 /// Parameters passed to the windows thread to display a message box.
@@ -65,4 +66,8 @@ void WLOpenURL(const uint16_t *url) {
     if (SUCCEEDED(WLStart())) {
         WLPost(openURL, WLCopy(url));
     }
+}
+
+void WLNotifyFileAssociationsChanged(void) {
+    SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL);
 }
