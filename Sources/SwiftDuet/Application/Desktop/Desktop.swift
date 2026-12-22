@@ -107,9 +107,9 @@ public final class Desktop {
     /// give it.
     ///
     /// SwiftDuet needs it for ``DesktopDelegate/isSingleInstance``: on Windows and Linux, the instances of the
-    /// application find each other by it; and it names the application's ``secrets`` in the system's store. Give it
-    /// before ``run()``, usually from the `AppIdentity` that `sd-cli bundle` writes in the package's `SDBundlerMailbox`
-    /// target, so that it's the identifier of the profile:
+    /// application find each other by it; it names the application's ``secrets`` in the system's store; and it
+    /// identifies the application's ``notifications``. Give it before ``run()``, usually from the `AppIdentity` that
+    /// `sd-cli bundle` writes in the package's `SDBundlerMailbox` target, so that it's the identifier of the profile:
     ///
     /// ```swift
     /// Desktop.shared.applicationID = AppIdentity.appID
@@ -195,6 +195,22 @@ public final class Desktop {
     ///
     /// Accessing secrets without a valid ``applicationID`` logs a programming error. See ``Secrets``.
     public let secrets = Secrets(service: { Desktop.shared.applicationID }, store: Secrets.platformStore())
+
+    /// The notifications that the system shows for the application, outside its windows.
+    ///
+    /// ```swift
+    /// try await Desktop.shared.notifications.post(
+    ///     UserNotification(title: "Export finished", body: "Holidays.mov is ready.")
+    /// )
+    /// ```
+    ///
+    /// The user's clicks arrive at ``DesktopDelegate/didRespond(to:)``. Using it without a valid ``applicationID`` logs
+    /// a programming error. See ``UserNotifications``.
+    public let notifications = UserNotifications(
+        applicationID: { Desktop.shared.applicationID },
+        backend: UserNotifications.platformBackend(),
+        respond: { Desktop.shared.delegate?.didRespond(to: $0) }
+    )
 
     /// Web process groups that currently have attached windows, ordered by first window attachment.
     ///

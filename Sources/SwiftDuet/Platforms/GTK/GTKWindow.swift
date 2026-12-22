@@ -480,9 +480,10 @@ final class GTKWindow: @unchecked Sendable {
     /// already active or when no window of the app holds focus.
     ///
     /// An exception is activation triggered by a secondary instance passing an XDG activation token (e.g. when launched
-    /// to open a URL), which is applied before presenting so the compositor grants focus.
+    /// to open a URL), or by a click on a notification, whose server gives one: the token is applied before presenting
+    /// so the compositor grants focus.
     func activate() {
-        if let token = GTKInstanceChannel.takeActivationToken() {
+        if let token = GTKInstanceChannel.takeActivationToken() ?? NotificationServer.takeActivationToken() {
             gtk_window_set_startup_id(window, token)
             gtk_window_unminimize(window)
             gtk_window_present(window)

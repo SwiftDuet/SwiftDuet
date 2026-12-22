@@ -1,6 +1,7 @@
 import SwiftDuet
 
-/// Attaches the lab's launcher window once the application finishes launching, and logs changes of the appearance.
+/// Attaches the lab's launcher window once the application finishes launching, and logs changes of the appearance
+/// and responses to notifications.
 @MainActor
 final class LabDelegate: DesktopDelegate {
     /// Launcher window containing buttons to open each feature demo window.
@@ -14,6 +15,11 @@ final class LabDelegate: DesktopDelegate {
     /// Logs the change in the appearance window, where it shows before the window's own.
     func didChangeAppearance(to appearance: Appearance) {
         start.appearance.log("DesktopDelegate.didChangeAppearance(to: .\(AppearanceWindow.name(of: appearance)))")
+    }
+
+    /// Shows the response in the notifications window.
+    func didRespond(to response: UserNotificationResponse) {
+        start.notifications.didRespond(to: response)
     }
 }
 
