@@ -14,7 +14,7 @@ final class NativeShareSheet: PlatformShareSheet {
 
     /// Items and title.
     let sheet: ShareSheet
-    /// Title shown when the sheet has none and shares no files.
+    /// Title used when the sheet has none and shares no files.
     private let windowTitle: String
     /// Owning window class name for log messages.
     private let ownerName: String

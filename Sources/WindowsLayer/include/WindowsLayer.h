@@ -918,7 +918,7 @@ typedef struct WLShareSheet WLShareSheet;
 
 /// What to share. Without files, `text` or `link` must be given.
 typedef struct {
-    /// Title that the share window shows, which it requires.
+    /// Title of the content, which the system requires, although its share window may not show it.
     const uint16_t *title;
     /// Plain text, or `NULL`.
     const uint16_t *_Nullable text;

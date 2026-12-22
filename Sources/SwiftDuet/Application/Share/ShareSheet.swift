@@ -84,8 +84,9 @@ public struct ShareSheet: Sendable, Hashable {
 
     /// Returns a copy with a title for what is shared.
     ///
-    /// Windows shows it in the share window, and uses the name of the first file, or else the window's title, without
-    /// one. On macOS, it's the subject for the destinations that have one, such as Mail.
+    /// Windows requires one, and gets the name of the first file, or else the window's title, without it. It hands the
+    /// title over with the content to the application that the user chooses, but its share window may not show it. On
+    /// macOS, it's the subject for the destinations that have one, such as Mail.
     ///
     /// - Parameter title: Title, or `nil` for the default.
     /// - Returns: Updated share sheet copy.
