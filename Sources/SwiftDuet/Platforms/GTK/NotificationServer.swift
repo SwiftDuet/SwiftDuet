@@ -27,6 +27,8 @@ final class NotificationServer: UserNotificationBackend {
     nonisolated static let defaultAction = "default"
     /// What the keys of the buttons start with, so that none is ``defaultAction``.
     nonisolated static let buttonPrefix = "button:"
+    /// The sound of a notification, by its name in the freedesktop.org Sound Naming Specification.
+    nonisolated static let sound = "message-new-instant"
 
     /// Runs the calls to the server, one at a time.
     private nonisolated static let queue = DispatchQueue(label: "org.swiftduet.UserNotifications")
@@ -195,7 +197,11 @@ final class NotificationServer: UserNotificationBackend {
             ("desktop-entry", DBusValue.string(applicationID)),
             ("urgency", g_variant_new_byte(urgency)!),
         ]
-        if !notification.gtk.playsSound {
+        if notification.gtk.playsSound {
+            // GNOME makes no sound unless it's given one.
+            hints.append(("sound-name", DBusValue.string(sound)))
+        }
+        else {
             hints.append(("suppress-sound", DBusValue.bool(true)))
         }
         if let image = notification.gtk.image {

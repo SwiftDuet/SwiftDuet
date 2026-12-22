@@ -34,6 +34,17 @@ struct NotificationServerTests {
         }
     }
 
+    @Test(arguments: [true, false]) func sound(plays: Bool) {
+        withParameters(of: notification.playsSound(plays), []) { parameters in
+            let printed = g_variant_print(parameters, 0)!
+            defer { g_free(printed) }
+            let text = String(cString: printed)
+            // GNOME makes no sound unless the notification names one.
+            #expect(text.contains("'sound-name': <'message-new-instant'>") == plays)
+            #expect(text.contains("'suppress-sound': <true>") == !plays)
+        }
+    }
+
     @Test func actions() {
         #expect(NotificationServer.action(forKey: "default") == .open)
         #expect(NotificationServer.action(forKey: "button:default") == .button("default"))
@@ -56,11 +67,15 @@ struct NotificationServerTests {
         #expect(posted[5] == nil)
     }
 
-    /// Runs `body` with the arguments of `Notify` for ``notification``, in place of number 7.
-    private func withParameters(_ capabilities: Set<String>, _ body: (OpaquePointer) -> Void) {
+    /// Runs `body` with the arguments of `Notify` for `other`, or for ``notification``, in place of number 7.
+    private func withParameters(
+        of other: UserNotification? = nil,
+        _ capabilities: Set<String>,
+        _ body: (OpaquePointer) -> Void
+    ) {
         let parameters = g_variant_ref_sink(
             NotificationServer.parameters(
-                for: notification,
+                for: other ?? notification,
                 applicationID: "org.example.Editor",
                 replacing: 7,
                 capabilities: capabilities
