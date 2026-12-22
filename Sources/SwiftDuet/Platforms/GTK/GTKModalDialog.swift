@@ -200,7 +200,11 @@ final class GTKModalDialog: @unchecked Sendable {
 
     /// The index of the button that has the keyboard, or `nil` if none has.
     var focusedButton: Int? {
-        buttons.firstIndex { gtk_widget_has_focus($0) != 0 }
+        // `gtk_widget_has_focus` would also need the window to be active, which the desktop decides.
+        guard let window = parent?.window, let focus = gtk_window_get_focus(window) else {
+            return nil
+        }
+        return buttons.firstIndex { focus == $0 }
     }
 
     /// The index of the field that has the keyboard, or `nil` if none has.
