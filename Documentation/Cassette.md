@@ -239,9 +239,9 @@ A `CassettePage` serves the directory of its index file within the cassette, wit
 - A missing file, or a directory: `404 Not Found`.
 - A path that leaves the index file's directory, with `..`, `%2e%2e`, an encoded `/` (`%2F`) or NUL (`%00`): `403 Forbidden`.
 - A `HEAD` gets no body, and copies nothing.
-- A range, as audio and video ask: `206 Partial Content` with at most 1 MiB, or `416 Range Not Satisfiable`. Only the part sent is copied out of the cassette, for a stored file; a compressed one, which is at most 16 MiB and not a medium, is decompressed whole.
+- A range, as audio and video ask: `206 Partial Content` with at most 1 MiB, or `416 Range Not Satisfiable`. Only the part sent is copied out of the cassette, for a stored file; a compressed one, which is at most 16 MiB and not a medium, is decompressed from its start to the end of the part.
 - Each request is answered away from the main actor, so the files that a page asks for at once are decompressed in parallel.
-- A compressed file whose block LZ4 can't decompress to the file's length: `500 Internal Server Error`. Its CRC-32 isn't checked (section 7.7).
+- A compressed file whose block LZ4 can't decompress to the file's length, or to the end of the part that's asked for: `500 Internal Server Error`. Its CRC-32 isn't checked (section 7.7).
 - An index file that the cassette doesn't have, an index that isn't a relative path, and a name that no embedded cassette has are programming errors. Without a cassette, the page answers every request with 404.
 
 Paths are compared as Swift compares strings, so a request in another Unicode normalisation finds the same file.
@@ -338,7 +338,7 @@ The data follows the table. Its value is the files' stored content, one after th
 | 1 | lz4 | one LZ4 block, in LZ4's block format, which decompresses to exactly the length; it may refer to the dictionary (section 7.6). Neither length is 0, the stored length fits in an `i32`, and the length is at most `0x7E000000`, LZ4's limit. |
 | 2–255 | — | reserved |
 
-An LZ4 block is the raw block of LZ4's block format, as `LZ4_compress_HC_continue` writes it and `LZ4_decompress_safe_usingDict` reads it, without the frame format's headers or checksums: the entry has the lengths, and the CRC-32.
+An LZ4 block is the raw block of LZ4's block format, as `LZ4_compress_HC_continue` writes it and `LZ4_decompress_safe_usingDict` reads it, or `LZ4_decompress_safe_partial_usingDict` when only its start is needed, without the frame format's headers or checksums: the entry has the lengths, and the CRC-32.
 
 `pack` stores a file as it is when it's empty, longer than 16 MiB, of a type that's already compressed (`image/png`, `image/apng`, `image/jpeg`, `image/gif`, `image/webp`, `image/avif`, `image/heic`, `image/heif`, `image/jxl`, `image/jp2`, `font/woff`, `font/woff2`, `application/zip`, `application/gzip`, `application/zstd`, `application/x-7z-compressed`, `application/x-bzip2`, `application/x-xz`, `application/vnd.rar`, and every `audio/` and `video/` type), or when its LZ4 block wouldn't be shorter. It compresses the others at LZ4's highest level, 12, in parallel.
 
@@ -453,7 +453,7 @@ Errors are printed to the standard error, naming the file, and the tool exits wi
 ## 9. Limits
 
 - Offsets and lengths go up to 2⁶³ − 1 bytes on 64-bit platforms. A file's path and MIME type together take at most 65,478 bytes.
-- Files over 16 MiB are stored as they are: a compressed file is decompressed whole whenever it's served. The dictionary takes at most 64 KiB.
+- Files over 16 MiB are stored as they are: a compressed file is decompressed whenever it's served, from its start to the end of what's asked for. The dictionary takes at most 64 KiB.
 - Embedding needs a compiler with `#embed`: clang 19 or later, which every Swift 6.4 toolchain has. While compiling, clang takes about four times the cassette's size in memory: some 1.2 GB for 300 MB.
 - Packing is a step of its own until SwiftPM compiles C files that build-tool plugins generate.
 - Embedding is tested on macOS; on Windows, `#embed` and the constructor in COFF remain to be confirmed.

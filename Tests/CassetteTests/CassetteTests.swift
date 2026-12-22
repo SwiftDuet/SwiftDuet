@@ -180,6 +180,34 @@ struct CassetteFormatTests {
         #expect(crc.value == 0xCBF4_3926)
     }
 
+    /// The CRC-32 of `bytes` as it's defined, a bit at a time.
+    private func bitwiseCRC32(of bytes: ArraySlice<UInt8>) -> UInt32 {
+        var remainder = UInt32.max
+        for byte in bytes {
+            remainder ^= UInt32(byte)
+            for _ in 0 ..< 8 {
+                remainder = remainder & 1 == 1 ? (remainder >> 1) ^ 0xEDB8_8320 : remainder >> 1
+            }
+        }
+        return ~remainder
+    }
+
+    @Test func crc32IsTheSameForEveryLengthAndSplit() {
+        // Lengths, alignments and splits around the sixteen bytes that are taken at a time.
+        let bytes = (0 ..< 80).map { UInt8(truncatingIfNeeded: $0 * 151 + 43) }
+        for start in 0 ..< 4 {
+            for end in start ... bytes.count {
+                let expected = bitwiseCRC32(of: bytes[start ..< end])
+                #expect(CRC32.checksum(of: bytes[start ..< end]) == expected, "\(start) ..< \(end)")
+                var crc = CRC32()
+                let middle = start + (end - start) / 3
+                crc.update(bytes[start ..< middle])
+                crc.update(bytes[middle ..< end])
+                #expect(crc.value == expected, "\(start) ..< \(middle) ..< \(end)")
+            }
+        }
+    }
+
     @Test func recordsTheCRC32OfEachFile() throws {
         let fixture = try Fixture()
         let url = try fixture.pack()
@@ -897,6 +925,45 @@ struct CompressionTests {
         let response = try await page.response(to: PageRequest(url: url, range: .between(100 ... 199)))
         #expect(response == .part(script[100 ..< 200], at: 100, of: script.count, mimeType: "text/javascript"))
         #expect(try await page.response(to: PageRequest(url: url, method: .head)).body.isEmpty)
+    }
+
+    /// Ranges are decompressed only up to their end, with and without a dictionary.
+    @Test(arguments: [false, true])
+    func anyRangeOfACompressedFileIsItsBytes(hasDictionary: Bool) throws {
+        let fixture = try Fixture()
+        let script = Self.script(300)
+        try script.write(to: fixture.page.appending(path: "assets/big.js"))
+        if hasDictionary {
+            let directory = fixture.page.appending(path: "pages")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try Self.pages(30, in: directory)
+        }
+        let cassette = try Cassette(contentsOf: fixture.pack())
+        #expect((cassette.dictionaryLength > 0) == hasDictionary)
+        for entry in cassette.reader.entries where entry.method == .lz4 {
+            let content = try #require(cassette.contents(at: entry.path))
+            for start in Swift.stride(from: 0, to: entry.length, by: max(1, entry.length / 9)) {
+                for end in [start + 1, start + (entry.length - start) / 2, entry.length - 1, entry.length]
+                    where end > start {
+                    let part = cassette.contents(of: entry, in: start ..< end)
+                    #expect(part == content.subdata(in: start ..< end), "\(entry.path) \(start) ..< \(end)")
+                }
+            }
+        }
+        #expect(cassette.contents(at: "assets/big.js") == script)
+    }
+
+    @Test func aRangeThatReachesDamageIsNotServed() throws {
+        let fixture = try Fixture()
+        try Self.script(2000).write(to: fixture.page.appending(path: "assets/big.js"))
+        var data = try Data(contentsOf: fixture.pack())
+        let entry = try #require(CassetteReader(data).entries.first { $0.path == "assets/big.js" })
+        let half = entry.storedRange.lowerBound + entry.storedRange.count / 2 ..< entry.storedRange.upperBound
+        data.replaceSubrange(half, with: Data(repeating: 0xFF, count: half.count))
+        let cassette = try Cassette(data: data)
+        #expect(cassette.contents(of: entry, in: 100 ..< 200) == Self.script(2000)[100 ..< 200])
+        #expect(cassette.contents(of: entry, in: entry.length - 200 ..< entry.length - 100) == nil)
+        #expect(cassette.contents(at: "assets/big.js") == nil)
     }
 
     @Test func unpackingDecompresses() throws {

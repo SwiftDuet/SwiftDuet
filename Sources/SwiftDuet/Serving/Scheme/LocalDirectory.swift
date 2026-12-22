@@ -11,10 +11,14 @@ struct LocalDirectory: Hashable {
 
     /// Canonical root directory with symlinks resolved.
     let root: URL
+    /// Decoded path of ``root`` ending with `/`, which the path of every file inside it starts with.
+    private let prefix: String
 
     /// Creates a directory handle rooted at `root` after resolving symlinks (and Windows junctions or mapped drives).
     init(root: URL) {
         self.root = root.platformResolvingSymlinksInPath
+        let path = self.root.decodedPath
+        prefix = path.hasSuffix("/") ? path : path + "/"
     }
 
     /// Resolves a request path such as `/assets/main.js` within ``root``.
@@ -22,7 +26,7 @@ struct LocalDirectory: Hashable {
     /// Rejects path traversal (`..`, `%2e%2e`, `%2f`), symlinks escaping ``root``, and (on Windows) paths containing
     /// `\\` or `:` or reserved DOS device names such as `NUL`.
     func resolve(percentEncodedPath path: String) -> Resolution {
-        var url = root
+        var relativePath = ""
         for component in path.split(separator: "/") {
             guard let decoded = component.removingPercentEncoding,
                   !decoded.contains("/"),
@@ -33,15 +37,22 @@ struct LocalDirectory: Hashable {
             switch decoded {
             case ".": continue
             case "..": return .forbidden
-            default: url.appendPathComponent(decoded, isDirectory: false)
+            default:
+                if !relativePath.isEmpty {
+                    relativePath += "/"
+                }
+                relativePath += decoded
             }
         }
+        // The root is a directory, not a file.
+        guard !relativePath.isEmpty else {
+            return .notFound
+        }
 
-        let resolved = url.platformResolvingSymlinksInPath
-        let rootPath = root.decodedPath
+        // Appended at once, because each append makes a new URL.
+        let resolved = Self.resolvingLinks(in: root.appendingPathComponent(relativePath, isDirectory: false))
         let resolvedPath = resolved.decodedPath
-        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
-        guard resolvedPath == rootPath || resolvedPath.hasPrefix(prefix) else {
+        guard resolvedPath.hasPrefix(prefix) || resolvedPath + "/" == prefix else {
             return .forbidden
         }
 
@@ -51,6 +62,18 @@ struct LocalDirectory: Hashable {
             return .notFound
         }
         return .file(resolved)
+    }
+
+    /// Resolves the symbolic links in `url`, which is under ``root`` and has no `.` or `..`.
+    ///
+    /// Such a URL is already standardised, so standardising it again, as `platformResolvingSymlinksInPath` does outside
+    /// Windows, would only take longer.
+    private static func resolvingLinks(in url: URL) -> URL {
+        #if os(Windows)
+            url.platformResolvingSymlinksInPath
+        #else
+            url.resolvingSymlinksInPath()
+        #endif
     }
 
     /// Returns whether `name` is a plain file or directory component (always `true` outside Windows).
