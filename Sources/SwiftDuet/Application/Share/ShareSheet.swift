@@ -24,7 +24,7 @@ import Foundation
 /// there's none:
 ///
 /// ```swift
-/// @Tell var canShare = ShareSheet.isAvailable
+/// @Tell var canShare: Bool = ShareSheet.isAvailable
 /// ```
 ///
 /// The system decides which destinations it offers from the kinds of the items; mixing kinds may leave out the
