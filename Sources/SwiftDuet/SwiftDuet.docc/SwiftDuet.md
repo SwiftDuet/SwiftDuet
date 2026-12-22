@@ -110,6 +110,17 @@ Native, multi-platform desktop applications in Swift with a web frontend.
 - ``Secrets``
 - ``SecretsError``
 
+### Notifications
+
+- ``UserNotifications``
+- ``UserNotification``
+- ``UserNotificationAction``
+- ``UserNotificationResponse``
+- ``UserNotificationError``
+- ``AppKitUserNotificationConfiguration``
+- ``Win32UserNotificationConfiguration``
+- ``GTK4UserNotificationConfiguration``
+
 ### System Services
 
 - ``Clipboard``

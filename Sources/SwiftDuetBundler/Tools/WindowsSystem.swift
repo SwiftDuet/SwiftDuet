@@ -70,6 +70,32 @@ enum WindowsSDK {
     #endif
 }
 
+// MARK: - ExecutionAlias
+
+/// Recognises Windows's app execution aliases, such as the `pwsh.exe` of PowerShell 7 installed as a package.
+enum ExecutionAlias {
+    /// Whether the file at `path` is an app execution alias: an empty file that only starting a process follows, which
+    /// `FileManager` takes for one that can't be run. Always `false` outside Windows.
+    ///
+    /// - Parameter path: Absolute path to the file.
+    static func exists(at path: String) -> Bool {
+        #if os(Windows)
+            var data = WIN32_FIND_DATAW()
+            let search = path.replacing("/", with: "\\").withCString(encodedAs: UTF16.self) {
+                FindFirstFileW($0, &data)
+            }
+            guard let search, search != INVALID_HANDLE_VALUE else {
+                return false
+            }
+            FindClose(search)
+            // `IO_REPARSE_TAG_APPEXECLINK`, whose macro Swift doesn't import.
+            return data.dwFileAttributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) != 0 && data.dwReserved0 == 0x8000_001B
+        #else
+            return false
+        #endif
+    }
+}
+
 // MARK: - ExecutableResources
 
 /// Embeds compiled resources into Windows executables via `BeginUpdateResourceW`, `UpdateResourceW`, and

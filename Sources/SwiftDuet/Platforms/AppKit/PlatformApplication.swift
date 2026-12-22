@@ -35,10 +35,13 @@ final class PlatformApplication {
         Self.appearance(of: application.effectiveAppearance)
     }
 
-    /// Installs the AppKit delegate, starts observing the appearance and starts the main event loop.
+    /// Installs the AppKit delegate, starts observing the appearance and listening to notifications, and starts the
+    /// main
+    /// event loop.
     func run() -> Never {
         application.delegate = adapter
         observeAppearance()
+        Desktop.shared.notifications.start()
         application.run()
         exit(EXIT_SUCCESS)
     }
@@ -146,6 +149,7 @@ private final class ApplicationAdapter: NSObject, NSApplicationDelegate {
             NSApplication.shared.requestActivation(overOtherApplications: true)
         }
         Desktop.shared.delegate?.didFinishLaunching()
+        Desktop.shared.notifications.beginDelivering()
     }
 
     /// Delegates termination approval to ``PlatformApplication/shouldTerminate()``.

@@ -304,6 +304,7 @@ static unsigned __stdcall threadMain(void *argument) {
         while (WLStatusItems) {
             WLStatusItemEnd(WLStatusItems);
         }
+        WLToastEnd();
         AcquireSRWLockExclusive(&queueLock);
         HWND window = hub;
         hub = NULL;

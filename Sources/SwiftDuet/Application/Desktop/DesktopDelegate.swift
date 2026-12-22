@@ -2,8 +2,9 @@ import Foundation
 
 /// Delegate callbacks handling application-wide lifecycle events.
 ///
-/// Assign an instance to ``Desktop/delegate`` to respond to launch, termination, reopen events, URL/file openings and
-/// changes of the system's appearance, and to provide the application menu bar. Per-window events are handled by
+/// Assign an instance to ``Desktop/delegate`` to respond to launch, termination, reopen events, URL/file openings,
+/// changes of the system's appearance and clicks on notifications, and to provide the application menu bar. Per-window
+/// events are handled by
 /// ``Window`` subclasses instead.
 ///
 /// Every method has a default no-op implementation (or returns `true` for `should…` methods), so implement only the
@@ -137,6 +138,30 @@ public protocol DesktopDelegate: AnyObject {
     ///
     /// - Parameter appearance: The new appearance.
     func didChangeAppearance(to appearance: Appearance)
+
+    /// Tells the delegate that the user clicked one of the application's notifications, or a button of one.
+    ///
+    /// ```swift
+    /// func didRespond(to response: UserNotificationResponse) {
+    ///     guard let path = response.userInfo["path"] else {
+    ///         return
+    ///     }
+    ///     switch response.action {
+    ///     case .button("reveal"):
+    ///         window.reveal(path)
+    ///     default:
+    ///         window.open(path)
+    ///     }
+    ///     window.activate()
+    /// }
+    /// ```
+    ///
+    /// Always called after ``didFinishLaunching()``, including when the click started the application, which macOS and
+    /// Windows do for a notification of an earlier run. SwiftDuet brings no window to the front: call
+    /// ``Window/activate()`` if the response needs one.
+    ///
+    /// - Parameter response: The notification, by its identifier and its own data, and what the user clicked.
+    func didRespond(to response: UserNotificationResponse)
 }
 
 public extension DesktopDelegate {
@@ -174,5 +199,9 @@ public extension DesktopDelegate {
 
     /// Default no-op implementation.
     func didChangeAppearance(to appearance: Appearance) {
+    }
+
+    /// Default no-op implementation.
+    func didRespond(to response: UserNotificationResponse) {
     }
 }

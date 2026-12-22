@@ -47,10 +47,12 @@ final class PlatformApplication {
         }
         URLSchemeRegistration.register(Desktop.shared.validURLSchemes)
         observeAppearance()
+        Desktop.shared.notifications.start()
         if !urls.isEmpty {
             Desktop.shared.delegate?.open(urls: urls)
         }
         Desktop.shared.delegate?.didFinishLaunching()
+        Desktop.shared.notifications.beginDelivering()
         while true {
             if let exitStatus {
                 WindowsThread.stop()

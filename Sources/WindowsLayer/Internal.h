@@ -253,6 +253,11 @@ extern WLStatusItem *WLStatusItems;
 /// Removes `item` from the notification area and destroys it immediately, or defers until its context menu closes.
 void WLStatusItemEnd(WLStatusItem *item);
 
+// Toasts
+
+/// Stops receiving clicks on toasts, during thread shutdown.
+void WLToastEnd(void);
+
 // Overlays
 
 /// Reorders `window`'s overlays in front of its webview according to their z-order.

@@ -911,6 +911,43 @@ bool WLIsAppThemeDark(void);
 /// - Returns: Result code. On failure, `handler` is never called.
 WLResult WLObserveAppTheme(WLAppThemeHandler handler);
 
+// Toast notifications
+
+/// Shows the toast that `xml` describes, replacing the one with the same `tag` and `group`. Safe to call from any
+/// thread.
+///
+/// - Parameters:
+///   - appID: The application's identifier, registered under `HKEY_CURRENT_USER\Software\Classes\AppUserModelId`.
+///   - xml: The toast's content, of at most 5 KB.
+///   - tag: The toast's identifier within `group`, of at most 16 characters.
+///   - group: The group's identifier, of at most 16 characters.
+WLResult WLShowToast(const uint16_t *appID, const uint16_t *xml, const uint16_t *tag, const uint16_t *group);
+
+/// Removes the toast with `tag` and `group` from the screen and the notification centre. Safe to call from any thread.
+WLResult WLRemoveToast(const uint16_t *appID, const uint16_t *tag, const uint16_t *group);
+
+/// Removes all the toasts of the application `appID` from the screen and the notification centre. Safe to call from any
+/// thread.
+WLResult WLRemoveAllToasts(const uint16_t *appID);
+
+/// Reads whether the user and the system's policies let the application `appID` show toasts. Safe to call from any
+/// thread.
+WLResult WLGetToastsEnabled(const uint16_t *appID, bool *isEnabled);
+
+/// Callback invoked on the windows thread when the user clicks a toast or one of its buttons, with the argument that
+/// the toast's XML gives to what was clicked.
+typedef void (*WLToastClickHandler)(const uint16_t *argument);
+
+/// Calls `handler` for each click on the application's toasts, starting the windows thread if it isn't running.
+///
+/// Windows calls the COM class `activatorID`, which the registry must give to the application's toasts. May succeed at
+/// most once per process.
+///
+/// - Parameters:
+///   - activatorID: The class's identifier, in braces.
+///   - handler: Callback receiving each click.
+WLResult WLObserveToastClicks(const uint16_t *activatorID, WLToastClickHandler handler);
+
 // Single-instance coordination
 
 /// Callback invoked on the windows thread when a later instance sends a message. The sending instance blocks until

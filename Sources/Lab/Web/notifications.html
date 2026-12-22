@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>SwiftDuet Lab: Notifications</title>
+  <link rel="stylesheet" href="lab.css">
+</head>
+<body>
+  <main>
+    <section>
+      <h2>Desktop.shared.notifications <small>org.swiftduet.Lab</small></h2>
+      <div class="row">
+        <label class="inline">Id <input id="id" value="lab"></label>
+        <label class="inline">Title <input id="title" class="wide" value="Export finished"></label>
+      </div>
+      <div class="row">
+        <label class="inline">Body <input id="body" class="wide" value="Holidays.mov &lt;is&gt; ready."></label>
+      </div>
+      <div class="row">
+        <label class="inline"><input id="hasButtons" type="checkbox" checked> Buttons</label>
+        <label class="inline"><input id="hasImage" type="checkbox"> Image</label>
+        <label class="inline"><input id="playsSound" type="checkbox" checked> Sound</label>
+      </div>
+      <div class="row">
+        <button id="post" class="primary">Post</button>
+        <button id="remove">Remove</button>
+        <button id="removeAll">Remove all</button>
+        <button id="requestPermission">Ask for permission</button>
+      </div>
+      <p class="note">
+        Posting again with the same id replaces the notification. On macOS, the lab must run from a bundle. Quit the lab
+        and click a notification that stayed: macOS and Windows start the lab again, with the response in the log.
+      </p>
+    </section>
+
+    <section class="events">
+      <h2>Events <button id="clearEvents">Clear</button></h2>
+      <ol id="events"></ol>
+    </section>
+  </main>
+  <script type="module" src="notifications.js"></script>
+</body>
+</html>

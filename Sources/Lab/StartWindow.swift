@@ -25,6 +25,8 @@ final class StartWindow: Window {
     private lazy var drop = DropWindow(beside: self)
     /// Demonstration window for ``Desktop/appearance``, which the delegate also logs to.
     lazy var appearance = AppearanceWindow(beside: self)
+    /// Demonstration window for ``Desktop/notifications``, to which the delegate gives the user's responses.
+    lazy var notifications = NotificationsWindow(beside: self)
     /// Demonstration status item whose click opens an ordinary window.
     private lazy var documentStatus = DocumentStatusItem()
 
@@ -35,7 +37,7 @@ final class StartWindow: Window {
 
     /// Creates the launcher window.
     init() {
-        super.init(title: "SwiftDuet Lab", size: Size(width: 300, height: 500), position: .topLeft)
+        super.init(title: "SwiftDuet Lab", size: Size(width: 300, height: 540), position: .topLeft)
     }
 
     /// Opens the dialogs demonstration window.
@@ -81,6 +83,11 @@ final class StartWindow: Window {
     /// Opens the appearance demonstration window.
     @Invocable func openAppearance() {
         appearance.open()
+    }
+
+    /// Opens the notifications demonstration window.
+    @Invocable func openNotifications() {
+        notifications.open()
     }
 
     /// Shows the status item that opens a document window, unless it's already shown.
