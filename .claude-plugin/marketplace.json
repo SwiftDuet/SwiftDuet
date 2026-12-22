@@ -10,7 +10,7 @@
       "name": "swiftduet",
       "source": "./",
       "description": "Skills for laying out, writing, testing, packaging and troubleshooting SwiftDuet applications.",
-      "version": "1.4.0",
+      "version": "1.5.0",
       "author": {
         "name": "Rui Nelson Carneiro"
       },
