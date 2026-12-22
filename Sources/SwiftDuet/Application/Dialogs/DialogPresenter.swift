@@ -2,7 +2,8 @@ import Foundation
 
 // MARK: - PlatformDialog
 
-/// Platform dialog abstraction managed by ``DialogPresenter`` (file chooser, print dialog, or modal alert).
+/// Platform dialog abstraction managed by ``DialogPresenter`` (file chooser, print dialog, share sheet, or modal
+/// alert).
 @MainActor
 protocol PlatformDialog: AnyObject, Sendable {
     /// Dismisses the dialog programmatically as cancelled (no-op if already finished).
@@ -28,6 +29,15 @@ protocol PlatformPrintDialog: PlatformDialog {
     func run(on window: NativeWindow, completion: @escaping @MainActor (PrintOutcome) -> Void)
 }
 
+// MARK: - PlatformShareSheet
+
+/// Platform share sheet interface implemented by each backend's `NativeShareSheet`.
+@MainActor
+protocol PlatformShareSheet: PlatformDialog {
+    /// Shows the sheet over `window` (unminimising if needed), invoking `completion` once with the outcome.
+    func run(on window: NativeWindow, completion: @escaping @MainActor (ShareOutcome) -> Void)
+}
+
 // MARK: - PlatformModalDialog
 
 /// Platform modal alert/input dialog interface implemented by each backend's `NativeModalDialog`.
@@ -40,13 +50,15 @@ protocol PlatformModalDialog: PlatformDialog {
 
 // MARK: - DialogPresenter
 
-/// Serialises file, print, and modal dialog presentation for a window or ``Desktop`` (showing one at a time).
+/// Serialises file, print, share, and modal dialog presentation for a window or ``Desktop`` (showing one at a time).
 @MainActor
 final class DialogPresenter {
     /// Factory constructing the platform file dialog (replaced in tests).
     var makeDialog: (FileDialogRequest) -> any PlatformFileDialog = { NativeFileDialog($0) }
     /// Factory constructing the platform print dialog for a window (replaced in tests).
     var makePrintDialog: (PrintDialog, Window) -> any PlatformPrintDialog = { NativePrintDialog($0, owner: $1) }
+    /// Factory constructing the platform share sheet for a window (replaced in tests).
+    var makeShareSheet: (ShareSheet, Window) -> any PlatformShareSheet = { NativeShareSheet($0, owner: $1) }
     /// Factory constructing the platform modal dialog (replaced in tests).
     var makeModalDialog: (ModalDialogRequest) -> any PlatformModalDialog = { NativeModalDialog($0) }
     /// Currently presented dialog, if any.
@@ -80,6 +92,21 @@ final class DialogPresenter {
             ignored: .cancelled
         ) {
             let native = makePrintDialog(dialog, owner)
+            return (native, { native.run(on: window, completion: $0) })
+        }
+    }
+
+    /// Presents a share sheet over `owner`'s native window and awaits the outcome.
+    ///
+    /// Concurrent presentations log a warning and return ``ShareOutcome/cancelled``. Cancelling the awaiting task
+    /// dismisses the sheet where the system allows it, and stops waiting for it everywhere.
+    func present(_ sheet: ShareSheet, on window: NativeWindow, owner: Window) async -> ShareOutcome {
+        await show(
+            what: "a share sheet",
+            owner: "\(type(of: owner))",
+            ignored: .cancelled
+        ) {
+            let native = makeShareSheet(sheet, owner)
             return (native, { native.run(on: window, completion: $0) })
         }
     }

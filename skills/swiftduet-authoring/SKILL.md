@@ -44,7 +44,7 @@ Lifecycle: `Detached` → `Desktop.shared.attach(w)` → `Attached` (native wind
 - **`WindowConfiguration`** (immutable after `init`):
   - Presets: `.normal`, `.tool`, `.tool(hud:)`, `.tool(owner:hud:)`.
   - Modifiers (return copy; last wins): `.minimumSize(_:)`, `.maximumSize(_:)`, `.resizable(_:)`, `.minimizable(_:)`, `.closable(_:)`, `.floating(_:)`, `.transparent(_:)` (clears `backgroundColor`), `.backgroundColor(_:)` (avoids white flash; alpha ignored), `.inspectable(_:)` (default `true` in debug, `false` in release), `.acceptsFileDrops(_:)`, `.frameless(_:)`, `.icon(png:)`, `.appKit { ... }`, `.win32 { ... }`, `.gtk { ... }`.
-  - For native overlays, `WindowShape`, `StatusItem`, `PrintDialog`, Linux THP, and full per-OS sub-structs, read [references/platform-apis.md](./references/platform-apis.md).
+  - For native overlays, `WindowShape`, `StatusItem`, `PrintDialog`, `ShareSheet`, Linux THP, and full per-OS sub-structs, read [references/platform-apis.md](./references/platform-apis.md).
 
 ## 4. Bridge Macros & Serialization Contract
 
