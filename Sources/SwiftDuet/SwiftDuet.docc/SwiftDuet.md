@@ -100,6 +100,12 @@ Native, multi-platform desktop applications in Swift with a web frontend.
 - ``Win32PrintConfiguration``
 - ``GTK4PrintConfiguration``
 
+### Sharing
+
+- ``ShareSheet``
+- ``ShareItem``
+- ``ShareOutcome``
+
 ### Settings and Secrets
 
 - ``UserSettings``

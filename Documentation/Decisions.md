@@ -317,6 +317,10 @@ This document keeps the record that [ArchitectureDesign.md](ArchitectureDesign.m
 | Each platform's limit of buttons | five everywhere, `UserNotification.maximumActions` | It's the limit of Windows's toasts |
 | On Windows, a shortcut in the Start menu with the application's identifier, or the registration at every launch | `AppUserModelId` and `CLSID` keys in `HKEY_CURRENT_USER`, written at the first `post` | An application in a folder has no shortcut, and one that never posts leaves nothing in the registry |
 | On Linux, GTK's `GNotification`, or the notification portal | `org.freedesktop.Notifications` over GIO's D-Bus | GTK's application has no ID, which `GNotification` needs, and the server is there in every desktop, with or without the portal |
+| On Linux, a small dialog of SwiftDuet's own, which would send an email through the desktop's portal and copy to the clipboard, or only the email | no share sheet: `ShareSheet.isAvailable` is `false`, and presenting one answers `.unavailable` | Neither GTK nor the portals have a share sheet. A list of two destinations isn't one, and the application can offer both itself, with `openExternally(_:)` and `Clipboard`; without the button, the page promises nothing that the system can't do |
+| A `ShareOutcome` that says whether the content was delivered | `.shared` as soon as the user chooses a destination | On macOS and Windows, a destination doesn't always say how it ended, and the window couldn't show another dialog while SwiftDuet waited |
+| On Windows, the share window on every version of Windows 10 | only from version 2004, the first whose data package tells that the user gave up, `ShareCanceled` | Without it, `present(_:)` would never return when the user dismisses the share window |
+| Settings of each platform for the share sheet, as `PrintDialog` has | a title and an anchor in `ShareSheet` itself | Each system's sheet has almost nothing to set: the title is Windows's and the anchor macOS's, and an application gives both without `#if` |
 
 ## Open questions and future work
 

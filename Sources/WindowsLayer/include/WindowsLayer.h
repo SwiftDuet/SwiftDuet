@@ -911,6 +911,46 @@ bool WLIsAppThemeDark(void);
 /// - Returns: Result code. On failure, `handler` is never called.
 WLResult WLObserveAppTheme(WLAppThemeHandler handler);
 
+// Sharing
+
+/// An opaque handle to a use of the system's share window.
+typedef struct WLShareSheet WLShareSheet;
+
+/// What to share. Without files, `text` or `link` must be given.
+typedef struct {
+    /// Title that the share window shows, which it requires.
+    const uint16_t *title;
+    /// Plain text, or `NULL`.
+    const uint16_t *_Nullable text;
+    /// Address of a web page, or `NULL`.
+    const uint16_t *_Nullable link;
+    /// Absolute paths of files, with backslashes, or `NULL` if `fileCount` is `0`.
+    const uint16_t *_Nonnull const *_Nullable files;
+    size_t fileCount;
+} WLShareContent;
+
+/// Returns whether the system has a share window that tells when the user dismisses it, which Windows 10 has from
+/// version 2004. Starts the windows thread if it isn't running.
+bool WLShareIsSupported(void);
+
+/// Creates a share sheet with a copy of `content`. Must be released with ``WLShareSheetRelease``.
+WLShareSheet *WLShareSheetCreate(const WLShareContent *content);
+
+/// Callback receiving how the share window ended: success once the user chooses an application, or
+/// `HRESULT_FROM_WIN32(ERROR_CANCELLED)` if they dismiss it or ``WLShareSheetCancel`` is called.
+typedef void (*WLShareCompletion)(void *context, WLResult result);
+
+/// Shows the share window over `owner`, restoring it if it's minimised. May be called once per share sheet.
+/// `completion` is guaranteed to be called exactly once.
+void WLShareSheetShow(WLShareSheet *sheet, WLWindow *owner, WLShareCompletion completion, void *context);
+
+/// Stops waiting for the user's choice. The system has no function to dismiss the share window, which stays until the
+/// user does.
+void WLShareSheetCancel(WLShareSheet *sheet);
+
+/// Releases a share sheet (destruction completes once it is no longer shown).
+void WLShareSheetRelease(WLShareSheet *sheet);
+
 // Toast notifications
 
 /// Shows the toast that `xml` describes, replacing the one with the same `tag` and `group`. Safe to call from any

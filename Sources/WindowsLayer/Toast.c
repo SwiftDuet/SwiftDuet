@@ -1,13 +1,9 @@
 // Toast notifications: showing and removing them, and receiving the user's clicks.
 
-#include "Internal.h"
-#include <roapi.h>
-#include <winstring.h>
+#include "Runtime.h"
 #include <windows.data.xml.dom.h>
 #include <windows.ui.notifications.h>
 #include <notificationactivationcallback.h>
-
-#pragma comment(lib, "runtimeobject")
 
 // Windows Runtime names, shortened from those of the SDK's headers for C.
 typedef __x_ABI_CWindows_CData_CXml_CDom_CIXmlDocument XmlDocument;
@@ -37,33 +33,9 @@ static const IID toastNotification2ID =
 static const IID activationCallbackID =
     {0x53e31837, 0x6600, 0x4a81, {0x93, 0x95, 0x75, 0xcf, 0xfe, 0x74, 0x6f, 0x94}};
 
-/// Releases the COM object in `object`, unless it's `NULL`.
-#define RELEASE(object)                       \
-    do {                                      \
-        if (object) {                         \
-            (object)->lpVtbl->Release(object); \
-        }                                     \
-    } while (0)
-
-/// Makes a Windows Runtime string with a copy of `text`, to be freed with `WindowsDeleteString`, which takes `NULL`.
-static HRESULT makeString(const wchar_t *text, HSTRING *string) {
-    return WindowsCreateString(text, (UINT32)wcslen(text), string);
-}
-
-/// Gets the object with the static methods of the Windows Runtime class `name`.
-static HRESULT getFactory(const wchar_t *name, REFIID identifier, void **factory) {
-    HSTRING string = NULL;
-    HRESULT result = makeString(name, &string);
-    if (SUCCEEDED(result)) {
-        result = RoGetActivationFactory(string, identifier, factory);
-    }
-    WindowsDeleteString(string);
-    return result;
-}
-
 /// Gets the static methods that make notifiers.
 static HRESULT getManager(ToastManager **manager) {
-    return getFactory(L"Windows.UI.Notifications.ToastNotificationManager", &toastManagerID, (void **)manager);
+    return WLGetFactory(L"Windows.UI.Notifications.ToastNotificationManager", &toastManagerID, (void **)manager);
 }
 
 /// Gets the object that shows the toasts of the application `appID`.
@@ -73,14 +45,14 @@ static HRESULT getNotifier(HSTRING appID, ToastNotifier **notifier) {
     if (SUCCEEDED(result)) {
         result = manager->lpVtbl->CreateToastNotifierWithId(manager, appID, notifier);
     }
-    RELEASE(manager);
+    WL_RELEASE(manager);
     return result;
 }
 
 /// Gets the object that removes toasts from the notification centre.
 static HRESULT getHistory(ToastHistory **history) {
     ToastManager2 *manager = NULL;
-    HRESULT result = getFactory(
+    HRESULT result = WLGetFactory(
         L"Windows.UI.Notifications.ToastNotificationManager",
         &toastManager2ID,
         (void **)&manager
@@ -88,36 +60,26 @@ static HRESULT getHistory(ToastHistory **history) {
     if (SUCCEEDED(result)) {
         result = manager->lpVtbl->get_History(manager, history);
     }
-    RELEASE(manager);
+    WL_RELEASE(manager);
     return result;
 }
 
 /// Makes an XML document from the text `xml`.
 static HRESULT makeDocument(const wchar_t *xml, XmlDocument **document) {
-    HSTRING name = NULL;
     HSTRING text = NULL;
-    IInspectable *object = NULL;
     XmlDocumentIO *loader = NULL;
-    HRESULT result = makeString(L"Windows.Data.Xml.Dom.XmlDocument", &name);
+    HRESULT result = WLMakeString(xml, &text);
     if (SUCCEEDED(result)) {
-        result = makeString(xml, &text);
-    }
-    if (SUCCEEDED(result)) {
-        result = RoActivateInstance(name, &object);
-    }
-    if (SUCCEEDED(result)) {
-        result = object->lpVtbl->QueryInterface(object, &xmlDocumentIOID, (void **)&loader);
+        result = WLMakeObject(L"Windows.Data.Xml.Dom.XmlDocument", &xmlDocumentIOID, (void **)&loader);
     }
     if (SUCCEEDED(result)) {
         result = loader->lpVtbl->LoadXml(loader, text);
     }
     if (SUCCEEDED(result)) {
-        result = object->lpVtbl->QueryInterface(object, &xmlDocumentID, (void **)document);
+        result = loader->lpVtbl->QueryInterface(loader, &xmlDocumentID, (void **)document);
     }
-    RELEASE(loader);
-    RELEASE(object);
+    WL_RELEASE(loader);
     WindowsDeleteString(text);
-    WindowsDeleteString(name);
     return result;
 }
 
@@ -128,7 +90,7 @@ static HRESULT makeToast(const wchar_t *xml, HSTRING tag, HSTRING group, ToastNo
     ToastNotification2 *newer = NULL;
     HRESULT result = makeDocument(xml, &document);
     if (SUCCEEDED(result)) {
-        result = getFactory(L"Windows.UI.Notifications.ToastNotification", &toastFactoryID, (void **)&factory);
+        result = WLGetFactory(L"Windows.UI.Notifications.ToastNotification", &toastFactoryID, (void **)&factory);
     }
     if (SUCCEEDED(result)) {
         result = factory->lpVtbl->CreateToastNotification(factory, document, toast);
@@ -142,9 +104,9 @@ static HRESULT makeToast(const wchar_t *xml, HSTRING tag, HSTRING group, ToastNo
     if (SUCCEEDED(result)) {
         result = newer->lpVtbl->put_Group(newer, group);
     }
-    RELEASE(newer);
-    RELEASE(factory);
-    RELEASE(document);
+    WL_RELEASE(newer);
+    WL_RELEASE(factory);
+    WL_RELEASE(document);
     return result;
 }
 
@@ -180,12 +142,12 @@ static void show(void *payload) {
     HSTRING group = NULL;
     ToastNotifier *notifier = NULL;
     ToastNotification *toast = NULL;
-    HRESULT result = makeString(call->appID, &appID);
+    HRESULT result = WLMakeString(call->appID, &appID);
     if (SUCCEEDED(result)) {
-        result = makeString(call->tag, &tag);
+        result = WLMakeString(call->tag, &tag);
     }
     if (SUCCEEDED(result)) {
-        result = makeString(call->group, &group);
+        result = WLMakeString(call->group, &group);
     }
     if (SUCCEEDED(result)) {
         result = makeToast(call->xml, tag, group, &toast);
@@ -196,8 +158,8 @@ static void show(void *payload) {
     if (SUCCEEDED(result)) {
         result = notifier->lpVtbl->Show(notifier, toast);
     }
-    RELEASE(notifier);
-    RELEASE(toast);
+    WL_RELEASE(notifier);
+    WL_RELEASE(toast);
     WindowsDeleteString(group);
     WindowsDeleteString(tag);
     WindowsDeleteString(appID);
@@ -216,14 +178,14 @@ static void removeToasts(void *payload) {
     HSTRING tag = NULL;
     HSTRING group = NULL;
     ToastHistory *history = NULL;
-    HRESULT result = makeString(call->appID, &appID);
+    HRESULT result = WLMakeString(call->appID, &appID);
     if (SUCCEEDED(result)) {
         result = getHistory(&history);
     }
     if (SUCCEEDED(result) && call->tag) {
-        result = makeString(call->tag, &tag);
+        result = WLMakeString(call->tag, &tag);
         if (SUCCEEDED(result)) {
-            result = makeString(call->group, &group);
+            result = WLMakeString(call->group, &group);
         }
         if (SUCCEEDED(result)) {
             result = history->lpVtbl->RemoveGroupedTagWithId(history, tag, group, appID);
@@ -232,7 +194,7 @@ static void removeToasts(void *payload) {
     else if (SUCCEEDED(result)) {
         result = history->lpVtbl->ClearWithId(history, appID);
     }
-    RELEASE(history);
+    WL_RELEASE(history);
     WindowsDeleteString(group);
     WindowsDeleteString(tag);
     WindowsDeleteString(appID);
@@ -255,7 +217,7 @@ static void readSetting(void *payload) {
     HSTRING appID = NULL;
     ToastNotifier *notifier = NULL;
     ToastSetting setting = 0;
-    HRESULT result = makeString(call->appID, &appID);
+    HRESULT result = WLMakeString(call->appID, &appID);
     if (SUCCEEDED(result)) {
         result = getNotifier(appID, &notifier);
     }
@@ -264,7 +226,7 @@ static void readSetting(void *payload) {
     }
     // `NotificationSetting.Enabled` is 0; the others say who disabled them.
     call->isEnabled = setting == 0;
-    RELEASE(notifier);
+    WL_RELEASE(notifier);
     WindowsDeleteString(appID);
     call->result = result;
 }

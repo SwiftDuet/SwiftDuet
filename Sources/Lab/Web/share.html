@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>SwiftDuet Lab: Share</title>
+  <link rel="stylesheet" href="lab.css">
+</head>
+<body>
+  <main>
+    <section>
+      <h2>present(.share(…)) <small id="availability"></small></h2>
+      <div class="row">
+        <label class="inline">Text <input id="text" class="wide" value="Two tickets for the museum"></label>
+      </div>
+      <div class="row">
+        <label class="inline">Link <input id="link" class="wide" value="https://swiftduet.github.io"></label>
+      </div>
+      <div class="row">
+        <label class="inline">Title <input id="title" class="wide" value=""></label>
+      </div>
+      <div class="row">
+        <label class="inline"><input id="includesFiles" type="checkbox"> Files: <span id="files"></span></label>
+        <button id="chooseFiles">Choose…</button>
+      </div>
+      <div class="row">
+        <button id="share" class="primary">Share from this button</button>
+        <button id="shareFromPointer">Share from the pointer</button>
+        <button id="cancelSoon">Cancel in 3 seconds</button>
+      </div>
+      <p class="note">
+        Empty the text or the link to leave it out. Without a title, Windows shows the first file's name or the window's
+        title. Windows places its share window itself, and only the user can dismiss it.
+      </p>
+    </section>
+
+    <section class="events">
+      <h2>Events <button id="clearEvents">Clear</button></h2>
+      <ol id="events"></ol>
+    </section>
+  </main>
+  <script type="module" src="share.js"></script>
+</body>
+</html>

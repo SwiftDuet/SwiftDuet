@@ -33,7 +33,8 @@ import Foundation
 /// its current state.
 ///
 /// To let the user choose files or directories in the system's dialogs, use ``present(_:)-(FileDialog<Answer>)``; to
-/// print a document, ``present(_:)-(PrintDialog)``. To give the window menus of its own, override ``menuBar``.
+/// print a document, ``present(_:)-(PrintDialog)``; to share something with other applications,
+/// ``present(_:)-(ShareSheet)``. To give the window menus of its own, override ``menuBar``.
 ///
 /// ### Lifecycle
 ///
@@ -262,7 +263,7 @@ open class Window {
     private var contentProcessRestarts = ContentProcessRestarts()
     /// Most recent display state reported by the native window while attached.
     private var displayState = WindowDisplayState.normal
-    /// Presenter managing modal, file, and print dialogs for this window (one at a time).
+    /// Presenter managing modal, file, print, and share dialogs for this window (one at a time).
     let dialogs = DialogPresenter()
     /// Item ID generator for this window's menu bar.
     let menuIdentities = MenuItemIdentities()
@@ -514,7 +515,7 @@ open class Window {
     /// The dialog is modal to this window while shown (presented as a sheet on macOS); if the window is hidden or
     /// minimised, the dialog opens standalone.
     ///
-    /// Only one dialog (file, print, or modal) may be shown per window at a time; concurrent presentations log a
+    /// Only one dialog (file, print, share, or modal) may be shown per window at a time; concurrent presentations log a
     /// warning and resolve as cancelled. Closing the window or cancelling the awaiting task dismisses the dialog as
     /// cancelled.
     ///
@@ -551,7 +552,8 @@ open class Window {
     /// presents a window-modal print dialog (a sheet on macOS). Setting ``PrintDialog/showsDialog(_:)`` to `false`
     /// prints directly to the default printer without prompting.
     ///
-    /// Only one dialog (file, print, or modal) may be shown per window at a time; concurrent calls log a warning and
+    /// Only one dialog (file, print, share, or modal) may be shown per window at a time; concurrent calls log a warning
+    /// and
     /// return ``PrintOutcome/cancelled``. Closing the window or cancelling the awaiting task aborts printing and
     /// returns
     /// ``PrintOutcome/cancelled``.
@@ -567,6 +569,47 @@ open class Window {
             return .cancelled
         }
         return await dialogs.present(dialog, on: native, owner: self)
+    }
+
+    // MARK: Sharing
+
+    /// Presents the system's share sheet for this window and awaits the user's choice.
+    ///
+    /// ```swift
+    /// @Invocable func shareAlbum(x: Double, y: Double, width: Double, height: Double) {
+    ///     Task {
+    ///         let button = Rect(x: x, y: y, width: width, height: height)
+    ///         await present(.share(.link(album.address)).title(album.name).anchor(button))
+    ///     }
+    /// }
+    /// ```
+    ///
+    /// The sheet isn't modal. It returns ``ShareOutcome/shared`` as soon as the user chooses a destination, without
+    /// waiting for it to finish.
+    ///
+    /// Linux has no share sheet, nor does Windows before Windows 10, version 2004: presenting one there logs a warning
+    /// and returns ``ShareOutcome/unavailable``. Check ``ShareSheet/isAvailable`` to leave the button out of the page.
+    ///
+    /// Only one dialog (file, print, share, or modal) may be shown per window at a time; concurrent calls log a warning
+    /// and return ``ShareOutcome/cancelled``. Closing the window or cancelling the awaiting task dismisses the sheet
+    /// and
+    /// returns ``ShareOutcome/cancelled``; on Windows, and on macOS 12, the system keeps the sheet on the screen until
+    /// the user dismisses it.
+    ///
+    /// The window must be attached and visible (minimised windows are restored first); otherwise a programming error is
+    /// logged and ``ShareOutcome/cancelled`` is returned.
+    ///
+    /// - Parameter sheet: The share sheet to present, such as `.share(.file(url))`.
+    /// - Returns: Whether the user chose a destination, or why not.
+    @discardableResult
+    public func present(_ sheet: ShareSheet) async -> ShareOutcome {
+        guard let native = shownNative(to: "share") else {
+            return .cancelled
+        }
+        if let refusal = sheet.refusal(windowName: "\(type(of: self))") {
+            return refusal
+        }
+        return await dialogs.present(sheet, on: native, owner: self)
     }
 
     // MARK: Modal dialogs
@@ -592,7 +635,7 @@ open class Window {
     /// dialog closes, ``ModalDialog/beforeAnyAction`` executes, and then the selected action executes with the field
     /// values before this method returns.
     ///
-    /// Only one dialog (file, print, or modal) may be shown per window at a time; concurrent presentations log a
+    /// Only one dialog (file, print, share, or modal) may be shown per window at a time; concurrent presentations log a
     /// warning, and window closure or task cancellation dismisses the dialog. When dismissed, ignored, or invoked on an
     /// unattached/hidden window (which logs a programming error), any designated ``ModalDialogAction/cancel(_:)``
     /// handler still runs with the latest field values (or initial values if never presented).

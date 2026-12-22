@@ -27,6 +27,8 @@ final class StartWindow: Window {
     lazy var appearance = AppearanceWindow(beside: self)
     /// Demonstration window for ``Desktop/notifications``, to which the delegate gives the user's responses.
     lazy var notifications = NotificationsWindow(beside: self)
+    /// Demonstration window for the system's share sheet.
+    private lazy var share = ShareWindow(beside: self)
     /// Demonstration status item whose click opens an ordinary window.
     private lazy var documentStatus = DocumentStatusItem()
 
@@ -37,7 +39,7 @@ final class StartWindow: Window {
 
     /// Creates the launcher window.
     init() {
-        super.init(title: "SwiftDuet Lab", size: Size(width: 300, height: 540), position: .topLeft)
+        super.init(title: "SwiftDuet Lab", size: Size(width: 300, height: 580), position: .topLeft)
     }
 
     /// Opens the dialogs demonstration window.
@@ -88,6 +90,11 @@ final class StartWindow: Window {
     /// Opens the notifications demonstration window.
     @Invocable func openNotifications() {
         notifications.open()
+    }
+
+    /// Opens the share sheet demonstration window.
+    @Invocable func openShare() {
+        share.open()
     }
 
     /// Shows the status item that opens a document window, unless it's already shown.

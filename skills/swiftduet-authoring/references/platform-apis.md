@@ -47,7 +47,17 @@ Subclass `@MainActor open class StatusItem`, attach with `Desktop.shared.attach(
   - `.win32`: `orientation`, `showsDialog` (`true`), `printsBackgrounds` (`true`), `printsHeaderAndFooter` (`false`), `scaleFactor` (`1`, `0.1...2`).
   - `.gtk`: `orientation`, `showsDialog` (`true`), `printsBackgrounds` (`true`), `title`.
 
-## 5. Linux Process Memory Tuning
+## 5. Sharing (`ShareSheet`)
+`let outcome: ShareOutcome = await window.present(.share(.file(url), .text("…")).title("Report").anchor(rect))`
+- **Availability:** `ShareSheet.isAvailable` is `true` on macOS, `true` on Windows 10 version 2004+, and always `false` on Linux (no system share sheet). Publish it with `@Tell` and hide the button when `false`; presenting anyway logs a warning and returns `.unavailable`.
+- **Requires visible window** (restores if minimized). Shares the 1-active-dialog-per-window slot. Not modal.
+- `ShareItem`: `.text(String)`, `.link(URL)` (`http`/`https` only), `.file(URL)` (existing file, not a directory). An empty list, another link scheme, or a non-file URL in `.file` is a programming error. `.share(_:)` takes variadic items or an array.
+- `ShareOutcome`: `.shared` (user chose a destination; NOT proof of delivery) | `.cancelled` | `.failed` | `.unavailable`.
+- `.title(_:)`: shown on Windows (default: first file's name, then window title); subject of the chosen service on macOS.
+- `.anchor(_:)`: macOS only; page area from `getBoundingClientRect()` that the popover opens from (default: pointer, then page centre).
+- Windows takes one text and one link: texts are joined by newlines, and several links are added to the text.
+
+## 6. Linux Process Memory Tuning
 ```swift
 #if os(Linux)
 Desktop.Linux.disableTransparentHugePages() // MUST be called BEFORE first Desktop.shared access
