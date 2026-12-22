@@ -214,6 +214,11 @@ public struct Toolbox: Sendable {
         #endif
     }
 
+    /// Whether the file at `path` can be run, by itself or as an app execution alias of Windows's.
+    static func isExecutable(_ path: String) -> Bool {
+        FileManager.default.isExecutableFile(atPath: path) || ExecutionAlias.exists(at: path)
+    }
+
     /// Returns the absolute path of the first executable named `name` on `PATH`, or `nil`.
     static func onPath(_ name: String) -> String? {
         #if os(Windows)
@@ -224,7 +229,7 @@ public struct Toolbox: Sendable {
         let path = environmentVariable("PATH") ?? ""
         for directory in path.split(separator: separator) {
             let candidate = Paths.absolute(String(directory)).appendingPathComponent(name)
-            if FileManager.default.isExecutableFile(atPath: candidate) {
+            if isExecutable(candidate) {
                 return candidate
             }
         }
