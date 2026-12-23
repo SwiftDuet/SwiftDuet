@@ -44,11 +44,13 @@ A cassette has limits too:
 
 ## 2. Embedding a page, step by step
 
+This section follows the [model project organisation](https://github.com/SwiftDuet/CreateAppAssistant/blob/main/Documentation/ModelProjectOrganization.md), for a cassette linked into the executable. Projects made with Create App Assistant can come with all of this set up, and the CassetteApp and SampleOAuthLogin samples use it.
+
 This is how a page gets from its directory to a window:
 
 ```mermaid
 flowchart LR
-    page["Sources/WebCassette/Main/<br/>index.html<br/>assets/app.js<br/>assets/movie.mp4"]
+    page["Sources/Frontend/<br/>index.html<br/>assets/app.js<br/>assets/movie.mp4"]
     files["Main.cassette<br/>Main.cassette.c"]
     binary["the executable's data"]
     cassette["Cassette.embedded(#quot;Main#quot;)"]
@@ -67,53 +69,51 @@ flowchart LR
 
 ### 2.1 Lay out the files
 
-Add a C target to the application's package, here `WebCassette`, and put each page in a directory at its top. Each of those directories becomes a cassette with the directory's name, except `include`, which SwiftPM needs.
+The frontend and its cassette are in two directories, both outside the application's own target, `Sources/AppName`:
 
 ```text
-Sources/WebCassette/
-    Main/                  the files of a page, excluded from the target
-    Settings/              another page, another cassette
-    Main.cassette          written by sd-cli cassette
-    Main.cassette.c        written by sd-cli cassette
-    Settings.cassette
-    Settings.cassette.c
-    include/               SwiftPM needs it in a C target; created if missing
+Sources/Frontend/              the files of the frontend, which sd-cli cassette packs
+    index.html
+    assets/
+Sources/FrontendCassette/      a C target, which embeds the cassette
+    .gitignore                 ignores *.cassette and *.cassette.c
+    Main.cassette              written by sd-cli cassette
+    Main.cassette.c            written by sd-cli cassette
+    include/
+        FrontendCassette.h     can be empty: SwiftPM needs the directory in a C target
 ```
 
-### 2.2 Declare the target
+Plain HTML and JavaScript are written directly in `Sources/Frontend`. A frontend with a build tool, such as Vite, has its source in `FrontendSource`, and is built into `Sources/Frontend`.
 
-The C target depends on the `Cassette` product, which is how the plugin recognises it. It excludes the pages' directories, so that SwiftPM doesn't compile any `.c` or `.h` file among them.
+### 2.2 Declare the targets
+
+`Sources/Frontend` isn't a target, so `Package.swift` doesn't mention it:
 
 ```swift
 .target(
-    name: "WebCassette",
-    dependencies: [.product(name: "Cassette", package: "SwiftDuet")],
-    exclude: ["Main", "Settings"]
+    name: "FrontendCassette",
+    dependencies: [.product(name: "Cassette", package: "SwiftDuet")]
 ),
-.executableTarget(name: "App", dependencies: [
+.executableTarget(name: "AppName", dependencies: [
     .product(name: "SwiftDuet", package: "SwiftDuet"),
     .product(name: "Cassette", package: "SwiftDuet"),
-    "WebCassette",
+    "FrontendCassette",
 ]),
 ```
 
 ### 2.3 Pack
 
-The first time, name the target, because SwiftPM leaves out a C target that has no C file yet:
+From the project's directory:
 
 ```bash
-swift package --allow-writing-to-package-directory sd-cli cassette --target WebCassette
+swift run sd-cli cassette pack Sources/Frontend --output Sources/FrontendCassette/Main.cassette --c-source
 ```
 
-From then on, this packs every page of every cassette target:
+In the model organisation, `Scripts/Run.py` and `Scripts/Distribute.py` do this, after building the frontend if it needs it, and before building the application.
 
-```bash
-swift package --allow-writing-to-package-directory sd-cli cassette
-```
+Pack before the first build, and again whenever a page changes: SwiftPM 6.4 can't do it as part of the build, because it doesn't compile C files that a build-tool plugin generates. Packing every time is cheap, since a cassette whose files haven't changed is left as it is.
 
-Pack again whenever a page changes: SwiftPM 6.4 can't do it as part of the build, because it doesn't compile C files that a build-tool plugin generates. The frontend's own build can do it, for example at the end of `npm run build`. Packing every time is cheap, since a cassette whose files haven't changed is left as it is.
-
-You can commit the cassettes and their C files, or ignore the cassettes in git and have each developer and the continuous integration pack them. The C file changes only when the cassette's name does.
+The cassette and its C file are generated, so they aren't committed: each developer and the continuous integration pack them.
 
 ### 2.4 Show the page
 
@@ -142,7 +142,9 @@ let library = LibraryWindow(title: "Library")
 
 ### 3.1 Several pages
 
-Give each page a cassette of its own, or put several pages in one cassette, each in its own directory, and choose between them with `index`, as `SettingsWindow` does above.
+One cassette can hold several pages, each in a directory of its own, such as `Sources/Frontend/settings`. A window chooses its page with `index`, as `SettingsWindow` does above.
+
+A page can also have a cassette of its own: pack its directory into another cassette in `Sources/FrontendCassette`, such as `Settings.cassette`, and show it with `CassettePage(embedded: "Settings")`.
 
 ### 3.2 A cassette that isn't embedded
 
@@ -164,6 +166,8 @@ final class HelpWindow: Window {
 ```
 
 Use this for pages that aren't part of the application, such as ones that it downloads, rather than for its own frontend. Outside a signed `.app`, a cassette in a file has no more protection than loose files: whoever can write to it can replace it, and reading it doesn't tell (section 7.4). Check one that was downloaded, by a signature or a digest, before showing it.
+
+The model organisation also allows the application's own cassette in its resource bundle, at `Sources/AppName/Frontend/Main.cassette`, read with `Cassette(contentsOf:)`. It has the same weakness on Windows and Linux, so prefer the embedded one.
 
 ### 3.3 A development server while developing
 
@@ -188,7 +192,7 @@ override var page: any Page {
 
 Try the cassette before distributing: SwiftDuet adds no `Content-Security-Policy` header to an `ExternalPage`, so a page can work there and not in the cassette.
 
-The CassetteApp sample is set up this way: `Scripts/HotRun.py` starts Vite and runs the application with the trait, and `Scripts/Run.py` packs the page and runs the application with the cassette.
+The CassetteApp sample is set up this way: `Scripts/HotRun.py` starts Vite and runs the application with the trait, and `Scripts/Run.py` builds the frontend, packs it and runs the application with the cassette.
 
 ### 3.4 Packing from an application
 
@@ -196,10 +200,12 @@ An application that makes cassettes itself depends on the `CassettePacking` prod
 
 ## 4. The tool: `sd-cli cassette`
 
+Run it from the project's directory with `swift run`, which uses the `sd-cli` of the SwiftDuet version that the project depends on:
+
 ```bash
-sd-cli cassette pack <directory> [-o <x.cassette>] [--c-source] [--name <name>] [--mime <ext>=<type>]... [-f]
-sd-cli cassette list <x.cassette> [-l]
-sd-cli cassette unpack <x.cassette> [-o <directory>] [-f]
+swift run sd-cli cassette pack <directory> [-o <x.cassette>] [--c-source] [--name <name>] [--mime <ext>=<type>]... [-f]
+swift run sd-cli cassette list <x.cassette> [-l]
+swift run sd-cli cassette unpack <x.cassette> [-o <directory>] [-f]
 ```
 
 Errors are printed to the standard error, naming the file, and the tool exits with status 1.
@@ -248,7 +254,11 @@ If any of the files is already there, nothing is written, unless `-f`, `--force`
 swift package --allow-writing-to-package-directory sd-cli cassette [pack] [--target <name>]...
 ```
 
-Runs `pack --c-source` for every directory at the top of the package's cassette targets, which are the C targets that depend on the `Cassette` product, or only of the targets named with `--target`. It passes other options, such as `--mime` and `--force`, on to `pack`.
+An alternative to `pack` for packages with another layout than the model organisation's, in which the pages are inside the C target. It runs `pack --c-source` for every directory at the top of each cassette target, except `include`, which it creates if it's missing. `Sources/WebCassette/Main` gives `Main.cassette` and `Main.cassette.c`, beside it.
+
+- The cassette targets are the C targets that depend on the `Cassette` product, or those named with `--target`. Name the target the first time, because SwiftPM leaves out a C target that has no C file yet.
+- The target must exclude the pages' directories, as with `exclude: ["Main"]`, so that SwiftPM doesn't compile any `.c` or `.h` file among them.
+- Other options, such as `--mime` and `--force`, are passed on to `pack`.
 
 ## 5. The Swift interface
 
