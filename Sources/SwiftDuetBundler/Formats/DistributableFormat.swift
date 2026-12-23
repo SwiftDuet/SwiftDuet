@@ -32,6 +32,10 @@ protocol DistributableFormat {
     var namedFiles: [(key: String, path: String)] { get }
     /// Platform-limitation warnings for profile options ignored or adjusted by this format.
     var warnings: [String] { get }
+    /// Returns warnings about the name of the folder that people get, which `output` or the archive gives it.
+    ///
+    /// - Parameter output: Absolute path of the output directory.
+    func folderWarnings(output: String) -> [String]
     /// Optional archive wrapper written to the output directory instead of leaving the raw distributable on disk.
     var archive: Archive? { get }
     /// File name of the disk image or installer package that holds the distributable, which the output directory (or
@@ -89,6 +93,11 @@ protocol DistributableFormat {
 extension DistributableFormat {
     /// No warnings by default.
     var warnings: [String] {
+        []
+    }
+
+    /// No warnings about the folder's name by default.
+    func folderWarnings(output _: String) -> [String] {
         []
     }
 

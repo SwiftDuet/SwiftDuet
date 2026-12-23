@@ -122,6 +122,28 @@ struct LinuxElfFolder: DistributableFormat {
         return (number(at: 16), number(at: 20))
     }
 
+    /// Warns of a folder named `Linux`, in which the application doesn't find its resources.
+    ///
+    /// Foundation takes an executable in a directory of exactly that name for one in a bundle's
+    /// `Contents/Linux/<executable>`, and gives `Bundle.main` the directory two levels above the executable's, where
+    /// `Bundle.module` then looks for the resource bundles. With `Packaging: wrappe`, the application runs from the
+    /// directory into which it unpacks itself, whatever the folder's name.
+    ///
+    /// - Parameter output: Absolute path of the output directory, whose name is the folder's without an archive.
+    func folderWarnings(output: String) -> [String] {
+        let name = options.tapeArchive == nil ? output.lastPathComponent : options.tapeArchive?.rootDirectory
+        guard options.packaging != .wrappe, name == "Linux" else {
+            return []
+        }
+        let subject = options.tapeArchive == nil
+            ? "the output directory"
+            : "\(profile.name).LinuxElfFolder.TapeArchive.RootDirectory"
+        return ["""
+        \(subject) is named Linux, a name with which Foundation doesn't find the application's resources beside its \
+        executable, and the application may stop as it starts: use another name, such as \(profile.displayName)-Linux
+        """]
+    }
+
     /// Marker file name (`.desktop`) indicating an existing installation in `output`.
     func outputMarker(for _: PackageGraph.Product) -> String? {
         profile.appID + ".desktop"

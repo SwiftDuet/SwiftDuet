@@ -245,7 +245,7 @@ public struct Bundler {
         let format = try format(of: profile)
         let archive = format.archive
         let container = format.containerFileName
-        for warning in format.warnings + profile.buildWarnings
+        for warning in format.warnings + format.folderWarnings(output: output) + profile.buildWarnings
             + (archive?.fileNameWarning(profile: profile.name).map { [$0] } ?? []) {
             report(.warning(warning))
         }

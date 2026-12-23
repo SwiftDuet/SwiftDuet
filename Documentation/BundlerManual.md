@@ -302,7 +302,7 @@ The values are written with the escapes of the file's strings, such as `\n` for 
 
 The executable finds the libraries beside it through the run-path `$ORIGIN`, which sd-cli bundle adds when linking, because SwiftPM doesn't always. The libraries are those `ldd` lists for it, which includes those they load in turn: the build's own, such as the products of type `.dynamic` of the packages it depends on, always; and the toolchain's, from its `lib/swift/linux`, with `Packaging: copy` or `wrappe`. GTK, WebKitGTK and the C library come with the system. The executable keeps the run-path of the toolchain's libraries too, which the compiler adds: it doesn't exist on other machines.
 
-The folder runs from anywhere without being installed, but without its `.desktop` file the desktop doesn't know its name or its icon.
+The folder runs from anywhere without being installed, whatever its name except `Linux`, exactly: Foundation takes the executable in it for one inside a bundle and looks for the resources two directories above, so an application with resources stops as it starts. sd-cli bundle warns of an output directory, or a `RootDirectory` of `TapeArchive`, with that name; a folder packed with `Packaging: wrappe` isn't affected. Without its `.desktop` file, the desktop doesn't know its name or its icon.
 
 ### 4.5 `WindowsExeFolder`
 
@@ -724,6 +724,7 @@ The errors of signing, notarisation, the provisioning profile, `Distribution`, `
 | `… PNGIcons.… must be a size in pixels that hicolor has` | Give the PNG for one of the sizes section 6 lists. |
 | `… PNGIcons.… names …, which isn't a PNG`, `… of W by H pixels instead of N by N` | Give that size a PNG of exactly that width and height. |
 | `… isn't a key a .desktop file can have` | Use letters, digits and `-` in the keys of `DesktopEntry`, with a locale in brackets, as in `Comment[pt]`. |
+| `… is named Linux, a name with which Foundation doesn't find the application's resources …` (a warning) | Choose another output directory or `RootDirectory`, such as `MyApp-Linux` (section 4.4). |
 | `… loads …, which ldd doesn't find, and must come with the system` (a warning) | A library the executable loads isn't in the build, the toolchain or the system's directories; the system that runs it must have it. |
 | `… imports …, which isn't in the build, the toolchain or the system's directory, and must come with the system` (a warning) | The same on Windows: the system that runs it must have that DLL. |
 | `the version, …, and BuildNumber, …, must be numbers of 65535 or less on Windows` | Windows's executables hold four numbers of 16 bits: give smaller ones. |

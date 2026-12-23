@@ -327,6 +327,37 @@ struct LinuxElfFolderTests {
         #expect(DesktopEntry.escape(DesktopEntry.execArgument("/opt/$x")) == #""/opt/\\$x""#)
     }
 
+    // MARK: The folder's name
+
+    /// The warnings about the folder's name, with the given lines in `LinuxElfFolder`.
+    private func folderWarnings(output: String, _ lines: String = "") throws -> [String] {
+        let (profile, options) = try profile(folder: lines)
+        return LinuxElfFolder(profile: profile, options: options, configurationDirectory: "/Project")
+            .folderWarnings(output: output)
+    }
+
+    @Test func `An output directory named exactly Linux has a warning`() throws {
+        let warnings = try folderWarnings(output: "/Distributables/Linux")
+        #expect(warnings.count == 1)
+        #expect(warnings.first?.hasPrefix("the output directory is named Linux") == true)
+        for output in ["/Distributables", "/Distributables/linux", "/Distributables/App-Linux", "/Linux/App"] {
+            #expect(try folderWarnings(output: output).isEmpty)
+        }
+    }
+
+    @Test func `A folder packed with wrappe can be named Linux`() throws {
+        #expect(try folderWarnings(output: "/Distributables/Linux", "    Packaging: wrappe").isEmpty)
+    }
+
+    @Test func `In an archive, the folder's name is RootDirectory's`() throws {
+        let named = "    TapeArchive: { FileName: App.tar, RootDirectory: Linux }"
+        let warnings = try folderWarnings(output: "/Distributables", named)
+        #expect(warnings.count == 1)
+        #expect(warnings.first?.hasPrefix("Linux.LinuxElfFolder.TapeArchive.RootDirectory is named Linux") == true)
+        let unnamed = "    TapeArchive: { FileName: App.tar }"
+        #expect(try folderWarnings(output: "/Distributables/Linux", unnamed).isEmpty)
+    }
+
     // MARK: Libraries
 
     /// The output of `ldd` for an executable of the build, abridged.
