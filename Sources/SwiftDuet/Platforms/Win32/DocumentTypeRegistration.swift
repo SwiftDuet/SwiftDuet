@@ -6,7 +6,7 @@ import WindowsLayer
 /// Registers the application's ``Desktop/documentTypes`` in `HKEY_CURRENT_USER\Software\Classes`, so that Windows
 /// offers the application to open those documents, with the document's path passed as its argument.
 ///
-/// Each type has a ProgID, with its name and the command that opens it, which each of its extensions lists in
+/// Each type has a ProgID, with its name, its icon and the command that opens it, which each of its extensions lists in
 /// `OpenWithProgids`. An extension that no application has opens with this one; any other keeps what opens it, which
 /// only the user changes.
 enum DocumentTypeRegistration {
@@ -53,6 +53,11 @@ enum DocumentTypeRegistration {
         var hasChanged = try update(key, to: type.name)
         let command = URLSchemeRegistration.command(executable: executable)
         if try update(classKey(progID + #"\shell\open\command"#), to: command) {
+            hasChanged = true
+        }
+        // A negative number is a resource's, and a positive one the position among the executable's icons.
+        if let icon = type.iconID,
+           try update(classKey(progID + #"\DefaultIcon"#), to: "\(executable),-\(icon)") {
             hasChanged = true
         }
         for fileExtension in type.extensions {

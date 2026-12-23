@@ -27,6 +27,13 @@ public struct DocumentType: Sendable, Hashable {
     /// The type's MIME type, such as `application/x-vending`, or `nil`.
     public let mimeType: String?
 
+    /// The identifier of the icon of the type's documents in the executable's resources, or `nil` for Windows's
+    /// generic icon.
+    ///
+    /// `sd-cli bundle` puts the icons of the profile's `DocumentTypes` in the executable, and their identifiers in
+    /// `AppIdentity`. An executable that comes straight from `swift build` doesn't have them.
+    public let iconID: UInt16?
+
     /// Creates a document type.
     ///
     /// Write extensions without a dot or wildcard (`png`, not `.png` or `*.png`). Passing any other extension is a
@@ -36,9 +43,11 @@ public struct DocumentType: Sendable, Hashable {
     ///   - name: The type's name, as people see it.
     ///   - extensions: The file name extensions of the type's documents.
     ///   - mimeType: The type's MIME type, or `nil`.
-    public init(_ name: String, extensions: [String], mimeType: String? = nil) {
+    ///   - iconID: The identifier of the documents' icon in the executable's resources, or `nil`.
+    public init(_ name: String, extensions: [String], mimeType: String? = nil, iconID: UInt16? = nil) {
         self.name = name
         self.mimeType = mimeType
+        self.iconID = iconID
         self.extensions = extensions.filter { fileExtension in
             let isValid = !fileExtension.isEmpty
                 && !fileExtension.contains { ".*?/\\".contains($0) || $0.isWhitespace }
@@ -58,9 +67,14 @@ public struct DocumentType: Sendable, Hashable {
     /// Desktop.shared.documentTypes = AppIdentity.documentTypes.map(DocumentType.init)
     /// ```
     ///
-    /// - Parameter values: The type's name, extensions and MIME type.
-    public init(_ values: (name: String, extensions: [String], mimeType: String?)) {
-        self.init(values.name, extensions: values.extensions, mimeType: values.mimeType)
+    /// - Parameter values: The type's name, extensions, MIME type and icon.
+    public init(_ values: (name: String, extensions: [String], mimeType: String?, iconID: UInt16?)) {
+        self.init(
+            values.name,
+            extensions: values.extensions,
+            mimeType: values.mimeType,
+            iconID: values.iconID
+        )
     }
 }
 

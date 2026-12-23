@@ -14,6 +14,7 @@ import PathWorks
 ///     <AppID>.desktop
 ///     icons/hicolor/<N>x<N>/apps/<AppID>.png    (PNGIcons, and the other sizes made from Icon)
 ///     icons/hicolor/scalable/apps/<AppID>.svg   (SVGIcon)
+///     icons/hicolor/<N>x<N>/mimetypes/…         (the icons of DocumentTypes, by MIME type; also in scalable)
 ///     mime/packages/<AppID>.xml                 (DocumentTypes that the system may not know)
 ///     Licenses/
 /// ```
@@ -32,13 +33,24 @@ struct LinuxElfFolder: DistributableFormat {
     /// Directory containing the configuration file, used to resolve relative profile paths.
     let configurationDirectory: String
 
-    /// Standard freedesktop hicolor icon sizes in pixels.
-    static let iconSizes = [16, 24, 32, 48, 64, 128, 256, 512]
-
-    /// The standard sizes made from the profile's `Icon` with `magick`: those of ``iconSizes`` that `PNGIcons` doesn't
-    /// give, or none without `Icon`.
-    var madeIconSizes: [Int] {
-        profile.icon == nil ? [] : Self.iconSizes.filter { options.pngIcons[$0] == nil }
+    /// The icons of the folder: the application's, whose standard sizes that `PNGIcons` doesn't give are made from the
+    /// profile's `Icon`, and those of `DocumentTypes`.
+    var icons: [HicolorIcon] {
+        let key = FormatKey.linuxElfFolder.rawValue
+        let application = HicolorIcon(
+            context: .applications,
+            name: profile.appID,
+            svg: options.svgIcon.map { ("\(key).SVGIcon", $0) },
+            pngs: options.pngIcons,
+            pngsKey: "\(key).PNGIcons",
+            source: profile.icon.map { ("Icon", $0) },
+            madeSizes: profile.icon == nil
+                ? []
+                : HicolorIcon.standardSizes.filter { options.pngIcons[$0] == nil }
+        )
+        return [application] + profile.documentTypes.enumerated().compactMap { index, type in
+            type.hicolorIcon(path: "DocumentTypes[\(index)]")
+        }
     }
 
     /// Whether the folder has an icon, from `Icon`, `SVGIcon` or `PNGIcons`.
@@ -46,11 +58,11 @@ struct LinuxElfFolder: DistributableFormat {
         profile.icon != nil || options.svgIcon != nil || !options.pngIcons.isEmpty
     }
 
-    /// External CLI tools required (`ldd`, `magick` when sizes are made from `Icon`, plus `wrappe` and `sha256sum` for
-    /// `Packaging: wrappe`).
+    /// External CLI tools required (`ldd`, `magick` when sizes are made from an `Icon`, plus `wrappe` and `sha256sum`
+    /// for `Packaging: wrappe`).
     var requiredTools: [Tool] {
         var tools: [Tool] = [.ldd]
-        if !madeIconSizes.isEmpty {
+        if icons.contains(where: { !$0.madeSizes.isEmpty }) {
             tools.append(.magick)
         }
         if options.packaging == .wrappe {
@@ -69,18 +81,7 @@ struct LinuxElfFolder: DistributableFormat {
 
     /// Profile-referenced input files that must exist before building (`Icon` only when sizes are made from it).
     var namedFiles: [(key: String, path: String)] {
-        let key = FormatKey.linuxElfFolder.rawValue
-        var files: [(key: String, path: String)] = []
-        if let icon = profile.icon, !madeIconSizes.isEmpty {
-            files.append(("Icon", icon))
-        }
-        if let svg = options.svgIcon {
-            files.append(("\(key).SVGIcon", svg))
-        }
-        for size in options.pngIcons.keys.sorted() {
-            files.append(("\(key).PNGIcons.\(size)", options.pngIcons[size] ?? ""))
-        }
-        return files + licenceFiles
+        icons.flatMap(\.namedFiles) + licenceFiles
     }
 
     /// Checks that each of `PNGIcons` is a PNG of the size it's given for.
@@ -90,16 +91,18 @@ struct LinuxElfFolder: DistributableFormat {
     ///   - version: Expanded application version (unused by this format).
     /// - Throws: ``BundlerError`` if a file isn't a PNG, or its width or height isn't its size.
     func checkBeforeBuilding(toolbox _: Toolbox, version _: AppVersion) throws(BundlerError) {
-        for size in options.pngIcons.keys.sorted() {
-            let path = resolve(options.pngIcons[size] ?? "")
-            let key = "\(profile.name).\(FormatKey.linuxElfFolder.rawValue).PNGIcons.\(size)"
-            guard let (width, height) = try Self.pngDimensions(FileSystem.read(path)) else {
-                throw BundlerError("\(key) names \(path), which isn't a PNG")
-            }
-            guard width == size, height == size else {
-                throw BundlerError(
-                    "\(key) names \(path), of \(width) by \(height) pixels instead of \(size) by \(size)"
-                )
+        for icon in icons {
+            for size in icon.pngs.keys.sorted() {
+                let path = resolve(icon.pngs[size] ?? "")
+                let key = "\(profile.name).\(icon.pngsKey).\(size)"
+                guard let (width, height) = try Self.pngDimensions(FileSystem.read(path)) else {
+                    throw BundlerError("\(key) names \(path), which isn't a PNG")
+                }
+                guard width == size, height == size else {
+                    throw BundlerError(
+                        "\(key) names \(path), of \(width) by \(height) pixels instead of \(size) by \(size)"
+                    )
+                }
             }
         }
     }
@@ -277,43 +280,51 @@ struct LinuxElfFolder: DistributableFormat {
 
     // MARK: Icons
 
-    /// Installs the icons into `icons/hicolor` in `folder`: `PNGIcons` and `SVGIcon` as they are, and the other
-    /// standard sizes made from the profile's `Icon`.
+    /// Installs ``icons`` into `icons/hicolor` in `folder`: PNGs drawn for their sizes and SVGs as they are, and the
+    /// sizes made from an `Icon`.
     private func installIcons(in folder: String, context: AssemblyContext) throws(BundlerError) {
-        for size in options.pngIcons.keys.sorted() {
-            let icon = try iconPath(in: folder, size: "\(size)x\(size)", fileExtension: ".png")
-            try FileSystem.copy(resolve(options.pngIcons[size] ?? ""), to: icon)
-        }
-        if !options.pngIcons.isEmpty {
-            let sizes = options.pngIcons.keys.sorted().map(String.init).joined(separator: ", ")
-            context.report(.progress("Copied the icons of PNGIcons, of sizes \(sizes)"))
-        }
-        if let svg = options.svgIcon {
-            try FileSystem.copy(resolve(svg), to: iconPath(in: folder, size: "scalable", fileExtension: ".svg"))
-            context.report(.progress("Copied the scalable icon from \(svg.fileName)"))
-        }
-        if let icon = profile.icon, !madeIconSizes.isEmpty {
-            try makeIcons(from: resolve(icon), sizes: madeIconSizes, in: folder, context: context)
+        for icon in icons {
+            for size in icon.pngs.keys.sorted() {
+                let path = try path(of: icon, size: "\(size)x\(size)", fileExtension: ".png", in: folder)
+                try FileSystem.copy(resolve(icon.pngs[size] ?? ""), to: path)
+            }
+            if !icon.pngs.isEmpty {
+                let sizes = icon.pngs.keys.sorted().map(String.init).joined(separator: ", ")
+                context.report(.progress("Copied the icons of \(icon.pngsKey), of sizes \(sizes)"))
+            }
+            if let svg = icon.svg {
+                let path = try path(of: icon, size: "scalable", fileExtension: ".svg", in: folder)
+                try FileSystem.copy(resolve(svg.path), to: path)
+                context.report(.progress("Copied the scalable icon from \(svg.path.fileName)"))
+            }
+            if let source = icon.source, !icon.madeSizes.isEmpty {
+                try makeSizes(of: icon, from: resolve(source.path), in: folder, context: context)
+            }
         }
     }
 
-    /// Returns the path of the application's icon of `size`, such as `64x64` or `scalable`, in the `icons/hicolor` of
-    /// `folder`, after making its directory.
-    private func iconPath(in folder: String, size: String, fileExtension: String) throws(BundlerError) -> String {
-        let directory = folder.appendingPathComponents(["icons", "hicolor", size, "apps"])
+    /// Returns the path of `icon` of `size`, such as `64x64` or `scalable`, in the `icons/hicolor` of `folder`, after
+    /// making its directory.
+    private func path(
+        of icon: HicolorIcon,
+        size: String,
+        fileExtension: String,
+        in folder: String
+    ) throws(BundlerError) -> String {
+        let directory = folder.appendingPathComponents(["icons", "hicolor", size, icon.context.rawValue])
         try FileSystem.createDirectory(directory)
-        return directory.appendingPathComponent(profile.appID + fileExtension)
+        return directory.appendingPathComponent(icon.name + fileExtension)
     }
 
-    /// Renders hicolor PNG icons of `sizes` from the profile's source PNG into `icons/hicolor` using `magick`.
-    private func makeIcons(
+    /// Renders the PNGs of the sizes of `icon` to make from the file `png` into `icons/hicolor` using `magick`.
+    private func makeSizes(
+        of icon: HicolorIcon,
         from png: String,
-        sizes: [Int],
         in folder: String,
         context: AssemblyContext
     ) throws(BundlerError) {
         let magick = context.toolbox.path(of: .magick)
-        for size in sizes {
+        for size in icon.madeSizes {
             let pixels = "\(size)x\(size)"
             try Subprocess.run(magick, [
                 png,
@@ -325,10 +336,10 @@ struct LinuxElfFolder: DistributableFormat {
                 "center",
                 "-extent",
                 pixels,
-                "PNG32:" + iconPath(in: folder, size: pixels, fileExtension: ".png"),
+                "PNG32:" + path(of: icon, size: pixels, fileExtension: ".png", in: folder),
             ])
         }
-        context.report(.progress("Made the icons of \(sizes.count) sizes from \(png.fileName)"))
+        context.report(.progress("Made the icons of \(icon.madeSizes.count) sizes from \(png.fileName)"))
     }
 
     // MARK: Libraries

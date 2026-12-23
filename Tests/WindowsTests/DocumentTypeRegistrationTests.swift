@@ -21,6 +21,16 @@ struct DocumentTypeRegistrationTests {
         }
     }
 
+    @Test func theDocumentsHaveTheIconOfTheExecutableWithTheNumberGiven() throws {
+        try withExtension { fileExtension, progID throws in
+            register(fileExtension)
+            #expect(try key(progID + #"\DefaultIcon"#).values()[""] == nil)
+            register(fileExtension, iconID: 101)
+            let executable = Bundle.main.executableURL!.windowsPath
+            #expect(try key(progID + #"\DefaultIcon"#).values()[""] == .string(executable + ",-101"))
+        }
+    }
+
     @Test func anExtensionOfAnotherApplicationOnlyListsThisOne() throws {
         try withExtension { fileExtension, progID throws in
             try key("." + fileExtension).setValue(.string("Example.Document"), named: "")
@@ -47,12 +57,13 @@ struct DocumentTypeRegistrationTests {
         URLSchemeRegistration.command(executable: Bundle.main.executableURL!.windowsPath)
     }
 
-    /// Registers a type with the extension `fileExtension`.
-    private func register(_ fileExtension: String) {
+    /// Registers a type with the extension `fileExtension`, and the icon with the number `iconID`, if any.
+    private func register(_ fileExtension: String, iconID: UInt16? = nil) {
         let type = DocumentType(
             "Test Document",
             extensions: [fileExtension],
-            mimeType: "application/x-swiftduet-test"
+            mimeType: "application/x-swiftduet-test",
+            iconID: iconID
         )
         DocumentTypeRegistration.register([type], applicationID: Self.applicationID)
     }

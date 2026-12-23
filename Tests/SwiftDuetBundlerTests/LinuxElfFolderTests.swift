@@ -139,7 +139,7 @@ struct LinuxElfFolderTests {
             PNGIcons: { 16: App-16.png, 22: App-22.png, 32: App-32.png }
         """)
         let format = LinuxElfFolder(profile: profile, options: options, configurationDirectory: "/Package")
-        #expect(format.madeIconSizes == [24, 48, 64, 128, 256, 512])
+        #expect(format.icons.map(\.madeSizes) == [[24, 48, 64, 128, 256, 512]])
         #expect(format.requiredTools == [.ldd, .magick])
         #expect(format.namedFiles.map(\.key) == [
             "Icon",
@@ -149,10 +149,10 @@ struct LinuxElfFolderTests {
             "LinuxElfFolder.PNGIcons.32",
         ])
 
-        let all = LinuxElfFolder.iconSizes.map { "      \($0): App-\($0).png" }.joined(separator: "\n")
+        let all = HicolorIcon.standardSizes.map { "      \($0): App-\($0).png" }.joined(separator: "\n")
         let (fullProfile, fullOptions) = try self.profile(folder: "    PNGIcons:\n" + all)
         let full = LinuxElfFolder(profile: fullProfile, options: fullOptions, configurationDirectory: "/Package")
-        #expect(full.madeIconSizes.isEmpty)
+        #expect(full.icons.map(\.madeSizes) == [[]])
         #expect(full.requiredTools == [.ldd])
         #expect(!full.namedFiles.map(\.key).contains("Icon"))
     }

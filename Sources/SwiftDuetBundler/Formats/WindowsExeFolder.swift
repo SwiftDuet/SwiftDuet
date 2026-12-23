@@ -14,10 +14,10 @@ import PathWorks
 ///     Licenses/
 /// ```
 ///
-/// The executable is stamped post-build with its icon, version resource, manifest (via `rc.exe` and Win32
-/// `UpdateResourceW`), and GUI subsystem flag so no console window opens; this happens post-build because `swift build`
-/// linker flags apply to build DLLs as well. Windows finds DLLs beside the executable first, and `Bundle.module` finds
-/// resource bundles beside `Bundle.main`.
+/// The executable is stamped post-build with its icon and its documents', version resource, manifest (via `rc.exe` and
+/// Win32 `UpdateResourceW`), and GUI subsystem flag so no console window opens; this happens post-build because
+/// `swift build` linker flags apply to build DLLs as well. Windows finds DLLs beside the executable first, and
+/// `Bundle.module` finds resource bundles beside `Bundle.main`.
 ///
 /// When `Packaging: static`, Swift runtime libraries are linked statically into binaries (which then import only Visual
 /// C++ runtime DLLs). Debug builds cannot statically link Foundation without clashing with `SwiftOnoneSupport`, so
@@ -43,11 +43,13 @@ struct WindowsExeFolder: DistributableFormat {
     /// Resource language ID (English - United States) with Unicode code page `1200` for version strings.
     static let resourceLanguage = 0x0409
 
-    /// External CLI tools required (`llvm-objdump`, `rc`, `magick` when converting a PNG `Icon`, `wrappe` when packed,
-    /// and `signtool` when signed).
+    /// External CLI tools required (`llvm-objdump`, `rc`, `magick` when converting the PNG of an `Icon`, `wrappe` when
+    /// packed, and `signtool` when signed).
     var requiredTools: [Tool] {
         var tools: [Tool] = [.objdump, .rc]
-        if options.ico == nil, profile.icon != nil {
+        let convertsIcon = options.ico == nil && profile.icon != nil
+        let convertsDocumentIcons = profile.documentTypes.contains { $0.icons.windowsFile?.isPNG == true }
+        if convertsIcon || convertsDocumentIcons {
             tools.append(.magick)
         }
         if isPacked {
@@ -87,8 +89,8 @@ struct WindowsExeFolder: DistributableFormat {
         linksStatically ? ["--static-swift-stdlib"] : []
     }
 
-    /// Profile-referenced input files (`.ico` or PNG icon, and the signature's PFX, or Artifact Signing's metadata and
-    /// dlib) that must exist before building.
+    /// Profile-referenced input files (the `.ico` or PNG icons, and the signature's PFX, or Artifact Signing's metadata
+    /// and dlib) that must exist before building.
     var namedFiles: [(key: String, path: String)] {
         let format = FormatKey.windowsExeFolder.rawValue
         var files: [(key: String, path: String)] = if let ico = options.ico {
@@ -96,6 +98,11 @@ struct WindowsExeFolder: DistributableFormat {
         }
         else {
             profile.icon.map { [("Icon", $0)] } ?? []
+        }
+        for (index, type) in profile.documentTypes.enumerated() {
+            if let file = type.icons.windowsFile {
+                files.append(("DocumentTypes[\(index)].\(file.key)", file.path))
+            }
         }
         switch options.signature?.certificate {
         case let .file(file, _):
@@ -196,7 +203,7 @@ struct WindowsExeFolder: DistributableFormat {
 
     // MARK: The executable's identity
 
-    /// Embeds the icon, version info, and manifest into `executable`, and switches to the Windows GUI subsystem unless
+    /// Embeds the icons, version info, and manifest into `executable`, and switches to the Windows GUI subsystem unless
     /// `options.console` is set.
     private func giveIdentity(to executable: String, context: AssemblyContext) throws(BundlerError) {
         let directory = context.temporaryDirectory.appendingPathComponent("Resources")
@@ -207,17 +214,17 @@ struct WindowsExeFolder: DistributableFormat {
             icon = resolve(ico)
         }
         else if let png = profile.icon {
-            let ico = directory.appendingPathComponent("Icon.ico")
-            try Subprocess.run(context.toolbox.path(of: .magick), [
-                resolve(png),
-                "-background",
-                "none",
-                "-define",
-                "icon:auto-resize=" + Self.iconSizes.map(String.init).joined(separator: ","),
-                ico,
-            ])
-            context.report(.progress("Made Icon.ico from \(png.fileName)"))
-            icon = ico
+            icon = try makeIco("Icon.ico", from: png, in: directory, context: context)
+        }
+        var documentIcons: [(number: Int, path: String)] = []
+        for (type, number) in zip(profile.documentTypes, DocumentType.iconIDs(of: profile.documentTypes)) {
+            guard let number, let file = type.icons.windowsFile else {
+                continue
+            }
+            let ico = file.isPNG
+                ? try makeIco("Document-\(number).ico", from: file.path, in: directory, context: context)
+                : resolve(file.path)
+            documentIcons.append((number, ico))
         }
 
         let manifest = directory.appendingPathComponent("Application.manifest")
@@ -229,6 +236,7 @@ struct WindowsExeFolder: DistributableFormat {
             version: context.version,
             originalFilename: executable.fileName,
             icon: icon,
+            documentIcons: documentIcons,
             manifest: manifest
         )
         try FileSystem.write(Data(text.utf8), to: script)
@@ -238,6 +246,9 @@ struct WindowsExeFolder: DistributableFormat {
         let entries = try ResourceFile.entries(in: FileSystem.read(compiled))
         try ExecutableResources.update(executable, with: entries)
         var described = ["the version information", "the manifest"]
+        if !documentIcons.isEmpty {
+            described.insert("its documents' icons", at: 0)
+        }
         if icon != nil {
             described.insert("the icon", at: 0)
         }
@@ -248,6 +259,27 @@ struct WindowsExeFolder: DistributableFormat {
         }
         let list = described.dropLast().joined(separator: ", ") + " and " + (described.last ?? "")
         context.report(.progress("Gave \(executable.fileName) \(list)"))
+    }
+
+    /// Converts the PNG at `png`, relative to the configuration file, with `magick` into the file `name` of
+    /// `directory`, with ``iconSizes``, and returns its path.
+    private func makeIco(
+        _ name: String,
+        from png: String,
+        in directory: String,
+        context: AssemblyContext
+    ) throws(BundlerError) -> String {
+        let ico = directory.appendingPathComponent(name)
+        try Subprocess.run(context.toolbox.path(of: .magick), [
+            resolve(png),
+            "-background",
+            "none",
+            "-define",
+            "icon:auto-resize=" + Self.iconSizes.map(String.init).joined(separator: ","),
+            ico,
+        ])
+        context.report(.progress("Made \(name) from \(png.fileName)"))
+        return ico
     }
 
     /// Returns the four 16-bit version components (`major`, `minor`, `patch`, and `buildNumber ?? 0`).
@@ -268,7 +300,7 @@ struct WindowsExeFolder: DistributableFormat {
         return numbers
     }
 
-    /// Generates the UTF-8 `.rc` resource script embedding the icon, manifest, and version metadata.
+    /// Generates the UTF-8 `.rc` resource script embedding the icons, manifest, and version metadata.
     ///
     /// Uses ``fileVersion(_:buildNumber:)`` for numeric versions and maps string metadata (`ProductVersion`,
     /// `ProductName`, `FileDescription`, optional `CompanyName`, optional `LegalCopyright`, and `OriginalFilename`).
@@ -279,6 +311,7 @@ struct WindowsExeFolder: DistributableFormat {
     ///   - version: Expanded application version.
     ///   - originalFilename: Executable file name including `.exe`.
     ///   - icon: Absolute path to `.ico` file, or `nil`.
+    ///   - documentIcons: Absolute paths to the `.ico` files of the profile's `DocumentTypes`, with their numbers.
     ///   - manifest: Absolute path to application manifest file.
     /// - Returns: `.rc` script source text.
     /// - Throws: ``BundlerError`` if any version component exceeds `65535`.
@@ -288,6 +321,7 @@ struct WindowsExeFolder: DistributableFormat {
         version: AppVersion,
         originalFilename: String,
         icon: String?,
+        documentIcons: [(number: Int, path: String)] = [],
         manifest: String
     ) throws(BundlerError) -> String {
         let numbers = try fileVersion(version, buildNumber: profile.buildNumber)
@@ -314,6 +348,7 @@ struct WindowsExeFolder: DistributableFormat {
         if let icon {
             lines.append("1 ICON \(quoted(icon))")
         }
+        lines += documentIcons.map { "\($0.number) ICON \(quoted($0.path))" }
         lines += [
             "1 24 \(quoted(manifest))",
             "1 VERSIONINFO",

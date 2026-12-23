@@ -199,13 +199,23 @@ struct DocumentTypesTests {
 
     @Test func `AppIdentity has the types, an empty array without them`() throws {
         let version = try AppVersion("1.2.3")
-        let declaration = "public static let documentTypes: [(name: String, extensions: [String], mimeType: String?)]"
+        let declaration = "public static let documentTypes: \(Mailbox.documentTypesType)"
         let windowsOnly = "{ Name: Notes, Extensions: [note], Declaration: Exported }"
         let types = try profile([Self.vending, windowsOnly], format: .windowsExeFolder)
         #expect(Mailbox.source(for: types, version: version, module: "SDBundlerMailbox").contains("""
             \(declaration) = [
-                (name: "Vending & Co", extensions: ["vending", "Vend"], mimeType: "application/x-vending"),
-                (name: "Notes", extensions: ["note"], mimeType: nil),
+                (
+                    name: "Vending & Co",
+                    extensions: ["vending", "Vend"],
+                    mimeType: "application/x-vending",
+                    iconID: nil
+                ),
+                (
+                    name: "Notes",
+                    extensions: ["note"],
+                    mimeType: nil,
+                    iconID: nil
+                ),
             ]
         
         """))

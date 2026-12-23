@@ -12,6 +12,7 @@
 ///     UTI: org.example.vending
 ///     MIMEType: application/x-vending
 ///     Declaration: Exported
+///     Icon: Artwork/Document.png
 /// ```
 public struct DocumentType: Equatable, Sendable {
     /// The type's name, as people see it (such as `Vending Machine Document`).
@@ -28,6 +29,8 @@ public struct DocumentType: Equatable, Sendable {
     public var conformsTo = DocumentType.defaultConformance
     /// What the application does with the documents, on macOS.
     public var role = Role.editor
+    /// The icons of the documents on each platform.
+    public var icons = DocumentIcons()
 
     /// Whose type a document's is.
     public enum Declaration: String, CaseIterable, Sendable {
@@ -68,7 +71,7 @@ extension DocumentType {
         SchemaField("Declaration", .choice(Declaration.allCases.map(\.rawValue))),
         SchemaField("ConformsTo", .stringList),
         SchemaField("Role", .choice(Role.allCases.map(\.rawValue))),
-    ]
+    ] + DocumentIcons.schema
 
     /// Reads the already validated list of a profile's `DocumentTypes`.
     ///
@@ -170,6 +173,7 @@ extension DocumentType {
             self.conformsTo = conformsTo
         }
         role = values["Role"]?.text.flatMap(Role.init) ?? .editor
+        icons = try DocumentIcons(values, declaration: declaration, path: path)
     }
 
     /// Whether `text` is an extension without its dot, which can be part of a glob and of a registry key's name.
@@ -218,12 +222,14 @@ extension DocumentType {
         }
         var keys: [String: Any] = [
             "CFBundleDocumentTypes": types.map { type in
-                [
+                var keys: [String: Any] = [
                     "CFBundleTypeName": type.name,
                     "CFBundleTypeRole": type.role.rawValue,
                     "LSHandlerRank": type.declaration == .exported ? "Owner" : "Default",
                     "LSItemContentTypes": [type.uti ?? ""],
-                ] as [String: Any]
+                ]
+                keys["CFBundleTypeIconFile"] = type.icnsName
+                return keys
             },
         ]
         for (declaration, key) in [
@@ -244,18 +250,90 @@ extension DocumentType {
         if let mimeType {
             tags["public.mime-type"] = [mimeType]
         }
-        return [
+        var keys: [String: Any] = [
             "UTTypeIdentifier": uti ?? "",
             "UTTypeDescription": name,
             "UTTypeConformsTo": conformsTo,
             "UTTypeTagSpecification": tags,
         ]
+        keys["UTTypeIconFile"] = icnsName
+        if let layers = icons.macOSLayers {
+            var icons: [String: String] = [:]
+            icons["UTTypeIconBackgroundName"] = layers.background.map { _ in assetName("Background") }
+            icons["UTTypeIconBadgeName"] = layers.image.map { _ in assetName("Image") }
+            icons["UTTypeIconText"] = layers.text
+            keys["UTTypeIcons"] = icons
+        }
+        return keys
+    }
+
+    /// The name of what the bundle has for the type's icon, without an extension. No other type has the same, because
+    /// no two have the same extension.
+    var iconName: String {
+        "Document-" + (extensions.first ?? "")
+    }
+
+    /// The name of the type's `.icns` file in the bundle's resources, or `nil` if macOS makes the icon.
+    var icnsName: String? {
+        icons.macOSFile.map { _ in iconName + ".icns" }
+    }
+
+    /// The name in the bundle's asset catalogue of the image that `MacOSIcon` has in `key`.
+    func assetName(_ key: String) -> String {
+        "\(iconName)-\(key)"
+    }
+}
+
+// MARK: - Windows
+
+extension DocumentType {
+    /// The number of the first type's icon in the executable's resources. The application's is 1, because Windows shows
+    /// for an executable the icon with the lowest number.
+    private static let firstIconID = 101
+
+    /// The numbers of the icons of `types` in the executable's resources, in order, with `nil` for those without one.
+    static func iconIDs(of types: [DocumentType]) -> [Int?] {
+        types.enumerated().map { index, type in
+            type.icons.windowsFile.map { _ in firstIconID + index }
+        }
     }
 }
 
 // MARK: - Linux
 
 extension DocumentType {
+    /// The icon of the type's documents in hicolor, or `nil` without one.
+    ///
+    /// On Linux an icon belongs to the MIME type, whatever opens the documents, so `Icon` isn't for a type that the
+    /// system already knows, which has the theme's: only `FreeDesktopIcon` gives it another.
+    ///
+    /// - Parameter path: Path of the type in the profile for diagnostics (such as `DocumentTypes[0]`).
+    func hicolorIcon(path: String) -> HicolorIcon? {
+        guard let mimeType else {
+            return nil
+        }
+        // The name by which the desktop looks for the icon, as the specification of shared MIME-info says.
+        let name = String(mimeType.map { $0 == "/" ? "-" : $0 })
+        if let own = icons.freeDesktop {
+            return HicolorIcon(
+                context: .mimeTypes,
+                name: name,
+                svg: own.svg.map { ("\(path).FreeDesktopIcon", $0) },
+                pngs: own.pngs,
+                pngsKey: "\(path).FreeDesktopIcon.PNGIcons"
+            )
+        }
+        guard isDeclared, let icon = icons.shared else {
+            return nil
+        }
+        return HicolorIcon(
+            context: .mimeTypes,
+            name: name,
+            source: ("\(path).Icon", icon),
+            madeSizes: HicolorIcon.standardSizes
+        )
+    }
+
     /// The file of freedesktop.org's shared MIME-info database that declares those of `types` that the system may not
     /// know, or `nil` if there are none.
     ///
@@ -273,6 +351,11 @@ extension DocumentType {
         for type in declared {
             xml += "  <mime-type type=\"\(escapeXML(type.mimeType ?? ""))\">\n"
             xml += "    <comment>\(escapeXML(type.name))</comment>\n"
+            if let icon = type.hicolorIcon(path: "") {
+                // Desktops look for both this name and the type's own in the user's theme before hicolor, where the
+                // icon is. Without this one, they'd find the theme's application-x-generic first.
+                xml += "    <generic-icon name=\"\(escapeXML(icon.name))\"/>\n"
+            }
             for fileExtension in type.extensions {
                 // In lower case, a glob matches names in any case.
                 xml += "    <glob pattern=\"*.\(escapeXML(fileExtension.lowercased()))\"/>\n"

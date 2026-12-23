@@ -5,12 +5,17 @@ import Testing
 struct DocumentTypesTests {
     @Test func `The values of AppIdentity make types`() {
         // As sd-cli bundle writes them.
-        let values: [(name: String, extensions: [String], mimeType: String?)] = [
-            (name: "Vending", extensions: ["vending", "vend"], mimeType: "application/x-vending"),
-            (name: "Coins", extensions: ["coins"], mimeType: nil),
+        let values: [(name: String, extensions: [String], mimeType: String?, iconID: UInt16?)] = [
+            (name: "Vending", extensions: ["vending", "vend"], mimeType: "application/x-vending", iconID: 101),
+            (name: "Coins", extensions: ["coins"], mimeType: nil, iconID: nil),
         ]
         #expect(values.map(DocumentType.init) == [
-            DocumentType("Vending", extensions: ["vending", "vend"], mimeType: "application/x-vending"),
+            DocumentType(
+                "Vending",
+                extensions: ["vending", "vend"],
+                mimeType: "application/x-vending",
+                iconID: 101
+            ),
             DocumentType("Coins", extensions: ["coins"]),
         ])
     }

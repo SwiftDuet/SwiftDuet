@@ -10,7 +10,7 @@ import PathWorks
 ///     Info.plist, PkgInfo
 ///     MacOS/<executable>
 ///     Frameworks/<dynamic libraries and frameworks from the build linked by the executable>
-///     Resources/<package>_<target>.bundle…, AppIcon.icns, Assets.car, Licenses/
+///     Resources/<package>_<target>.bundle…, AppIcon.icns, Document-<extension>.icns…, Assets.car, Licenses/
 /// ```
 ///
 /// `Bundle.module` finds resource bundles in `Contents/Resources` (`Bundle.main.resourceURL`), while `@rpath` resolves
@@ -36,11 +36,18 @@ struct MacOSAppBundle: DistributableFormat {
     /// External CLI tools required for this configuration.
     var requiredTools: [Tool] {
         var tools: [Tool] = [.otool]
-        if options.appIcon != nil {
+        let documentIcons = profile.documentTypes.map(\.icons)
+        let hasImages = documentIcons.contains { $0.macOSLayers?.images.isEmpty == false }
+        let makesAppIcon = options.appIcon == nil && options.icns == nil && profile.icon != nil
+        let makesIcns = makesAppIcon || documentIcons.contains { $0.macOSFile?.isPNG == true }
+        if options.appIcon != nil || hasImages {
             tools.append(.actool)
         }
-        else if options.icns == nil, profile.icon != nil {
-            tools += [.sips, .iconutil]
+        if makesIcns || hasImages {
+            tools.append(.sips)
+        }
+        if makesIcns {
+            tools.append(.iconutil)
         }
         if let signature = options.signature {
             tools.append(.codesign)
@@ -110,6 +117,14 @@ struct MacOSAppBundle: DistributableFormat {
         }
         else if let icon = profile.icon {
             files.append(("Icon", icon))
+        }
+        for (index, type) in profile.documentTypes.enumerated() {
+            if let file = type.icons.macOSFile {
+                files.append(("DocumentTypes[\(index)].\(file.key)", file.path))
+            }
+            for image in type.icons.macOSLayers?.images ?? [] {
+                files.append(("DocumentTypes[\(index)].MacOSIcon.\(image.key)", image.path))
+            }
         }
         if let entitlements = options.signature?.entitlements {
             files.append(("\(key).Signature.Entitlements", entitlements))
@@ -315,7 +330,13 @@ struct MacOSAppBundle: DistributableFormat {
             package: context.package.minimumMacOSVersion,
             swiftDuet: context.swiftDuetMinimumMacOSVersion
         )
-        let iconKeys = try makeIcon(in: resources, minimumSystemVersion: minimumSystemVersion, context: context)
+        let documentImages = try makeDocumentIcons(in: resources, context: context)
+        let iconKeys = try makeIcon(
+            in: resources,
+            documentImages: documentImages,
+            minimumSystemVersion: minimumSystemVersion,
+            context: context
+        )
 
         try copyLicences(for: .macOS, to: resources.appendingPathComponent("Licenses"), context: context)
 
@@ -576,21 +597,27 @@ struct MacOSAppBundle: DistributableFormat {
         }
     }
 
-    // MARK: Icon
+    // MARK: Icons
 
     /// Populates the app icon in `Resources` from `AppIcon`, `Icns`, or `Icon`, returning `Info.plist` keys referencing
     /// it (or empty if no icon is configured).
+    ///
+    /// The images of the documents' icons are compiled here too, because a bundle has one `Assets.car`, which `actool`
+    /// writes whole.
+    ///
+    /// - Parameters:
+    ///   - resources: The bundle's `Resources`.
+    ///   - documentImages: The catalogue that ``makeDocumentIcons(in:context:)`` made, or `nil`.
+    ///   - minimumSystemVersion: The oldest macOS to compile for.
+    ///   - context: Assembly context providing tools.
     private func makeIcon(
         in resources: String,
+        documentImages: String?,
         minimumSystemVersion: String,
         context: AssemblyContext
     ) throws(BundlerError) -> [String: Any] {
-        if let appIcon = options.appIcon {
-            let source = resolve(appIcon)
-            let name = source.lastPathComponent?.separateExtension.base ?? ""
-            let partial = context.temporaryDirectory.appendingPathComponent("AppIcon-partial.plist")
-            try Subprocess.run(context.toolbox.path(of: .actool), [
-                source,
+        func compile(_ sources: [String], _ arguments: [String]) throws(BundlerError) {
+            try Subprocess.run(context.toolbox.path(of: .actool), sources + [
                 "--compile",
                 resources,
                 "--platform",
@@ -599,21 +626,32 @@ struct MacOSAppBundle: DistributableFormat {
                 "mac",
                 "--minimum-deployment-target",
                 minimumSystemVersion,
-                "--app-icon",
-                name,
-                "--output-partial-info-plist",
-                partial,
                 "--output-format",
                 "human-readable-text",
                 "--errors",
                 "--warnings",
-            ])
+            ] + arguments)
+            if documentImages != nil {
+                context.report(.progress("Compiled the images of the documents' icons"))
+            }
+        }
+        if let appIcon = options.appIcon {
+            let source = resolve(appIcon)
+            let name = source.lastPathComponent?.separateExtension.base ?? ""
+            let partial = context.temporaryDirectory.appendingPathComponent("AppIcon-partial.plist")
+            try compile(
+                [source] + (documentImages.map { [$0] } ?? []),
+                ["--app-icon", name, "--output-partial-info-plist", partial]
+            )
             context.report(.progress("Compiled the icon \(source.fileName)"))
             guard let data = FileManager.default.contents(atPath: partial),
                   let keys = PropertyList.dictionary(in: data) else {
                 throw BundlerError("actool didn't write the icon's keys for the Info.plist")
             }
             return keys
+        }
+        if let documentImages {
+            try compile([documentImages], [])
         }
         if let icns = options.icns {
             try FileSystem.copy(resolve(icns), to: resources.appendingPathComponent(Self.iconName + ".icns"))
@@ -631,11 +669,62 @@ struct MacOSAppBundle: DistributableFormat {
         return [:]
     }
 
+    /// Makes the icons of the profile's `DocumentTypes`: the whole ones in `resources`, as `.icns` files, and the
+    /// images of those that macOS composes in an asset catalogue.
+    ///
+    /// - Parameters:
+    ///   - resources: The bundle's `Resources`.
+    ///   - context: Assembly context providing tools and the temporary directory.
+    /// - Returns: The path of the catalogue, for `actool`, or `nil` if there are no images.
+    private func makeDocumentIcons(in resources: String, context: AssemblyContext) throws(BundlerError) -> String? {
+        let catalogue = context.temporaryDirectory.appendingPathComponent("Documents.xcassets")
+        var hasImages = false
+        for type in profile.documentTypes {
+            if let file = type.icons.macOSFile, let name = type.icnsName {
+                let icns = resources.appendingPathComponent(name)
+                if file.isPNG {
+                    try makeIcns(from: resolve(file.path), to: icns, context: context)
+                    context.report(.progress("Made \(name) from \(file.path)"))
+                }
+                else {
+                    try FileSystem.copy(resolve(file.path), to: icns)
+                }
+            }
+            for image in type.icons.macOSLayers?.images ?? [] {
+                try makeIconSet(
+                    from: resolve(image.path),
+                    sizes: image.sizes,
+                    at: catalogue.appendingPathComponent(type.assetName(image.key) + ".iconset"),
+                    context: context
+                )
+                hasImages = true
+            }
+        }
+        guard hasImages else {
+            return nil
+        }
+        let contents = Data(#"{"info":{"author":"xcode","version":1}}"#.utf8)
+        try FileSystem.write(contents, to: catalogue.appendingPathComponent("Contents.json"))
+        return catalogue
+    }
+
     /// Generates an `.icns` file from a PNG using `sips` and `iconutil` across all standard macOS icon sizes.
     private func makeIcns(from png: String, to icns: String, context: AssemblyContext) throws(BundlerError) {
-        let iconSet = context.temporaryDirectory.appendingPathComponent(Self.iconName + ".iconset")
+        let name = icns.lastPathComponent?.separateExtension.base ?? Self.iconName
+        let iconSet = context.temporaryDirectory.appendingPathComponent(name + ".iconset")
+        try makeIconSet(from: png, sizes: [16, 32, 128, 256, 512], at: iconSet, context: context)
+        try Subprocess.run(context.toolbox.path(of: .iconutil), ["-c", "icns", iconSet, "-o", icns])
+    }
+
+    /// Makes an `.iconset` directory at `iconSet` from a PNG using `sips`, with `sizes`, in points, for both scales.
+    private func makeIconSet(
+        from png: String,
+        sizes: [Int],
+        at iconSet: String,
+        context: AssemblyContext
+    ) throws(BundlerError) {
         try FileSystem.createDirectory(iconSet)
-        for size in [16, 32, 128, 256, 512] {
+        for size in sizes {
             for scale in [1, 2] {
                 let name = "icon_\(size)x\(size)" + (scale == 2 ? "@2x" : "") + ".png"
                 let pixels = String(size * scale)
@@ -652,7 +741,6 @@ struct MacOSAppBundle: DistributableFormat {
                 ])
             }
         }
-        try Subprocess.run(context.toolbox.path(of: .iconutil), ["-c", "icns", iconSet, "-o", icns])
     }
 
     // MARK: Libraries
