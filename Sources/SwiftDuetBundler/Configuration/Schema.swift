@@ -36,11 +36,30 @@ struct SchemaField: Sendable {
     let name: String
     /// Expected field type.
     let type: SchemaType
+    /// Path, in the same mapping, of the key that replaces this one (such as `FreeDesktopIcon.SVGIcon`), or `nil` if
+    /// the field isn't deprecated. A deprecated key still works, with a warning.
+    let replacement: String?
 
-    /// Creates a schema field descriptor.
-    init(_ name: String, _ type: SchemaType) {
+    /// Creates a schema field descriptor, deprecated if it has a `replacement`.
+    init(_ name: String, _ type: SchemaType, replacedBy replacement: String? = nil) {
         self.name = name
         self.type = type
+        self.replacement = replacement
+    }
+
+    /// The warning for this deprecated key in `mapping`, or `nil` if it isn't deprecated.
+    ///
+    /// - Parameters:
+    ///   - mapping: Mapping that has the key: when it has the replacement too, the deprecated key is ignored.
+    ///   - path: Dot-separated path of `mapping` for diagnostics (such as `Linux.LinuxElfFolder`).
+    func deprecationWarning(in mapping: ConfigMapping, path: String) -> String? {
+        guard let replacement else {
+            return nil
+        }
+        let key = String(replacement.prefix { $0 != "." })
+        return mapping[key] == nil
+            ? "\(path).\(name) is deprecated: use \(path).\(replacement) instead"
+            : "\(path).\(name) is deprecated, and is ignored because \(path).\(key) replaces it"
     }
 }
 
@@ -140,8 +159,9 @@ enum Schema {
         SchemaField("WrappeCompressionLevel", .integer),
         SchemaField("Categories", .stringList),
         SchemaField("DesktopEntry", .freeform),
-        SchemaField("SVGIcon", .string),
-        SchemaField("PNGIcons", .freeform),
+        DocumentIcons.FreeDesktop.schema,
+        SchemaField("SVGIcon", .string, replacedBy: "FreeDesktopIcon.SVGIcon"),
+        SchemaField("PNGIcons", .freeform, replacedBy: "FreeDesktopIcon.PNGIcons"),
         SchemaField("TapeArchive", .dictionary([
             SchemaField("FileName", .string),
             SchemaField("RootDirectory", .string),
@@ -183,13 +203,14 @@ enum Schema {
         SchemaField(FormatKey.linuxElfFolder.rawValue, .dictionary(linuxElfFolder)),
     ]
 
-    /// Validates `mapping` against `fields`, appending warnings for unknown keys and throwing on type mismatches.
+    /// Validates `mapping` against `fields`, appending warnings for unknown and deprecated keys and
+    /// throwing on type mismatches.
     ///
     /// - Parameters:
     ///   - mapping: Configuration mapping to validate.
     ///   - fields: Expected field definitions.
     ///   - path: Dot-separated path prefix for diagnostics (such as `Mac.MacOSAppBundle`).
-    ///   - warnings: Array receiving warnings for unrecognised keys.
+    ///   - warnings: Array receiving warnings for unrecognised and deprecated keys.
     /// - Throws: ``BundlerError`` on the first type mismatch.
     static func check(
         _ mapping: ConfigMapping,
@@ -201,11 +222,14 @@ enum Schema {
             let entryPath = "\(path).\(entry.key)"
             guard let field = fields.first(where: { $0.name == entry.key }) else {
                 var warning = "\(entryPath) isn't a key that sd-cli bundle knows, and is ignored"
-                if let suggestion = closest(to: entry.key, among: fields.map(\.name)) {
+                if let suggestion = closest(to: entry.key, among: fields.filter { $0.replacement == nil }.map(\.name)) {
                     warning += "; did you mean \(suggestion)?"
                 }
                 warnings.append(warning)
                 continue
+            }
+            if let warning = field.deprecationWarning(in: mapping, path: path) {
+                warnings.append(warning)
             }
             try check(entry.value, type: field.type, path: entryPath, warnings: &warnings)
         }

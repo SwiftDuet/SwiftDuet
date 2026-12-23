@@ -70,10 +70,7 @@ extension DocumentIcons {
             SchemaField("Text", .string),
         ])),
         SchemaField("WindowsIcon", .string),
-        SchemaField("FreeDesktopIcon", .stringOrDictionary([
-            SchemaField("SVGIcon", .string),
-            SchemaField("PNGIcons", .freeform),
-        ])),
+        FreeDesktop.schema,
     ]
 
     /// Reads the icons of an already validated element of `DocumentTypes`.
@@ -150,8 +147,19 @@ private extension DocumentIcons.MacOS {
     }
 }
 
-private extension DocumentIcons.FreeDesktop {
+extension DocumentIcons.FreeDesktop {
+    /// The schema of `FreeDesktopIcon`, in each element of `DocumentTypes` and in `LinuxElfFolder`.
+    static let schema = SchemaField("FreeDesktopIcon", .stringOrDictionary([
+        SchemaField("SVGIcon", .string),
+        SchemaField("PNGIcons", .freeform),
+    ]))
+
     /// Reads `FreeDesktopIcon`: an `.svg` file, or a dictionary with `SVGIcon`, `PNGIcons` or both.
+    ///
+    /// - Parameters:
+    ///   - value: The key's value.
+    ///   - path: Dot-separated path of the key for diagnostics (such as `Linux.LinuxElfFolder.FreeDesktopIcon`).
+    /// - Throws: ``BundlerError`` if the value has none of those forms.
     init(_ value: ConfigValue, path: String) throws(BundlerError) {
         if let file = value.text, file.lowercased().hasSuffix(".svg") {
             svg = file

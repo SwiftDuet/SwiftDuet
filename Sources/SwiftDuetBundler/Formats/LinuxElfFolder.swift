@@ -12,8 +12,8 @@ import PathWorks
 ///     <shared libraries from the build, plus Swift runtime libraries when Packaging is copy>
 ///     <package>_<target>.resources…
 ///     <AppID>.desktop
-///     icons/hicolor/<N>x<N>/apps/<AppID>.png    (PNGIcons, and the other sizes made from Icon)
-///     icons/hicolor/scalable/apps/<AppID>.svg   (SVGIcon)
+///     icons/hicolor/<N>x<N>/apps/<AppID>.png    (FreeDesktopIcon, and the other sizes made from Icon)
+///     icons/hicolor/scalable/apps/<AppID>.svg   (FreeDesktopIcon)
 ///     icons/hicolor/<N>x<N>/mimetypes/…         (the icons of DocumentTypes, by MIME type; also in scalable)
 ///     mime/packages/<AppID>.xml                 (DocumentTypes that the system may not know)
 ///     Licenses/
@@ -36,11 +36,12 @@ struct LinuxElfFolder: DistributableFormat {
     /// The icons of the folder: the application's, whose standard sizes that `PNGIcons` doesn't give are made from the
     /// profile's `Icon`, and those of `DocumentTypes`.
     var icons: [HicolorIcon] {
-        let key = FormatKey.linuxElfFolder.rawValue
+        let folder = FormatKey.linuxElfFolder.rawValue
+        let key = options.usesDeprecatedIconKeys ? folder : "\(folder).FreeDesktopIcon"
         let application = HicolorIcon(
             context: .applications,
             name: profile.appID,
-            svg: options.svgIcon.map { ("\(key).SVGIcon", $0) },
+            svg: options.svgIcon.map { (options.usesDeprecatedIconKeys ? "\(key).SVGIcon" : key, $0) },
             pngs: options.pngIcons,
             pngsKey: "\(key).PNGIcons",
             source: profile.icon.map { ("Icon", $0) },
@@ -53,7 +54,7 @@ struct LinuxElfFolder: DistributableFormat {
         }
     }
 
-    /// Whether the folder has an icon, from `Icon`, `SVGIcon` or `PNGIcons`.
+    /// Whether the folder has an icon, from `Icon` or `FreeDesktopIcon`.
     static func hasIcon(profile: Profile, options: LinuxElfFolderOptions) -> Bool {
         profile.icon != nil || options.svgIcon != nil || !options.pngIcons.isEmpty
     }

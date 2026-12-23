@@ -282,11 +282,11 @@ SwiftPM's own `--traits` replaces the default traits unless its list names `defa
 | `WrappeCompressionLevel` | `22` | The level of Zstandard's compression with which wrappe packs the folder, with `Packaging: wrappe`: from `0`, the fastest, to `22`, the smallest (section 4.6). |
 | `Categories` | | A list of the categories of the desktop's menu, such as `[Utility]` or `[Development, IDE]`, from freedesktop.org's menu specification. |
 | `DesktopEntry` | | A dictionary of keys for the `.desktop` file, which go over those sd-cli bundle writes. A value is a string, a number, a Boolean or a list of them, which becomes a list separated by `;`. A key may have a locale, as in `Comment[pt]`. |
-| `SVGIcon` | | An SVG, the scalable icon, installed as `icons/hicolor/scalable/apps/<AppID>.svg` (section 6). |
-| `PNGIcons` | | A dictionary of PNGs drawn for particular sizes, from size in pixels to file, such as `{16: Icons/App-16.png}`. Each is installed as it is, instead of the image of that size made from `Icon` (section 6). |
+| `FreeDesktopIcon` | | The application's icon in hicolor: an `.svg` file, or a dictionary with `SVGIcon`, `PNGIcons` or both (section 6). `SVGIcon` is an SVG, the scalable icon, installed as `icons/hicolor/scalable/apps/<AppID>.svg`. `PNGIcons` is a dictionary of PNGs drawn for particular sizes, from size in pixels to file, such as `{16: Icons/App-16.png}`, each installed as it is, instead of the image of that size made from `Icon`. |
+| `SVGIcon`, `PNGIcons` | | Deprecated: the same keys outside `FreeDesktopIcon`. They still work, with a warning, and are ignored when there's a `FreeDesktopIcon`. |
 | `TapeArchive` | not archived | A tar into which the folder is packed, compressed if you ask, which the output directory holds instead of it (section 4.7). |
 
-sd-cli bundle writes these keys in the `[Desktop Entry]` group of `<AppID>.desktop`: `Type` (`Application`), `Name`, `Exec` (the executable's name, followed by `%U` when the profile has `URLSchemes` or `DocumentTypes`), `Icon` (the `AppID`, when the profile has `Icon`, `SVGIcon` or `PNGIcons`), `Terminal` (`false`), `Categories`, `StartupWMClass` (the executable's name), `X-AppVersion` (the whole version) and `MimeType` (`x-scheme-handler/<scheme>` for each of `URLSchemes`, and the `MIMEType` of each of `DocumentTypes`). `DesktopEntry` adds keys and replaces any of them, except that the handlers and the MIME types are added to its `MimeType`, after its own types:
+sd-cli bundle writes these keys in the `[Desktop Entry]` group of `<AppID>.desktop`: `Type` (`Application`), `Name`, `Exec` (the executable's name, followed by `%U` when the profile has `URLSchemes` or `DocumentTypes`), `Icon` (the `AppID`, when the profile has `Icon` or `FreeDesktopIcon`), `Terminal` (`false`), `Categories`, `StartupWMClass` (the executable's name), `X-AppVersion` (the whole version) and `MimeType` (`x-scheme-handler/<scheme>` for each of `URLSchemes`, and the `MIMEType` of each of `DocumentTypes`). `DesktopEntry` adds keys and replaces any of them, except that the handlers and the MIME types are added to its `MimeType`, after its own types:
 
 ```yaml
 LinuxElfFolder:
@@ -474,20 +474,23 @@ Only the variables of the chosen profile and its parents need to be set, for `sd
 |---|---|---|
 | `MacOSAppBundle` | `AppIcon` (an Icon Composer file), `Icns` | `sips` makes the sizes of an icon set, and `iconutil` the `.icns` |
 | `WindowsExeFolder` | `Ico` | ImageMagick 7's `magick` makes an `.ico` with the sizes 256, 128, 64, 48, 32 and 16, the executable's icon |
-| `LinuxElfFolder` | `SVGIcon`, `PNGIcons` | ImageMagick 7's `magick` makes hicolor's sizes 16, 24, 32, 48, 64, 128, 256 and 512, in `icons/hicolor/<N>x<N>/apps/<AppID>.png`, except those `PNGIcons` gives |
+| `LinuxElfFolder` | `FreeDesktopIcon` | ImageMagick 7's `magick` makes hicolor's sizes 16, 24, 32, 48, 64, 128, 256 and 512, in `icons/hicolor/<N>x<N>/apps/<AppID>.png`, except those `PNGIcons` gives |
 
 Icon Composer's icons, with their layers and Liquid Glass, need Xcode's `actool`, which comes with Xcode and not with the Command Line Tools.
 
-On Linux, a small icon often has to be drawn differently, with fewer details, rather than scaled down. `PNGIcons` gives those sizes as they were drawn, and `SVGIcon` the scalable icon, which the desktop scales to the sizes it has no PNG for:
+On Linux, a small icon often has to be drawn differently, with fewer details, rather than scaled down. In `FreeDesktopIcon`, `PNGIcons` gives those sizes as they were drawn, and `SVGIcon` the scalable icon, which the desktop scales to the sizes it has no PNG for:
 
 ```yaml
 LinuxElfFolder:
-  SVGIcon: Artwork/Icon/Icon.svg
-  PNGIcons:
-    16: Artwork/Icon/Icon-16.png
-    24: Artwork/Icon/Icon-24.png
-    32: Artwork/Icon/Icon-32.png
+  FreeDesktopIcon:
+    SVGIcon: Artwork/Icon/Icon.svg
+    PNGIcons:
+      16: Artwork/Icon/Icon-16.png
+      24: Artwork/Icon/Icon-24.png
+      32: Artwork/Icon/Icon-32.png
 ```
+
+With only the SVG, its path is enough: `FreeDesktopIcon: Artwork/Icon/Icon.svg`.
 
 A size of `PNGIcons` is one of those hicolor has directories for: 16, 22, 24, 32, 36, 48, 64, 72, 96, 128, 192, 256 or 512. sd-cli bundle checks, before building, that each file is a PNG of that width and height. With `Icon`, it still makes the standard sizes that `PNGIcons` doesn't give; when `PNGIcons` gives them all, it doesn't need `Icon` or `magick`.
 
@@ -513,7 +516,7 @@ DocumentTypes:
 |---|---|---|
 | `MacOSIcon` | One of three: a dictionary of layers that macOS draws on a page of its own; an `.icns` file; or `auto`, the icon that macOS makes by itself, which a type with `Icon` for the other platforms can keep | The same as `auto`: a page with the application's icon and the extension |
 | `WindowsIcon` | An `.ico` file | Windows's generic icon |
-| `FreeDesktopIcon` | An `.svg` file, or a dictionary with `SVGIcon`, `PNGIcons` or both, which are as those of `LinuxElfFolder`, except that no size is made from `Icon` | The theme's generic icon |
+| `FreeDesktopIcon` | An `.svg` file, or a dictionary with `SVGIcon`, `PNGIcons` or both, which are as those of the `FreeDesktopIcon` of `LinuxElfFolder`, except that no size is made from `Icon` | The theme's generic icon |
 
 The systems show a PNG, an `.icns`, an `.ico` or an SVG as it is, so draw the page in it, on a transparent background. The layers of `MacOSIcon`, of which there must be at least one, are:
 
@@ -717,6 +720,7 @@ The errors of signing, notarisation, the provisioning profile, `Distribution`, `
 | `the version, …, doesn't start with X.Y.Z` | Give `Version` three numbers, such as `1.0.0`; with `#GitTag`, give them to the tag, as in `git tag v1.0.0`. |
 | `the package … has more than one executable, …: choose one with Product` | Add `Product` to the profile. |
 | `Package.swift declares no macOS platform, and the package doesn't depend on a SwiftDuet whose manifest does` | Declare one in the package's `platforms`, such as `.macOS(.v12)`, or give the profile `MinimumSystemVersion`. |
+| `… is deprecated: use … instead`, `… is deprecated, and is ignored because … replaces it` (warnings) | Move the value to the key that the message names. |
 | `… PNGIcons.… must be a size in pixels that hicolor has` | Give the PNG for one of the sizes section 6 lists. |
 | `… PNGIcons.… names …, which isn't a PNG`, `… of W by H pixels instead of N by N` | Give that size a PNG of exactly that width and height. |
 | `… isn't a key a .desktop file can have` | Use letters, digits and `-` in the keys of `DesktopEntry`, with a locale in brackets, as in `Comment[pt]`. |

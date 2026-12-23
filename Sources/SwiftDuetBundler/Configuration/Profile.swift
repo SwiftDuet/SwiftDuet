@@ -443,6 +443,9 @@ public struct LinuxElfFolderOptions: Equatable, Sendable {
     /// PNG icons drawn for particular sizes, by size in pixels, each installed as is in hicolor's directory of its size
     /// instead of an image made from the profile's `Icon` (paths relative to the configuration file).
     public var pngIcons: [Int: String] = [:]
+    /// Whether ``svgIcon`` and ``pngIcons`` come from the deprecated keys `SVGIcon` and `PNGIcons` of `LinuxElfFolder`
+    /// itself, instead of `FreeDesktopIcon`.
+    var usesDeprecatedIconKeys = false
     /// Tarball settings, or `nil` to leave the distribution folder unarchived in the output directory.
     public var tapeArchive: TapeArchive?
 
@@ -962,8 +965,16 @@ extension LinuxElfFolderOptions {
                 throw BundlerError("\(entryPath) must be a string, a number, a Boolean or a list of them")
             }
         }
-        svgIcon = values["SVGIcon"]?.text
-        pngIcons = try Self.pngIcons(values["PNGIcons"], path: "\(path).PNGIcons")
+        if let value = values["FreeDesktopIcon"] {
+            let icon = try DocumentIcons.FreeDesktop(value, path: "\(path).FreeDesktopIcon")
+            svgIcon = icon.svg
+            pngIcons = icon.pngs
+        }
+        else {
+            svgIcon = values["SVGIcon"]?.text
+            pngIcons = try Self.pngIcons(values["PNGIcons"], path: "\(path).PNGIcons")
+            usesDeprecatedIconKeys = svgIcon != nil || !pngIcons.isEmpty
+        }
         if let tapeArchive = values["TapeArchive"]?.mapping {
             self.tapeArchive = try TapeArchive(tapeArchive, path: "\(path).TapeArchive")
         }
@@ -978,7 +989,8 @@ extension LinuxElfFolderOptions {
     ///
     /// - Parameters:
     ///   - value: The dictionary, or `nil` without the key.
-    ///   - path: Dot-separated path of the key for diagnostics (such as `Linux.LinuxElfFolder.PNGIcons`).
+    ///   - path: Dot-separated path of the key for diagnostics (such as
+    /// `Linux.LinuxElfFolder.FreeDesktopIcon.PNGIcons`).
     /// - Returns: The files' paths, by size in pixels.
     /// - Throws: ``BundlerError`` if hicolor doesn't have a size, or a size has no file.
     static func pngIcons(_ value: ConfigValue?, path: String) throws(BundlerError) -> [Int: String] {
