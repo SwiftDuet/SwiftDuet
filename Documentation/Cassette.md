@@ -374,14 +374,6 @@ __attribute__((constructor, used)) static void register_cassette(void) {
 - **The version in `_v1`.** The C file declares the registry's structure and function itself, so its target needs no headers. The `_v1` changes whenever their layout does, so a C file from another version of SwiftDuet fails to link rather than misbehave.
 - **The lookup.** `Cassette.embedded(_:)` walks the list, reads the cassette's table the first time it's asked for, and gives the same instance afterwards. The cassette itself is never copied: each stored file is a range of the executable's read-only data.
 
-**Why `#embed`.** It compiles hundreds of mebibytes in a second or two, the same way on macOS, Windows and Linux. The alternatives don't:
-
-| Alternative | Problem |
-|---|---|
-| An array or a string literal in Swift | the compiler takes minutes, and gigabytes of memory, over one of that size |
-| The linker's ways of adding data (`-sectcreate`, resource scripts, `objcopy`) | they differ on every platform, and need `unsafeFlags`, which SwiftPM refuses in dependencies |
-| Adding the archive to the end of the executable | it breaks the code signature |
-
 ### 7.3 Compressing
 
 `pack` compresses each file as one LZ4 block, in parallel, always at LZ4's highest level, 12. LZ4 decompresses faster than a disk reads, and equally fast whatever the level, so only packing pays for the higher one.
