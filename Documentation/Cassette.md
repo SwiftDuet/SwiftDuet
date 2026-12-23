@@ -1,10 +1,10 @@
 # Cassette — Pages Embedded in the Executable
 
-A cassette is a single file that holds all the files of a web page: HTML, JavaScript, CSS, images, fonts, video. An application can embed cassettes in its executable, and its windows then show their pages straight from there, with no frontend files on disk.
+A cassette is a single file that holds all the files of a web page: HTML, JavaScript, CSS, images, fonts, video. An application can embed cassettes in its executable, and its windows then show their pages straight from there, with no frontend files on disk. This is the recommended way of distributing a frontend, above all for its security on Windows and Linux.
 
 Sections 1 to 6 are for using cassettes. Sections 7 and 8 are for working on SwiftDuet itself, or for reading the format with another program.
 
-1. [What it's for](#1-what-its-for)
+1. [Why use a cassette](#1-why-use-a-cassette)
 2. [Embedding a page, step by step](#2-embedding-a-page-step-by-step)
 3. [Other ways to use cassettes](#3-other-ways-to-use-cassettes)
 4. [The tool: `sd-cli cassette`](#4-the-tool-sd-cli-cassette)
@@ -14,11 +14,37 @@ Sections 1 to 6 are for using cassettes. Sections 7 and 8 are for working on Swi
 8. [The file format](#8-the-file-format)
 9. [Limits](#9-limits)
 
-## 1. What it's for
+## 1. Why use a cassette
 
-Most applications don't need cassettes: a `LocalPage` serves the frontend from a directory, usually inside the application's bundle. Use a cassette when the application should be a single file, such as a command-line tool that opens a window or an executable copied to another machine, or when nobody should be able to edit the frontend beside it.
+A cassette embedded in the executable is the recommended way of distributing an application's frontend. The first reason is security.
 
-A page goes from its directory to a window in four steps:
+**The frontend is code of the application.** Its scripts call the window's Swift methods through the bridge, and see all that the user does in the page. Whoever can change `app.js` can therefore act in the application's name, with its permissions. The `Content-Security-Policy` doesn't stop them, because the changed script still comes from the application's own origin.
+
+**Loose files can be changed unnoticed, above all on Windows and Linux.** What protects them depends on the system:
+
+| System | Loose files, shown by a `LocalPage` | A cassette embedded in the executable |
+|---|---|---|
+| macOS | The signature of an `.app` covers every file in it, so a change breaks it. Outside an `.app`, as with a command-line tool, it covers only the executable. | The signature covers the frontend, in an `.app` or outside one. |
+| Windows | A signature covers one executable or DLL, not the files beside it. The frontend can be changed, and the application still has its publisher's valid signature. | The signature covers the frontend, so a change breaks it, and protections such as Smart App Control can act on that. |
+| Linux | The system checks no signature when an application runs, and any text editor can change the frontend. | There's still no signature to check, but the frontend can't be changed without changing the executable, so the executable's permissions, or a checksum of it, protect both. |
+
+**On Windows and Linux, the files are also easier to reach.** Applications there are often in a folder that belongs to the user, such as one unpacked from a zip, or one in `%LOCALAPPDATA%` or `~/.local`. Any program that the user runs can change what's in it, without an administrator's rights. With `Packaging: wrappe` ([BundlerManual.md](BundlerManual.md), section 4.6), that's always so: the executable unpacks the application into the user's local data the first time it runs, and afterwards checks only that the files exist, not that they're unchanged.
+
+There are other reasons:
+
+- **Only what was packed can be served.** No path, symbolic link or Windows device name leads from a cassette to the rest of the disk.
+- **The application can be a single file**, such as a command-line tool that opens a window, or an executable copied to another machine.
+- **The frontend always matches the Swift code**, since neither can be updated, moved or lost without the other.
+
+A cassette has limits too:
+
+- **It doesn't replace a signature.** On macOS and Windows, a changed executable is noticed only if it was signed: see `Signature` in the bundler's annexes for [Apple](BundlerManual-AppleCompliance.md) and [Microsoft](BundlerManual-MicrosoftCompliance.md).
+- **It doesn't hide the frontend.** Anyone can extract the files from the executable, so keep passwords and keys out of them.
+- **It protects the frontend only when it's embedded.** A cassette in a file of its own can be replaced as easily as loose files (section 3.2).
+
+## 2. Embedding a page, step by step
+
+This is how a page gets from its directory to a window:
 
 ```mermaid
 flowchart LR
@@ -34,14 +60,10 @@ flowchart LR
     cassette --> window
 ```
 
-1. **Pack.** `sd-cli cassette` packs the page's directory into `Main.cassette`, and writes a small C file, `Main.cassette.c`.
-2. **Compile.** The C file makes clang copy the cassette into the executable.
-3. **Register.** When the application starts, the cassette registers itself under its name, `Main`.
-4. **Show.** The window's page is a `CassettePage`, which finds the cassette by that name.
-
-Cassettes are optional. They're in a module of their own, `Cassette`, and `SwiftDuet` knows nothing of them: a `CassettePage` is one more type that conforms to the `Page` protocol.
-
-## 2. Embedding a page, step by step
+- **Pack.** `sd-cli cassette` packs the page's directory into `Main.cassette`, and writes a small C file, `Main.cassette.c`.
+- **Compile.** The C file makes clang copy the cassette into the executable.
+- **Register.** When the application starts, the cassette registers itself under its name, `Main`.
+- **Show.** The window's page is a `CassettePage`, which finds the cassette by that name.
 
 ### 2.1 Lay out the files
 
@@ -140,6 +162,8 @@ final class HelpWindow: Window {
     }
 }
 ```
+
+Use this for pages that aren't part of the application, such as ones that it downloads, rather than for its own frontend. Outside a signed `.app`, a cassette in a file has no more protection than loose files: whoever can write to it can replace it, and reading it doesn't tell (section 7.4). Check one that was downloaded, by a signature or a digest, before showing it.
 
 ### 3.3 A development server while developing
 
@@ -309,6 +333,7 @@ If the page has `overrides`, that closure is asked first about each request, on 
 | `sd-cli` | executable | `CassetteFormat`, `CassetteWriting`, `SwiftDuetGenerator`, `SwiftDuetBundler`, ArgumentParser | its `cassette` subcommand: `pack`, `list` and `unpack` |
 | `SwiftDuetCommand` | plugin | `sd-cli` | with `sd-cli cassette`, packs the directories of the package's cassette targets |
 
+- **Cassettes are a module of their own**, so an application that doesn't use them doesn't carry them. `SwiftDuet` knows nothing of them: a `CassettePage` is one more type that conforms to the `Page` protocol.
 - **Packing is a separate module** because the linker can't leave out public code that an application never calls. With `pack` in `Cassette`, every application that only showed a cassette would carry the compressor.
 - **The tool doesn't depend on `SwiftDuet`**, so it builds without AppKit or WebView2.
 - **LZ4 is the only foreign library.** It's the official one, version 1.11.1, unchanged, under the BSD 2-Clause licence. It comes from SwiftDuet's fork ([SwiftDuet/lz4](https://github.com/SwiftDuet/lz4), branch `release`), which only adds a Swift package with an `LZ4` module. Cassettes use its block format and its high-compression compressor (`lz4.c`, `lz4hc.c` and their headers). The rest is a few hundred lines of Swift with Foundation, including the CRC-32.
@@ -318,6 +343,8 @@ If the page has `overrides`, that closure is asked first about each request, on 
 `pack --c-source` writes this file beside `Main.cassette`. It's named `Main.cassette.c`, not `Main.c`, which SwiftPM would take for an executable's entry point:
 
 ```c
+// Generated by sd-cli cassette for the cassette Main.cassette. Don't edit it: pack the cassette again.
+
 #include <stddef.h>
 
 #pragma clang diagnostic ignored "-Wc23-extensions"
@@ -337,13 +364,13 @@ _Alignas(16) static const unsigned char cassette[] = {
 
 static struct swiftduet_cassette_node node = { "Main", cassette, sizeof cassette, NULL };
 
-__attribute__((constructor)) static void register_cassette(void) {
+__attribute__((constructor, used)) static void register_cassette(void) {
     swiftduet_cassette_register_v1(&node);
 }
 ```
 
 - **The bytes.** `#embed`, from C23, makes clang copy the cassette into the executable's data without reading it as code. The compiler tracks the cassette as a dependency, so a new one makes SwiftPM compile the C file again, even when the C file itself is unchanged.
-- **The registration.** The constructor runs before `main` and adds the cassette to the list in `CassetteRegistry`. The list only grows at its front, with atomic operations, so this is safe even for a library loaded later on another thread.
+- **The registration.** The constructor runs before `main` and adds the cassette to the list in `CassetteRegistry`. The list only grows at its front, with atomic operations, so this is safe even for a library loaded later on another thread. Nothing calls the constructor by name, so `used` keeps the linker from leaving it out when it strips dead code.
 - **The version in `_v1`.** The C file declares the registry's structure and function itself, so its target needs no headers. The `_v1` changes whenever their layout does, so a C file from another version of SwiftDuet fails to link rather than misbehave.
 - **The lookup.** `Cassette.embedded(_:)` walks the list, reads the cassette's table the first time it's asked for, and gives the same instance afterwards. The cassette itself is never copied: each stored file is a range of the executable's read-only data.
 
@@ -392,7 +419,7 @@ A renamed file is a new one and a removed one. The first four checks need only t
 
 A changed file goes unnoticed with a chance of one in about four billion, which is acceptable for skipping work; `--force` writes the cassette anyway. How each file is stored isn't compared, since packing the same files always gives the same bytes.
 
-**The CRC-32s are there for this comparison, not to protect reading.** Checking them when a cassette is opened would mean reading every file at every launch, and checking one when its file is read would take longer than decompressing it. LZ4 is safe without them: it never reads outside the block or writes outside the content, and refuses a block that doesn't decompress to the file's length. A block damaged in a way that still gives that length is served as it decompresses. Only `unpack` checks the CRC-32s.
+**The CRC-32s are there for this comparison, not to protect reading.** Checking them when a cassette is opened would mean reading every file at every launch, and checking one when its file is read would take longer than decompressing it. LZ4 is safe without them: it never reads outside the block or writes outside the content, and refuses a block that doesn't decompress to the file's length. A block damaged in a way that still gives that length is served as it decompresses. Only `unpack` checks the CRC-32s. They're no protection against tampering either, since whoever changes a file can compute its new CRC-32: that's what the executable's signature is for (section 1).
 
 ## 8. The file format
 
@@ -571,4 +598,3 @@ A cassette of a directory with two files, `app.js` (`go()`) and `index.html` (`<
 - **Compiler:** embedding needs `#embed`, so clang 19 or later, which every Swift 6.4 toolchain has.
 - **Memory while compiling:** clang takes about four times the cassette's size: some 1.2 GB for 300 MB.
 - **Packing isn't part of the build** until SwiftPM compiles C files that build-tool plugins generate.
-- **Windows:** embedding is tested on macOS; on Windows, `#embed` and the constructor in COFF remain to be confirmed.
