@@ -33,7 +33,8 @@ final class PlatformApplication {
         appThemeAppearance()
     }
 
-    /// Registers URL schemes, starts observing the appearance, forwards command-line files and URLs to the delegate (or
+    /// Registers URL schemes and document types, starts observing the appearance, forwards command-line files and URLs
+    /// to the delegate (or
     /// to an existing first instance when ``DesktopDelegate/isSingleInstance`` is `true`), signals launch completion,
     /// and runs the main loop until exit.
     ///
@@ -46,6 +47,9 @@ final class PlatformApplication {
             exit(EXIT_SUCCESS)
         }
         URLSchemeRegistration.register(Desktop.shared.validURLSchemes)
+        if let identifier = Desktop.shared.documentTypesID {
+            DocumentTypeRegistration.register(Desktop.shared.documentTypes, applicationID: identifier)
+        }
         observeAppearance()
         Desktop.shared.notifications.start()
         if !urls.isEmpty {

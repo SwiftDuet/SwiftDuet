@@ -112,53 +112,55 @@ struct LinuxElfFolderTests {
 
     // MARK: Icons
 
-    @Test func `SVGIcon and PNGIcons are read, and only hicolor's sizes are allowed`() throws {
+    @Test func `FreeDesktopIcon is read, and only hicolor's sizes are allowed`() throws {
         let (_, options) = try profile(folder: """
-            SVGIcon: Icons/App.svg
-            PNGIcons:
-              16: Icons/App-16.png
-              512: Icons/App-512.png
+            FreeDesktopIcon:
+              SVGIcon: Icons/App.svg
+              PNGIcons:
+                16: Icons/App-16.png
+                512: Icons/App-512.png
         """)
         #expect(options.svgIcon == "Icons/App.svg")
         #expect(options.pngIcons == [16: "Icons/App-16.png", 512: "Icons/App-512.png"])
         #expect(error { () throws(BundlerError) in
-            try profile(folder: "    PNGIcons: { 20: a.png }")
+            try profile(folder: "    FreeDesktopIcon: { PNGIcons: { 20: a.png } }")
         } == """
-        Linux.LinuxElfFolder.PNGIcons.20 must be a size in pixels that hicolor has: \
+        Linux.LinuxElfFolder.FreeDesktopIcon.PNGIcons.20 must be a size in pixels that hicolor has: \
         16, 22, 24, 32, 36, 48, 64, 72, 96, 128, 192, 256, 512
         """)
         #expect(error { () throws(BundlerError) in
-            try profile(folder: "    PNGIcons: { 32: [a.png] }")
-        } == "Linux.LinuxElfFolder.PNGIcons.32 must be the path of a PNG of 32 by 32 pixels")
+            try profile(folder: "    FreeDesktopIcon: { PNGIcons: { 32: [a.png] } }")
+        } == "Linux.LinuxElfFolder.FreeDesktopIcon.PNGIcons.32 must be the path of a PNG of 32 by 32 pixels")
     }
 
     @Test func `Icon makes only the standard sizes PNGIcons doesn't give, and isn't needed when it gives them all`(
     ) throws {
         let (profile, options) = try profile(folder: """
-            SVGIcon: App.svg
-            PNGIcons: { 16: App-16.png, 22: App-22.png, 32: App-32.png }
+            FreeDesktopIcon:
+              SVGIcon: App.svg
+              PNGIcons: { 16: App-16.png, 22: App-22.png, 32: App-32.png }
         """)
         let format = LinuxElfFolder(profile: profile, options: options, configurationDirectory: "/Package")
-        #expect(format.madeIconSizes == [24, 48, 64, 128, 256, 512])
+        #expect(format.icons.map(\.madeSizes) == [[24, 48, 64, 128, 256, 512]])
         #expect(format.requiredTools == [.ldd, .magick])
         #expect(format.namedFiles.map(\.key) == [
             "Icon",
-            "LinuxElfFolder.SVGIcon",
-            "LinuxElfFolder.PNGIcons.16",
-            "LinuxElfFolder.PNGIcons.22",
-            "LinuxElfFolder.PNGIcons.32",
+            "LinuxElfFolder.FreeDesktopIcon",
+            "LinuxElfFolder.FreeDesktopIcon.PNGIcons.16",
+            "LinuxElfFolder.FreeDesktopIcon.PNGIcons.22",
+            "LinuxElfFolder.FreeDesktopIcon.PNGIcons.32",
         ])
 
-        let all = LinuxElfFolder.iconSizes.map { "      \($0): App-\($0).png" }.joined(separator: "\n")
-        let (fullProfile, fullOptions) = try self.profile(folder: "    PNGIcons:\n" + all)
+        let all = HicolorIcon.standardSizes.map { "        \($0): App-\($0).png" }.joined(separator: "\n")
+        let (fullProfile, fullOptions) = try self.profile(folder: "    FreeDesktopIcon:\n      PNGIcons:\n" + all)
         let full = LinuxElfFolder(profile: fullProfile, options: fullOptions, configurationDirectory: "/Package")
-        #expect(full.madeIconSizes.isEmpty)
+        #expect(full.icons.map(\.madeSizes) == [[]])
         #expect(full.requiredTools == [.ldd])
         #expect(!full.namedFiles.map(\.key).contains("Icon"))
     }
 
-    @Test func `The desktop entry names the icon when there's only SVGIcon or PNGIcons`() throws {
-        for lines in ["    SVGIcon: App.svg", "    PNGIcons: { 48: App-48.png }"] {
+    @Test func `The desktop entry names the icon when there's only FreeDesktopIcon`() throws {
+        for lines in ["    FreeDesktopIcon: App.svg", "    FreeDesktopIcon: { PNGIcons: { 48: App-48.png } }"] {
             let (profile, options) = try profile(folder: lines, icon: false)
             let text = try LinuxElfFolder.desktopEntry(
                 profile: profile,
@@ -198,14 +200,61 @@ struct LinuxElfFolderTests {
                 try format.checkBeforeBuilding(toolbox: Toolbox(finding: []), version: AppVersion("1.0.0"))
             }
         }
-        #expect(check("    PNGIcons: { 32: 32.png }") == nil)
-        #expect(check("    PNGIcons: { 64: 64.png }") == """
-        Linux.LinuxElfFolder.PNGIcons.64 names \(directory.appendingPathComponent("64.png")), of 64 by 48 pixels \
+        #expect(check("    FreeDesktopIcon: { PNGIcons: { 32: 32.png } }") == nil)
+        #expect(check("    FreeDesktopIcon: { PNGIcons: { 64: 64.png } }") == """
+        Linux.LinuxElfFolder.FreeDesktopIcon.PNGIcons.64 names \(directory
+            .appendingPathComponent("64.png")), of 64 by 48 pixels \
         instead of 64 by 64
         """)
-        #expect(check("    PNGIcons: { 48: 48.png }") == """
-        Linux.LinuxElfFolder.PNGIcons.48 names \(directory.appendingPathComponent("48.png")), which isn't a PNG
+        #expect(check("    FreeDesktopIcon: { PNGIcons: { 48: 48.png } }") == """
+        Linux.LinuxElfFolder.FreeDesktopIcon.PNGIcons.48 names \(directory
+            .appendingPathComponent("48.png")), which isn't a PNG
         """)
+    }
+
+    /// The options and the warnings of a `LinuxElfFolder` with the given lines.
+    private func optionsAndWarnings(_ lines: String) throws -> (LinuxElfFolder, [String]) {
+        var warnings: [String] = []
+        let profile = try ProfileDocument(ConfigMapping.parsing(yaml: """
+        Linux:
+          AppID: org.example.app
+          Name: Example
+          Version: "1.2.3"
+          LinuxElfFolder:
+        \(lines)
+        """, file: "Distribute.yaml")).profile(named: "Linux", warnings: &warnings)
+        guard case let .linuxElfFolder(options) = profile.format else {
+            throw BundlerError("the format isn't LinuxElfFolder")
+        }
+        return (LinuxElfFolder(profile: profile, options: options, configurationDirectory: "/Package"), warnings)
+    }
+
+    @Test func `The deprecated SVGIcon and PNGIcons still work, with a warning`() throws {
+        let (format, warnings) = try optionsAndWarnings("""
+            SVGIcon: App.svg
+            PNGIcons: { 16: App-16.png }
+        """)
+        #expect(format.options.svgIcon == "App.svg")
+        #expect(format.options.pngIcons == [16: "App-16.png"])
+        #expect(format.namedFiles.map(\.key) == ["LinuxElfFolder.SVGIcon", "LinuxElfFolder.PNGIcons.16"])
+        #expect(warnings == [
+            "Linux.LinuxElfFolder.SVGIcon is deprecated: use Linux.LinuxElfFolder.FreeDesktopIcon.SVGIcon instead",
+            "Linux.LinuxElfFolder.PNGIcons is deprecated: use Linux.LinuxElfFolder.FreeDesktopIcon.PNGIcons instead",
+        ])
+    }
+
+    @Test func `FreeDesktopIcon replaces the deprecated keys, and gives no warning by itself`() throws {
+        let (format, warnings) = try optionsAndWarnings("""
+            PNGIcons: { 16: Old-16.png }
+            FreeDesktopIcon: App.svg
+        """)
+        #expect(format.options.svgIcon == "App.svg")
+        #expect(format.options.pngIcons.isEmpty)
+        #expect(warnings == ["""
+        Linux.LinuxElfFolder.PNGIcons is deprecated, and is ignored because Linux.LinuxElfFolder.FreeDesktopIcon \
+        replaces it
+        """])
+        #expect(try optionsAndWarnings("    FreeDesktopIcon: { SVGIcon: App.svg }").1.isEmpty)
     }
 
     // MARK: The .desktop file
@@ -276,6 +325,37 @@ struct LinuxElfFolderTests {
         #expect(DesktopEntry.execArgument(#"/opt/a"b$c`d\e"#) == #""/opt/a\"b\$c\`d\\e""#)
         // The file's escapes go over Exec's: a backslash is written twice.
         #expect(DesktopEntry.escape(DesktopEntry.execArgument("/opt/$x")) == #""/opt/\\$x""#)
+    }
+
+    // MARK: The folder's name
+
+    /// The warnings about the folder's name, with the given lines in `LinuxElfFolder`.
+    private func folderWarnings(output: String, _ lines: String = "") throws -> [String] {
+        let (profile, options) = try profile(folder: lines)
+        return LinuxElfFolder(profile: profile, options: options, configurationDirectory: "/Project")
+            .folderWarnings(output: output)
+    }
+
+    @Test func `An output directory named exactly Linux has a warning`() throws {
+        let warnings = try folderWarnings(output: "/Distributables/Linux")
+        #expect(warnings.count == 1)
+        #expect(warnings.first?.hasPrefix("the output directory is named Linux") == true)
+        for output in ["/Distributables", "/Distributables/linux", "/Distributables/App-Linux", "/Linux/App"] {
+            #expect(try folderWarnings(output: output).isEmpty)
+        }
+    }
+
+    @Test func `A folder packed with wrappe can be named Linux`() throws {
+        #expect(try folderWarnings(output: "/Distributables/Linux", "    Packaging: wrappe").isEmpty)
+    }
+
+    @Test func `In an archive, the folder's name is RootDirectory's`() throws {
+        let named = "    TapeArchive: { FileName: App.tar, RootDirectory: Linux }"
+        let warnings = try folderWarnings(output: "/Distributables", named)
+        #expect(warnings.count == 1)
+        #expect(warnings.first?.hasPrefix("Linux.LinuxElfFolder.TapeArchive.RootDirectory is named Linux") == true)
+        let unnamed = "    TapeArchive: { FileName: App.tar }"
+        #expect(try folderWarnings(output: "/Distributables/Linux", unnamed).isEmpty)
     }
 
     // MARK: Libraries

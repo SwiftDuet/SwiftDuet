@@ -14,29 +14,18 @@ enum Toast {
     /// The tag of the notification with `id`, by which Windows replaces and removes it. It's a digest, since early
     /// versions of Windows 10 refuse a tag with more than 16 characters.
     static func tag(for id: String) -> String {
-        hex(digest(of: id, seed: 0), digits: 16)
+        Digest.hex(Digest.fnv1a(id, seed: 0))
     }
 
     /// The identifier, in braces, of the COM class that receives the clicks of the application's notifications. It's
     /// always the same for an `applicationID`, because Windows keeps it in the registry between runs.
     static func activatorID(applicationID: String) -> String {
         // The bits that RFC 9562 sets in a UUID of version 8, whose content is the application's own.
-        let high = digest(of: applicationID, seed: 1) & 0xFFFF_FFFF_FFFF_0FFF | 0x8000
-        let low = digest(of: applicationID, seed: 2) & 0x3FFF_FFFF_FFFF_FFFF | 0x8000_0000_0000_0000
-        let digits = Array(hex(high, digits: 16) + hex(low, digits: 16))
+        let high = Digest.fnv1a(applicationID, seed: 1) & 0xFFFF_FFFF_FFFF_0FFF | 0x8000
+        let low = Digest.fnv1a(applicationID, seed: 2) & 0x3FFF_FFFF_FFFF_FFFF | 0x8000_0000_0000_0000
+        let digits = Array(Digest.hex(high) + Digest.hex(low))
         let parts = [0 ..< 8, 8 ..< 12, 12 ..< 16, 16 ..< 20, 20 ..< 32].map { String(digits[$0]) }
         return "{\(parts.joined(separator: "-"))}"
-    }
-
-    /// The 64-bit FNV-1a digest of `seed` followed by the UTF-8 bytes of `text`.
-    private static func digest(of text: String, seed: UInt8) -> UInt64 {
-        ([seed] + Array(text.utf8)).reduce(0xCBF2_9CE4_8422_2325) { ($0 ^ UInt64($1)) &* 0x100_0000_01B3 }
-    }
-
-    /// `number` in hexadecimal, with zeros up to `digits`.
-    private static func hex(_ number: UInt64, digits: Int) -> String {
-        let text = String(number, radix: 16, uppercase: true)
-        return String(repeating: "0", count: digits - text.count) + text
     }
 
     // MARK: XML

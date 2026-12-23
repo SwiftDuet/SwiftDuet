@@ -74,6 +74,25 @@ extension ScreenTests {
             }
         }
 
+        @Test func documentTypesNeedAValidIdentifier() {
+            let saved = Desktop.shared.documentTypes
+            defer { Desktop.shared.documentTypes = saved }
+            withDesktop(applicationID: nil) { _ in
+                let errors = ProgrammingErrorRecorder()
+                ProgrammingErrors.$recorder.withValue(errors) {
+                    Desktop.shared.documentTypes = []
+                    #expect(Desktop.shared.documentTypesID == nil)
+                    #expect(errors.messages.isEmpty)
+                    Desktop.shared.documentTypes = [DocumentType("Notes", extensions: ["note"])]
+                    #expect(Desktop.shared.documentTypesID == nil)
+                    #expect(errors.messages.count == 1)
+                    Desktop.shared.applicationID = "org.example.App"
+                    #expect(Desktop.shared.documentTypesID == "org.example.App")
+                    #expect(errors.messages.count == 1)
+                }
+            }
+        }
+
         @Test func anotherInstanceOpensItsURLsOrAsksToReopen() throws {
             let url = try #require(URL(string: "myapp://callback?code=1234"))
             withDesktop(applicationID: "org.example.App") { delegate in

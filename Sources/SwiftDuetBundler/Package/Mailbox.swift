@@ -66,11 +66,39 @@ enum Mailbox {
             public static let copyright: String? = \(profile.copyright.map(literal) ?? "nil")
             /// The schemes of the URLs that the application opens, for `Desktop.shared.urlSchemes`.
             public static let urlSchemes: [String] = [\(profile.urlSchemes.map(literal).joined(separator: ", "))]
+            /// The types of the documents that the application opens, for `Desktop.shared.documentTypes`.
+            public static let documentTypes: \(documentTypesType) = \(documentTypes(profile.documentTypes))
             /// The profile that made the distributable.
             public static let profile = \(literal(profile.name))
         }
         
         """
+    }
+
+    /// The type of `AppIdentity.documentTypes`, whose elements SwiftDuet's `DocumentType` is made from. It's a tuple
+    /// because the mailbox doesn't depend on SwiftDuet.
+    static let documentTypesType =
+        "[(name: String, extensions: [String], mimeType: String?, iconID: UInt16?)]"
+
+    /// The array literal of `types`, with each in lines of its own.
+    ///
+    /// Only Windows uses the icons' numbers, but every platform's profile gives them, so that the file is the same.
+    private static func documentTypes(_ types: [DocumentType]) -> String {
+        guard !types.isEmpty else {
+            return "[]"
+        }
+        let elements = zip(types, DocumentType.iconIDs(of: types)).map { type, icon in
+            """
+                    (
+                        name: \(literal(type.name)),
+                        extensions: [\(type.extensions.map(literal).joined(separator: ", "))],
+                        mimeType: \(type.mimeType.map(literal) ?? "nil"),
+                        iconID: \(icon.map(String.init) ?? "nil")
+                    ),
+            
+            """
+        }
+        return "[\n\(elements.joined())    ]"
     }
 
     /// Writes `AppIdentity.swift` into the package's mailbox target (``target(in:)``) if present and changed.

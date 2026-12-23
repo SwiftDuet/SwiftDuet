@@ -30,6 +30,7 @@ Distributables/
     UUIDBar_UUIDBar.bundle         the resource bundles, which Bundle.module finds beside the executable
     org.swiftduet.uuidbar.desktop  the name, the icon, the categories, the keys you add
     icons/hicolor/48x48/apps/org.swiftduet.uuidbar.png …
+    mime/packages/org.swiftduet.uuidbar.xml  the document types, with DocumentTypes
     Licenses/SwiftDuet.txt         the licences of what SwiftDuet brings
 ```
 
@@ -189,10 +190,42 @@ Within one file, a profile is still declared only once.
 | `Icon` | no | the system's generic icon | A PNG, from which each format makes its icon (section 6). |
 | `Copyright` | no | | The copyright notice. On macOS, `NSHumanReadableCopyright`, which the About panel shows. On Windows, the executable's `LegalCopyright`. |
 | `URLSchemes` | no | | A list of the schemes of the URLs that the application opens, such as `[myapp]` for `myapp://callback`: an ASCII letter followed by ASCII letters, digits, `+`, `-` and `.`, and not `http`, `https`, `file` or `mailto`. On macOS, `CFBundleURLTypes` in `Info.plist`; on Linux, `x-scheme-handler/<scheme>` in the `.desktop` file's `MimeType`, with `%U` in `Exec`. Windows has no file that declares them: the application registers them as it runs, from `Desktop.shared.urlSchemes`, which `AppIdentity.urlSchemes` gives it (section 8). |
+| `DocumentTypes` | no | | A list of the types of the documents that the application opens, each a dictionary: see below. |
 | `Licenses` | no | SwiftDuet's licences, and nothing else | Which licences go with the application: SwiftDuet's, and the files and directories you name (section 7). A dictionary, or `true` or `false` for `SwiftDuetLicenses`. |
 | `MacOSAppBundle` | one format | | An application bundle for macOS (section 4.1). |
 | `WindowsExeFolder` | one format | | A folder with the executable for Windows (section 4.5). |
 | `LinuxElfFolder` | one format | | A folder with the executable for Linux (section 4.4). |
+
+`DocumentTypes` associates files with the application, so that opening one, with a double click for example, reaches the delegate's `open(urls:)`:
+
+```yaml
+Base:
+  DocumentTypes:
+    - Name: Vending Machine Document
+      Extensions: [vending]
+      UTI: org.example.vending
+      MIMEType: application/x-vending
+      Declaration: Exported
+      Icon: Artwork/Document.png
+```
+
+| Key | Required | Default | Meaning |
+|---|---|---|---|
+| `Name` | yes | | The type's name, as people see it. |
+| `Extensions` | yes | | A list of file name extensions, without dots, wildcards or spaces, such as `[jpg, jpeg]`. Two types can't have the same one. |
+| `UTI` | on macOS | | The uniform type identifier by which macOS knows the type, such as `org.example.vending` or `public.png`. It isn't derived from `MIMEType`, nor the other way round. |
+| `MIMEType` | on Linux | | The MIME type by which Linux knows the type, such as `application/x-vending` or `image/png`. |
+| `Declaration` | yes | | Whose type it is: `Exported`, the application's own format; `Imported`, another application's, which may not be installed; or `System`, one that the system already knows, which is only referred to. An `Exported` or `Imported` `UTI` can't start with `public.`, `dyn.` or `com.apple.`, which are Apple's. |
+| `ConformsTo` | no | `[public.data, public.content]` | The identifiers of the types that this one conforms to, on macOS, when it's `Exported` or `Imported`. |
+| `Role` | no | `Editor` | What the application does with the documents, on macOS: `Editor` or `Viewer`. |
+| `Icon` | no | the system's icon for documents | A PNG, from which each format makes the documents' icon (section 6). |
+| `MacOSIcon`, `WindowsIcon`, `FreeDesktopIcon` | no | `Icon` | The documents' icon on one platform, which replaces `Icon` there (section 6). |
+
+A profile's list replaces its parent's, as every list does. Each platform takes from it what it needs:
+
+- On macOS, `CFBundleDocumentTypes` in `Info.plist`, with the rank `Owner` for an `Exported` type and `Default` for the others, and `UTExportedTypeDeclarations` or `UTImportedTypeDeclarations`.
+- On Linux, the MIME types in the `.desktop` file's `MimeType`, with `%U` in `Exec`, and, for the `Exported` and `Imported` types, `mime/packages/<AppID>.xml`, for freedesktop.org's shared MIME-info database. They take effect once installed: the `.desktop` file in `~/.local/share/applications`, the XML in `~/.local/share/mime/packages`, followed by `update-mime-database ~/.local/share/mime`, and the icons, `icons/hicolor`, in `~/.local/share/icons`.
+- Windows has no file that declares them: the application registers them as it runs, from `Desktop.shared.documentTypes`, which `AppIdentity.documentTypes` gives it (section 8). An extension that no application has opens with this one; for any other, the application appears in "Open with", and the user chooses.
 
 ### 4.1 `MacOSAppBundle`
 
@@ -214,7 +247,7 @@ Within one file, a profile is still declared only once.
 | `InstallerPackage` | none | An installer package for the App Store that holds the finished bundle, which the output directory holds instead of it ([BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 7). |
 | `ZipArchive` | not archived | A zip into which the finished bundle, or its disk image or installer package, is packed, which the output directory holds instead of it (section 4.7). |
 
-sd-cli bundle writes these keys in `Info.plist`: `CFBundleIdentifier`, `CFBundleName`, `CFBundleDisplayName`, `CFBundleExecutable`, `CFBundlePackageType` (`APPL`), `CFBundleShortVersionString`, `CFBundleVersion`, `CFBundleDevelopmentRegion` (`en`), `CFBundleInfoDictionaryVersion`, `LSMinimumSystemVersion`, `NSHighResolutionCapable`, `NSPrincipalClass` (`NSApplication`), and, when the profile gives them, `NSHumanReadableCopyright`, `LSApplicationCategoryType`, `CFBundleIconFile`, `CFBundleIconName` and `CFBundleURLTypes`, with one type named after the `AppID` that has the `URLSchemes`. `InfoPlist` adds keys and replaces any of them:
+sd-cli bundle writes these keys in `Info.plist`: `CFBundleIdentifier`, `CFBundleName`, `CFBundleDisplayName`, `CFBundleExecutable`, `CFBundlePackageType` (`APPL`), `CFBundleShortVersionString`, `CFBundleVersion`, `CFBundleDevelopmentRegion` (`en`), `CFBundleInfoDictionaryVersion`, `LSMinimumSystemVersion`, `NSHighResolutionCapable`, `NSPrincipalClass` (`NSApplication`), and, when the profile gives them, `NSHumanReadableCopyright`, `LSApplicationCategoryType`, `CFBundleIconFile`, `CFBundleIconName`, `CFBundleURLTypes`, with one type named after the `AppID` that has the `URLSchemes`, and `CFBundleDocumentTypes`, `UTExportedTypeDeclarations` and `UTImportedTypeDeclarations`, from `DocumentTypes`. `InfoPlist` adds keys and replaces any of them:
 
 ```yaml
 MacOSAppBundle:
@@ -249,11 +282,11 @@ SwiftPM's own `--traits` replaces the default traits unless its list names `defa
 | `WrappeCompressionLevel` | `22` | The level of Zstandard's compression with which wrappe packs the folder, with `Packaging: wrappe`: from `0`, the fastest, to `22`, the smallest (section 4.6). |
 | `Categories` | | A list of the categories of the desktop's menu, such as `[Utility]` or `[Development, IDE]`, from freedesktop.org's menu specification. |
 | `DesktopEntry` | | A dictionary of keys for the `.desktop` file, which go over those sd-cli bundle writes. A value is a string, a number, a Boolean or a list of them, which becomes a list separated by `;`. A key may have a locale, as in `Comment[pt]`. |
-| `SVGIcon` | | An SVG, the scalable icon, installed as `icons/hicolor/scalable/apps/<AppID>.svg` (section 6). |
-| `PNGIcons` | | A dictionary of PNGs drawn for particular sizes, from size in pixels to file, such as `{16: Icons/App-16.png}`. Each is installed as it is, instead of the image of that size made from `Icon` (section 6). |
+| `FreeDesktopIcon` | | The application's icon in hicolor: an `.svg` file, or a dictionary with `SVGIcon`, `PNGIcons` or both (section 6). `SVGIcon` is an SVG, the scalable icon, installed as `icons/hicolor/scalable/apps/<AppID>.svg`. `PNGIcons` is a dictionary of PNGs drawn for particular sizes, from size in pixels to file, such as `{16: Icons/App-16.png}`, each installed as it is, instead of the image of that size made from `Icon`. |
+| `SVGIcon`, `PNGIcons` | | Deprecated: the same keys outside `FreeDesktopIcon`. They still work, with a warning, and are ignored when there's a `FreeDesktopIcon`. |
 | `TapeArchive` | not archived | A tar into which the folder is packed, compressed if you ask, which the output directory holds instead of it (section 4.7). |
 
-sd-cli bundle writes these keys in the `[Desktop Entry]` group of `<AppID>.desktop`: `Type` (`Application`), `Name`, `Exec` (the executable's name, followed by `%U` when the profile has `URLSchemes`), `Icon` (the `AppID`, when the profile has `Icon`, `SVGIcon` or `PNGIcons`), `Terminal` (`false`), `Categories`, `StartupWMClass` (the executable's name), `X-AppVersion` (the whole version) and `MimeType` (`x-scheme-handler/<scheme>` for each of `URLSchemes`). `DesktopEntry` adds keys and replaces any of them, except that the handlers of `URLSchemes` are added to its `MimeType`, after its own types:
+sd-cli bundle writes these keys in the `[Desktop Entry]` group of `<AppID>.desktop`: `Type` (`Application`), `Name`, `Exec` (the executable's name, followed by `%U` when the profile has `URLSchemes` or `DocumentTypes`), `Icon` (the `AppID`, when the profile has `Icon` or `FreeDesktopIcon`), `Terminal` (`false`), `Categories`, `StartupWMClass` (the executable's name), `X-AppVersion` (the whole version) and `MimeType` (`x-scheme-handler/<scheme>` for each of `URLSchemes`, and the `MIMEType` of each of `DocumentTypes`). `DesktopEntry` adds keys and replaces any of them, except that the handlers and the MIME types are added to its `MimeType`, after its own types:
 
 ```yaml
 LinuxElfFolder:
@@ -269,7 +302,7 @@ The values are written with the escapes of the file's strings, such as `\n` for 
 
 The executable finds the libraries beside it through the run-path `$ORIGIN`, which sd-cli bundle adds when linking, because SwiftPM doesn't always. The libraries are those `ldd` lists for it, which includes those they load in turn: the build's own, such as the products of type `.dynamic` of the packages it depends on, always; and the toolchain's, from its `lib/swift/linux`, with `Packaging: copy` or `wrappe`. GTK, WebKitGTK and the C library come with the system. The executable keeps the run-path of the toolchain's libraries too, which the compiler adds: it doesn't exist on other machines.
 
-The folder runs from anywhere without being installed, but without its `.desktop` file the desktop doesn't know its name or its icon.
+The folder runs from anywhere without being installed, whatever its name except `Linux`, exactly: Foundation takes the executable in it for one inside a bundle and looks for the resources two directories above, so an application with resources stops as it starts. sd-cli bundle warns of an output directory, or a `RootDirectory` of `TapeArchive`, with that name; a folder packed with `Packaging: wrappe` isn't affected. Without its `.desktop` file, the desktop doesn't know its name or its icon.
 
 ### 4.5 `WindowsExeFolder`
 
@@ -441,22 +474,61 @@ Only the variables of the chosen profile and its parents need to be set, for `sd
 |---|---|---|
 | `MacOSAppBundle` | `AppIcon` (an Icon Composer file), `Icns` | `sips` makes the sizes of an icon set, and `iconutil` the `.icns` |
 | `WindowsExeFolder` | `Ico` | ImageMagick 7's `magick` makes an `.ico` with the sizes 256, 128, 64, 48, 32 and 16, the executable's icon |
-| `LinuxElfFolder` | `SVGIcon`, `PNGIcons` | ImageMagick 7's `magick` makes hicolor's sizes 16, 24, 32, 48, 64, 128, 256 and 512, in `icons/hicolor/<N>x<N>/apps/<AppID>.png`, except those `PNGIcons` gives |
+| `LinuxElfFolder` | `FreeDesktopIcon` | ImageMagick 7's `magick` makes hicolor's sizes 16, 24, 32, 48, 64, 128, 256 and 512, in `icons/hicolor/<N>x<N>/apps/<AppID>.png`, except those `PNGIcons` gives |
 
 Icon Composer's icons, with their layers and Liquid Glass, need Xcode's `actool`, which comes with Xcode and not with the Command Line Tools.
 
-On Linux, a small icon often has to be drawn differently, with fewer details, rather than scaled down. `PNGIcons` gives those sizes as they were drawn, and `SVGIcon` the scalable icon, which the desktop scales to the sizes it has no PNG for:
+On Linux, a small icon often has to be drawn differently, with fewer details, rather than scaled down. In `FreeDesktopIcon`, `PNGIcons` gives those sizes as they were drawn, and `SVGIcon` the scalable icon, which the desktop scales to the sizes it has no PNG for:
 
 ```yaml
 LinuxElfFolder:
-  SVGIcon: Artwork/Icon/Icon.svg
-  PNGIcons:
-    16: Artwork/Icon/Icon-16.png
-    24: Artwork/Icon/Icon-24.png
-    32: Artwork/Icon/Icon-32.png
+  FreeDesktopIcon:
+    SVGIcon: Artwork/Icon/Icon.svg
+    PNGIcons:
+      16: Artwork/Icon/Icon-16.png
+      24: Artwork/Icon/Icon-24.png
+      32: Artwork/Icon/Icon-32.png
 ```
 
+With only the SVG, its path is enough: `FreeDesktopIcon: Artwork/Icon/Icon.svg`.
+
 A size of `PNGIcons` is one of those hicolor has directories for: 16, 22, 24, 32, 36, 48, 64, 72, 96, 128, 192, 256 or 512. sd-cli bundle checks, before building, that each file is a PNG of that width and height. With `Icon`, it still makes the standard sizes that `PNGIcons` doesn't give; when `PNGIcons` gives them all, it doesn't need `Icon` or `magick`.
+
+The documents of each of `DocumentTypes` have an icon of their own. The type's `Icon`, a PNG of 1024 by 1024 pixels, serves every platform, converted as the application's is, and a platform's own key replaces it there:
+
+```yaml
+DocumentTypes:
+  - Name: Vending Machine Document
+    # …
+    Icon: Artwork/Document/Document.png
+    MacOSIcon:
+      Background: Artwork/Document/Background.png
+      Image: Artwork/Document/Image.png
+      Text: Vending
+    WindowsIcon: Artwork/Document/Document.ico
+    FreeDesktopIcon:
+      SVGIcon: Artwork/Document/Document.svg
+      PNGIcons:
+        16: Artwork/Document/Document-16.png
+```
+
+| Key | What it takes | Without it and without `Icon` |
+|---|---|---|
+| `MacOSIcon` | One of three: a dictionary of layers that macOS draws on a page of its own; an `.icns` file; or `auto`, the icon that macOS makes by itself, which a type with `Icon` for the other platforms can keep | The same as `auto`: a page with the application's icon and the extension |
+| `WindowsIcon` | An `.ico` file | Windows's generic icon |
+| `FreeDesktopIcon` | An `.svg` file, or a dictionary with `SVGIcon`, `PNGIcons` or both, which are as those of the `FreeDesktopIcon` of `LinuxElfFolder`, except that no size is made from `Icon` | The theme's generic icon |
+
+The systems show a PNG, an `.icns`, an `.ico` or an SVG as it is, so draw the page in it, on a transparent background. The layers of `MacOSIcon`, of which there must be at least one, are:
+
+- `Background`, a square PNG of 1024 by 1024 pixels, which macOS cuts to the shape of the page, with its folded corner.
+- `Image`, a square PNG of 512 by 512 pixels, for the middle of the page.
+- `Text`, for the bottom of the page, which macOS writes in capitals.
+
+macOS draws only the layers it's given, except that `Text` alone goes under the application's icon. Layers are part of the type's declaration, so a type with `Declaration: System` can't have them, and `Background` and `Image` need `actool`, as `AppIcon` does.
+
+- On macOS, the whole icons are `Contents/Resources/Document-<extension>.icns`, with the type's first extension, and the layers' images are in `Assets.car`.
+- On Windows, the icons are in the executable, whose resources number them from 101, in the order of the types, and the application registers them with the types.
+- On Linux, they're `icons/hicolor/<N>x<N>/mimetypes/<type>.png` and `icons/hicolor/scalable/mimetypes/<type>.svg`, where `<type>` is the MIME type with `-` instead of `/`. There, an icon belongs to the type, whatever opens the documents, so a type with `Declaration: System` keeps the theme's, and `Icon` isn't installed for it; `FreeDesktopIcon` is, for the themes that have none.
 
 ## 7. Licences
 
@@ -509,6 +581,7 @@ public struct AppIdentity: Sendable {
     public static let buildNumber: Int? = nil
     public static let copyright: String? = "© 2026 Rui Nelson Carneiro"
     public static let urlSchemes: [String] = []
+    public static let documentTypes: [(name: String, extensions: [String], mimeType: String?, iconID: UInt16?)] = []
     public static let profile = "Mac"
 }
 ```
@@ -528,11 +601,12 @@ import SDBundlerMailbox
 let title = "\(AppIdentity.name) \(AppIdentity.version)"
 ```
 
-An application that opens URLs of its own schemes, or runs as a single instance, gives SwiftDuet its identifier and schemes from it, before `Desktop.shared.run()`:
+An application that opens URLs of its own schemes, opens documents, or runs as a single instance, gives SwiftDuet its identifier, schemes and document types from it, before `Desktop.shared.run()`:
 
 ```swift
 Desktop.shared.applicationID = AppIdentity.appID
 Desktop.shared.urlSchemes = AppIdentity.urlSchemes
+Desktop.shared.documentTypes = AppIdentity.documentTypes.map(DocumentType.init)
 ```
 
 Its header says that sd-cli bundle generated it and that it shouldn't be changed or deleted, after a directive that stops swiftformat's `fileHeader` rule, which `--header strip` would apply, from removing that comment. The file stays as sd-cli bundle wrote it, and is committed with the package, so that you and the compiler see what the application gets, and the everyday build, which sd-cli bundle doesn't touch, compiles. It's rewritten only when its text changes, so it changes in the repository only when the identity does; a value with `#GitCommit`, such as the version, changes it with every commit. The values are the same on every platform, inside the executable, with no file beside it. If the product doesn't depend on the target, sd-cli bundle warns that `AppIdentity` doesn't reach it. A package without the target gets nothing.
@@ -598,14 +672,14 @@ sd-cli bundle finds the tools on the `PATH`, and checks every one the profile ne
 | `swift` | always | The Swift toolchain. |
 | `otool` | `MacOSAppBundle`, to find the libraries the executable links | Xcode's Command Line Tools. |
 | `ldd` | `LinuxElfFolder`, to find the libraries the executable loads | The GNU C Library, such as Debian's `libc-bin`. |
-| `magick` | `LinuxElfFolder` with `Icon` and without all of its sizes in `PNGIcons`, `WindowsExeFolder` with `Icon` and without `Ico` | ImageMagick 7, such as Debian's `imagemagick`, or on Windows `winget install ImageMagick.ImageMagick`. |
+| `magick` | `LinuxElfFolder` with `Icon` and without all of its sizes in `PNGIcons`, `WindowsExeFolder` with `Icon` and without `Ico`, and either with a type of document that has `Icon` and not the platform's own key | ImageMagick 7, such as Debian's `imagemagick`, or on Windows `winget install ImageMagick.ImageMagick`. |
 | `llvm-objdump` | `WindowsExeFolder`, to find the DLLs the executable imports | The Swift toolchain, beside `swift.exe`; sd-cli bundle takes that one, and not another on the `PATH`. |
 | `rc` | `WindowsExeFolder`, to compile the executable's resources | The Windows SDK, which Swift needs: on the `PATH`, as in a Developer Command Prompt, or else the newest version under the registry's `KitsRoot10`. |
 | `wrappe` | `Packaging: wrappe` | Rust's `cargo install wrappe`. |
 | `sha256sum` | `LinuxElfFolder` with `Packaging: wrappe`, for the folder's digest | GNU coreutils, such as Debian's `coreutils`. |
 | `git` | a string of the profile uses `#GitTag` or `#GitCommit` | Xcode's Command Line Tools, or git's own installer. |
-| `sips`, `iconutil` | `MacOSAppBundle` with only `Icon` | macOS. |
-| `actool` | `MacOSAppBundle` with `AppIcon` | Xcode, found with `xcrun`. |
+| `sips`, `iconutil` | `MacOSAppBundle` with only `Icon`, or with a type of document that has only `Icon`; `sips` also for a `MacOSIcon` with `Background` or `Image` | macOS. |
+| `actool` | `MacOSAppBundle` with `AppIcon`, or with a `MacOSIcon` with `Background` or `Image` | Xcode, found with `xcrun`. |
 | `ditto` | `ZipArchive` of `MacOSAppBundle`, to zip the bundle | macOS. |
 | `pwsh` | `ZipArchive` of `WindowsExeFolder` | PowerShell 7: `winget install Microsoft.PowerShell`. |
 | `tar` | `TapeArchive` | GNU tar, such as Debian's `tar`. |
@@ -634,6 +708,9 @@ The errors of signing, notarisation, the provisioning profile, `Distribution`, `
 | `the profile Windows makes a WindowsExeFolder, which can only be made on Windows, until Swift cross-compiles` | Run sd-cli bundle on that platform. |
 | `the profile needs tools that aren't on this system` | Install the tools listed, as section 10 says. |
 | `Mac.URLSchemes has "…", which isn't a URL scheme` or `… which is the browser's, not the application's` | Give schemes of the application's own, such as `myapp`, made of ASCII letters, digits, `+`, `-` and `.`, starting with a letter. |
+| `Mac.DocumentTypes[0] needs …`, `… isn't …` or `… which another type of the list has` | Correct the type that the number says, counting from 0, as section 4 says. `needs UTI` appears only for macOS, and `needs MIMEType` only for Linux. |
+| `… MacOSIcon must be …`, `… WindowsIcon must be …`, `… FreeDesktopIcon must be …` | Give the icon one of the forms of section 6. |
+| `… MacOSIcon has layers, which macOS takes only from a type's declaration` | The type has `Declaration: System`: give it an `.icns` file, or `auto`. |
 | `… names …, which doesn't exist` | A path of the profile, such as `Icon` or an element of `Licenses.Copy`, is wrong; it's relative to the configuration file. |
 | `… Licenses.Copy would write … from …, and … from …, into the same place` | Rename one of the files, or leave one out of `Copy`. |
 | `the package has no SDBundlerMailbox, SDBundleMailbox or SDMailbox target` | With `sd-cli bundle mailbox`: declare one of them (section 8). |
@@ -643,9 +720,11 @@ The errors of signing, notarisation, the provisioning profile, `Distribution`, `
 | `the version, …, doesn't start with X.Y.Z` | Give `Version` three numbers, such as `1.0.0`; with `#GitTag`, give them to the tag, as in `git tag v1.0.0`. |
 | `the package … has more than one executable, …: choose one with Product` | Add `Product` to the profile. |
 | `Package.swift declares no macOS platform, and the package doesn't depend on a SwiftDuet whose manifest does` | Declare one in the package's `platforms`, such as `.macOS(.v12)`, or give the profile `MinimumSystemVersion`. |
+| `… is deprecated: use … instead`, `… is deprecated, and is ignored because … replaces it` (warnings) | Move the value to the key that the message names. |
 | `… PNGIcons.… must be a size in pixels that hicolor has` | Give the PNG for one of the sizes section 6 lists. |
 | `… PNGIcons.… names …, which isn't a PNG`, `… of W by H pixels instead of N by N` | Give that size a PNG of exactly that width and height. |
 | `… isn't a key a .desktop file can have` | Use letters, digits and `-` in the keys of `DesktopEntry`, with a locale in brackets, as in `Comment[pt]`. |
+| `… is named Linux, a name with which Foundation doesn't find the application's resources …` (a warning) | Choose another output directory or `RootDirectory`, such as `MyApp-Linux` (section 4.4). |
 | `… loads …, which ldd doesn't find, and must come with the system` (a warning) | A library the executable loads isn't in the build, the toolchain or the system's directories; the system that runs it must have it. |
 | `… imports …, which isn't in the build, the toolchain or the system's directory, and must come with the system` (a warning) | The same on Windows: the system that runs it must have that DLL. |
 | `the version, …, and BuildNumber, …, must be numbers of 65535 or less on Windows` | Windows's executables hold four numbers of 16 bits: give smaller ones. |

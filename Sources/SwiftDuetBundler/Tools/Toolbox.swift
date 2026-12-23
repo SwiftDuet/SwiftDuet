@@ -13,7 +13,8 @@ public enum Tool: String, CaseIterable, Sendable {
     case sips
     /// macOS utility converting `.iconset` directories into `.icns` files.
     case iconutil
-    /// Xcode asset catalogue compiler (`xcrun actool`) used to compile Icon Composer bundles.
+    /// Xcode asset catalogue compiler (`xcrun actool`) used to compile Icon Composer bundles and the images of the
+    /// documents' icons.
     case actool
     /// macOS code-signing CLI.
     case codesign
@@ -89,7 +90,8 @@ public enum Tool: String, CaseIterable, Sendable {
         case .sips, .iconutil, .codesign, .security, .ditto, .plutil, .productbuild:
             "it comes with macOS, in /usr/bin"
         case .actool:
-            "AppIcon needs Xcode, not only the Command Line Tools: install Xcode and choose it with xcode-select"
+            "AppIcon, and the Background and Image of a MacOSIcon, need Xcode, not only the Command Line Tools: "
+                + "install Xcode and choose it with xcode-select"
         case .notarytool, .stapler:
             "Notarization needs it, from Xcode or its Command Line Tools: install them with xcode-select --install"
         case .otool, .nm, .dsymutil:
@@ -112,7 +114,8 @@ public enum Tool: String, CaseIterable, Sendable {
         case .ldd: "it comes with the GNU C Library: install your distribution's package of it, such as libc-bin"
         case .magick:
             #if os(Windows)
-                "Icon needs ImageMagick 7: install it with winget install ImageMagick.ImageMagick, or give Ico"
+                "Icon needs ImageMagick 7: install it with winget install ImageMagick.ImageMagick, or give Ico, or "
+                    + "WindowsIcon for a type of document"
             #else
                 "Icon needs ImageMagick 7: install your distribution's package of it, such as imagemagick"
             #endif

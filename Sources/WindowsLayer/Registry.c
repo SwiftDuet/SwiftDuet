@@ -1,4 +1,4 @@
-// Windows Registry access under `HKEY_CURRENT_USER`.
+// Windows Registry access under `HKEY_CURRENT_USER`, and reading of `HKEY_CLASSES_ROOT`.
 
 #include "Internal.h"
 
@@ -90,4 +90,13 @@ WLResult WLWriteRegistryValue(
 WLResult WLDeleteRegistryValue(const uint16_t *path, const uint16_t *name) {
     LSTATUS status = RegDeleteKeyValueW(HKEY_CURRENT_USER, path, name);
     return status == ERROR_FILE_NOT_FOUND ? S_OK : HRESULT_FROM_WIN32(status);
+}
+
+bool WLHasClassText(const uint16_t *path, const uint16_t *name) {
+    // Room for one character is enough to tell an empty string from any other.
+    wchar_t text[2] = {0};
+    DWORD length = sizeof(text);
+    DWORD flags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND;
+    LSTATUS status = RegGetValueW(HKEY_CLASSES_ROOT, path, name, flags, NULL, text, &length);
+    return status == ERROR_MORE_DATA || (status == ERROR_SUCCESS && text[0] != 0);
 }

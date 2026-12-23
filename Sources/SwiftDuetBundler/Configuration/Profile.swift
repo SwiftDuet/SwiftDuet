@@ -101,6 +101,8 @@ public struct Profile: Equatable, Sendable {
     public var copyright: String?
     /// Custom URL schemes handled by the application (such as `myapp`).
     public var urlSchemes: [String] = []
+    /// Types of the documents that the application opens.
+    public var documentTypes: [DocumentType] = []
     /// Which licence files go in the distributable: SwiftDuet's, and the files and directories to copy.
     public var licences: LicencesOptions
     /// Format-specific packaging configuration.
@@ -441,11 +443,14 @@ public struct LinuxElfFolderOptions: Equatable, Sendable {
     /// PNG icons drawn for particular sizes, by size in pixels, each installed as is in hicolor's directory of its size
     /// instead of an image made from the profile's `Icon` (paths relative to the configuration file).
     public var pngIcons: [Int: String] = [:]
+    /// Whether ``svgIcon`` and ``pngIcons`` come from the deprecated keys `SVGIcon` and `PNGIcons` of `LinuxElfFolder`
+    /// itself, instead of `FreeDesktopIcon`.
+    var usesDeprecatedIconKeys = false
     /// Tarball settings, or `nil` to leave the distribution folder unarchived in the output directory.
     public var tapeArchive: TapeArchive?
 
-    /// The sizes in pixels that hicolor, freedesktop.org's fallback icon theme, has directories of applications' icons
-    /// for, the sizes `PNGIcons` may have.
+    /// The sizes in pixels that hicolor, freedesktop.org's fallback icon theme, has directories for, of the icons of
+    /// applications and of types of documents: the sizes `PNGIcons` may have.
     public static let hicolorIconSizes = [16, 22, 24, 32, 36, 48, 64, 72, 96, 128, 192, 256, 512]
 
     /// Tar archive created with GNU tar and optionally compressed with `xz` or `gzip`.
@@ -584,6 +589,11 @@ public extension ProfileDocument {
             icon: values["Icon"]?.text,
             copyright: values["Copyright"]?.text,
             urlSchemes: urlSchemes(values["URLSchemes"]?.texts ?? [], profile: name),
+            documentTypes: DocumentType.types(
+                in: values["DocumentTypes"],
+                platform: formatKey.platform,
+                path: "\(name).DocumentTypes"
+            ),
             licences: LicencesOptions(values["Licenses"], path: "\(name).Licenses"),
             format: format
         )
@@ -955,17 +965,15 @@ extension LinuxElfFolderOptions {
                 throw BundlerError("\(entryPath) must be a string, a number, a Boolean or a list of them")
             }
         }
-        svgIcon = values["SVGIcon"]?.text
-        for entry in values["PNGIcons"]?.mapping?.entries ?? [] {
-            let entryPath = "\(path).PNGIcons.\(entry.key)"
-            guard let size = Int(entry.key), Self.hicolorIconSizes.contains(size) else {
-                let sizes = Self.hicolorIconSizes.map(String.init).joined(separator: ", ")
-                throw BundlerError("\(entryPath) must be a size in pixels that hicolor has: \(sizes)")
-            }
-            guard let file = entry.value.text, !file.isEmpty else {
-                throw BundlerError("\(entryPath) must be the path of a PNG of \(size) by \(size) pixels")
-            }
-            pngIcons[size] = file
+        if let value = values["FreeDesktopIcon"] {
+            let icon = try DocumentIcons.FreeDesktop(value, path: "\(path).FreeDesktopIcon")
+            svgIcon = icon.svg
+            pngIcons = icon.pngs
+        }
+        else {
+            svgIcon = values["SVGIcon"]?.text
+            pngIcons = try Self.pngIcons(values["PNGIcons"], path: "\(path).PNGIcons")
+            usesDeprecatedIconKeys = svgIcon != nil || !pngIcons.isEmpty
         }
         if let tapeArchive = values["TapeArchive"]?.mapping {
             self.tapeArchive = try TapeArchive(tapeArchive, path: "\(path).TapeArchive")
@@ -973,6 +981,32 @@ extension LinuxElfFolderOptions {
         else {
             tapeArchive = nil
         }
+    }
+}
+
+extension LinuxElfFolderOptions {
+    /// Reads a dictionary of PNGs drawn for particular sizes, `PNGIcons`.
+    ///
+    /// - Parameters:
+    ///   - value: The dictionary, or `nil` without the key.
+    ///   - path: Dot-separated path of the key for diagnostics (such as
+    /// `Linux.LinuxElfFolder.FreeDesktopIcon.PNGIcons`).
+    /// - Returns: The files' paths, by size in pixels.
+    /// - Throws: ``BundlerError`` if hicolor doesn't have a size, or a size has no file.
+    static func pngIcons(_ value: ConfigValue?, path: String) throws(BundlerError) -> [Int: String] {
+        var icons: [Int: String] = [:]
+        for entry in value?.mapping?.entries ?? [] {
+            let entryPath = "\(path).\(entry.key)"
+            guard let size = Int(entry.key), hicolorIconSizes.contains(size) else {
+                let sizes = hicolorIconSizes.map(String.init).joined(separator: ", ")
+                throw BundlerError("\(entryPath) must be a size in pixels that hicolor has: \(sizes)")
+            }
+            guard let file = entry.value.text, !file.isEmpty else {
+                throw BundlerError("\(entryPath) must be the path of a PNG of \(size) by \(size) pixels")
+            }
+            icons[size] = file
+        }
+        return icons
     }
 }
 
