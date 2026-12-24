@@ -9,7 +9,7 @@ Key documentation to read and keep in step with the code:
 - `Documentation/Decisions.md`: discarded alternatives and open questions. Add a row when a design decision is taken.
 - `Documentation/GeneratorManual.md`: user manual of `sd-cli generate` and its plugins (options, rules, messages).
 - `Documentation/Cassette.md`: cassette overview, binary format, `sd-cli cassette`, `Cassette` and `CassettePacking`.
-- `Documentation/BundlerManual.md`, `Documentation/BundlerManual-AppleCompliance.md` and `Documentation/BundlerManual-MicrosoftCompliance.md`: user manual of `sd-cli bundle`, its command plugin, profile keys, formats, options, messages, macOS Apple compliance (`Distribution`, `Capabilities`, `PrivacyManifest`, `Signature`, `Notarization`, `DiskImage`, `InstallerPackage` and the compliance check) and Windows Microsoft compliance (`WindowsExeFolder`'s `Signature`).
+- `Documentation/BundlerManual.md`, `Documentation/BundlerManual-AppleCompliance.md` and `Documentation/BundlerManual-MicrosoftCompliance.md`: user manual of `sd-cli bundle`, its command plugin, profile keys, formats, options, messages, macOS Apple compliance (`Distribution`, `Capabilities`, `PrivacyManifest`, `Signature`, `Notarization`, `DiskImage`, `InstallerPackage` and the compliance check) and Windows Microsoft compliance (`WindowsExeFolder`'s `Signature` and `MSIX`).
 - `Documentation/SampleApps.md`: the sample apps (in separate repositories) and what each demonstrates.
 - Model project layout: `Documentation/ModelProjectOrganization.md` in https://github.com/SwiftDuet/CreateAppAssistant.
 
@@ -70,6 +70,7 @@ swift run --package-path <SwiftDuet> sd-cli bundle mailbox [Package.swift] [Dist
 - `Sources/CGTK`: Linux-only system library target for GTK 4 and WebKitGTK via `pkg-config` (not a product). GTK runs on `GTKThread`, which owns `GTKWindow` and `WebKitView`.
 - `Sources/SwiftDuetMacros` and `Sources/SwiftDuetSyntax`: `@Exposed`, `@Tell`, `@Invocable` and `@Ask` macros (`swift-syntax`), and the shared declaration-parsing rules used by both the macros and the generator so they never disagree.
 - `Sources/MIMETypes`: file-extension MIME types shared by `SwiftDuet` and `CassetteWriting`.
+- `Sources/WindowsIdentity`: identifiers by which Windows knows an application (the COM class of its notifications' clicks), shared by `SwiftDuet` and `SwiftDuetBundler`, whose MSIX manifest must give the same.
 - Cassette targets (optional; `SwiftDuet` doesn't depend on any of them):
   - `Sources/Cassette`: `Cassette` and `CassettePage` (reader).
   - `Sources/CassettePacking`: `Cassette.pack(_:to:)` (writer), kept separate so reader-only apps don't link the compressor — `Cassette` and `CassetteFormat` must not depend on `CassettePacking` or `CassetteWriting`.
@@ -79,10 +80,10 @@ swift run --package-path <SwiftDuet> sd-cli bundle mailbox [Package.swift] [Dist
 - `Sources/LoopbackRedirect`: optional `LoopbackRedirect` module (`LoopbackRedirectListener`), a minimal HTTP server on `127.0.0.1` over BSD sockets and Winsock (`Socket`) for browser OAuth redirects. Independent of `SwiftDuet`.
 - `Sources/SwiftDuetGenerator`: generates typed TypeScript or JavaScript (JSDoc) for `@Exposed("path")` windows; run by `sd-cli generate`. With `--emit swift` (`TestPageEmitter.swift`), emits constrained `TestPage` extensions for every `@Exposed` window in a module.
 - `Sources/SwiftDuetBundler`: the bundler behind `sd-cli bundle`:
-  - `Configuration`: YAML profiles (Yams), inheritance, schema, macros (git's and `($VAR)`), `AppVersion`, `BuildOptions`, `MacOSCapabilities`, `MacOSDistribution`.
+  - `Configuration`: YAML profiles (Yams), inheritance, schema, macros (git's and `($VAR)`), `AppVersion`, `BuildOptions`, `MacOSCapabilities`, `MacOSDistribution`, `WindowsArchitecture`, `WindowsMSIXOptions`.
   - `Package`: `PackageGraph` (from `swift package describe`, `dump-package`, `show-dependencies`), `Licences`, `PrivacyManifest`, and the `SDBundlerMailbox` convention (`Mailbox`).
-  - `Tools`: system-tool wrappers (`Toolbox`, `Subprocess`, `Git`, `FileSystem`, `Paths`, `PropertyList`, `SHA256`, `WindowsSystem`).
-  - `Formats`: `DistributableFormat` (`MacOSAppBundle`, `WindowsExeFolder`, `LinuxElfFolder`), `MacOSCompliance`, `MacOSContainers` (DMG/PKG), `ProvisioningProfile`, `Wrappe`, and `Archive`.
+  - `Tools`: system-tool wrappers (`Toolbox`, `Subprocess`, `Git`, `FileSystem`, `Paths`, `PropertyList`, `SHA256`, `WindowsSystem`, `MergeModule`, `XML`).
+  - `Formats`: `DistributableFormat` (`MacOSAppBundle`, `WindowsExeFolder`, `LinuxElfFolder`), `MacOSCompliance`, `MacOSContainers` (DMG/PKG), `WindowsMSIX` (MSIX/MSIXBundle), `ProvisioningProfile`, `Wrappe`, and `Archive`.
 - `Sources/SwiftDuetVersion`: `swiftDuetVersion`, printed by `sd-cli --version`.
 - `Sources/SwiftDuetCLI`: `sd-cli` executable (`SwiftDuetCLI.swift`, `GenerateCommand.swift`, `CassetteCommand.swift`, `BundleCommand.swift`, `ParentProcess.swift`, and `ConsoleStyle.swift`, which colours its own messages #5CCABF on #1F0D04 in a terminal).
 - `Plugins/SwiftDuetGenPlugin`: build-tool plugin running `sd-cli generate` to emit JavaScript into the target's resource bundle on every build.

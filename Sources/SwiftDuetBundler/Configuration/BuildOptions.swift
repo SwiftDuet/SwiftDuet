@@ -1,4 +1,5 @@
-import Foundation
+    /// chain of `||` and `&&` comparisons in ``Profile/buildWarnings``
+    /// (https://github.com/swiftlang/swift/issues/92192).import Foundation
 import PathWorks
 
 // MARK: - OptimizationLevel
@@ -334,6 +335,19 @@ public struct BuildOptions: Equatable, Sendable {
         deadStrip ?? (configuration == .release)
     }
 
+    /// Whether `configuration` compiles with optimisation (`true` in release, `false` in debug when omitted).
+    ///
+    /// A `switch`, because Swift 6.4's optimiser stops with a failed assertion on Windows when the same decision is a
+    /// chain of `||` and `&&` comparisons in ``Profile/buildWarnings``
+    /// (https://github.com/swiftlang/swift/issues/92192).
+    func isOptimised(for configuration: BuildConfiguration) -> Bool {
+        switch optimization {
+        case .some(.none): false
+        case .some: true
+        case nil: configuration == .release
+        }
+    }
+
     /// Effective path-scrubbing choice for `configuration` (`true` in release, `false` in debug when omitted).
     public func effectiveScrubBuildPaths(for configuration: BuildConfiguration) -> Bool {
         scrubBuildPaths ?? (configuration == .release)
@@ -587,9 +601,7 @@ extension Profile {
                 """)
             }
         }
-        let isUnoptimised = build.optimization == OptimizationLevel.none
-            || (build.optimization == nil && configuration == .debug)
-        if build.crossModuleOptimization, isUnoptimised {
+        if build.crossModuleOptimization, !build.isOptimised(for: configuration) {
             warnings.append("""
             \(name).CrossModuleOptimization has no effect without optimisation: use Configuration: release or an \
             optimising Optimization level

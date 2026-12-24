@@ -69,7 +69,7 @@ struct AssemblyContext {
 ///     profile: "Mac",
 ///     output: "Distributables"
 /// )) { print($0) }
-/// let app = try bundler.makeDistributable()
+/// let paths = try bundler.makeDistributable()
 /// ```
 public struct Bundler {
     /// Bundler input and output configuration.
@@ -236,28 +236,34 @@ public struct Bundler {
     /// there while keeping unrelated files; archived formats assemble into a temporary directory and place only the
     /// final archive in `output`.
     ///
-    /// - Returns: Absolute path to the created distributable or archive.
+    /// A profile for several architectures of Windows makes a distributable for each, one after the other.
+    ///
+    /// - Returns: Absolute paths to the created distributables or archives.
     /// - Throws: ``BundlerError`` on the first encountered error.
     @discardableResult
-    public func makeDistributable() throws(BundlerError) -> String {
+    public func makeDistributable() throws(BundlerError) -> [String] {
         let output = options.output
         let profile = try loadProfile()
         let format = try format(of: profile)
-        let archive = format.archive
-        let container = format.containerFileName
-        for warning in format.warnings + format.folderWarnings(output: output) + profile.buildWarnings
-            + (archive?.fileNameWarning(profile: profile.name).map { [$0] } ?? []) {
+        // A container holds all the parts; without one, each part is a distributable.
+        let distributables = format.containerFileName == nil
+            ? format.parts.map { PlannedDistributable(format: $0, parts: [$0], output: output) }
+            : [PlannedDistributable(format: format, parts: format.parts, output: output)]
+        for warning in format.warnings
+            + distributables.flatMap({ $0.format.folderWarnings(output: $0.directory) })
+            + profile.buildWarnings
+            + (format.archive?.fileNameWarning(profile: profile.name).map { [$0] } ?? []) {
             report(.warning(warning))
         }
         if !options.checksAppleCompliance, profile.format.key == .macOSAppBundle {
             report(.warning("--apple-compliance-check false: the bundle isn't checked against Apple's rules"))
         }
 
-        let destination = format.destination(in: output)
-        let isMadeInOutput = destination == output
-        let result = (archive?.fileName ?? container).map { output.appendingPathComponent($0) } ?? destination
-        if result != output, FileSystem.exists(result), !options.force {
-            throw BundlerError("\(result) already exists: remove it, or replace it with --force")
+        for distributable in distributables {
+            let result = distributable.result
+            if result != distributable.directory, FileSystem.exists(result), !options.force {
+                throw BundlerError("\(result) already exists: remove it, or replace it with --force")
+            }
         }
         for (key, path) in format.namedFiles where !FileSystem.exists(format.resolve(path)) {
             throw BundlerError("\(profile.name).\(key) names \(format.resolve(path)), which doesn't exist")
@@ -266,7 +272,8 @@ public struct Bundler {
         try Licences.checkNoClash(Licences.copiedFiles(of: licences), key: licencesKey)
 
         let toolbox = try Toolbox(
-            finding: [Tool.swift] + format.requiredTools + profile.requiredBuildTools + (archive?.requiredTools ?? [])
+            finding: [Tool.swift] + format.requiredTools + profile.requiredBuildTools
+                + (format.archive?.requiredTools ?? [])
         )
         let version = try AppVersion(profile.version)
         try format.checkBeforeBuilding(toolbox: toolbox, version: version)
@@ -283,9 +290,11 @@ public struct Bundler {
         ) {
             report(.warning(warning))
         }
-        if archive == nil, let marker = format.outputMarker(for: product),
-           FileSystem.exists(output.appendingPathComponent(marker)), !options.force {
-            throw BundlerError("\(output) already holds a distributable: replace it with --force")
+        for distributable in distributables {
+            if distributable.format.archive == nil, let marker = distributable.format.outputMarker(for: product),
+               FileSystem.exists(distributable.directory.appendingPathComponent(marker)), !options.force {
+                throw BundlerError("\(distributable.directory) already holds a distributable: replace it with --force")
+            }
         }
         try Mailbox.deliver(
             to: package,
@@ -295,43 +304,125 @@ public struct Bundler {
             version: version,
             report: report
         )
-        let binDirectory = try build(product, of: package, profile: profile, format: format, swift: swift)
+        var made: [String] = []
+        for distributable in distributables {
+            let result = try make(
+                distributable,
+                product: product,
+                of: package,
+                profile: profile,
+                version: version,
+                toolbox: toolbox
+            )
+            report(.progress("Made \(result), version \(version.text)"))
+            made.append(result)
+        }
+        if options.cleansUp {
+            removeScratchDirectory()
+        }
+        return made
+    }
 
-        if archive == nil, container == nil, !isMadeInOutput, FileSystem.exists(destination) {
+    /// One of the results of ``makeDistributable()``: a folder or bundle, or the archive or container that has it.
+    private struct PlannedDistributable {
+        /// The format that names it, and that packs it.
+        let format: any DistributableFormat
+        /// The formats of what it holds, each with a build of its own; only a container holds more than one.
+        let parts: [any DistributableFormat]
+        /// Absolute path to the output directory.
+        let output: String
+
+        /// The directory for the distributable, unless it goes in an archive or container, and for debug symbols.
+        var directory: String {
+            format.directory(in: output)
+        }
+
+        /// Absolute path to what is made.
+        var result: String {
+            (format.archive?.fileName ?? format.containerFileName).map { output.appendingPathComponent($0) }
+                ?? format.destination(in: directory)
+        }
+    }
+
+    /// Builds the parts of `distributable`, assembles them, and puts them in its container or archive.
+    ///
+    /// - Parameters:
+    ///   - distributable: What to make.
+    ///   - product: The product to build.
+    ///   - package: The package graph.
+    ///   - profile: The profile.
+    ///   - version: Expanded application version.
+    ///   - toolbox: Resolved CLI tools.
+    /// - Returns: Absolute path to what was made.
+    /// - Throws: ``BundlerError`` on the first encountered error.
+    private func make(
+        _ distributable: PlannedDistributable,
+        product: PackageGraph.Product,
+        of package: PackageGraph,
+        profile: Profile,
+        version: AppVersion,
+        toolbox: Toolbox
+    ) throws(BundlerError) -> String {
+        let format = distributable.format
+        let output = distributable.output
+        let archive = format.archive
+        let container = format.containerFileName
+        let temporaryDirectory = try FileSystem.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(atPath: temporaryDirectory) }
+
+        var builds: [(format: any DistributableFormat, context: AssemblyContext)] = []
+        for (index, part) in distributable.parts.enumerated() {
+            let binDirectory = try build(
+                product,
+                of: package,
+                profile: profile,
+                format: part,
+                swift: toolbox.path(of: .swift)
+            )
+            let work = temporaryDirectory.appendingPathComponent("Build-\(index)")
+            try FileSystem.createDirectory(work)
+            builds.append((part, AssemblyContext(
+                package: package,
+                product: product,
+                binDirectory: binDirectory,
+                version: version,
+                toolbox: toolbox,
+                temporaryDirectory: work,
+                outputDirectory: part.directory(in: output),
+                sandboxArguments: sandboxArguments,
+                report: report
+            )))
+        }
+
+        let destination = format.destination(in: distributable.directory)
+        if archive == nil, container == nil, destination != distributable.directory, FileSystem.exists(destination) {
             try FileSystem.remove(destination)
         }
         try FileSystem.createDirectory(output)
-        let temporaryDirectory = try FileSystem.temporaryDirectory()
-        defer { try? FileManager.default.removeItem(atPath: temporaryDirectory) }
-        let context = AssemblyContext(
-            package: package,
-            product: product,
-            binDirectory: binDirectory,
-            version: version,
-            toolbox: toolbox,
-            temporaryDirectory: temporaryDirectory,
-            outputDirectory: output,
-            sandboxArguments: sandboxArguments,
-            report: report
-        )
-        /// Assembles the distributable into `folder`, or, with a container, assembles it apart and puts the container
-        /// into `folder`.
+
+        /// Assembles the distributable into `folder`, or, with a container, assembles its parts apart and puts the
+        /// container into `folder`.
         func make(into folder: String) throws(BundlerError) {
             guard let container else {
-                try format.assemble(context, at: format.destination(in: folder))
+                for (part, context) in builds {
+                    try part.assemble(context, at: part.destination(in: folder))
+                }
                 return
             }
-            let staging = temporaryDirectory.appendingPathComponent("Distributable")
-            let distributable = format.destination(in: staging)
-            try FileSystem.createDirectory(staging)
-            try format.assemble(context, at: distributable)
+            var assembled: [AssembledDistributable] = []
+            for (part, context) in builds {
+                let staging = context.temporaryDirectory.appendingPathComponent("Distributable")
+                let path = part.destination(in: staging)
+                try FileSystem.createDirectory(staging)
+                try part.assemble(context, at: path)
+                assembled.append(AssembledDistributable(path: path, context: context))
+            }
             try FileSystem.createDirectory(folder)
-            try format.makeContainer(of: distributable, at: folder.appendingPathComponent(container), context: context)
+            try format.makeContainer(of: assembled, at: folder.appendingPathComponent(container))
         }
 
-        let made: String
         if let archive {
-            made = try archive.make(
+            return try archive.make(
                 in: output,
                 subject: container,
                 toolbox: toolbox,
@@ -339,21 +430,15 @@ public struct Bundler {
                 assemble: make
             )
         }
-        else if let container {
+        if let container {
             let staging = temporaryDirectory.appendingPathComponent("Container")
             try make(into: staging)
-            made = output.appendingPathComponent(container)
+            let made = output.appendingPathComponent(container)
             try FileSystem.copy(staging.appendingPathComponent(container), to: made)
+            return made
         }
-        else {
-            try format.assemble(context, at: destination)
-            made = destination
-        }
-        report(.progress("Made \(made), version \(version.text)"))
-        if options.cleansUp {
-            removeScratchDirectory()
-        }
-        return made
+        try make(into: distributable.directory)
+        return destination
     }
 
     /// Writes `AppIdentity.swift` into the package's mailbox target (`SDBundlerMailbox`, `SDBundleMailbox` or

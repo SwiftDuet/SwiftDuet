@@ -33,10 +33,10 @@ final class PlatformApplication {
         appThemeAppearance()
     }
 
-    /// Registers URL schemes and document types, starts observing the appearance, forwards command-line files and URLs
-    /// to the delegate (or
-    /// to an existing first instance when ``DesktopDelegate/isSingleInstance`` is `true`), signals launch completion,
-    /// and runs the main loop until exit.
+    /// Registers URL schemes and document types (unless the application runs from an MSIX package, whose manifest
+    /// declares them), starts observing the appearance, forwards command-line files and URLs to the delegate (or to an
+    /// existing first instance when ``DesktopDelegate/isSingleInstance`` is `true`), signals launch completion, and
+    /// runs the main loop until exit.
     ///
     /// Command-line URLs are delivered before ``DesktopDelegate/didFinishLaunching()``, matching macOS.
     func run() -> Never {
@@ -46,9 +46,11 @@ final class PlatformApplication {
             WindowsThread.stop()
             exit(EXIT_SUCCESS)
         }
-        URLSchemeRegistration.register(Desktop.shared.validURLSchemes)
-        if let identifier = Desktop.shared.documentTypesID {
-            DocumentTypeRegistration.register(Desktop.shared.documentTypes, applicationID: identifier)
+        if !WLIsPackaged() {
+            URLSchemeRegistration.register(Desktop.shared.validURLSchemes)
+            if let identifier = Desktop.shared.documentTypesID {
+                DocumentTypeRegistration.register(Desktop.shared.documentTypes, applicationID: identifier)
+            }
         }
         observeAppearance()
         Desktop.shared.notifications.start()

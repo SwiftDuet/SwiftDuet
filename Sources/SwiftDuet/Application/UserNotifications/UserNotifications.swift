@@ -24,7 +24,9 @@ import Foundation
 ///   permission the first time. A click starts the application if it isn't running.
 /// - **Windows**: toast notifications. The first one posted registers the application under
 ///   `HKEY_CURRENT_USER\Software\Classes`, by its ``Desktop/applicationID``, with the executable that runs. A click
-///   starts the application if it isn't running, with `-ToastActivated` and `-Embedding` as arguments.
+///   starts the application if it isn't running, with `-ToastActivated` and `-Embedding` as arguments. In an MSIX
+///   package, its manifest registers the application instead, for which ``Desktop/applicationID`` must be the `AppID`
+///   of the `sd-cli bundle` profile.
 /// - **Linux**: the desktop's notification server, on D-Bus. A click reaches the application only while it runs, and
 ///   the desktop decides whether to show buttons.
 @MainActor

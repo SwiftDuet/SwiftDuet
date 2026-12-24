@@ -17,7 +17,8 @@ extension UserNotifications {
 ///
 /// Windows knows an application outside a package by what ``ToastRegistration`` writes in the registry, which happens
 /// only once the application posts a notification. From then on, each run listens for clicks from the start, since a
-/// click on a notification of an earlier run may be what started it.
+/// click on a notification of an earlier run may be what started it. An application in an MSIX package is known by the
+/// package's manifest instead, writes nothing, and listens from the start of every run.
 @MainActor
 final class ToastNotifier: UserNotificationBackend {
     /// Runs the calls to the layer, which wait for the windows thread, away from the main actor.
@@ -25,13 +26,16 @@ final class ToastNotifier: UserNotificationBackend {
     /// Receives the user's responses, on the main actor; the layer's callback has no context to carry it.
     fileprivate nonisolated static let handler = Mutex<(@MainActor @Sendable (UserNotificationResponse) -> Void)?>(nil)
 
+    /// Whether the application runs from an MSIX package, whose identity its notifications have.
+    private nonisolated static let isPackaged = WLIsPackaged()
+
     /// Whether this run has registered the application and listens for clicks.
     private var isRegistered = false
 
-    /// Keeps `respond` and, if an earlier run posted notifications, listens for clicks on them.
+    /// Keeps `respond` and, if an earlier run may have posted notifications, listens for clicks on them.
     func start(applicationID: String?, respond: @escaping @MainActor @Sendable (UserNotificationResponse) -> Void) {
         Self.handler.withLock { $0 = respond }
-        guard let applicationID, ToastRegistration(applicationID: applicationID).exists else {
+        guard let applicationID, Self.mayHavePosted(applicationID) else {
             return
         }
         do {
@@ -47,7 +51,10 @@ final class ToastNotifier: UserNotificationBackend {
         try register(applicationID)
         return await Self.perform {
             var isEnabled = true
-            let result = applicationID.withUTF16Text { WLGetToastsEnabled($0, &isEnabled) }
+            let memory = LayerMemory()
+            let result = withExtendedLifetime(memory) {
+                WLGetToastsEnabled(memory.text(Self.layerID(applicationID)), &isEnabled)
+            }
             // Windows may not know the setting of an application that hasn't shown a notification yet, whose
             // notifications are allowed.
             return result < 0 || isEnabled
@@ -64,7 +71,12 @@ final class ToastNotifier: UserNotificationBackend {
         let result = await Self.perform {
             let memory = LayerMemory()
             return withExtendedLifetime(memory) {
-                WLShowToast(memory.text(applicationID), memory.text(xml), memory.text(tag), memory.text(Toast.group))
+                WLShowToast(
+                    memory.text(Self.layerID(applicationID)),
+                    memory.text(xml),
+                    memory.text(tag),
+                    memory.text(Toast.group)
+                )
             }
         }
         if result < 0 {
@@ -78,7 +90,7 @@ final class ToastNotifier: UserNotificationBackend {
         await Self.removeToasts(of: applicationID) {
             let memory = LayerMemory()
             return withExtendedLifetime(memory) {
-                WLRemoveToast(memory.text(applicationID), memory.text(tag), memory.text(Toast.group))
+                WLRemoveToast(memory.text(Self.layerID(applicationID)), memory.text(tag), memory.text(Toast.group))
             }
         }
     }
@@ -86,16 +98,29 @@ final class ToastNotifier: UserNotificationBackend {
     /// Removes all the application's toasts.
     func removeAll(applicationID: String) async {
         await Self.removeToasts(of: applicationID) {
-            applicationID.withUTF16Text { WLRemoveAllToasts($0) }
+            let memory = LayerMemory()
+            return withExtendedLifetime(memory) {
+                WLRemoveAllToasts(memory.text(Self.layerID(applicationID)))
+            }
         }
     }
 
-    /// Runs `remove` if the application has ever posted a notification, and logs its error.
+    /// The identifier by which the layer names the application: none in a package, which has its own.
+    private nonisolated static func layerID(_ applicationID: String) -> String? {
+        isPackaged ? nil : applicationID
+    }
+
+    /// Whether an earlier run may have posted notifications. Only the registration tells that none did.
+    private nonisolated static func mayHavePosted(_ applicationID: String) -> Bool {
+        isPackaged || ToastRegistration(applicationID: applicationID).exists
+    }
+
+    /// Runs `remove` if the application may have ever posted a notification, and logs its error.
     private nonisolated static func removeToasts(
         of applicationID: String,
         _ remove: @escaping @Sendable () -> WLResult
     ) async {
-        guard ToastRegistration(applicationID: applicationID).exists else {
+        guard mayHavePosted(applicationID) else {
             return
         }
         let result = await perform(remove)
@@ -114,14 +139,16 @@ final class ToastNotifier: UserNotificationBackend {
         }
     }
 
-    /// Registers the application in the registry and listens for clicks, once per run.
+    /// Registers the application in the registry, unless it's in a package, and listens for clicks, once per run.
     private func register(_ applicationID: String) throws(UserNotificationError) {
         guard !isRegistered else {
             return
         }
         let registration = ToastRegistration(applicationID: applicationID)
         do {
-            try registration.write()
+            if !Self.isPackaged {
+                try registration.write()
+            }
             try WindowsError.check(
                 registration.activatorID.withUTF16Text { WLObserveToastClicks($0, toastWasClicked) }
             )

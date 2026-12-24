@@ -1,3 +1,5 @@
+import WindowsIdentity
+
 // MARK: - DocumentType
 
 /// A type of document that the application opens, as Windows registers it.

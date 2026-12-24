@@ -130,5 +130,12 @@ jobs:
             exit 1
           }
 
+      # The architecture of the other PCs, as sd-cli bundle builds it, with the macros and the plugins, which run here.
+      - name: Build for ARM64 (Windows)
+        if: runner.os == 'Windows'
+        run: >
+          swift build --product Lab --build-system native --triple aarch64-unknown-windows-msvc
+          --scratch-path .build/arm64
+
       - name: Test
         run: swift test --skip-build --skip DesktopTests

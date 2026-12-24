@@ -22,6 +22,9 @@ import PathWorks
 protocol DistributableFormat {
     /// Resolved bundler profile.
     var profile: Profile { get }
+    /// The formats of the distributables to make, each with a build of its own: the format itself, unless the profile
+    /// names several architectures and the platform has no executables for more than one.
+    var parts: [any DistributableFormat] { get }
     /// Configuration file directory used to resolve relative profile paths.
     var configurationDirectory: String { get }
     /// External tools required beyond `swift` and `git`.
@@ -49,6 +52,13 @@ protocol DistributableFormat {
     /// - Parameter product: Executable product being bundled.
     /// - Returns: Marker file name, or `nil`.
     func outputMarker(for product: PackageGraph.Product) -> String?
+
+    /// Directory for the distributable that goes in no archive, and for its separate debug symbols: `output` itself,
+    /// unless the format is one of several ``parts``, whose files would have the same names.
+    ///
+    /// - Parameter output: Absolute path to the output directory.
+    /// - Returns: Absolute path to the directory.
+    func directory(in output: String) -> String
 
     /// Output path for the assembled distributable within `output`.
     ///
@@ -80,17 +90,35 @@ protocol DistributableFormat {
     /// - Throws: ``BundlerError`` if file operations or external tools fail.
     func assemble(_ context: AssemblyContext, at destination: String) throws(BundlerError)
 
-    /// Puts the assembled distributable in its container, at `path`, when ``containerFileName`` isn't `nil`.
+    /// Puts the assembled distributables, one for each of ``parts``, in their container, at `path`, when
+    /// ``containerFileName`` isn't `nil`.
     ///
     /// - Parameters:
-    ///   - distributable: The assembled distributable.
+    ///   - distributables: The assembled distributables, in the order of ``parts``.
     ///   - path: Where to write the container, in a directory that exists.
-    ///   - context: Build products and package context.
     /// - Throws: ``BundlerError`` if file operations or external tools fail.
-    func makeContainer(of distributable: String, at path: String, context: AssemblyContext) throws(BundlerError)
+    func makeContainer(of distributables: [AssembledDistributable], at path: String) throws(BundlerError)
+}
+
+/// A distributable that ``DistributableFormat/assemble(_:at:)`` has assembled, to go in a container.
+struct AssembledDistributable {
+    /// Absolute path to the distributable.
+    let path: String
+    /// The context that it was assembled with.
+    let context: AssemblyContext
 }
 
 extension DistributableFormat {
+    /// One distributable by default, this format's.
+    var parts: [any DistributableFormat] {
+        [self]
+    }
+
+    /// The output directory itself by default.
+    func directory(in output: String) -> String {
+        output
+    }
+
     /// No warnings by default.
     var warnings: [String] {
         []
@@ -111,7 +139,7 @@ extension DistributableFormat {
     }
 
     /// Nothing to make without a container.
-    func makeContainer(of _: String, at _: String, context _: AssemblyContext) throws(BundlerError) {
+    func makeContainer(of _: [AssembledDistributable], at _: String) throws(BundlerError) {
     }
 
     /// No marker file by default (for formats creating a dedicated subdirectory in `output`).
@@ -321,5 +349,25 @@ enum SwiftToolchain {
             throw BundlerError("swift -print-target-info doesn't give the directories of Swift's libraries")
         }
         return info.paths.runtimeLibraryPaths.map { Paths.absolute($0) }
+    }
+
+    /// Path to the merge module in which Swift's installer for Windows keeps the runtime's DLLs for `architecture`: the
+    /// installer unpacks only the PC's.
+    ///
+    /// The toolchain is in `Toolchains/<version>+Asserts/usr/bin`, and the module, beside it, in
+    /// `Redistributables/<version>`.
+    ///
+    /// - Parameters:
+    ///   - architecture: The architecture.
+    ///   - swift: Absolute path to the toolchain's `swift` executable.
+    /// - Returns: Absolute path to the module, which may not exist.
+    static func runtimeModule(for architecture: WindowsArchitecture, swift: String) -> String {
+        let toolchain = swift.removingLastPathComponent.removingLastPathComponent.removingLastPathComponent
+        let version = toolchain.fileName.prefix { $0 != "+" }
+        return toolchain.removingLastPathComponent.removingLastPathComponent.appendingPathComponents([
+            "Redistributables",
+            String(version),
+            "rtl.shared.\(architecture.installerName).msm",
+        ])
     }
 }

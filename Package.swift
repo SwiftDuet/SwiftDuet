@@ -100,11 +100,17 @@ let package = Package(
             name: "MIMETypes",
             swiftSettings: swiftSettings
         ),
+        // The identifiers by which Windows knows an application, shared by SwiftDuet and the bundler.
+        .target(
+            name: "WindowsIdentity",
+            swiftSettings: swiftSettings
+        ),
         .target(
             name: "SwiftDuet",
             dependencies: [
                 "MIMETypes",
                 "SwiftDuetMacros",
+                "WindowsIdentity",
                 .product(name: "Logging", package: "swift-log", condition: swiftLogCondition),
             ] + platformDependencies,
             exclude: otherPlatforms,
@@ -177,6 +183,7 @@ let package = Package(
         .target(
             name: "SwiftDuetBundler",
             dependencies: [
+                "WindowsIdentity",
                 .product(name: "PathWorks", package: "PathWorks"),
                 .product(name: "Yams", package: "Yams"),
             ],
@@ -293,6 +300,7 @@ let package = Package(
             name: "SwiftDuetBundlerTests",
             dependencies: [
                 "SwiftDuetBundler",
+                "WindowsIdentity",
                 .product(name: "PathWorks", package: "PathWorks"),
             ],
             swiftSettings: swiftSettings

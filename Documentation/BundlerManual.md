@@ -51,7 +51,7 @@ The resource bundles go in as the build made them, without those of targets that
 
 It builds the product itself, with `swift build`, and uses only the system's tools, such as `sips` and `codesign` on macOS, the Windows SDK's `rc` on Windows, or `ldd` and ImageMagick's `magick` on Linux. Before building, it checks that every tool the profile needs is there, and stops with a message that says which are missing and how to get them.
 
-It makes only the distributables of the platform it runs on: a `.app` on macOS, a folder on Windows and Linux. Swift doesn't cross-compile SwiftDuet's platforms, so a profile for another platform stops with an error.
+It makes only the distributables of the platform it runs on: a `.app` on macOS, a folder on Windows and Linux. Swift doesn't cross-compile SwiftDuet's platforms, so a profile for another platform stops with an error. The architecture can be another: on macOS, an executable can hold both, and on Windows, `Architectures` makes a folder for x86_64 and another for ARM64, on a PC of either (section 4.5).
 
 ## 2. Getting started
 
@@ -189,7 +189,7 @@ Within one file, a profile is still declared only once.
 | `SwiftBuildFlags` | no | | A list of other raw arguments for `swift build`, appended last. |
 | `Icon` | no | the system's generic icon | A PNG, from which each format makes its icon (section 6). |
 | `Copyright` | no | | The copyright notice. On macOS, `NSHumanReadableCopyright`, which the About panel shows. On Windows, the executable's `LegalCopyright`. |
-| `URLSchemes` | no | | A list of the schemes of the URLs that the application opens, such as `[myapp]` for `myapp://callback`: an ASCII letter followed by ASCII letters, digits, `+`, `-` and `.`, and not `http`, `https`, `file` or `mailto`. On macOS, `CFBundleURLTypes` in `Info.plist`; on Linux, `x-scheme-handler/<scheme>` in the `.desktop` file's `MimeType`, with `%U` in `Exec`. Windows has no file that declares them: the application registers them as it runs, from `Desktop.shared.urlSchemes`, which `AppIdentity.urlSchemes` gives it (section 8). |
+| `URLSchemes` | no | | A list of the schemes of the URLs that the application opens, such as `[myapp]` for `myapp://callback`: an ASCII letter followed by ASCII letters, digits, `+`, `-` and `.`, and not `http`, `https`, `file` or `mailto`. On macOS, `CFBundleURLTypes` in `Info.plist`; on Linux, `x-scheme-handler/<scheme>` in the `.desktop` file's `MimeType`, with `%U` in `Exec`. Windows has no file that declares them, except the manifest of an `MSIX` package, which sd-cli bundle writes: outside one, the application registers them as it runs, from `Desktop.shared.urlSchemes`, which `AppIdentity.urlSchemes` gives it (section 8). |
 | `DocumentTypes` | no | | A list of the types of the documents that the application opens, each a dictionary: see below. |
 | `Licenses` | no | SwiftDuet's licences, and nothing else | Which licences go with the application: SwiftDuet's, and the files and directories you name (section 7). A dictionary, or `true` or `false` for `SwiftDuetLicenses`. |
 | `MacOSAppBundle` | one format | | An application bundle for macOS (section 4.1). |
@@ -225,7 +225,7 @@ A profile's list replaces its parent's, as every list does. Each platform takes 
 
 - On macOS, `CFBundleDocumentTypes` in `Info.plist`, with the rank `Owner` for an `Exported` type and `Default` for the others, and `UTExportedTypeDeclarations` or `UTImportedTypeDeclarations`.
 - On Linux, the MIME types in the `.desktop` file's `MimeType`, with `%U` in `Exec`, and, for the `Exported` and `Imported` types, `mime/packages/<AppID>.xml`, for freedesktop.org's shared MIME-info database. They take effect once installed: the `.desktop` file in `~/.local/share/applications`, the XML in `~/.local/share/mime/packages`, followed by `update-mime-database ~/.local/share/mime`, and the icons, `icons/hicolor`, in `~/.local/share/icons`.
-- Windows has no file that declares them: the application registers them as it runs, from `Desktop.shared.documentTypes`, which `AppIdentity.documentTypes` gives it (section 8). An extension that no application has opens with this one; for any other, the application appears in "Open with", and the user chooses.
+- Windows has no file that declares them, except the manifest of an `MSIX` package, which sd-cli bundle writes: outside one, the application registers them as it runs, from `Desktop.shared.documentTypes`, which `AppIdentity.documentTypes` gives it (section 8). An extension that no application has opens with this one; for any other, the application appears in "Open with", and the user chooses.
 
 ### 4.1 `MacOSAppBundle`
 
@@ -310,6 +310,7 @@ The folder runs from anywhere without being installed, whatever its name except 
 |---|---|---|
 | `Ico` | | An `.ico` file. It wins over `Icon`. |
 | `ExecutableName` | the product's name | The executable's name in the folder, with or without `.exe`. |
+| `Architectures` | the PC's | A list with `x86_64`, `arm64` or both. With both, sd-cli bundle makes a folder, or a zip, for each. |
 | `Packaging` | `copy` | How the folder carries Swift's own DLLs, and whether it's packed into one executable: `system`, `copy`, `static` or `wrappe` (section 4.6). |
 | `WrappeCompressionLevel` | `22` | The level of Zstandard's compression with which wrappe packs the folder, with `Packaging: wrappe`: from `0`, the fastest, to `22`, the smallest (section 4.6). |
 | `AddVisualC++Runtime` | `false` | Whether the folder carries the Visual C++ runtime's DLLs that the binaries import, such as `vcruntime140.dll` and `msvcp140.dll`, so that the application runs without Microsoft's Visual C++ Redistributable. No effect with `Packaging: system`. |
@@ -318,6 +319,7 @@ The folder runs from anywhere without being installed, whatever its name except 
 | `CompanyName` | | The executable's `CompanyName`. |
 | `FileDescription` | the profile's `Name` | The executable's `FileDescription`, which the taskbar and the Task Manager show as the application's name. |
 | `Signature` | not signed | The certificate that signs the executable and the DLLs, with `signtool`, and the timestamp ([BundlerManual-MicrosoftCompliance.md](BundlerManual-MicrosoftCompliance.md), section 1). |
+| `MSIX` | no package | An MSIX package, for the Microsoft Store or to install from anywhere else, which the output directory holds instead of the folder ([BundlerManual-MicrosoftCompliance.md](BundlerManual-MicrosoftCompliance.md), section 2). |
 | `ZipArchive` | not archived | A zip into which the folder is packed, which the output directory holds instead of it (section 4.7). |
 
 The executable that SwiftPM links gets its identity after the build, because `swift build`'s options reach every binary it links, the build's DLLs among them. sd-cli bundle writes a resource script with the icon, the version information and the manifest, compiles it with the Windows SDK's `rc`, and puts the resources into the executable with Windows's `UpdateResourceW`; then, unless `Console` is `true`, it gives the executable the graphical subsystem, so that Windows starts it without a console window. The version information has:
@@ -336,6 +338,29 @@ WindowsExeFolder:
 
 The executable finds the DLLs beside it, the first directory Windows searches. The DLLs are those it imports, and those they import in turn, from the toolchain's `llvm-objdump -p`: the build's own, such as the products of type `.dynamic` of the packages it depends on, always; and the toolchain's, from its `runtimeLibraryPaths`, unless `Packaging` is `system`. The Visual C++ runtime's, such as `vcruntime140.dll` and `msvcp140.dll`, which Swift's DLLs import, and the binaries too with `static`, are Microsoft's: by default the folder doesn't carry them, the system must have them from Microsoft's Visual C++ Redistributable, and sd-cli bundle names those it left out. With `AddVisualC++Runtime: true`, and a `Packaging` other than `system`, they're copied too, found by name in the build's directory, the toolchain's or the system's, wherever they are first; one that isn't found gets a warning. Microsoft's terms for redistributing them, those of Visual Studio's licence, are then the application's to follow. WebView2's loader is linked into the executable, and the WebView2 Runtime comes with Windows 11.
 
+Windows has no executable for two architectures, so with both in `Architectures` sd-cli bundle builds the product twice, and the output directory has a directory for each, or a zip for each, named with the architecture before the extension:
+
+```yaml
+WindowsExeFolder:
+  Architectures: [x86_64, arm64]
+```
+
+```text
+Distributables/
+    x86_64/                        with UUIDBar.exe and the rest of the folder
+    arm64/
+```
+
+With `ZipArchive`'s `FileName: UUIDBar.zip`, they are `UUIDBar-x86_64.zip` and `UUIDBar-arm64.zip`, and with `MSIX`, a single `.msixbundle` holds both. The debug symbols of `DebugSymbols: separate` always go in the directory of their architecture.
+
+Of the two architectures, one isn't the PC's, and it needs more of the PC:
+
+- Visual Studio's MSVC build tools for it, which Swift links with, and whose Visual C++ runtime `AddVisualC++Runtime: true` copies, because the system's is for the PC's architecture;
+- with `Packaging: copy`, Swift's redistributable for it, a merge module that Swift's installer puts in `Redistributables`, from which sd-cli bundle takes Swift's DLLs, since the toolchain has only the PC's;
+- a `Packaging` other than `wrappe`, whose runner is for the PC's architecture.
+
+sd-cli bundle checks for the last two, and for the Visual C++ runtime, before building. SwiftPM's default build system can't build for another architecture on Windows yet, so that build uses the older one, `--build-system native`, about which SwiftPM warns that it's deprecated. Afterwards, sd-cli bundle checks that the executable and each DLL are for the architecture asked for.
+
 ### 4.6 `Packaging`
 
 `Packaging`, in `WindowsExeFolder` and `LinuxElfFolder`, says how the folder carries Swift's own libraries, which Windows and Linux don't have, and whether it's packed into one executable. An application bundle has no `Packaging`: macOS has Swift's libraries, which a bundle never carries.
@@ -353,7 +378,7 @@ With `wrappe`, sd-cli bundle makes the folder as `copy` does, in a temporary dir
 
 ### 4.7 `ZipArchive` and `TapeArchive`
 
-An archive packs the distributable into one file, which is all that the output directory then gets: no `.app`, and none of the folder's executable, libraries, resource bundles, `Licenses` or, on Linux, `.desktop` file and icons. sd-cli bundle makes the distributable in a temporary directory, as it would without the archive, and packs only what it made there, so the archive never has the output directory's other files, such as the `.gitignore` that keeps it empty in git, or what an earlier distributable left; those stay where they are. On macOS, the bundle is signed, notarised and stapled before it's zipped; with a `DiskImage` or an `InstallerPackage`, the zip holds the disk image or the package instead of the bundle, as the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md) explains.
+An archive packs the distributable into one file, which is all that the output directory then gets: no `.app`, and none of the folder's executable, libraries, resource bundles, `Licenses` or, on Linux, `.desktop` file and icons. sd-cli bundle makes the distributable in a temporary directory, as it would without the archive, and packs only what it made there, so the archive never has the output directory's other files, such as the `.gitignore` that keeps it empty in git, or what an earlier distributable left; those stay where they are. On macOS, the bundle is signed, notarised and stapled before it's zipped; with a `DiskImage` or an `InstallerPackage`, the zip holds the disk image or the package instead of the bundle, as the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md) explains. On Windows, an `MSIX` goes without a `ZipArchive`, because a package is compressed already.
 
 | Format | Key | Made with | Default level |
 |---|---|---|---|
@@ -665,7 +690,7 @@ Add `.bundlerBuild` to the package's `.gitignore`, as `.build` is:
 
 ## 10. The tools it needs
 
-sd-cli bundle finds the tools on the `PATH`, and checks every one the profile needs before building. Those of signing, notarisation, disk images, installer packages and the compliance check on macOS are in the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 10, and that of signing on Windows in the annex [BundlerManual-MicrosoftCompliance.md](BundlerManual-MicrosoftCompliance.md), section 2.
+sd-cli bundle finds the tools on the `PATH`, and checks every one the profile needs before building. Those of signing, notarisation, disk images, installer packages and the compliance check on macOS are in the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 10, and those of signing and of MSIX packages on Windows in the annex [BundlerManual-MicrosoftCompliance.md](BundlerManual-MicrosoftCompliance.md), section 3.
 
 | Tool | When | Where it comes from |
 |---|---|---|
@@ -694,7 +719,7 @@ sd-cli bundle finds the tools on the `PATH`, and checks every one the profile ne
 
 Errors are printed to standard error as `sd-cli bundle: <message>`, and warnings as `sd-cli bundle: warning: <message>`.
 
-The errors of signing, notarisation, the provisioning profile, `Distribution`, `Capabilities`, `PrivacyManifest`, the disk image, the installer package and the compliance check are in the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 11, and those of signing on Windows in the annex [BundlerManual-MicrosoftCompliance.md](BundlerManual-MicrosoftCompliance.md), section 3.
+The errors of signing, notarisation, the provisioning profile, `Distribution`, `Capabilities`, `PrivacyManifest`, the disk image, the installer package and the compliance check are in the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 11, and those of signing and of MSIX packages on Windows in the annex [BundlerManual-MicrosoftCompliance.md](BundlerManual-MicrosoftCompliance.md), section 4.
 
 | Error | What to do |
 |---|---|
@@ -728,6 +753,10 @@ The errors of signing, notarisation, the provisioning profile, `Distribution`, `
 | `… loads …, which ldd doesn't find, and must come with the system` (a warning) | A library the executable loads isn't in the build, the toolchain or the system's directories; the system that runs it must have it. |
 | `… imports …, which isn't in the build, the toolchain or the system's directory, and must come with the system` (a warning) | The same on Windows: the system that runs it must have that DLL. |
 | `the version, …, and BuildNumber, …, must be numbers of 65535 or less on Windows` | Windows's executables hold four numbers of 16 bits: give smaller ones. |
+| `… Architectures has …, which wrappe can't pack for on this PC` | Use `Packaging: copy` or `static`, or bundle on a PC of that architecture (section 4.5). |
+| `… Architectures has …, whose Swift DLLs aren't on this PC` | Add the redistributable for that architecture with Swift's installer, or use `Packaging: static`. |
+| `… AddVisualC++Runtime needs the Visual C++ runtime for …` | Add the MSVC build tools for that architecture with Visual Studio's installer. |
+| `… is for …, instead of …` | The build, or a DLL that it uses, is for another architecture than the one asked for: look for a prebuilt DLL among the package's dependencies. |
 | `… can't take its resources: error …` | Windows couldn't change the executable, which another program, such as an antivirus or the application itself, may have open: try again. |
 | `… ZipArchive needs FileName`, `… TapeArchive needs FileName` | Give the archive's name, with its extension, such as `MyApp.zip`. |
 | `… FileName must be a file's name`, `… RootDirectory must be a file's name` | Give a name without `/`, and on Windows without `\ : * ? " < > \|` either, other than `.` and `..`. |

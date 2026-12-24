@@ -125,6 +125,7 @@ enum Schema {
     static let windowsExeFolder: [SchemaField] = [
         SchemaField("Ico", .string),
         SchemaField("ExecutableName", .string),
+        SchemaField("Architectures", .choiceList(WindowsArchitecture.allCases.map(\.rawValue))),
         SchemaField("Packaging", .choice(Packaging.allCases.map(\.rawValue))),
         SchemaField("WrappeCompressionLevel", .integer),
         SchemaField("AddVisualC++Runtime", .bool),
@@ -145,6 +146,7 @@ enum Schema {
             SchemaField("Timestamp", .bool),
             SchemaField("TimestampServer", .string),
         ])),
+        SchemaField("MSIX", .dictionary(WindowsMSIXOptions.schema)),
         SchemaField("ZipArchive", .dictionary([
             SchemaField("FileName", .string),
             SchemaField("Level", .choice(WindowsExeFolderOptions.ZipArchive.CompressionLevel.allCases.map(\.rawValue))),

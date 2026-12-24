@@ -18,14 +18,18 @@ extension MacOSAppBundle {
         options.diskImage?.fileName ?? options.installerPackage?.fileName
     }
 
-    /// Makes the disk image or installer package of `bundle` at `path`.
+    /// Makes the disk image or installer package of the bundle at `path`.
     ///
     /// - Parameters:
-    ///   - bundle: The finished `.app` bundle.
+    ///   - distributables: The finished `.app` bundle, alone.
     ///   - path: Where to write the container, in a directory that exists.
-    ///   - context: The assembly's tools and report callback.
     /// - Throws: ``BundlerError`` if a tool fails.
-    func makeContainer(of bundle: String, at path: String, context: AssemblyContext) throws(BundlerError) {
+    func makeContainer(of distributables: [AssembledDistributable], at path: String) throws(BundlerError) {
+        guard let distributable = distributables.first else {
+            return
+        }
+        let bundle = distributable.path
+        let context = distributable.context
         if let diskImage = options.diskImage {
             try makeDiskImage(diskImage, of: bundle, at: path, context: context)
         }
