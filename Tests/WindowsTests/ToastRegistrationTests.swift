@@ -1,6 +1,7 @@
 @testable import SwiftDuet
 import Foundation
 import Testing
+import WindowsLayer
 import WinSDK
 
 /// The registration that Windows needs to show the application's notifications, with an application of the tests' own,
@@ -19,6 +20,11 @@ struct ToastRegistrationTests {
         #expect(try registration.applicationKey.values()["CustomActivator"] == .string(registration.activatorID))
         let executable = Bundle.main.executableURL!.windowsPath
         #expect(try registration.commandKey.values()[""] == .string("\"\(executable)\" -ToastActivated"))
+    }
+
+    /// Outside an MSIX package, as the tests run, the application registers itself.
+    @Test func theTestsAreNotInAPackage() {
+        #expect(!WLIsPackaged())
     }
 
     /// Deletes the key at `path` under `HKEY_CURRENT_USER`, with those inside it.

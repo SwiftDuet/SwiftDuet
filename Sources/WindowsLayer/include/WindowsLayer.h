@@ -891,6 +891,10 @@ void WLShowError(
 /// Opens `url` in the user's default browser or mail client.
 void WLOpenURL(const uint16_t *url);
 
+/// Returns whether the process runs from an MSIX package, whose manifest declares what the application would otherwise
+/// register: what it writes in the registry is private to it. Safe to call from any thread.
+bool WLIsPackaged(void);
+
 /// Tells the shell that the registered file associations changed, so that it reads them again. Safe to call from any
 /// thread.
 void WLNotifyFileAssociationsChanged(void);
@@ -961,22 +965,28 @@ void WLShareSheetRelease(WLShareSheet *sheet);
 /// thread.
 ///
 /// - Parameters:
-///   - appID: The application's identifier, registered under `HKEY_CURRENT_USER\Software\Classes\AppUserModelId`.
+///   - appID: The application's identifier, registered under `HKEY_CURRENT_USER\Software\Classes\AppUserModelId`, or
+///     `NULL` for that of the MSIX package from which it runs, in this function and in the others about toasts.
 ///   - xml: The toast's content, of at most 5 KB.
 ///   - tag: The toast's identifier within `group`, of at most 16 characters.
 ///   - group: The group's identifier, of at most 16 characters.
-WLResult WLShowToast(const uint16_t *appID, const uint16_t *xml, const uint16_t *tag, const uint16_t *group);
+WLResult WLShowToast(
+    const uint16_t *_Nullable appID,
+    const uint16_t *xml,
+    const uint16_t *tag,
+    const uint16_t *group
+);
 
 /// Removes the toast with `tag` and `group` from the screen and the notification centre. Safe to call from any thread.
-WLResult WLRemoveToast(const uint16_t *appID, const uint16_t *tag, const uint16_t *group);
+WLResult WLRemoveToast(const uint16_t *_Nullable appID, const uint16_t *tag, const uint16_t *group);
 
 /// Removes all the toasts of the application `appID` from the screen and the notification centre. Safe to call from any
 /// thread.
-WLResult WLRemoveAllToasts(const uint16_t *appID);
+WLResult WLRemoveAllToasts(const uint16_t *_Nullable appID);
 
 /// Reads whether the user and the system's policies let the application `appID` show toasts. Safe to call from any
 /// thread.
-WLResult WLGetToastsEnabled(const uint16_t *appID, bool *isEnabled);
+WLResult WLGetToastsEnabled(const uint16_t *_Nullable appID, bool *isEnabled);
 
 /// Callback invoked on the windows thread when the user clicks a toast or one of its buttons, with the argument that
 /// the toast's XML gives to what was clicked.
@@ -984,8 +994,8 @@ typedef void (*WLToastClickHandler)(const uint16_t *argument);
 
 /// Calls `handler` for each click on the application's toasts, starting the windows thread if it isn't running.
 ///
-/// Windows calls the COM class `activatorID`, which the registry must give to the application's toasts. May succeed at
-/// most once per process.
+/// Windows calls the COM class `activatorID`, which the registry, or the package's manifest, must give to the
+/// application's toasts. May succeed at most once per process.
 ///
 /// - Parameters:
 ///   - activatorID: The class's identifier, in braces.

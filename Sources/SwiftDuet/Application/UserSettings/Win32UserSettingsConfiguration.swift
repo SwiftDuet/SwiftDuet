@@ -2,6 +2,9 @@
 
 /// Windows user settings location stored in the registry under `HKEY_CURRENT_USER\Software\<company>\<application>`.
 ///
+/// In an MSIX package, Windows keeps the key private to the application, and deletes it when the package is
+/// uninstalled.
+///
 /// Registry value names are case-insensitive, so ``UserSettings`` rejects keys differing only in case across all
 /// platforms.
 ///

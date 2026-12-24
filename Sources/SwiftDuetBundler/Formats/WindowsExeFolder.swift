@@ -29,6 +29,10 @@ import PathWorks
 /// With `Signature`, `signtool` signs the executable and the DLLs that have no signature yet after the executable is
 /// stamped, before `wrappe` packs them, and then the packed executable, whose runner finds its payload by searching
 /// back for its marker, past the certificate table.
+///
+/// With several `Architectures`, there is one folder for each, in a directory of its own inside the output directory,
+/// or one archive for each, with the architecture in its name (see ``parts``). With `MSIX`, the output directory gets a
+/// package of the folder, or a bundle of the packages of all of them, instead.
 struct WindowsExeFolder: DistributableFormat {
     /// Bundler profile.
     let profile: Profile
@@ -36,6 +40,8 @@ struct WindowsExeFolder: DistributableFormat {
     let options: WindowsExeFolderOptions
     /// Directory containing the configuration file, used to resolve relative profile paths.
     let configurationDirectory: String
+    /// Architecture that the folder is built for, or `nil` to build for the toolchain's without naming it.
+    var architecture: WindowsArchitecture?
 
     /// Standard Windows icon image sizes in pixels.
     static let iconSizes = [256, 128, 64, 48, 32, 16]
@@ -49,8 +55,11 @@ struct WindowsExeFolder: DistributableFormat {
         var tools: [Tool] = [.objdump, .rc]
         let convertsIcon = options.ico == nil && profile.icon != nil
         let convertsDocumentIcons = profile.documentTypes.contains { $0.icons.windowsFile?.isPNG == true }
-        if convertsIcon || convertsDocumentIcons {
+        if convertsIcon || convertsDocumentIcons || options.msix != nil {
             tools.append(.magick)
+        }
+        if options.msix != nil {
+            tools += [.makeappx, .makepri]
         }
         if isPacked {
             tools.append(.wrappe)
@@ -59,6 +68,23 @@ struct WindowsExeFolder: DistributableFormat {
             tools.append(.signtool)
         }
         return tools
+    }
+
+    /// One folder for each of the profile's `Architectures`, or this one if it names none.
+    var parts: [any DistributableFormat] {
+        guard !options.architectures.isEmpty else {
+            return [self]
+        }
+        return options.architectures.map { architecture in
+            var part = self
+            part.architecture = architecture
+            return part
+        }
+    }
+
+    /// The architecture, when there are other folders for the others, and so its files need a place of their own.
+    private var distinguishingArchitecture: WindowsArchitecture? {
+        options.architectures.count > 1 ? architecture : nil
     }
 
     /// Whether Swift's runtime links statically (`Packaging: static` in release builds).
@@ -71,10 +97,11 @@ struct WindowsExeFolder: DistributableFormat {
         options.packaging == .wrappe || (options.packaging == .static && profile.configuration == .debug)
     }
 
-    /// Warning emitted when `Packaging: static` falls back to `wrappe` in debug builds.
+    /// Warnings emitted when `Packaging: static` falls back to `wrappe` in debug builds, and when a package needs
+    /// another.
     var warnings: [String] {
         guard options.packaging == .static, profile.configuration == .debug else {
-            return []
+            return packageWarnings
         }
         return ["""
         \(profile.name) has Packaging: static, which can't link Swift's runtime statically into a debug build on \
@@ -83,10 +110,10 @@ struct WindowsExeFolder: DistributableFormat {
         """]
     }
 
-    /// Adds `--static-swift-stdlib` when linking statically (executable metadata and subsystem flags are applied
-    /// post-build so `swift build` flags do not leak into build DLLs).
+    /// Chooses the architecture, and links Swift's runtime statically when asked (executable metadata and subsystem
+    /// flags are applied post-build so `swift build` flags do not leak into build DLLs).
     var buildArguments: [String] {
-        linksStatically ? ["--static-swift-stdlib"] : []
+        (architecture ?? .host).buildArguments(linksStatically: linksStatically)
     }
 
     /// Profile-referenced input files (the `.ico` or PNG icons, and the signature's PFX, or Artifact Signing's metadata
@@ -97,7 +124,11 @@ struct WindowsExeFolder: DistributableFormat {
             [("\(format).Ico", ico)]
         }
         else {
-            profile.icon.map { [("Icon", $0)] } ?? []
+            []
+        }
+        // A package's images come from Icon, even if the executable's icon is another.
+        if let icon = profile.icon, options.ico == nil || options.msix != nil {
+            files.append(("Icon", icon))
         }
         for (index, type) in profile.documentTypes.enumerated() {
             if let file = type.icons.windowsFile {
@@ -116,14 +147,26 @@ struct WindowsExeFolder: DistributableFormat {
         return files + licenceFiles
     }
 
-    /// Marker `.exe` file name indicating an existing installation in `output`.
+    /// Marker `.exe` file name indicating an existing installation in `output`, which a package isn't.
     func outputMarker(for product: PackageGraph.Product) -> String? {
-        executableName(of: product) + ".exe"
+        options.msix == nil ? executableName(of: product) + ".exe" : nil
     }
 
-    /// Optional `.zip` archive wrapper (`Compress-Archive`), or `nil` if unarchived.
+    /// Optional `.zip` archive wrapper (`Compress-Archive`), or `nil` if unarchived. Its name has the architecture when
+    /// there are several.
     var archive: Archive? {
-        options.zipArchive.map(Archive.compressArchive)
+        guard var zipArchive = options.zipArchive else {
+            return nil
+        }
+        if let distinguishingArchitecture {
+            zipArchive.fileName = distinguishingArchitecture.naming(zipArchive.fileName)
+        }
+        return .compressArchive(zipArchive)
+    }
+
+    /// The output directory, or, when there are several architectures, the directory in it called as this one.
+    func directory(in output: String) -> String {
+        distinguishingArchitecture.map { output.appendingPathComponent($0.rawValue) } ?? output
     }
 
     /// Folder output path (directly in `output`).
@@ -131,18 +174,49 @@ struct WindowsExeFolder: DistributableFormat {
         output
     }
 
-    /// Validates that version numbers and build number fit in Windows 16-bit version fields (`<= 65535`).
+    /// Validates that version numbers and build number fit in Windows 16-bit version fields (`<= 65535`), that the
+    /// profile's values can go in the manifest of an MSIX package, if it makes one, and that the PC has what the
+    /// architectures other than its own need.
     ///
     /// - Parameters:
-    ///   - toolbox: Resolved CLI tools (unused by this format).
+    ///   - toolbox: Resolved CLI tools.
     ///   - version: Expanded application version.
-    /// - Throws: ``BundlerError`` if any component exceeds 65535.
-    func checkBeforeBuilding(toolbox _: Toolbox, version: AppVersion) throws(BundlerError) {
+    /// - Throws: ``BundlerError`` if any component exceeds 65535, if a value can't go in a package, if `wrappe` would
+    ///   pack for another architecture, or if the DLLs to copy for another architecture aren't on the PC.
+    func checkBeforeBuilding(toolbox: Toolbox, version: AppVersion) throws(BundlerError) {
         _ = try Self.fileVersion(version, buildNumber: profile.buildNumber)
+        try checkPackageValues(version: version)
+        for architecture in options.architectures where architecture.isCrossCompiled {
+            let key = "\(profile.name).\(FormatKey.windowsExeFolder.rawValue)"
+            guard !isPacked else {
+                throw BundlerError("""
+                \(key).Architectures has \(architecture.rawValue), which wrappe can't pack for on this PC: its runner \
+                is \(WindowsArchitecture.host.rawValue). Use Packaging: copy
+                """)
+            }
+            let module = SwiftToolchain.runtimeModule(for: architecture, swift: toolbox.path(of: .swift))
+            guard options.packaging != .copy || FileSystem.exists(module) else {
+                throw BundlerError("""
+                \(key).Architectures has \(architecture.rawValue), whose Swift DLLs aren't on this PC, in \(module): \
+                add its redistributable with Swift's installer, or use Packaging: static
+                """)
+            }
+            guard !copiesVisualCPlusPlusRuntime || VisualStudio.runtimeDirectory(for: architecture) != nil else {
+                throw BundlerError("""
+                \(key).AddVisualC++Runtime needs the Visual C++ runtime for \(architecture.rawValue), which comes with \
+                Visual Studio's MSVC build tools for it: add them with Visual Studio's installer
+                """)
+            }
+        }
+    }
+
+    /// Whether the Visual C++ runtime's DLLs go beside the executable.
+    var copiesVisualCPlusPlusRuntime: Bool {
+        options.addsVisualCPlusPlusRuntime && options.packaging.copiesSwiftLibraries
     }
 
     /// Base executable file name inside the folder (without `.exe`).
-    private func executableName(of product: PackageGraph.Product) -> String {
+    func executableName(of product: PackageGraph.Product) -> String {
         options.executableName ?? product.name
     }
 
@@ -163,6 +237,11 @@ struct WindowsExeFolder: DistributableFormat {
         try FileSystem.copy(built, to: executable)
         try giveIdentity(to: executable, context: context)
         let copiedDLLs = try copyDLLs(of: executable, to: folder, context: context)
+        if let architecture {
+            for name in [executableName] + copiedDLLs.map(\.name) {
+                try PortableExecutable.check(folder.appendingPathComponent(name), isFor: architecture)
+            }
+        }
         try copyDebugSymbols(
             executableBase: executableBase,
             buildDLLs: copiedDLLs.filter { $0.origin == .build }.map(\.name),
@@ -472,16 +551,31 @@ struct WindowsExeFolder: DistributableFormat {
         guard !unsigned.isEmpty else {
             return
         }
+        try runSigntool(on: unsigned, with: signature, context: context)
+    }
+
+    /// Signs `files` with one call to `signtool`.
+    ///
+    /// - Parameters:
+    ///   - files: Absolute paths of the executables, DLLs or package to sign.
+    ///   - signature: The profile's signature.
+    ///   - context: Assembly context providing tools and progress reporting.
+    /// - Throws: ``BundlerError`` if `signtool` fails or warns.
+    func runSigntool(
+        on files: [String],
+        with signature: WindowsExeFolderOptions.Signature,
+        context: AssemblyContext
+    ) throws(BundlerError) {
         var secrets: [String] = []
         if case let .file(_, password?) = signature.certificate {
             secrets.append(password)
         }
         try Subprocess.run(
             context.toolbox.path(of: .signtool),
-            signingArguments(signature) + unsigned.map(Self.windowsPath),
+            signingArguments(signature) + files.map(Self.windowsPath),
             hiding: secrets
         )
-        let names = unsigned.map(\.fileName).joined(separator: ", ")
+        let names = files.map(\.fileName).joined(separator: ", ")
         let timestamp = signature.timestampServer.map { ", timestamped by \($0)" } ?? ", without a timestamp"
         context.report(.progress("Signed \(names) with \(Self.describe(signature.certificate))\(timestamp)"))
     }
@@ -556,7 +650,10 @@ struct WindowsExeFolder: DistributableFormat {
         context: AssemblyContext
     ) throws(BundlerError) -> [LocatedDLL] {
         let objdump = context.toolbox.path(of: .objdump)
-        let runtimeDirectories = try SwiftToolchain.runtimeLibraryPaths(swift: context.toolbox.path(of: .swift))
+        let runtimeDirectories = try runtimeDirectories(context: context)
+        let visualCPlusPlusDirectory = architecture.flatMap {
+            $0.isCrossCompiled ? VisualStudio.runtimeDirectory(for: $0) : nil
+        }
         let systemDirectory = Paths.absolute(Toolbox.environmentVariable("SystemRoot") ?? "C:/Windows")
             .appendingPathComponent("System32")
         let selection = try Self.selectDLLs(
@@ -571,6 +668,7 @@ struct WindowsExeFolder: DistributableFormat {
                     name,
                     binDirectory: context.binDirectory,
                     runtimeDirectories: runtimeDirectories,
+                    visualCPlusPlusDirectory: visualCPlusPlusDirectory,
                     systemDirectory: systemDirectory
                 )
             }
@@ -594,6 +692,23 @@ struct WindowsExeFolder: DistributableFormat {
             """))
         }
         return selection.copied
+    }
+
+    /// Directories with Swift's runtime DLLs: the toolchain's, or, for another architecture, one with those extracted
+    /// from Swift's merge module, unless they're linked statically or the PC doesn't have it.
+    private func runtimeDirectories(context: AssemblyContext) throws(BundlerError) -> [String] {
+        let swift = context.toolbox.path(of: .swift)
+        guard let architecture, architecture.isCrossCompiled else {
+            return try SwiftToolchain.runtimeLibraryPaths(swift: swift)
+        }
+        let module = SwiftToolchain.runtimeModule(for: architecture, swift: swift)
+        guard !linksStatically, FileSystem.exists(module) else {
+            return []
+        }
+        let directory = context.temporaryDirectory.appendingPathComponent("SwiftRuntime")
+        try MergeModule.extract(module, to: directory, temporaryDirectory: context.temporaryDirectory)
+        context.report(.progress("Took Swift's DLLs for \(architecture.rawValue) from \(module.fileName)"))
+        return [directory]
     }
 
     /// Copies `.pdb` symbol files from `context.binDirectory` into `context.outputDirectory` when
@@ -657,11 +772,19 @@ struct WindowsExeFolder: DistributableFormat {
     /// API sets (`api-ms-*`, `ext-ms-*`) classify as `.system`; Visual C++ runtime DLLs classify as
     /// `.visualCPlusPlusRuntime` regardless of location (with an empty path if missing from disk).
     ///
+    /// - Parameters:
+    ///   - name: DLL file name.
+    ///   - binDirectory: The build's products.
+    ///   - runtimeDirectories: Swift's DLLs.
+    ///   - visualCPlusPlusDirectory: The Visual C++ runtime's DLLs for another architecture, which are taken from there
+    ///     instead of from `systemDirectory`, which has the PC's, or `nil` when building for the PC's.
+    ///   - systemDirectory: `System32`.
     /// - Returns: Located DLL info, or `nil` if unresolved.
     static func locate(
         _ name: String,
         binDirectory: String,
         runtimeDirectories: [String],
+        visualCPlusPlusDirectory: String? = nil,
         systemDirectory: String
     ) -> LocatedDLL? {
         let lowercased = name.lowercased()
@@ -670,7 +793,7 @@ struct WindowsExeFolder: DistributableFormat {
         }
         let isRuntime = isVisualCPlusPlusRuntime(name)
         let candidates = [(binDirectory, DLLOrigin.build)] + runtimeDirectories.map { ($0, .swift) }
-            + [(systemDirectory, .system)]
+            + [(isRuntime ? visualCPlusPlusDirectory ?? systemDirectory : systemDirectory, .system)]
         for (directory, origin) in candidates {
             let path = directory.appendingPathComponent(name)
             if FileSystem.exists(path) {
@@ -873,6 +996,33 @@ enum PortableExecutable {
         }
         let directory = optionalHeader + (isPE32Plus ? 112 : 96) + securityDirectory * 8
         return try reader.uint32(at: directory + 4) > 0
+    }
+
+    /// Throws unless the binary at `path` is for `architecture`, so that a build that ignored the architecture it was
+    /// asked for doesn't go unnoticed.
+    ///
+    /// - Parameters:
+    ///   - path: Absolute path to an executable or DLL.
+    ///   - architecture: The architecture it must be for.
+    /// - Throws: ``BundlerError`` if it's for another one, or isn't a valid binary.
+    static func check(_ path: String, isFor architecture: WindowsArchitecture) throws(BundlerError) {
+        let machine = try machine(of: FileSystem.read(path))
+        guard machine == architecture.machine else {
+            let found = WindowsArchitecture.allCases.first { $0.machine == machine }?.rawValue
+                ?? "the machine 0x" + String(machine, radix: 16, uppercase: true)
+            throw BundlerError("\(path.fileName) is for \(found), instead of \(architecture.rawValue)")
+        }
+    }
+
+    /// Returns the `Machine` field of a binary's COFF header, which tells its architecture.
+    ///
+    /// - Parameter bytes: The binary's bytes.
+    /// - Returns: The machine, such as `0x8664` for x86_64.
+    /// - Throws: ``BundlerError`` if `bytes` is not a valid PE32/PE32+ binary.
+    static func machine(of bytes: [UInt8]) throws(BundlerError) -> UInt16 {
+        let reader = ByteReader(bytes: bytes, description: "the binary")
+        let (optionalHeader, _) = try Self.optionalHeader(in: reader)
+        return try reader.uint16(at: optionalHeader - 20)
     }
 
     /// Returns the offset of a PE32/PE32+ binary's optional header, and whether it's PE32+.

@@ -347,6 +347,10 @@ public struct WindowsExeFolderOptions: Equatable, Sendable {
     public var signature: Signature?
     /// Zip archive settings, or `nil` to leave the distribution folder unarchived in the output directory.
     public var zipArchive: ZipArchive?
+    /// Architectures to build for, each once, or empty when the profile names none, which builds for the toolchain's.
+    public var architectures: [WindowsArchitecture] = []
+    /// The MSIX package that holds the folders, or `nil` to make no package.
+    public var msix: WindowsMSIXOptions?
 
     /// Authenticode signing settings for `signtool sign`, which signs with SHA-256.
     public struct Signature: Equatable, Sendable {
@@ -811,6 +815,12 @@ extension WindowsExeFolderOptions {
                 throw BundlerError("\(path).ExecutableName must be a file's name, without / \\ : * ? \" < > |")
             }
         }
+        if let named = values["Architectures"]?.texts?.compactMap(WindowsArchitecture.init) {
+            guard !named.isEmpty else {
+                throw BundlerError("\(path).Architectures needs at least one architecture")
+            }
+            architectures = WindowsArchitecture.allCases.filter(named.contains)
+        }
         packaging = values["Packaging"]?.text.flatMap(Packaging.init) ?? .copy
         wrappeCompressionLevel = try Packaging.wrappeCompressionLevel(values, path: path)
         addsVisualCPlusPlusRuntime = values["AddVisualC++Runtime"]?.bool ?? false
@@ -829,6 +839,40 @@ extension WindowsExeFolderOptions {
         }
         else {
             zipArchive = nil
+        }
+        if let msix = values["MSIX"]?.mapping {
+            let options = try WindowsMSIXOptions(msix, companyName: companyName, path: "\(path).MSIX")
+            self.msix = options
+            try check(options, path: path)
+        }
+    }
+
+    /// Throws if the format's other keys don't allow the package that `msix` describes.
+    ///
+    /// - Parameters:
+    ///   - msix: The package's options.
+    ///   - path: Dot-separated configuration path of the format for diagnostics (such as `Windows.WindowsExeFolder`).
+    private func check(_ msix: WindowsMSIXOptions, path: String) throws(BundlerError) {
+        guard msix.isBundle || architectures.count <= 1 else {
+            throw BundlerError("""
+            \(path).MSIX.FileName is \(msix.fileName), but an .msix holds a single architecture: name an .msixbundle \
+            for those of Architectures
+            """)
+        }
+        guard packaging != .wrappe else {
+            throw BundlerError("""
+            \(path) has MSIX and Packaging: wrappe, whose executable unpacks itself elsewhere and so would run outside \
+            the package: use Packaging: copy or static
+            """)
+        }
+        guard zipArchive == nil else {
+            throw BundlerError("\(path) has MSIX and ZipArchive, but a package is compressed already: use only one")
+        }
+        guard msix.distribution == .store || signature != nil else {
+            throw BundlerError("""
+            \(path).MSIX needs Signature, because outside the Store Windows only installs a signed package. The Store \
+            signs those with Distribution: Store
+            """)
         }
     }
 }

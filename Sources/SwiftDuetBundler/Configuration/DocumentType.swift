@@ -349,35 +349,20 @@ extension DocumentType {
         
         """
         for type in declared {
-            xml += "  <mime-type type=\"\(escapeXML(type.mimeType ?? ""))\">\n"
-            xml += "    <comment>\(escapeXML(type.name))</comment>\n"
+            xml += "  <mime-type type=\"\(XML.escape(type.mimeType ?? ""))\">\n"
+            xml += "    <comment>\(XML.escape(type.name))</comment>\n"
             if let icon = type.hicolorIcon(path: "") {
                 // Desktops look for both this name and the type's own in the user's theme before hicolor, where the
                 // icon is. Without this one, they'd find the theme's application-x-generic first.
-                xml += "    <generic-icon name=\"\(escapeXML(icon.name))\"/>\n"
+                xml += "    <generic-icon name=\"\(XML.escape(icon.name))\"/>\n"
             }
             for fileExtension in type.extensions {
                 // In lower case, a glob matches names in any case.
-                xml += "    <glob pattern=\"*.\(escapeXML(fileExtension.lowercased()))\"/>\n"
+                xml += "    <glob pattern=\"*.\(XML.escape(fileExtension.lowercased()))\"/>\n"
             }
             xml += "  </mime-type>\n"
         }
         return xml + "</mime-info>\n"
     }
 
-    /// Escapes `text` for an XML element or attribute, leaving out the control characters that XML can't have.
-    private static func escapeXML(_ text: String) -> String {
-        var escaped = ""
-        for scalar in text.unicodeScalars {
-            switch scalar {
-            case "&": escaped += "&amp;"
-            case "<": escaped += "&lt;"
-            case ">": escaped += "&gt;"
-            case "\"": escaped += "&quot;"
-            case "\u{0}" ..< "\u{9}", "\u{B}" ..< "\u{D}", "\u{E}" ..< "\u{20}", "\u{FFFE}", "\u{FFFF}": break
-            default: escaped.unicodeScalars.append(scalar)
-            }
-        }
-        return escaped
-    }
 }

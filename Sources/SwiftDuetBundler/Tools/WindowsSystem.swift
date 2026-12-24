@@ -8,8 +8,9 @@ import PathWorks
 
 /// Locates Windows SDK build tools.
 enum WindowsSDK {
-    /// Path to the newest installed Windows SDK tool named `program` (such as `rc.exe` or `signtool.exe`) matching the
-    /// host architecture under `KitsRoot10`, or `nil` on non-Windows hosts or if not found.
+    /// Path to the newest installed Windows SDK tool named `program` (such as `rc.exe` or `signtool.exe`) under
+    /// `KitsRoot10`, or `nil` on non-Windows hosts or if not found. It's the host architecture's, unless the SDK has
+    /// the tool only for x86_64, as earlier ones do some, which Windows on ARM64 runs too.
     ///
     /// - Parameter program: The tool's file name, with `.exe`.
     /// - Returns: Absolute path to the tool, or `nil`.
@@ -18,22 +19,22 @@ enum WindowsSDK {
             guard let root = kitsRoot() else {
                 return nil
             }
-            #if arch(arm64)
-                let architecture = "arm64"
-            #else
-                let architecture = "x64"
-            #endif
             let bin = Paths.absolute(root).appendingPathComponent("bin")
             let versions = (try? FileManager.default.contentsOfDirectory(atPath: bin)) ?? []
-            let candidates = versions.compactMap { version -> (numbers: [Int], path: String)? in
+            let numbered = versions.compactMap { version -> (numbers: [Int], name: String)? in
                 let numbers = version.split(separator: ".").compactMap { Int($0) }
-                guard !numbers.isEmpty else {
-                    return nil
-                }
-                return (numbers, bin.appendingPathComponents([version, architecture, program]))
+                return numbers.isEmpty ? nil : (numbers, version)
             }
-            return candidates.sorted { $0.numbers.lexicographicallyPrecedes($1.numbers) }.reversed()
-                .first { FileManager.default.isExecutableFile(atPath: $0.path) }?.path
+            let newestFirst = numbered.sorted { $1.numbers.lexicographicallyPrecedes($0.numbers) }.map(\.name)
+            for architecture in [WindowsArchitecture.host, .x86_64] {
+                for version in newestFirst {
+                    let path = bin.appendingPathComponents([version, architecture.windowsName, program])
+                    if FileManager.default.isExecutableFile(atPath: path) {
+                        return path
+                    }
+                }
+            }
+            return nil
         #else
             return nil
         #endif
@@ -68,6 +69,53 @@ enum WindowsSDK {
             return nil
         }
     #endif
+}
+
+// MARK: - VisualStudio
+
+/// Locates what Visual Studio, or its Build Tools, installs.
+enum VisualStudio {
+    /// Directory with the Visual C++ runtime's DLLs that applications may distribute, for `architecture`, from the
+    /// newest installation that has them, or `nil` if none does or outside Windows.
+    ///
+    /// - Parameter architecture: The architecture of the DLLs.
+    /// - Returns: Absolute path to the directory, such as `…/VC/Redist/MSVC/14.44.35112/x64/Microsoft.VC143.CRT`.
+    static func runtimeDirectory(for architecture: WindowsArchitecture) -> String? {
+        #if os(Windows)
+            // Microsoft documents this path for every version of Visual Studio since 2017.
+            let programFiles = Toolbox.environmentVariable("ProgramFiles(x86)") ?? "C:/Program Files (x86)"
+            let vswhere = Paths.absolute(programFiles)
+                .appendingPathComponents(["Microsoft Visual Studio", "Installer", "vswhere.exe"])
+            let arguments = ["-products", "*", "-sort", "-utf8", "-property", "installationPath"]
+            guard FileSystem.exists(vswhere), let output = try? Subprocess.run(vswhere, arguments) else {
+                return nil
+            }
+            for line in output.split(whereSeparator: \.isNewline) {
+                let visualCPlusPlus = Paths.absolute(line.trimmingWhitespace()).appendingPathComponent("VC")
+                if let directory = runtimeDirectory(for: architecture, in: visualCPlusPlus) {
+                    return directory
+                }
+            }
+            return nil
+        #else
+            return nil
+        #endif
+    }
+
+    /// Directory with the runtime's DLLs for `architecture` in the `VC` directory of an installation, of the version
+    /// that it says is its default, or `nil` if it hasn't got them.
+    static func runtimeDirectory(for architecture: WindowsArchitecture, in visualCPlusPlus: String) -> String? {
+        let versionFile = visualCPlusPlus
+            .appendingPathComponents(["Auxiliary", "Build", "Microsoft.VCRedistVersion.default.txt"])
+        guard let bytes = try? FileSystem.read(versionFile) else {
+            return nil
+        }
+        let version = String(decoding: bytes, as: UTF8.self).trimmingWhitespace()
+        let directory = visualCPlusPlus.appendingPathComponents(["Redist", "MSVC", version, architecture.windowsName])
+        let names = (try? FileSystem.contents(of: directory)) ?? []
+        return names.first { $0.hasPrefix("Microsoft.VC") && $0.hasSuffix(".CRT") }
+            .map(directory.appendingPathComponent)
+    }
 }
 
 // MARK: - ExecutionAlias

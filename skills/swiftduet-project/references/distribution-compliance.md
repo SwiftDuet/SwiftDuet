@@ -1,6 +1,6 @@
 # SwiftDuet Distribution & Compliance Reference (macOS & Windows)
 
-Tier-2 reference for `swiftduet-project`. Load when configuring macOS signing, notarization, App Store compliance, capabilities, privacy manifests, DMG/PKG containers, or Windows Authenticode signing.
+Tier-2 reference for `swiftduet-project`. Load when configuring macOS signing, notarization, App Store compliance, capabilities, privacy manifests, DMG/PKG containers, Windows Authenticode signing, or MSIX packages.
 
 ## 1. macOS `Distribution` Channels & Pipeline
 
@@ -77,3 +77,23 @@ Choose **exactly one** certificate source:
 | Microsoft Artifact Signing | `ArtifactSigning: { Metadata, Dlib }` | Requires `Timestamp: true` (3-day certs), `signtool` ≥ 10.0.22621.755 (not 10.0.20348), .NET 8 Runtime |
 
 Timestamp keys: `Timestamp` (`true` default), `TimestampServer` (default `http://timestamp.digicert.com`, or `http://timestamp.acs.microsoft.com` with `ArtifactSigning`; rejected when `Timestamp: false`).
+
+## 6. Windows `WindowsExeFolder.MSIX` (MSIX, MSIXBundle & Microsoft Store)
+Output dir receives only the package. `FileName` extension decides: `.msix` = one architecture; `.msixbundle` = one or more of `Architectures`.
+
+| Key | Default |
+|---|---|
+| `FileName`* | `.msix` or `.msixbundle` |
+| `Distribution` | `Sideload` (`Sideload`\|`Store`) |
+| `Publisher`* | Distinguished name. `Sideload`: EXACTLY the subject of `Signature`'s certificate. `Store`: from Partner Center |
+| `PublisherDisplayName` | `CompanyName` (required if absent) |
+| `IdentityName` | `AppID`; 3–50 ASCII letters, digits, `.`, `-` (no `_`). `Store`: from Partner Center |
+| `Description` | `FileDescription`, else `Name` |
+| `MinimumSystemVersion` | `10.0.19041.0` (also the minimum) |
+
+- **Errors:** missing top-level `Icon` (PNG; `Ico` isn't enough), `Packaging: wrappe`, `Packaging: static` in debug, `ZipArchive`, `Sideload` without `Signature`, `Store` with version `0.y.z`.
+- **Version:** `Sideload` = `X.Y.Z.BuildNumber`; `Store` = `X.Y.Z.0` (raise `X.Y.Z` for each submission).
+- **Signing:** `Sideload` signs binaries, then the package. `Store` leaves the package unsigned (the Store signs it).
+- **VC++ runtime:** set `AddVisualC++Runtime: true` for `Sideload` (otherwise the package needs Microsoft's `VCLibs`; warning).
+- **Runtime in a package:** the manifest declares `URLSchemes`, `DocumentTypes`, and notification clicks. `Desktop.shared.applicationID` MUST equal the profile's `AppID` (`AppIdentity.appID`). The app folder is read-only; registry settings and `AppData` are private and deleted on uninstall.
+- **Tools:** `makeappx`, `makepri`, `signtool` (Windows SDK), ImageMagick 7.

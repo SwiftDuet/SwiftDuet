@@ -1,6 +1,7 @@
-// Error/confirmation message boxes, shell URL launching and file associations.
+// Error/confirmation message boxes, shell URL launching, file associations and the package's identity.
 
 #include "Internal.h"
+#include <appmodel.h>
 #include <shellapi.h>
 #include <shlobj.h>
 #include <stdlib.h>
@@ -70,4 +71,10 @@ void WLOpenURL(const uint16_t *url) {
 
 void WLNotifyFileAssociationsChanged(void) {
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, NULL, NULL);
+}
+
+bool WLIsPackaged(void) {
+    UINT32 length = 0;
+    // With a package, the error is that its name doesn't fit.
+    return GetCurrentPackageFullName(&length, NULL) != APPMODEL_ERROR_NO_PACKAGE;
 }

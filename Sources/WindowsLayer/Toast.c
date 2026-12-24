@@ -38,12 +38,14 @@ static HRESULT getManager(ToastManager **manager) {
     return WLGetFactory(L"Windows.UI.Notifications.ToastNotificationManager", &toastManagerID, (void **)manager);
 }
 
-/// Gets the object that shows the toasts of the application `appID`.
+/// Gets the object that shows the toasts of the application `appID`, or of the package's without one.
 static HRESULT getNotifier(HSTRING appID, ToastNotifier **notifier) {
     ToastManager *manager = NULL;
     HRESULT result = getManager(&manager);
     if (SUCCEEDED(result)) {
-        result = manager->lpVtbl->CreateToastNotifierWithId(manager, appID, notifier);
+        result = appID
+            ? manager->lpVtbl->CreateToastNotifierWithId(manager, appID, notifier)
+            : manager->lpVtbl->CreateToastNotifier(manager, notifier);
     }
     WL_RELEASE(manager);
     return result;
@@ -114,14 +116,20 @@ static HRESULT makeToast(const wchar_t *xml, HSTRING tag, HSTRING group, ToastNo
 
 /// What a call about toasts needs on the windows thread.
 typedef struct {
-    /// The application's identifier or, to register the activator, the identifier of its class.
-    const wchar_t *appID;
+    /// The application's identifier, or `NULL` for the package's, or, to register the activator, the identifier of its
+    /// class.
+    const wchar_t *_Nullable appID;
     const wchar_t *xml;
     const wchar_t *tag;
     const wchar_t *group;
     bool isEnabled;
     HRESULT result;
 } ToastCall;
+
+/// Makes the string of the call's application, or leaves `appID` as `NULL`, which is an empty string, without one.
+static HRESULT makeAppID(const ToastCall *call, HSTRING *appID) {
+    return call->appID ? WLMakeString(call->appID, appID) : S_OK;
+}
 
 /// Runs `work` with `call` on the windows thread, starting it if needed.
 static WLResult run(WLWork work, ToastCall *call) {
@@ -142,7 +150,7 @@ static void show(void *payload) {
     HSTRING group = NULL;
     ToastNotifier *notifier = NULL;
     ToastNotification *toast = NULL;
-    HRESULT result = WLMakeString(call->appID, &appID);
+    HRESULT result = makeAppID(call, &appID);
     if (SUCCEEDED(result)) {
         result = WLMakeString(call->tag, &tag);
     }
@@ -166,7 +174,12 @@ static void show(void *payload) {
     call->result = result;
 }
 
-WLResult WLShowToast(const uint16_t *appID, const uint16_t *xml, const uint16_t *tag, const uint16_t *group) {
+WLResult WLShowToast(
+    const uint16_t *_Nullable appID,
+    const uint16_t *xml,
+    const uint16_t *tag,
+    const uint16_t *group
+) {
     ToastCall call = {.appID = appID, .xml = xml, .tag = tag, .group = group};
     return run(show, &call);
 }
@@ -178,7 +191,7 @@ static void removeToasts(void *payload) {
     HSTRING tag = NULL;
     HSTRING group = NULL;
     ToastHistory *history = NULL;
-    HRESULT result = WLMakeString(call->appID, &appID);
+    HRESULT result = makeAppID(call, &appID);
     if (SUCCEEDED(result)) {
         result = getHistory(&history);
     }
@@ -188,11 +201,13 @@ static void removeToasts(void *payload) {
             result = WLMakeString(call->group, &group);
         }
         if (SUCCEEDED(result)) {
-            result = history->lpVtbl->RemoveGroupedTagWithId(history, tag, group, appID);
+            result = appID
+                ? history->lpVtbl->RemoveGroupedTagWithId(history, tag, group, appID)
+                : history->lpVtbl->RemoveGroupedTag(history, tag, group);
         }
     }
     else if (SUCCEEDED(result)) {
-        result = history->lpVtbl->ClearWithId(history, appID);
+        result = appID ? history->lpVtbl->ClearWithId(history, appID) : history->lpVtbl->Clear(history);
     }
     WL_RELEASE(history);
     WindowsDeleteString(group);
@@ -201,12 +216,12 @@ static void removeToasts(void *payload) {
     call->result = result;
 }
 
-WLResult WLRemoveToast(const uint16_t *appID, const uint16_t *tag, const uint16_t *group) {
+WLResult WLRemoveToast(const uint16_t *_Nullable appID, const uint16_t *tag, const uint16_t *group) {
     ToastCall call = {.appID = appID, .tag = tag, .group = group};
     return run(removeToasts, &call);
 }
 
-WLResult WLRemoveAllToasts(const uint16_t *appID) {
+WLResult WLRemoveAllToasts(const uint16_t *_Nullable appID) {
     ToastCall call = {.appID = appID};
     return run(removeToasts, &call);
 }
@@ -217,7 +232,7 @@ static void readSetting(void *payload) {
     HSTRING appID = NULL;
     ToastNotifier *notifier = NULL;
     ToastSetting setting = 0;
-    HRESULT result = WLMakeString(call->appID, &appID);
+    HRESULT result = makeAppID(call, &appID);
     if (SUCCEEDED(result)) {
         result = getNotifier(appID, &notifier);
     }
@@ -231,7 +246,7 @@ static void readSetting(void *payload) {
     call->result = result;
 }
 
-WLResult WLGetToastsEnabled(const uint16_t *appID, bool *isEnabled) {
+WLResult WLGetToastsEnabled(const uint16_t *_Nullable appID, bool *isEnabled) {
     ToastCall call = {.appID = appID};
     WLResult result = run(readSetting, &call);
     *isEnabled = call.isEnabled;

@@ -134,7 +134,7 @@ public final class Desktop {
     /// property has no effect on Linux).
     /// - On Windows: ``run()`` registers each scheme for the current user under `HKEY_CURRENT_USER\Software\Classes`
     /// pointing to the running executable (updating moved executables and taking over schemes previously registered by
-    /// another app).
+    /// another app). In an MSIX package, they are read from its manifest, populated by `sd-cli bundle`, instead.
     ///
     /// Set this before ``run()``, typically from the generated `AppIdentity` shown in ``applicationID``, to stay
     /// aligned with your bundle profile. Each scheme must begin with an ASCII letter followed by ASCII letters, digits,
@@ -158,7 +158,8 @@ public final class Desktop {
     /// pointing to the running executable, which also holds the icon of its documents, ``DocumentType/iconID``.
     /// The app appears in "Open with", and opens the extensions that no other app has; what opens the others is the
     /// user's choice. The registration needs a valid ``applicationID``: without it, it's a programming error and
-    /// nothing is registered.
+    /// nothing is registered. In an MSIX package, the types are read from its manifest, populated by `sd-cli bundle`,
+    /// instead.
     ///
     /// Set this before ``run()``, typically from the generated `AppIdentity`:
     ///

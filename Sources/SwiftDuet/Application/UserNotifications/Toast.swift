@@ -1,4 +1,5 @@
 import Foundation
+import WindowsIdentity
 
 // MARK: - Toast
 
@@ -9,7 +10,7 @@ enum Toast {
 
     /// The argument with which Windows starts the application for a click. ``LaunchArguments`` leaves out options, and
     /// so also the `-Embedding` that COM adds.
-    static let launchOption = "-ToastActivated"
+    static let launchOption = ToastActivator.launchOption
 
     /// The tag of the notification with `id`, by which Windows replaces and removes it. It's a digest, since early
     /// versions of Windows 10 refuse a tag with more than 16 characters.
@@ -20,12 +21,7 @@ enum Toast {
     /// The identifier, in braces, of the COM class that receives the clicks of the application's notifications. It's
     /// always the same for an `applicationID`, because Windows keeps it in the registry between runs.
     static func activatorID(applicationID: String) -> String {
-        // The bits that RFC 9562 sets in a UUID of version 8, whose content is the application's own.
-        let high = Digest.fnv1a(applicationID, seed: 1) & 0xFFFF_FFFF_FFFF_0FFF | 0x8000
-        let low = Digest.fnv1a(applicationID, seed: 2) & 0x3FFF_FFFF_FFFF_FFFF | 0x8000_0000_0000_0000
-        let digits = Array(Digest.hex(high) + Digest.hex(low))
-        let parts = [0 ..< 8, 8 ..< 12, 12 ..< 16, 16 ..< 20, 20 ..< 32].map { String(digits[$0]) }
-        return "{\(parts.joined(separator: "-"))}"
+        "{\(ToastActivator.classID(applicationID: applicationID))}"
     }
 
     // MARK: XML
