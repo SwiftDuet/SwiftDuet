@@ -254,7 +254,7 @@ public struct WindowConfiguration: Sendable {
     /// page remains opaque and a warning is logged in debug builds:
     ///
     ///   ```swift
-    ///   .package(url: "https://github.com/SwiftDuet/SwiftDuet.git", from: "1.5.0", traits: ["ApplePrivateAPIs"])
+    ///   .package(url: "https://github.com/SwiftDuet/SwiftDuet.git", from: "1.6.0", traits: ["ApplePrivateAPIs"])
     ///   ```
     ///
     /// - Parameter isTransparent: Whether the window and its page are transparent.
