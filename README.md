@@ -67,7 +67,7 @@ Add these lines to your `Package.swift`:
 
 ```swift
 // In your package dependencies
-.package(url: "https://github.com/SwiftDuet/SwiftDuet.git", from: "1.5.0"),
+.package(url: "https://github.com/SwiftDuet/SwiftDuet.git", from: "1.6.0"),
 
 // In your target dependencies
 .product(name: "SwiftDuet", package: "SwiftDuet"),
@@ -127,7 +127,7 @@ When a number goes up, the numbers after it reset to zero.
 
 SwiftDuet's **public API** is everything your project uses from it: the public types and functions in Swift, the `be` bridge object that connects a page to its window, and the commands, options and files of `sd-cli`. How SwiftDuet works inside is not part of the public API and can change in any release.
 
-In `Package.swift`, `from: "1.5.0"` accepts any version before `2.0.0`, so updates won't break your code by surprise—you choose when to move to a new `MAJOR`. See the GitHub [release notes](https://github.com/SwiftDuet/SwiftDuet/releases) for what changed in each version.
+In `Package.swift`, `from: "1.6.0"` accepts any version before `2.0.0`, so updates won't break your code by surprise—you choose when to move to a new `MAJOR`. See the GitHub [release notes](https://github.com/SwiftDuet/SwiftDuet/releases) for what changed in each version.
 
 ### When we break the API
 
