@@ -147,6 +147,16 @@ enum FileSystem {
         return found.count
     }
 
+    /// Makes a symbolic link at `path` that leads to `target`, relative to the link's directory or absolute.
+    static func link(_ path: String, to target: String) throws(BundlerError) {
+        do {
+            try FileManager.default.createSymbolicLink(atPath: path, withDestinationPath: target)
+        }
+        catch {
+            throw BundlerError("\(path) can't be linked to \(target): \(error.localizedDescription)")
+        }
+    }
+
     /// Writes `data` to `path`.
     static func write(_ data: Data, to path: String) throws(BundlerError) {
         do {

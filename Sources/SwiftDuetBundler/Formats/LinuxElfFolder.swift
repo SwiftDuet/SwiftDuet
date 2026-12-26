@@ -25,6 +25,8 @@ import PathWorks
 /// When `Packaging: wrappe` is active, the executable, libraries, and resource bundles are packed into a single
 /// self-extracting binary targeting `~/.local/share/<AppID>`, while the `.desktop` entry, icons, MIME types, and
 /// `Licenses` remain alongside it.
+///
+/// With `Flatpak`, the same files go in the tree of a Flatpak instead, beside its manifest (see ``Layout``).
 struct LinuxElfFolder: DistributableFormat {
     /// Bundler profile.
     let profile: Profile
@@ -50,8 +52,17 @@ struct LinuxElfFolder: DistributableFormat {
                 : HicolorIcon.standardSizes.filter { options.pngIcons[$0] == nil }
         )
         return [application] + profile.documentTypes.enumerated().compactMap { index, type in
-            type.hicolorIcon(path: "DocumentTypes[\(index)]")
+            // In a Flatpak, only the declaration of a type can name its icon.
+            options.flatpak == nil || type.isDeclared
+                ? type.hicolorIcon(path: "DocumentTypes[\(index)]", prefix: documentIconPrefix)
+                : nil
         }
+    }
+
+    /// What the names of the documents' icons start with: nothing, by which the desktop finds them by their MIME type,
+    /// or, in a Flatpak, the application's identifier, without which it wouldn't show them to the desktop.
+    var documentIconPrefix: String {
+        options.flatpak == nil ? "" : profile.appID + "."
     }
 
     /// Whether the folder has an icon, from `Icon` or `FreeDesktopIcon`.
@@ -69,6 +80,9 @@ struct LinuxElfFolder: DistributableFormat {
         if options.packaging == .wrappe {
             tools += [.wrappe, .sha256sum]
         }
+        if let flatpak = options.flatpak {
+            tools += flatpak.requiredTools
+        }
         return tools
     }
 
@@ -83,15 +97,23 @@ struct LinuxElfFolder: DistributableFormat {
     /// Profile-referenced input files that must exist before building (`Icon` only when sizes are made from it).
     var namedFiles: [(key: String, path: String)] {
         icons.flatMap(\.namedFiles) + licenceFiles
+            + (options.flatpak?.metaInfo.map { [("\(FormatKey.linuxElfFolder.rawValue).Flatpak.MetaInfo", $0)] } ?? [])
     }
 
-    /// Checks that each of `PNGIcons` is a PNG of the size it's given for.
+    /// Warnings about what a Flatpak leaves out.
+    var warnings: [String] {
+        flatpakWarnings
+    }
+
+    /// Checks that each of `PNGIcons` is a PNG of the size it's given for, and that a Flatpak can be made.
     ///
     /// - Parameters:
-    ///   - toolbox: Resolved CLI tools (unused by this format).
+    ///   - toolbox: Resolved CLI tools, among which are Flatpak's when the profile asks for its single file.
     ///   - version: Expanded application version (unused by this format).
-    /// - Throws: ``BundlerError`` if a file isn't a PNG, or its width or height isn't its size.
-    func checkBeforeBuilding(toolbox _: Toolbox, version _: AppVersion) throws(BundlerError) {
+    /// - Throws: ``BundlerError`` if a file isn't a PNG, if its width or height isn't its size, or if the Flatpak can't
+    ///   be made.
+    func checkBeforeBuilding(toolbox: Toolbox, version _: AppVersion) throws(BundlerError) {
+        try checkFlatpak(toolbox: toolbox)
         for icon in icons {
             for size in icon.pngs.keys.sorted() {
                 let path = resolve(icon.pngs[size] ?? "")
@@ -132,7 +154,7 @@ struct LinuxElfFolder: DistributableFormat {
     /// - Parameter output: Absolute path of the output directory, whose name is the folder's without an archive.
     func folderWarnings(output: String) -> [String] {
         let name = options.tapeArchive == nil ? output.lastPathComponent : options.tapeArchive?.rootDirectory
-        guard options.packaging != .wrappe, name == "Linux" else {
+        guard options.packaging != .wrappe, options.flatpak == nil, name == "Linux" else {
             return []
         }
         let subject = options.tapeArchive == nil
@@ -144,9 +166,14 @@ struct LinuxElfFolder: DistributableFormat {
         """]
     }
 
-    /// Marker file name (`.desktop`) indicating an existing installation in `output`.
+    /// Marker file name (`.desktop`, or a Flatpak's manifest) indicating an existing installation in `output`.
     func outputMarker(for _: PackageGraph.Product) -> String? {
-        profile.appID + ".desktop"
+        options.flatpak == nil ? profile.appID + ".desktop" : flatpakManifestName
+    }
+
+    /// The directory with a Flatpak's files, which is made again from nothing, and its single file.
+    var replacedOutputs: [String] {
+        options.flatpak.map { [profile.appID] + ($0.fileName.map { [$0] } ?? []) } ?? []
     }
 
     /// Optional `.tar` archive wrapper, or `nil` if unarchived.
@@ -164,7 +191,38 @@ struct LinuxElfFolder: DistributableFormat {
         options.executableName ?? context.product.name
     }
 
-    /// Assembles the Linux distribution folder at `destination`.
+    /// Where the files of a distributable go: together in a folder, or as Flatpak wants them.
+    struct Layout: Equatable {
+        /// The directory of the executable, with the libraries and the resource bundles beside it.
+        let program: String
+        /// The directory of `icons` and `mime`.
+        let share: String
+        /// The directory of the `.desktop` file.
+        let desktopEntries: String
+        /// The directory of the licences.
+        let licences: String
+
+        /// Everything directly in `folder`, except the licences, in `Licenses`.
+        init(folder: String) {
+            program = folder
+            share = folder
+            desktopEntries = folder
+            licences = folder.appendingPathComponent("Licenses")
+        }
+
+        /// The tree of `/app`, the application's directory in its sandbox, at `root`.
+        ///
+        /// The program has a directory of its own in `lib`, because `Bundle.module` and the libraries' run-path look
+        /// beside the executable.
+        init(flatpak root: String, appID: String) {
+            program = root.appendingPathComponents(["lib", appID])
+            share = root.appendingPathComponent("share")
+            desktopEntries = root.appendingPathComponents(["share", "applications"])
+            licences = root.appendingPathComponents(["share", "licenses", appID])
+        }
+    }
+
+    /// Assembles the Linux distribution folder at `destination`, or a Flatpak's manifest and files.
     ///
     /// - Parameters:
     ///   - context: Build outputs and package metadata.
@@ -172,8 +230,25 @@ struct LinuxElfFolder: DistributableFormat {
     /// - Throws: ``BundlerError`` if copying, generation, or tool invocation fails.
     func assemble(_ context: AssemblyContext, at destination: String) throws(BundlerError) {
         try FileSystem.createDirectory(destination)
+        guard let flatpak = options.flatpak else {
+            try install(context, in: Layout(folder: destination))
+            return
+        }
+        let root = destination.appendingPathComponent(profile.appID)
+        if FileSystem.exists(root) {
+            try FileSystem.remove(root)
+        }
+        try install(context, in: Layout(flatpak: root, appID: profile.appID))
+        try finish(flatpak, executableName: executableName(context), root: root, in: destination, context: context)
+    }
+
+    /// Installs the executable and what goes with it where `layout` says.
+    private func install(_ context: AssemblyContext, in layout: Layout) throws(BundlerError) {
+        for directory in [layout.program, layout.share, layout.desktopEntries] {
+            try FileSystem.createDirectory(directory)
+        }
         let isPacked = options.packaging == .wrappe
-        let folder = isPacked ? context.temporaryDirectory.appendingPathComponent("Folder") : destination
+        let folder = isPacked ? context.temporaryDirectory.appendingPathComponent("Folder") : layout.program
         try FileSystem.createDirectory(folder)
         let executableName = executableName(context)
         let built = context.binDirectory.appendingPathComponent(context.product.name)
@@ -195,26 +270,22 @@ struct LinuxElfFolder: DistributableFormat {
         )
         try context.copyResourceBundles(to: folder)
         if isPacked {
+            let packed = layout.program.appendingPathComponent(executableName)
             try Wrappe.pack(
                 folder,
                 command: executableName,
-                into: destination.appendingPathComponent(executableName),
+                into: packed,
                 appID: profile.appID,
                 buildNumber: profile.buildNumber,
                 compressionLevel: options.wrappeCompressionLevel,
                 context: context
             )
-            try FileSystem.makeExecutable(destination.appendingPathComponent(executableName))
+            try FileSystem.makeExecutable(packed)
         }
 
-        try installIcons(in: destination, context: context)
-        try writeMIMETypes(in: destination, context: context)
-        try copyLicences(
-            for: .linux,
-            to: destination.appendingPathComponent("Licenses"),
-            context: context,
-            packsWithWrappe: isPacked
-        )
+        try installIcons(in: layout.share, context: context)
+        try writeMIMETypes(in: layout.share, context: context)
+        try copyLicences(for: .linux, to: layout.licences, context: context, packsWithWrappe: isPacked)
 
         let entry = Self.desktopEntry(
             profile: profile,
@@ -222,16 +293,18 @@ struct LinuxElfFolder: DistributableFormat {
             version: context.version,
             executableName: executableName
         )
-        try FileSystem.write(Data(entry.utf8), to: destination.appendingPathComponent(profile.appID + ".desktop"))
+        let entryPath = layout.desktopEntries.appendingPathComponent(profile.appID + ".desktop")
+        try FileSystem.write(Data(entry.utf8), to: entryPath)
     }
 
     // MARK: The .desktop file
 
     /// Builds the `.desktop` entry file by merging generated fields with the profile's `DesktopEntry` overrides.
     ///
-    /// Sets `Exec` to the bare executable name and `StartupWMClass` to match Wayland `app_id` / X11 class until GTK
-    /// registers an application ID. When `URLSchemes` or `DocumentTypes` are set, appends `%U` to `Exec` and merges
-    /// `x-scheme-handler/<scheme>` and the documents' MIME types into `MimeType`.
+    /// Sets `Exec` to the bare executable name and `StartupWMClass` to match Wayland `app_id` / X11 class, which
+    /// SwiftDuet takes from the executable's name or, in a Flatpak, from the application's identifier. When
+    /// `URLSchemes` or `DocumentTypes` are set, appends `%U` to `Exec` and merges `x-scheme-handler/<scheme>` and the
+    /// documents' MIME types into `MimeType`.
     ///
     /// - Parameters:
     ///   - profile: Active profile.
@@ -260,7 +333,8 @@ struct LinuxElfFolder: DistributableFormat {
         if !options.categories.isEmpty {
             keys.append(("Categories", DesktopEntry.list(options.categories)))
         }
-        keys.append(("StartupWMClass", DesktopEntry.escape(executableName)))
+        let windowClass = options.flatpak == nil ? executableName : profile.appID
+        keys.append(("StartupWMClass", DesktopEntry.escape(windowClass)))
         keys.append(("X-AppVersion", DesktopEntry.escape(version.text)))
         for entry in options.desktopEntry.entries {
             let value = DesktopEntry.value(entry.value)
@@ -291,7 +365,10 @@ struct LinuxElfFolder: DistributableFormat {
 
     /// Writes the declarations of the document types that the system may not know into `mime/packages` in `folder`.
     private func writeMIMETypes(in folder: String, context: AssemblyContext) throws(BundlerError) {
-        guard let xml = DocumentType.sharedMIMEInfo(for: profile.documentTypes) else {
+        guard let xml = DocumentType.sharedMIMEInfo(
+            for: profile.documentTypes,
+            iconPrefix: documentIconPrefix
+        ) else {
             return
         }
         let directory = folder.appendingPathComponents(["mime", "packages"])

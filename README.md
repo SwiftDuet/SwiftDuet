@@ -40,7 +40,7 @@ To help you develop and ship your application, SwiftDuet includes the `sd-cli` t
 
 - **`sd-cli generate`** — Writes the JavaScript or TypeScript bindings that let a page talk to its window, so your editor catches mistakes as you type. See the [Generator Manual](Documentation/GeneratorManual.md).
 - **`sd-cli cassette`** — Packs an entire frontend into a single [**cassette**](#what-are-cassettes) file, which can live on disk or be embedded in your executable or dynamic library.
-- **`sd-cli bundle`** — Turns your project into a distributable package (an application bundle on macOS, or a folder or single executable on Windows and Linux, optionally packed into a zip or tar). Run it on each platform you want to support. See the [Bundler Manual](Documentation/BundlerManual.md).
+- **`sd-cli bundle`** — Turns your project into a distributable package (an application bundle on macOS, or a folder or single executable on Windows and Linux, optionally packed into a zip or tar, an MSIX package on Windows, or a Flatpak on Linux). Run it on each platform you want to support. See the [Bundler Manual](Documentation/BundlerManual.md).
 
 ## What SwiftDuet isn't
 

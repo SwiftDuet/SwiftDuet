@@ -1,4 +1,5 @@
 @testable import SwiftDuet
+import CGTK
 import Foundation
 import Testing
 
@@ -110,6 +111,39 @@ extension ScreenTests {
                 #expect(outcome == .failed)
                 #expect(recorder.messages.count == 1)
             }
+        }
+
+        /// In a Flatpak, the page is saved before it goes to the printer, which makes the copies. A file has no printer
+        /// to make them.
+        @Test(arguments: [nil, "file:///home/other.pdf"])
+        func aPageSavedForAPrinterLeavesTheCopiesToIt(chosenFile: String?) throws {
+            Session.prepare()
+            let url = URL(fileURLWithPath: "/tmp/a b.pdf")
+            let forThePrinter = ["n-copies": "3", "number-up": "2", "reverse": "true", "page-set": "even"]
+            let forThePage = ["page-ranges": "0-1", "scale": "50"]
+            let values = GTKThread.sync { () -> [String: String]? in
+                guard let chosen = gtk_print_settings_new() else {
+                    return nil
+                }
+                defer { g_object_unref(UnsafeMutableRawPointer(chosen)) }
+                gtk_print_settings_set(chosen, "printer", "Laser")
+                gtk_print_settings_set(chosen, "output-uri", chosenFile)
+                for (key, value) in forThePrinter.merging(forThePage, uniquingKeysWith: { $1 }) {
+                    gtk_print_settings_set(chosen, key, value)
+                }
+                guard let settings = GTKPrintDialog.settings(savingTo: url, from: chosen) else {
+                    return nil
+                }
+                defer { g_object_unref(UnsafeMutableRawPointer(settings)) }
+                let keys = ["printer", "output-uri"] + forThePrinter.keys + forThePage.keys
+                return keys.reduce(into: [:]) { values, key in
+                    values[key] = gtk_print_settings_get(settings, key).map { String(cString: $0) }
+                }
+            }
+            var found = try #require(values)
+            #expect(found.removeValue(forKey: "printer") != "Laser")
+            #expect(found.removeValue(forKey: "output-uri") == "file:///tmp/a%20b.pdf")
+            #expect(found == (chosenFile == nil ? forThePage : forThePage.merging(forThePrinter) { $1 }))
         }
 
         @Test func cancellingTheDialogEndsIt() async throws {

@@ -2,7 +2,7 @@
 
 `sd-cli bundle` turns a SwiftDuet application into something to distribute. It reads the package's `Package.swift` and a configuration file, `Distribute.yaml`, builds the product with the Swift toolchain, and puts the executable, the dynamic libraries it links, its resource bundles, its icon and SwiftDuet's licences where the platform expects them, with the application's identity: its ID, its name and its version. This manual explains the configuration file, its profiles and keys, how to run the tool, and what its errors mean.
 
-sd-cli bundle makes application bundles for macOS, and folders for Windows and Linux, and packs them into a zip or a tar if you ask. On macOS, it also signs and notarises the bundle, puts it in a disk image or, for the App Store, in an installer package, and checks it against Apple's rules, as the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md) explains. On Windows, it signs the executable and its DLLs, as the annex [BundlerManual-MicrosoftCompliance.md](BundlerManual-MicrosoftCompliance.md) explains. Installers for Windows, Linux packages, Homebrew, winget and the Microsoft Store come later.
+sd-cli bundle makes application bundles for macOS, and folders for Windows and Linux, and packs them into a zip or a tar if you ask. On macOS, it also signs and notarises the bundle, puts it in a disk image or, for the App Store, in an installer package, and checks it against Apple's rules, as the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md) explains. On Windows, it signs the executable and its DLLs, as the annex [BundlerManual-MicrosoftCompliance.md](BundlerManual-MicrosoftCompliance.md) explains. On Linux, it also makes a Flatpak, as the annex [BundlerManual-Flatpak.md](BundlerManual-Flatpak.md) explains. Installers for Windows, the packages of Linux's distributions, Homebrew and winget come later.
 
 ## 1. What it does
 
@@ -277,7 +277,7 @@ SwiftPM's own `--traits` replaces the default traits unless its list names `defa
 
 | Key | Default | Meaning |
 |---|---|---|
-| `ExecutableName` | the product's name | The executable's name in the folder. It's also what the desktop matches the windows with, `StartupWMClass`. |
+| `ExecutableName` | the product's name | The executable's name in the folder. It's also what the desktop matches the windows with, `StartupWMClass`, except in a Flatpak, where that's the `AppID`. |
 | `Packaging` | `copy` | How the folder carries Swift's own libraries, and whether it's packed into one executable: `system`, `copy`, `static` or `wrappe` (section 4.6). |
 | `WrappeCompressionLevel` | `22` | The level of Zstandard's compression with which wrappe packs the folder, with `Packaging: wrappe`: from `0`, the fastest, to `22`, the smallest (section 4.6). |
 | `Categories` | | A list of the categories of the desktop's menu, such as `[Utility]` or `[Development, IDE]`, from freedesktop.org's menu specification. |
@@ -285,8 +285,9 @@ SwiftPM's own `--traits` replaces the default traits unless its list names `defa
 | `FreeDesktopIcon` | | The application's icon in hicolor: an `.svg` file, or a dictionary with `SVGIcon`, `PNGIcons` or both (section 6). `SVGIcon` is an SVG, the scalable icon, installed as `icons/hicolor/scalable/apps/<AppID>.svg`. `PNGIcons` is a dictionary of PNGs drawn for particular sizes, from size in pixels to file, such as `{16: Icons/App-16.png}`, each installed as it is, instead of the image of that size made from `Icon`. |
 | `SVGIcon`, `PNGIcons` | | Deprecated: the same keys outside `FreeDesktopIcon`. They still work, with a warning, and are ignored when there's a `FreeDesktopIcon`. |
 | `TapeArchive` | not archived | A tar into which the folder is packed, compressed if you ask, which the output directory holds instead of it (section 4.7). |
+| `Flatpak` | no Flatpak | A Flatpak's manifest, with the files that it installs, which the output directory holds instead of the folder, and the Flatpak itself in a single file, if you ask ([BundlerManual-Flatpak.md](BundlerManual-Flatpak.md)). |
 
-sd-cli bundle writes these keys in the `[Desktop Entry]` group of `<AppID>.desktop`: `Type` (`Application`), `Name`, `Exec` (the executable's name, followed by `%U` when the profile has `URLSchemes` or `DocumentTypes`), `Icon` (the `AppID`, when the profile has `Icon` or `FreeDesktopIcon`), `Terminal` (`false`), `Categories`, `StartupWMClass` (the executable's name), `X-AppVersion` (the whole version) and `MimeType` (`x-scheme-handler/<scheme>` for each of `URLSchemes`, and the `MIMEType` of each of `DocumentTypes`). `DesktopEntry` adds keys and replaces any of them, except that the handlers and the MIME types are added to its `MimeType`, after its own types:
+sd-cli bundle writes these keys in the `[Desktop Entry]` group of `<AppID>.desktop`: `Type` (`Application`), `Name`, `Exec` (the executable's name, followed by `%U` when the profile has `URLSchemes` or `DocumentTypes`), `Icon` (the `AppID`, when the profile has `Icon` or `FreeDesktopIcon`), `Terminal` (`false`), `Categories`, `StartupWMClass` (the executable's name or, with `Flatpak`, the `AppID`), `X-AppVersion` (the whole version) and `MimeType` (`x-scheme-handler/<scheme>` for each of `URLSchemes`, and the `MIMEType` of each of `DocumentTypes`). `DesktopEntry` adds keys and replaces any of them, except that the handlers and the MIME types are added to its `MimeType`, after its own types:
 
 ```yaml
 LinuxElfFolder:
@@ -651,7 +652,7 @@ sd-cli bundle [Package.swift] [Distribute.yaml...] -p <profile> -o <directory> [
 | `Package.swift`, `Distribute.yaml` | The package's manifest and one or more configuration files, in any order, told apart by their extensions (`.swift`, and `.yaml` or `.yml`); the configuration files apply in the order they're given (section 3.4). The defaults are `Package.swift` and `Distribute.yaml` in the current directory. |
 | `-p`, `--profile` | The profile to make. |
 | `-o`, `--output` | The directory the distributable goes into, created if needed: `Distributables/UUIDBar.app` on macOS. On Windows and Linux, the folder is the directory itself: sd-cli bundle writes its files there, and leaves the others. With an archive, the directory gets only the archive (section 4.7). |
-| `-f`, `--force` | Replaces the distributable if it's already there; without it, that's an error, checked before building. On Windows, a distributable is there when the output directory has its `<ExecutableName>.exe`, and on Linux its `<AppID>.desktop`; its files are replaced, and those that the new one doesn't make, such as Swift's libraries after a change to `Packaging: static`, stay. With an archive, it's there when the output directory has a file of its `FileName`. |
+| `-f`, `--force` | Replaces the distributable if it's already there; without it, that's an error, checked before building. On Windows, a distributable is there when the output directory has its `<ExecutableName>.exe`, and on Linux its `<AppID>.desktop`, or a Flatpak's `<AppID>.yml`; its files are replaced, and those that the new one doesn't make, such as Swift's libraries after a change to `Packaging: static`, stay. With an archive, it's there when the output directory has a file of its `FileName`. |
 | `-c`, `--clean` | Removes `.bundlerBuild` once the distributable is made, to free the disk it takes. A build that fails leaves it. The next run starts from nothing (section 9.3). |
 | `--apple-compliance-check` | `true` or `false`, `true` by default: whether to check a macOS bundle against Apple's rules before signing it ([BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 9). No effect on Windows and Linux. |
 | `-h`, `--help` | Shows the options. |
@@ -690,7 +691,7 @@ Add `.bundlerBuild` to the package's `.gitignore`, as `.build` is:
 
 ## 10. The tools it needs
 
-sd-cli bundle finds the tools on the `PATH`, and checks every one the profile needs before building. Those of signing, notarisation, disk images, installer packages and the compliance check on macOS are in the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 10, and those of signing and of MSIX packages on Windows in the annex [BundlerManual-MicrosoftCompliance.md](BundlerManual-MicrosoftCompliance.md), section 3.
+sd-cli bundle finds the tools on the `PATH`, and checks every one the profile needs before building. Those of signing, notarisation, disk images, installer packages and the compliance check on macOS are in the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 10, and those of signing and of MSIX packages on Windows in the annex [BundlerManual-MicrosoftCompliance.md](BundlerManual-MicrosoftCompliance.md), section 3. Those of a Flatpak are in the annex [BundlerManual-Flatpak.md](BundlerManual-Flatpak.md), section 3.
 
 | Tool | When | Where it comes from |
 |---|---|---|
@@ -719,7 +720,7 @@ sd-cli bundle finds the tools on the `PATH`, and checks every one the profile ne
 
 Errors are printed to standard error as `sd-cli bundle: <message>`, and warnings as `sd-cli bundle: warning: <message>`.
 
-The errors of signing, notarisation, the provisioning profile, `Distribution`, `Capabilities`, `PrivacyManifest`, the disk image, the installer package and the compliance check are in the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 11, and those of signing and of MSIX packages on Windows in the annex [BundlerManual-MicrosoftCompliance.md](BundlerManual-MicrosoftCompliance.md), section 4.
+The errors of signing, notarisation, the provisioning profile, `Distribution`, `Capabilities`, `PrivacyManifest`, the disk image, the installer package and the compliance check are in the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 11, and those of signing and of MSIX packages on Windows in the annex [BundlerManual-MicrosoftCompliance.md](BundlerManual-MicrosoftCompliance.md), section 4. Those of a Flatpak are in the annex [BundlerManual-Flatpak.md](BundlerManual-Flatpak.md), section 5.
 
 | Error | What to do |
 |---|---|

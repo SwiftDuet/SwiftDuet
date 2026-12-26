@@ -76,6 +76,12 @@ public enum Tool: String, CaseIterable, Sendable {
     case xz
     /// GNU `gzip` used for `TapeArchive` with `Compressor: gz`.
     case gzip
+    /// Flatpak's CLI, which finds the installed runtimes and makes the single file of `Flatpak`.
+    case flatpak
+    /// The builder that installs into a repository what the manifest of `Flatpak` says.
+    case flatpakBuilder = "flatpak-builder"
+    /// AppStream's CLI, with which `flatpak-builder` reads the `MetaInfo` of `Flatpak`.
+    case appstreamcli
 
     /// Executable file name searched on `PATH`.
     var programName: String {
@@ -135,6 +141,13 @@ public enum Tool: String, CaseIterable, Sendable {
         case .tar: "TapeArchive needs GNU tar: install your distribution's package of it, such as tar"
         case .xz: "Compressor: xz needs xz: install your distribution's package of it, such as xz-utils"
         case .gzip: "Compressor: gz needs gzip: install your distribution's package of it, such as gzip"
+        case .flatpak: "Flatpak.FileName needs Flatpak: install your distribution's package of it, such as flatpak"
+        case .flatpakBuilder:
+            "Flatpak.FileName needs flatpak-builder: install your distribution's package of it, such as "
+                + "flatpak-builder, or leave FileName out to get only the manifest"
+        case .appstreamcli:
+            "Flatpak.MetaInfo needs AppStream: install your distribution's packages of it, such as appstream and "
+                + "appstream-compose"
         }
     }
 }

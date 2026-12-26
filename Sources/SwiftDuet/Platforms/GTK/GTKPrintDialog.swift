@@ -10,6 +10,9 @@ import Foundation
 /// GTK thread. Web pages are printed via WebKit's `WebKitPrintOperation`, while PDF documents are printed via
 /// `gtk_print_dialog_print_file` (when using a user-selected setup) or via a `GtkPrintJob` targeting the default
 /// printer.
+///
+/// In a Flatpak, only the portal reaches the printers, and WebKit doesn't know the setup that the portal's dialog gave:
+/// WebKit saves the page as a PDF document in the sandbox, which then goes to the portal as any other.
 final class GTKPrintDialog: @unchecked Sendable {
     /// Result of a print operation.
     enum Outcome: Sendable, Equatable {
@@ -126,26 +129,73 @@ final class GTKPrintDialog: @unchecked Sendable {
     // MARK: Pages
 
     /// Prints `view`'s page using `setup` (or default settings if `nil`) and reports the outcome.
-    func printPage(of view: WebKitView, with setup: Setup?, completion: @escaping @Sendable (Outcome) -> Void) {
+    ///
+    /// - Parameters:
+    ///   - view: The view with the page.
+    ///   - setup: What the user chose in the dialog, or `nil` when there was none.
+    ///   - window: The window that the portal's dialogs belong to.
+    ///   - completion: Receives the outcome on the GTK thread.
+    func printPage(
+        of view: WebKitView,
+        with setup: Setup?,
+        over window: GTKWindow?,
+        completion: @escaping @Sendable (Outcome) -> Void
+    ) {
+        guard let setup else {
+            let settings = savingSettings()
+            let pageSetup = Self.pageSetup(options.orientation)
+            defer {
+                settings.map { g_object_unref(UnsafeMutableRawPointer($0)) }
+                pageSetup.map { g_object_unref(UnsafeMutableRawPointer($0)) }
+            }
+            printPage(of: view, settings: settings, pageSetup: pageSetup, completion: completion)
+            return
+        }
+        let settings = gtk_print_setup_get_print_settings(setup.setup)
+        let pageSetup = gtk_print_setup_get_page_setup(setup.setup)
+        guard Sandbox.isFlatpak else {
+            printPage(of: view, settings: settings, pageSetup: pageSetup, completion: completion)
+            return
+        }
+        let url = FileManager.default.temporaryDirectory.appending(path: "SwiftDuet-print-\(UUID().uuidString).pdf")
+        guard let saving = Self.settings(savingTo: url, from: settings) else {
+            completion(.failed("there's no printer that saves to files"))
+            return
+        }
+        defer { g_object_unref(UnsafeMutableRawPointer(saving)) }
+        let path = url.path(percentEncoded: false)
+        let finish: @Sendable (Outcome) -> Void = { outcome in
+            try? FileManager.default.removeItem(atPath: path)
+            completion(outcome)
+        }
+        printPage(of: view, settings: saving, pageSetup: pageSetup) { [self] outcome in
+            guard outcome == .printed else {
+                finish(outcome)
+                return
+            }
+            printFile(path, title: url.lastPathComponent, with: setup, over: window, completion: finish)
+        }
+    }
+
+    /// Prints `view`'s page with GTK's `settings` and `pageSetup`, or WebKit's own where they're `nil`, and reports the
+    /// outcome.
+    private func printPage(
+        of view: WebKitView,
+        settings: OpaquePointer?,
+        pageSetup: OpaquePointer?,
+        completion: @escaping @Sendable (Outcome) -> Void
+    ) {
         guard let operation = webkit_print_operation_new(view.view) else {
             completion(.failed("WebKit could not print the page"))
             return
         }
         self.operation = operation
         operationCompletion = completion
-        if let setup {
-            webkit_print_operation_set_print_settings(operation, gtk_print_setup_get_print_settings(setup.setup))
-            webkit_print_operation_set_page_setup(operation, gtk_print_setup_get_page_setup(setup.setup))
+        if let settings {
+            webkit_print_operation_set_print_settings(operation, settings)
         }
-        else {
-            if let settings = savingSettings() {
-                webkit_print_operation_set_print_settings(operation, settings)
-                g_object_unref(UnsafeMutableRawPointer(settings))
-            }
-            if let pageSetup = Self.pageSetup(options.orientation) {
-                webkit_print_operation_set_page_setup(operation, pageSetup)
-                g_object_unref(UnsafeMutableRawPointer(pageSetup))
-            }
+        if let pageSetup {
+            webkit_print_operation_set_page_setup(operation, pageSetup)
         }
         let instance = UnsafeMutableRawPointer(operation)
         signals.connect(
@@ -254,13 +304,29 @@ final class GTKPrintDialog: @unchecked Sendable {
     /// Returns GTK print settings configured to save as PDF to ``Options/savingURL``, or `nil` if no URL or file
     /// printer is available.
     private func savingSettings() -> OpaquePointer? {
-        guard let url = options.savingURL,
-              let printer = Self
-                .printer(where: { gtk_printer_is_virtual($0) != 0 && gtk_printer_accepts_pdf($0) != 0 }),
-              let settings = gtk_print_settings_new() else {
+        options.savingURL.flatMap { Self.settings(savingTo: $0) }
+    }
+
+    /// Returns GTK print settings, which the caller must unref, that save a PDF document to `url`, or `nil` if there's
+    /// no printer that saves to files.
+    ///
+    /// - Parameters:
+    ///   - url: Where to save it.
+    ///   - chosen: Settings for the printer that the document goes to afterwards, or `nil` for none. The pages, the
+    ///     scale and the paper are the document's, and the rest, such as the copies, is left to that printer, which
+    ///     would otherwise do it twice. When the user chose to save to a file, nothing does it afterwards, and all of
+    ///     it is the document's.
+    static func settings(savingTo url: URL, from chosen: OpaquePointer? = nil) -> OpaquePointer? {
+        guard let printer = printer(where: { gtk_printer_is_virtual($0) != 0 && gtk_printer_accepts_pdf($0) != 0 }),
+              let settings = chosen.map({ gtk_print_settings_copy($0) }) ?? gtk_print_settings_new() else {
             return nil
         }
         defer { g_object_unref(UnsafeMutableRawPointer(printer)) }
+        if gtk_print_settings_get(settings, "output-uri") == nil {
+            for key in ["n-copies", "collate", "reverse", "page-set", "number-up", "number-up-layout"] {
+                gtk_print_settings_unset(settings, key)
+            }
+        }
         gtk_print_settings_set_printer(settings, gtk_printer_get_name(printer))
         gtk_print_settings_set(settings, "output-uri", url.absoluteString)
         gtk_print_settings_set(settings, "output-file-format", "pdf")

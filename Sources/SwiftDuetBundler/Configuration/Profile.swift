@@ -452,6 +452,8 @@ public struct LinuxElfFolderOptions: Equatable, Sendable {
     var usesDeprecatedIconKeys = false
     /// Tarball settings, or `nil` to leave the distribution folder unarchived in the output directory.
     public var tapeArchive: TapeArchive?
+    /// The Flatpak that holds the folder, or `nil` to make none.
+    public var flatpak: LinuxFlatpakOptions?
 
     /// The sizes in pixels that hicolor, freedesktop.org's fallback icon theme, has directories for, of the icons of
     /// applications and of types of documents: the sizes `PNGIcons` may have.
@@ -1024,6 +1026,34 @@ extension LinuxElfFolderOptions {
         }
         else {
             tapeArchive = nil
+        }
+        if let flatpak = values["Flatpak"]?.mapping {
+            self.flatpak = try LinuxFlatpakOptions(flatpak, path: "\(path).Flatpak")
+            try checkFlatpak(path: path)
+        }
+    }
+
+    /// Throws if the format's other keys don't allow a Flatpak.
+    ///
+    /// - Parameter path: Dot-separated configuration path of the format for diagnostics (such as
+    ///   `Linux.LinuxElfFolder`).
+    private func checkFlatpak(path: String) throws(BundlerError) {
+        switch packaging {
+        case .copy, .static:
+            break
+        case .system:
+            throw BundlerError("""
+            \(path) has Flatpak and Packaging: system, but GNOME's runtime doesn't have Swift's libraries: use \
+            Packaging: copy or static
+            """)
+        case .wrappe:
+            throw BundlerError("""
+            \(path) has Flatpak and Packaging: wrappe, whose executable unpacks itself into the user's home, which \
+            the sandbox doesn't keep: use Packaging: copy or static
+            """)
+        }
+        guard tapeArchive == nil else {
+            throw BundlerError("\(path) has Flatpak and TapeArchive, but a Flatpak is compressed already: use only one")
         }
     }
 }

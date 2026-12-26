@@ -42,8 +42,9 @@
 ///
 /// On Windows, new icons appear in the notification overflow flyout until pinned by the user, and only menu mnemonics
 /// operate while open. On Linux, items require a StatusNotifierItem-compatible panel (KDE, Xfce, Cinnamon, MATE, most
-/// Wayland compositors, or GNOME with the AppIndicator extension); some panels omit shortcut labels. Check
-/// ``isAvailable`` before relying on a status item as the sole UI.
+/// Wayland compositors, or GNOME with the AppIndicator extension); some panels omit shortcut labels. In a Flatpak, they
+/// also require the sandbox to let the application talk to `org.kde.StatusNotifierWatcher`. Check ``isAvailable``
+/// before relying on a status item as the sole UI.
 @MainActor
 open class StatusItem {
     /// Platform status item wrapper while attached.

@@ -1,6 +1,6 @@
 # SwiftDuet Distribution & Compliance Reference (macOS & Windows)
 
-Tier-2 reference for `swiftduet-project`. Load when configuring macOS signing, notarization, App Store compliance, capabilities, privacy manifests, DMG/PKG containers, Windows Authenticode signing, or MSIX packages.
+Tier-2 reference for `swiftduet-project`. Load when configuring macOS signing, notarization, App Store compliance, capabilities, privacy manifests, DMG/PKG containers, Windows Authenticode signing, MSIX packages, or Flatpaks.
 
 ## 1. macOS `Distribution` Channels & Pipeline
 
@@ -97,3 +97,21 @@ Output dir receives only the package. `FileName` extension decides: `.msix` = on
 - **VC++ runtime:** set `AddVisualC++Runtime: true` for `Sideload` (otherwise the package needs Microsoft's `VCLibs`; warning).
 - **Runtime in a package:** the manifest declares `URLSchemes`, `DocumentTypes`, and notification clicks. `Desktop.shared.applicationID` MUST equal the profile's `AppID` (`AppIdentity.appID`). The app folder is read-only; registry settings and `AppData` are private and deleted on uninstall.
 - **Tools:** `makeappx`, `makepri`, `signtool` (Windows SDK), ImageMagick 7.
+
+## 7. Linux `LinuxElfFolder.Flatpak`
+Output dir receives `<AppID>.yml` (the `flatpak-builder` manifest) and `<AppID>/` (the files it installs), plus the single `.flatpak` with `FileName`.
+
+| Key | Default |
+|---|---|
+| `FileName` | none (manifest only); must end in `.flatpak` |
+| `RuntimeVersion` | `51` (`org.gnome.Platform`, which has GTK 4 and WebKitGTK) |
+| `Branch` | `stable` |
+| `Permissions` | none: `Network` (external pages, `URLSession`, `LoopbackRedirect`), `StatusItems` (`StatusItem`), `Audio` |
+| `FinishArguments` | raw `flatpak build-finish` options, such as `[--filesystem=xdg-download]` |
+| `MetaInfo` | AppStream XML file (stores show it; Flathub requires it; warning without it) |
+
+- **Errors:** `Packaging: wrappe` or `system`, `TapeArchive`, an `AppID` with fewer than 3 parts or with `-` before the last part (Flatpak's rule, stricter than SwiftDuet's).
+- **Tools (only with `FileName`):** `flatpak`, `flatpak-builder`, `org.gnome.Platform//51` and `org.gnome.Sdk//51` installed from Flathub; `appstreamcli compose` with `MetaInfo`.
+- **C library:** the executable is built on the host; if the host's glibc is newer than the runtime's, the manifest's `ldd` check stops `flatpak-builder` → newer `RuntimeVersion`, or an older build host.
+- **Sandbox at runtime:** `Desktop.shared.applicationID` MUST equal the profile's `AppID` (`AppIdentity.appID`). Notifications, secrets, printing with the dialog (not `showsDialog(false)`), file dialogs and opening links use the desktop's portals and need NO permission. Secrets are per-application and don't carry over from outside the Flatpak. Files are only those the user chooses or opens. Data lives in `~/.var/app/<AppID>`.
+- **Flathub:** the manifest is a starting point; Flathub expects open-source applications to be built from source.

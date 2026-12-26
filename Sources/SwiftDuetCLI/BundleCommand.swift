@@ -38,8 +38,9 @@ struct MakeCommand: ParsableCommand {
         before building. Only the current host platform's distributables can be built until Swift supports \
         cross-compilation; on Windows, those of both x86_64 and ARM64. See Documentation/BundlerManual.md for profile \
         configuration keys, and Documentation/BundlerManual-AppleCompliance.md for signing, notarisation, the App \
-        Store, disk images and the compliance check on macOS, and Documentation/BundlerManual-MicrosoftCompliance.md \
-        for signing, MSIX packages and the Microsoft Store on Windows.
+        Store, disk images and the compliance check on macOS, Documentation/BundlerManual-MicrosoftCompliance.md for \
+        signing, MSIX packages and the Microsoft Store on Windows, and Documentation/BundlerManual-Flatpak.md for \
+        Flatpaks on Linux.
         """
     )
 

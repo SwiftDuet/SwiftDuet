@@ -11,7 +11,8 @@ public enum UserNotificationError: Error, Equatable, Sendable, CustomStringConve
 
     /// The user doesn't let the application show notifications. Only the user can change it, in the system's settings.
     ///
-    /// Linux has no such answer: a desktop that silences the application says nothing.
+    /// Linux has no such answer, except from some portals, in a Flatpak: a desktop that silences the application says
+    /// nothing.
     case denied
 
     /// The system can't show notifications for the application as it runs now.
@@ -52,7 +53,8 @@ public extension UserNotificationError {
         /// On Linux, there's no D-Bus session bus, as in an SSH session.
         case noSessionBus
 
-        /// On Linux, no program shows notifications: nothing implements `org.freedesktop.Notifications`.
+        /// On Linux, no program shows notifications: nothing implements `org.freedesktop.Notifications` or, in a
+        /// Flatpak, the desktop's portal has no `org.freedesktop.portal.Notification`.
         case noNotificationServer
 
         /// Human-readable description in English.

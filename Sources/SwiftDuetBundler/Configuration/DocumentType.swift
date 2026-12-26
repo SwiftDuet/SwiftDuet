@@ -307,13 +307,16 @@ extension DocumentType {
     /// On Linux an icon belongs to the MIME type, whatever opens the documents, so `Icon` isn't for a type that the
     /// system already knows, which has the theme's: only `FreeDesktopIcon` gives it another.
     ///
-    /// - Parameter path: Path of the type in the profile for diagnostics (such as `DocumentTypes[0]`).
-    func hicolorIcon(path: String) -> HicolorIcon? {
+    /// - Parameters:
+    ///   - path: Path of the type in the profile for diagnostics (such as `DocumentTypes[0]`).
+    ///   - prefix: What the icon's name starts with, before that of the MIME type, such as `org.example.App.`: Flatpak
+    ///     shows the desktop only the files whose names start with the application's identifier.
+    func hicolorIcon(path: String, prefix: String = "") -> HicolorIcon? {
         guard let mimeType else {
             return nil
         }
         // The name by which the desktop looks for the icon, as the specification of shared MIME-info says.
-        let name = String(mimeType.map { $0 == "/" ? "-" : $0 })
+        let name = prefix + String(mimeType.map { $0 == "/" ? "-" : $0 })
         if let own = icons.freeDesktop {
             return HicolorIcon(
                 context: .mimeTypes,
@@ -337,8 +340,10 @@ extension DocumentType {
     /// The file of freedesktop.org's shared MIME-info database that declares those of `types` that the system may not
     /// know, or `nil` if there are none.
     ///
-    /// - Parameter types: The profile's types, each with a ``mimeType``.
-    static func sharedMIMEInfo(for types: [DocumentType]) -> String? {
+    /// - Parameters:
+    ///   - types: The profile's types, each with a ``mimeType``.
+    ///   - iconPrefix: What the names of the icons start with, as in ``hicolorIcon(path:prefix:)``.
+    static func sharedMIMEInfo(for types: [DocumentType], iconPrefix: String = "") -> String? {
         let declared = types.filter(\.isDeclared)
         guard !declared.isEmpty else {
             return nil
@@ -351,7 +356,7 @@ extension DocumentType {
         for type in declared {
             xml += "  <mime-type type=\"\(XML.escape(type.mimeType ?? ""))\">\n"
             xml += "    <comment>\(XML.escape(type.name))</comment>\n"
-            if let icon = type.hicolorIcon(path: "") {
+            if let icon = type.hicolorIcon(path: "", prefix: iconPrefix) {
                 // Desktops look for both this name and the type's own in the user's theme before hicolor, where the
                 // icon is. Without this one, they'd find the theme's application-x-generic first.
                 xml += "    <generic-icon name=\"\(XML.escape(icon.name))\"/>\n"

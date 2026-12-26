@@ -160,13 +160,13 @@ final class NativePrintDialog: PlatformPrintDialog {
                 self?.printed(outcome)
             }
         }
+        let parent = owner?.native?.window
         if let view = webView?.view {
             GTKThread.post {
-                printer.printPage(of: view, with: setup, completion: finished)
+                printer.printPage(of: view, with: setup, over: parent, completion: finished)
             }
         }
         else if let file {
-            let parent = owner?.native?.window
             let title = URL(fileURLWithPath: file.path).lastPathComponent
             GTKThread.post {
                 printer.printFile(file.path, title: title, with: setup, over: parent, completion: finished)
