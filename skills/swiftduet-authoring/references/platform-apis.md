@@ -34,7 +34,7 @@ Subclass `@MainActor open class StatusItem`, attach with `Desktop.shared.attach(
   - `keepsWindowLoaded: Bool` (`true` default; `false` attaches on click & closes when hidden to free web process memory)
   - `showsWindowBeforeLoading: Bool` (`false` default)
   - `didClick()` (primary click handler when `window != nil` or `opensMenuOnClick == false`; toggles `window` by default)
-- **Availability & tray-only apps:** Check `StatusItem.isAvailable` (always `true` on macOS/Windows; checks D-Bus `StatusNotifierWatcher` on Linux, blocking ≤1s). For tray-only apps without normal windows, set `Desktop.shared.terminatesAfterLastWindowClosed = false` and `Desktop.shared.showsDockIcon = false` (macOS).
+- **Availability & tray-only apps:** Check `StatusItem.isAvailable` (always `true` on macOS/Windows; checks D-Bus `StatusNotifierWatcher` on Linux, blocking ≤1s; in a Flatpak, always `false` without the profile's `Permissions: [StatusItems]`). For tray-only apps without normal windows, set `Desktop.shared.terminatesAfterLastWindowClosed = false` and `Desktop.shared.showsDockIcon = false` (macOS).
 - **`StatusItemIcon`:** `.png(_:light:dark:)` (`Data` or `URL`, all platforms; template on macOS when no light/dark variants), `.appleSFSymbol(_:)` (macOS), plus `.appKit { ... }` (`image`, `lightImage`, `darkImage`, `scale: 2`, `isTemplate: true`), `.win32 { ... }` (`image`/`lightImage`/`darkImage` as `.ico(URL)` or `.png(Data)`), `.gtk { ... }` (`themeName`, `png`). Last modifier wins per platform.
 
 ## 4. Printing (`PrintDialog`)

@@ -69,7 +69,8 @@ public extension SecretsError {
         /// On Linux, no D-Bus session bus is available (for instance, headless or SSH sessions).
         case noSessionBus
 
-        /// On Linux, no daemon implements `org.freedesktop.secrets` (such as GNOME Keyring, KWallet, or KeePassXC).
+        /// On Linux, no daemon implements `org.freedesktop.secrets` (such as GNOME Keyring, KWallet, or KeePassXC) or,
+        /// in a Flatpak, the desktop's portal has no `org.freedesktop.portal.Secret`.
         case noSecretService
 
         /// On Linux, the Secret Service daemon has no `default` collection alias configured.

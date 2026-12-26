@@ -15,7 +15,7 @@ public struct GTK4PrintConfiguration: Sendable {
     public var orientation: PrintOrientation?
 
     /// Whether `GtkPrintDialog` is shown (default `true`). Setting `false` prints directly to the default printer using
-    /// default settings.
+    /// default settings, which fails in a Flatpak, whose sandbox doesn't know the computer's printers.
     public var showsDialog = true
 
     /// Whether web page CSS backgrounds are printed (`print-backgrounds`; defaults to `true`).

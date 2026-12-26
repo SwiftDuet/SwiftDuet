@@ -37,6 +37,9 @@ final class PlatformApplication {
         launchActivationToken = [environment["XDG_ACTIVATION_TOKEN"], environment["DESKTOP_STARTUP_ID"]]
             .compactMap(\.self)
             .first { !$0.isEmpty }
+        if Sandbox.isFlatpak {
+            PortalSecretStore.prepareEnvironment()
+        }
         GTKThread.start()
     }
 

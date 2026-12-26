@@ -5,9 +5,10 @@ import Synchronization
 // MARK: - UserNotifications + GTK
 
 extension UserNotifications {
-    /// Returns the notifications of the desktop's notification server.
+    /// Returns the notifications of the desktop's notification server or, in a Flatpak, whose sandbox doesn't reach it,
+    /// those of the desktop's portal.
     static func platformBackend() -> any UserNotificationBackend {
-        NotificationServer()
+        Sandbox.isFlatpak ? PortalNotifications() : NotificationServer()
     }
 }
 
@@ -229,8 +230,9 @@ final class NotificationServer: UserNotificationBackend {
 
     // MARK: Signals
 
-    /// The most recent XDG activation token that the server gave with a click. Used only on the GTK thread.
-    private nonisolated(unsafe) static var activationToken: String?
+    /// The most recent XDG activation token that the server, or the portal (``PortalNotifications``), gave with a
+    /// click. Used only on the GTK thread.
+    nonisolated(unsafe) static var activationToken: String?
 
     /// Returns the activation token of the last click and forgets it, so that the next window to be activated can take
     /// the focus. Called on the GTK thread.

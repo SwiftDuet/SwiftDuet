@@ -55,9 +55,12 @@ enum GTKThread {
     /// longer reads it from the command line and registering without `g_application_run` skips that step. GTK sets this
     /// name as the window class on X11 and the `app_id` on Wayland so desktops can match it against the `.desktop`
     /// file's `StartupWMClass`; otherwise both remain empty.
+    ///
+    /// In a Flatpak, it's the application's identifier instead. WebKitGTK names the sandbox of a page's process after
+    /// it, and Flatpak refuses one that isn't named after the application, which would then stop.
     private static func run(ready: DispatchSemaphore) {
         thread.withLock { $0 = pthread_self() }
-        if g_get_prgname() == nil, let name = executableName {
+        if g_get_prgname() == nil, let name = Sandbox.applicationID ?? executableName {
             g_set_prgname(name)
         }
         guard let application = gtk_application_new(nil, CGTKApplicationNonUnique) else {

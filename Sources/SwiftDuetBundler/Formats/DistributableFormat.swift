@@ -53,6 +53,10 @@ protocol DistributableFormat {
     /// - Returns: Marker file name, or `nil`.
     func outputMarker(for product: PackageGraph.Product) -> String?
 
+    /// Names in the distributable's directory of what the format replaces whole, besides the marker, which must not be
+    /// there without `--force`: they may be someone else's.
+    var replacedOutputs: [String] { get }
+
     /// Directory for the distributable that goes in no archive, and for its separate debug symbols: `output` itself,
     /// unless the format is one of several ``parts``, whose files would have the same names.
     ///
@@ -145,6 +149,11 @@ extension DistributableFormat {
     /// No marker file by default (for formats creating a dedicated subdirectory in `output`).
     func outputMarker(for _: PackageGraph.Product) -> String? {
         nil
+    }
+
+    /// Nothing replaced whole by default.
+    var replacedOutputs: [String] {
+        []
     }
 
     /// No extra pre-build checks by default.

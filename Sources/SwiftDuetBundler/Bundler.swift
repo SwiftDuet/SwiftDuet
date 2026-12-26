@@ -295,6 +295,12 @@ public struct Bundler {
                FileSystem.exists(distributable.directory.appendingPathComponent(marker)), !options.force {
                 throw BundlerError("\(distributable.directory) already holds a distributable: replace it with --force")
             }
+            for name in distributable.format.replacedOutputs where !options.force {
+                let path = distributable.directory.appendingPathComponent(name)
+                if FileSystem.exists(path) {
+                    throw BundlerError("\(path) already exists: remove it, or replace it with --force")
+                }
+            }
         }
         try Mailbox.deliver(
             to: package,

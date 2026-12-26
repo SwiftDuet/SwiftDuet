@@ -337,6 +337,34 @@ extension ScreenTests {
             }
         }
 
+        /// In a Flatpak, whose sandbox lets the application claim no other name.
+        @Test func withoutClaimingANameTheItemHasThatOfItsConnection() async throws {
+            Session.prepare()
+            let panel = try #require(Panel())
+            let item = try #require(GTKThread.sync {
+                GTKStatusItem(GTKStatusItem.Content(themeName: "folder"), claimsName: false) { _ in }
+            })
+            let name = item.busName
+            #expect(name.hasPrefix(":"))
+            #expect(panel.itemProperty("IconName", of: name) == "(<'folder'>,)")
+            if StatusItem.isAvailable {
+                #expect(await wait {
+                    panel.call(
+                        "org.kde.StatusNotifierWatcher",
+                        "/StatusNotifierWatcher",
+                        "org.freedesktop.DBus.Properties",
+                        "Get",
+                        [
+                            DBusValue.string("org.kde.StatusNotifierWatcher"),
+                            DBusValue.string("RegisteredStatusNotifierItems"),
+                        ]
+                    )?.contains(name) == true
+                })
+            }
+            GTKThread.sync { item.remove() }
+            #expect(await wait { !panel.hasOwner(name) })
+        }
+
         @Test func shortcutsTakeDBusMenusNames() {
             let quit = GTKMenuItem.Shortcut(KeyboardShortcut("q"))
             #expect(GTKStatusItem.keys(of: quit) == ["Control", "q"])

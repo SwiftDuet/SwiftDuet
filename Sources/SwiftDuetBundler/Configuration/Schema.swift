@@ -164,6 +164,7 @@ enum Schema {
         DocumentIcons.FreeDesktop.schema,
         SchemaField("SVGIcon", .string, replacedBy: "FreeDesktopIcon.SVGIcon"),
         SchemaField("PNGIcons", .freeform, replacedBy: "FreeDesktopIcon.PNGIcons"),
+        SchemaField("Flatpak", .dictionary(LinuxFlatpakOptions.schema)),
         SchemaField("TapeArchive", .dictionary([
             SchemaField("FileName", .string),
             SchemaField("RootDirectory", .string),

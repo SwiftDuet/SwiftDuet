@@ -14,6 +14,10 @@ import Foundation
 /// `/StatusNotifierItem` and `/MenuBar`. It registers with `StatusNotifierWatcher` once both the bus name and watcher
 /// exist, and re-registers whenever a new watcher appears (for example after a panel restart). Closing the connection
 /// and releasing the bus name signals to the watcher that the item has been removed.
+///
+/// In a Flatpak, the item is known by the unique name that the bus gave its connection instead: the sandbox doesn't let
+/// the application claim another, and the process's number, always a small one there, would be the same in several
+/// applications.
 final class GTKStatusItem: @unchecked Sendable {
     /// User interaction events forwarded from the desktop panel or menu.
     enum Event: Sendable {
@@ -75,7 +79,7 @@ final class GTKStatusItem: @unchecked Sendable {
 
     /// Dedicated D-Bus session connection owned by this status item.
     private let connection: OpaquePointer
-    /// Unique D-Bus name owned by this item.
+    /// D-Bus name by which the watcher knows this item: one that it claims, or its connection's own.
     let busName: String
     /// Callback used to forward panel and menu events to the main actor.
     private let send: @Sendable (Event) -> Void
@@ -83,10 +87,10 @@ final class GTKStatusItem: @unchecked Sendable {
     private lazy var receiver = SignalReceiver(self)
     /// Object registration handles to unregister upon removal.
     private var registrations: [guint] = []
-    /// Handle for the owned D-Bus name and watcher name watch.
+    /// Handle for the claimed D-Bus name, `0` when the item uses its connection's own, and watcher name watch.
     private var nameOwnership: guint = 0
     private var watcherWatch: guint = 0
-    /// Whether this item currently owns its D-Bus name.
+    /// Whether this item currently has its D-Bus name.
     private var ownsName = false
     /// Whether a `StatusNotifierWatcher` is currently present on the bus.
     private var hasWatcher = false
@@ -104,15 +108,26 @@ final class GTKStatusItem: @unchecked Sendable {
     /// Creates a status item, exports it on D-Bus for the panel once registered, and sends interaction events via
     /// `send`.
     ///
+    /// - Parameters:
+    ///   - content: What the item shows.
+    ///   - claimsName: Whether the item claims a D-Bus name, rather than use its connection's own.
+    ///   - send: Callback that takes the events to the main actor.
     /// - Returns: `nil` if no D-Bus session bus is available.
-    init?(_ content: Content, send: @escaping @Sendable (Event) -> Void) {
+    init?(_ content: Content, claimsName: Bool = !Sandbox.isFlatpak, send: @escaping @Sendable (Event) -> Void) {
         precondition(GTKThread.isCurrent, "SwiftDuet: a status item must be created on GTK's thread")
         guard let connection = Self.makeConnection() else {
             return nil
         }
         self.connection = connection
-        Self.createdCount += 1
-        busName = "org.kde.StatusNotifierItem-\(getpid())-\(Self.createdCount)"
+        if claimsName {
+            Self.createdCount += 1
+            busName = "org.kde.StatusNotifierItem-\(getpid())-\(Self.createdCount)"
+        }
+        else {
+            // A connection to a message bus always has a unique name.
+            busName = String(cString: g_dbus_connection_get_unique_name(connection))
+            ownsName = true
+        }
         self.send = send
         apply(content)
 
@@ -139,15 +154,17 @@ final class GTKStatusItem: @unchecked Sendable {
                 registrations.append(registration)
             }
         }
-        nameOwnership = g_bus_own_name_on_connection(
-            connection,
-            busName,
-            CGTKBusNameOwnerNone,
-            handleNameAcquired,
-            handleNameLost,
-            receiver.retainedData(),
-            releaseSignalReceiver
-        )
+        if claimsName {
+            nameOwnership = g_bus_own_name_on_connection(
+                connection,
+                busName,
+                CGTKBusNameOwnerNone,
+                handleNameAcquired,
+                handleNameLost,
+                receiver.retainedData(),
+                releaseSignalReceiver
+            )
+        }
         watcherWatch = g_bus_watch_name_on_connection(
             connection,
             Self.watcherName,
@@ -330,7 +347,9 @@ final class GTKStatusItem: @unchecked Sendable {
         }
         isRemoved = true
         g_bus_unwatch_name(watcherWatch)
-        g_bus_unown_name(nameOwnership)
+        if nameOwnership != 0 {
+            g_bus_unown_name(nameOwnership)
+        }
         for registration in registrations {
             g_dbus_connection_unregister_object(connection, registration)
         }

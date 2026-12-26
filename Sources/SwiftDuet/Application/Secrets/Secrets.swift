@@ -46,7 +46,7 @@ import Foundation
 /// Security guarantees depend on the host OS. Each secret is encrypted under the user's login credentials so offline
 /// file copies cannot read it. While unlocked, however, any process running as the same user can read entries from
 /// Windows Credential Manager or an unlocked Linux Secret Service collection; macOS Keychain prompts the user before
-/// granting access to another application.
+/// granting access to another application, and in a Flatpak each application has only its own.
 ///
 /// Platform storage details:
 /// - **macOS**: Stored as login-keychain generic passwords (`kSecClassGenericPassword`) with `kSecAttrService` set to
@@ -60,6 +60,10 @@ import Foundation
 ///   prompt for a password). Missing session bus, Secret Service, or default collection yields
 ///   ``SecretsError/unavailable(_:)`` (``SecretsError/UnavailableReason/noSessionBus``,
 ///   ``SecretsError/UnavailableReason/noSecretService``, or ``SecretsError/UnavailableReason/noDefaultCollection``).
+/// - **Linux, in a Flatpak**: Stored in an encrypted file in the application's own data directory, whose key the
+///   desktop's portal keeps in the user's keyring and gives only to this application. Secrets stored outside the
+///   Flatpak aren't found inside it, nor the other way round, and none are found once the user resets the keyring.
+///   Without a portal for secrets, the error is ``SecretsError/UnavailableReason/noSecretService``.
 @MainActor
 public final class Secrets {
     /// Maximum secret payload size in bytes across all platforms (`CRED_MAX_CREDENTIAL_BLOB_SIZE`, 2560 bytes).

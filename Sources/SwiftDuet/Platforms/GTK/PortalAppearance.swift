@@ -8,10 +8,6 @@ import Foundation
 /// The portal gives it as `color-scheme` in the `org.freedesktop.appearance` namespace: 0 for no preference, 1 for
 /// dark and 2 for light. Without a session bus or a portal, there is none, and the application is light.
 enum PortalAppearance {
-    /// The portal's bus name.
-    static let service = "org.freedesktop.portal.Desktop"
-    /// The object path of the portal's interfaces.
-    static let path = "/org/freedesktop/portal/desktop"
     /// The portal's interface that reads the desktop's settings and tells of their changes.
     static let interface = "org.freedesktop.portal.Settings"
     /// The namespace of the appearance settings.
@@ -33,8 +29,8 @@ enum PortalAppearance {
             var error: UnsafeMutablePointer<GError>?
             let reply = g_dbus_connection_call_sync(
                 bus,
-                service,
-                path,
+                DesktopPortal.service,
+                DesktopPortal.path,
                 interface,
                 method,
                 parameters,
@@ -70,10 +66,10 @@ enum PortalAppearance {
             }
             _ = g_dbus_connection_signal_subscribe(
                 bus,
-                service,
+                DesktopPortal.service,
                 interface,
                 "SettingChanged",
-                path,
+                DesktopPortal.path,
                 namespace,
                 CGTKDBusSignalNone,
                 settingChanged,

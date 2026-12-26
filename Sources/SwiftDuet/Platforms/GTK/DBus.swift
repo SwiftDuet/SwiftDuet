@@ -288,6 +288,17 @@ enum DBusValue {
         return entries
     }
 
+    /// Reads the string under `key` of `value`, an `a{sv}` dictionary, or `nil` if there's none, or `value` is of
+    /// another type.
+    static func string(forKey key: String, in value: OpaquePointer) -> String? {
+        guard String(cString: g_variant_get_type_string(value)) == "a{sv}",
+              let string = withType("s", { g_variant_lookup_value(value, key, $0) }) else {
+            return nil
+        }
+        defer { g_variant_unref(string) }
+        return String(cString: g_variant_get_string(string, nil))
+    }
+
     /// Reads an `as` or `ao` array child at `index`.
     static func strings(in value: OpaquePointer, at index: Int) -> [String] {
         child(of: value, at: index) { array in

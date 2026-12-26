@@ -4,9 +4,10 @@ import Foundation
 // MARK: - Secrets + GTK
 
 extension Secrets {
-    /// Returns the Linux secret store backed by the freedesktop.org Secret Service API.
+    /// Returns the Linux secret store backed by the freedesktop.org Secret Service API or, in a Flatpak, whose sandbox
+    /// doesn't reach it, by a file that only the application can read.
     static func platformStore() -> any SecretStore {
-        SecretServiceStore()
+        Sandbox.isFlatpak ? PortalSecretStore() : SecretServiceStore()
     }
 }
 
