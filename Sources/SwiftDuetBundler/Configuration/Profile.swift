@@ -193,6 +193,27 @@ public struct MacOSAppBundleOptions: Equatable, Sendable {
     public var minimumSystemVersion: String?
     /// App Store category UTI (such as `public.app-category.utilities`), or `nil`.
     public var category: String?
+    /// Whether the application is an agent, without a Dock icon from the moment it starts (`LSUIElement`), or `nil` to
+    /// leave the key out.
+    ///
+    /// SwiftDuet shows the icon when the application runs unless `Desktop.shared.showsDockIcon` is `false` too.
+    public var applicationIsAgent: Bool?
+    /// Whether the application can't be open more than once at the same time (`LSMultipleInstancesProhibited`), or
+    /// `nil` to leave the key out.
+    public var applicationProhibitsMultipleInstances: Bool?
+    /// Language of the application by default (`CFBundleDevelopmentRegion`), or `nil` for `en`.
+    public var defaultLocalization: String?
+    /// Languages that the application supports without `.lproj` directories (`CFBundleLocalizations`), or `nil` to
+    /// leave the key out.
+    public var localizations: [String]?
+    /// Whether macOS may terminate the application while it's idle (`NSSupportsAutomaticTermination`), or `nil` to
+    /// leave the key out.
+    public var supportsAutomaticTermination: Bool?
+    /// Whether macOS may kill the application, without asking it, when the user logs out or shuts down
+    /// (`NSSupportsSuddenTermination`), or `nil` to leave the key out.
+    public var supportsSuddenTermination: Bool?
+    /// Exceptions to App Transport Security (`NSAppTransportSecurity`), or `nil` to leave the key out.
+    public var appTransportSecurity: AppTransportSecurity?
     /// Custom `Info.plist` entries merged over bundler-generated defaults.
     public var infoPlist: ConfigMapping
     /// How the application reaches its users, which decides what the profile needs (`Internal` by default).
@@ -212,6 +233,22 @@ public struct MacOSAppBundleOptions: Equatable, Sendable {
     /// Zip archive settings, or `nil` to leave the `.app` bundle (or its disk image or package) unarchived in the
     /// output directory.
     public var zipArchive: ZipArchive?
+
+    /// Exceptions to App Transport Security, which blocks the connections that don't use HTTPS.
+    ///
+    /// An exception that is `nil` is left out of `Info.plist`.
+    public struct AppTransportSecurity: Equatable, Sendable {
+        /// Whether every connection is free of the restrictions (`NSAllowsArbitraryLoads`).
+        public var allowsArbitraryLoads: Bool?
+        /// Whether the pages in webviews are free of the restrictions (`NSAllowsArbitraryLoadsInWebContent`).
+        public var allowsArbitraryLoadsInWebContent: Bool?
+        /// Whether the media that AV Foundation loads is free of the restrictions (`NSAllowsArbitraryLoadsForMedia`).
+        public var allowsArbitraryLoadsForMedia: Bool?
+        /// Whether resources of the local network can load (`NSAllowsLocalNetworking`).
+        public var allowsLocalNetworking: Bool?
+        /// Settings of each domain, under Apple's own keys (`NSExceptionDomains`), or `nil`.
+        public var exceptionDomains: ConfigMapping?
+    }
 
     /// Zip archive created with `ditto` from the finished `.app` bundle, or from its disk image or installer package,
     /// at the archive's root.
@@ -663,6 +700,21 @@ extension MacOSAppBundleOptions {
             """)
         }
         category = values["Category"]?.text
+        applicationIsAgent = values["ApplicationIsAgent"]?.bool
+        applicationProhibitsMultipleInstances = values["ApplicationProhibitsMultipleInstances"]?.bool
+        defaultLocalization = values["DefaultLocalization"]?.text
+        localizations = values["Localizations"]?.texts
+        supportsAutomaticTermination = values["SupportsAutomaticTermination"]?.bool
+        supportsSuddenTermination = values["SupportsSuddenTermination"]?.bool
+        if let security = values["AppTransportSecuritySettings"]?.mapping {
+            appTransportSecurity = AppTransportSecurity(
+                allowsArbitraryLoads: security["AllowArbitraryLoads"]?.bool,
+                allowsArbitraryLoadsInWebContent: security["AllowArbitraryLoadsInWebContent"]?.bool,
+                allowsArbitraryLoadsForMedia: security["AllowsArbitraryLoadsForMedia"]?.bool,
+                allowsLocalNetworking: security["AllowsLocalNetworking"]?.bool,
+                exceptionDomains: security["ExceptionDomains"]?.mapping
+            )
+        }
         infoPlist = values["InfoPlist"]?.mapping ?? ConfigMapping()
         if let signature = values["Signature"]?.mapping {
             guard let identity = signature["Identity"]?.text, !identity.isEmpty else {

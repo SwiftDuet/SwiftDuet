@@ -70,8 +70,7 @@ Base:
 "Mac: Base":
   MacOSAppBundle:
     Category: public.app-category.developer-tools
-    InfoPlist:
-      LSUIElement: true
+    ApplicationIsAgent: true
 ```
 
 The file is a dictionary of profiles. `Base` gives what every platform shares; it has no format, so it's virtual and makes nothing. `Mac` inherits everything from `Base` and adds a format, `MacOSAppBundle`, so it makes an application bundle. Usually, there's a profile for each platform.
@@ -237,6 +236,13 @@ A profile's list replaces its parent's, as every list does. Each platform takes 
 | `Architectures` | `[arm64, x86_64]` | `arm64`, `x86_64` or both, a universal executable. |
 | `MinimumSystemVersion` | the macOS platform of the package's `Package.swift`, or else that of the SwiftDuet it depends on | `LSMinimumSystemVersion`, and the oldest macOS for which `actool` compiles `AppIcon`. Must be numeric (such as `13.0`) and no older than `Package.swift`'s macOS platform. |
 | `Category` | | The App Store's category, `LSApplicationCategoryType`, such as `public.app-category.productivity`. |
+| `ApplicationIsAgent` | | `LSUIElement`: with `true`, the application has no icon in the Dock from the moment it starts. SwiftDuet shows the icon when the application runs unless `Desktop.shared.showsDockIcon` is `false`, so set that too. |
+| `ApplicationProhibitsMultipleInstances` | | `LSMultipleInstancesProhibited`: with `true`, the application can't be open more than once at the same time, not even by different users. |
+| `DefaultLocalization` | `en` | `CFBundleDevelopmentRegion`, the language of the application by default, such as `pt`. |
+| `Localizations` | | `CFBundleLocalizations`, a list of the languages that the application supports without an `.lproj` directory for each, such as `[en, pt]`. |
+| `SupportsAutomaticTermination` | | `NSSupportsAutomaticTermination`: with `true`, macOS may terminate the application while it's idle, to reclaim memory. |
+| `SupportsSuddenTermination` | | `NSSupportsSuddenTermination`: with `true`, macOS may kill the application when the user logs out or shuts down, without asking its windows or its delegate, whose `willTerminate()` isn't called. |
+| `AppTransportSecuritySettings` | | `NSAppTransportSecurity`, a dictionary of exceptions to App Transport Security, below. |
 | `InfoPlist` | | A dictionary of keys for `Info.plist`, which go over those sd-cli bundle writes. YAML's strings, numbers, Booleans, lists and dictionaries become the property list's. |
 | `Distribution` | `Internal` | How the application reaches its users: `Internal`, `DeveloperID` or `AppStore`, which decides what the profile needs and how strict the compliance check is ([BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 1). |
 | `Capabilities` | none | What the application needs from the system, the App Sandbox, the network, files, devices, personal information, from which sd-cli bundle writes the entitlements and the usage descriptions ([BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 2). |
@@ -247,14 +253,32 @@ A profile's list replaces its parent's, as every list does. Each platform takes 
 | `InstallerPackage` | none | An installer package for the App Store that holds the finished bundle, which the output directory holds instead of it ([BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 7). |
 | `ZipArchive` | not archived | A zip into which the finished bundle, or its disk image or installer package, is packed, which the output directory holds instead of it (section 4.7). |
 
-sd-cli bundle writes these keys in `Info.plist`: `CFBundleIdentifier`, `CFBundleName`, `CFBundleDisplayName`, `CFBundleExecutable`, `CFBundlePackageType` (`APPL`), `CFBundleShortVersionString`, `CFBundleVersion`, `CFBundleDevelopmentRegion` (`en`), `CFBundleInfoDictionaryVersion`, `LSMinimumSystemVersion`, `NSHighResolutionCapable`, `NSPrincipalClass` (`NSApplication`), and, when the profile gives them, `NSHumanReadableCopyright`, `LSApplicationCategoryType`, `CFBundleIconFile`, `CFBundleIconName`, `CFBundleURLTypes`, with one type named after the `AppID` that has the `URLSchemes`, and `CFBundleDocumentTypes`, `UTExportedTypeDeclarations` and `UTImportedTypeDeclarations`, from `DocumentTypes`. `InfoPlist` adds keys and replaces any of them:
+sd-cli bundle writes these keys in `Info.plist`: `CFBundleIdentifier`, `CFBundleName`, `CFBundleDisplayName`, `CFBundleExecutable`, `CFBundlePackageType` (`APPL`), `CFBundleShortVersionString`, `CFBundleVersion`, `CFBundleDevelopmentRegion` (`en`, or `DefaultLocalization`), `CFBundleInfoDictionaryVersion`, `LSMinimumSystemVersion`, `NSHighResolutionCapable`, `NSPrincipalClass` (`NSApplication`), and, when the profile gives them, `NSHumanReadableCopyright`, `LSApplicationCategoryType`, `LSUIElement`, `LSMultipleInstancesProhibited`, `CFBundleLocalizations`, `NSSupportsAutomaticTermination`, `NSSupportsSuddenTermination`, `NSAppTransportSecurity`, `CFBundleIconFile`, `CFBundleIconName`, `CFBundleURLTypes`, with one type named after the `AppID` that has the `URLSchemes`, and `CFBundleDocumentTypes`, `UTExportedTypeDeclarations` and `UTImportedTypeDeclarations`, from `DocumentTypes`. `InfoPlist` adds keys and replaces any of them, whole, with the dictionaries that they hold:
 
 ```yaml
 MacOSAppBundle:
   InfoPlist:
-    LSUIElement: true                    # no Dock icon, from the moment it starts
-    NSAppTransportSecurity:
-      NSAllowsLocalNetworking: true
+    LSEnvironment:
+      EXAMPLE_MODE: demo
+```
+
+App Transport Security blocks the connections that don't use HTTPS. `AppTransportSecuritySettings` makes exceptions to it; prefer the narrowest that does the job:
+
+| Key | Meaning |
+|---|---|
+| `AllowsLocalNetworking` | `NSAllowsLocalNetworking`: resources of the local network can load. |
+| `ExceptionDomains` | `NSExceptionDomains`: a dictionary of domains, each with its settings under Apple's own keys, such as `NSIncludesSubdomains` and `NSExceptionAllowsInsecureHTTPLoads`. |
+| `AllowArbitraryLoadsInWebContent` | `NSAllowsArbitraryLoadsInWebContent`: no restrictions for the pages in webviews. |
+| `AllowsArbitraryLoadsForMedia` | `NSAllowsArbitraryLoadsForMedia`: no restrictions for the media that AV Foundation loads. |
+| `AllowArbitraryLoads` | `NSAllowsArbitraryLoads`: no restrictions for any connection of the application, except to the domains of `ExceptionDomains`. |
+
+```yaml
+MacOSAppBundle:
+  AppTransportSecuritySettings:
+    AllowsLocalNetworking: true
+    ExceptionDomains:
+      example.org:
+        NSExceptionAllowsInsecureHTTPLoads: true
 ```
 
 ### 4.2 Signing, notarisation and the App Store
