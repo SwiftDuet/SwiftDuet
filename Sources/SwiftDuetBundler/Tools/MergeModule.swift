@@ -58,6 +58,7 @@ enum MergeModule {
 }
 
 #if os(Windows)
+
     // MARK: - InstallerDatabase
 
     /// Reads a Windows Installer database with the functions of `msi.dll`, which Swift's `WinSDK` module doesn't
