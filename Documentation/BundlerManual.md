@@ -563,6 +563,7 @@ An application that uses SwiftDuet distributes code that isn't its own, whose li
 - `SwiftDuet.txt`, always.
 - `WebView2.txt`, on Windows.
 - `LZ4.txt`, if the product depends on the `Cassette` or the `CassettePacking` product.
+- `Yams.txt`, `LibYAML.txt` and `PathWorks.txt`, if the product depends on the `SwiftDuetBundler` product.
 - `SwiftLog.txt` and `SwiftLogNotice.txt`, on Windows and Linux, if SwiftDuet has its `WithAppleSwiftLog` trait, which the application enables in its `Package.swift` or in `Traits`.
 - `Wrappe.txt`, on Windows and Linux with `Packaging: wrappe`.
 

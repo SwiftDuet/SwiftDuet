@@ -27,6 +27,7 @@ Dependency in `Package.swift`:
 | `Cassette` | lib | `Cassette`, `CassettePage`, C registry (optional; `SwiftDuet` does not depend on it) |
 | `CassettePacking` | lib | `Cassette.pack(_:to:)` writer/LZ4HC compressor (separate so reader-only apps omit compressor) |
 | `LoopbackRedirect` | lib | `LoopbackRedirectListener` (`127.0.0.1` HTTP server for OAuth PKCE; independent of `SwiftDuet`) |
+| `SwiftDuetBundler` | lib | `sd-cli bundle` as a library, for tools that read, check or edit `Distribute.yaml` (`Schema`, `ProfileDocument.check(…)`). Apps don't need it to be bundled. Adds `Yams.txt`, `LibYAML.txt` + `PathWorks.txt` to bundled licences. |
 | `SwiftDuetTesting` | lib | Headless `TestPage` (`#if DEBUG` only; compiles empty with warning in release) |
 | `sd-cli` | exec | Subcommands: `generate`, `cassette`, `bundle`, `bundle mailbox`, `--version` |
 | `SwiftDuetGenPlugin` | buildTool | Emits JS only into target resource bundle root on every build |

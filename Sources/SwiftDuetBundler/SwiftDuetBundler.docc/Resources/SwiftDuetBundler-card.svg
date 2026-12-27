@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180" width="320" height="180" role="img" aria-label="A window going into an open box" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<g stroke="#d9d2c5" stroke-width="1"><path d="M24 146H296"/><path d="M24 152H296"/><path d="M24 158H296"/><path d="M24 164H296"/><path d="M24 170H296"/></g>
+<g stroke="#2f6b4f">
+  <rect x="124" y="22" width="72" height="50" rx="6"/>
+  <path d="M124 35h72"/><circle cx="133" cy="28.5" r="1.5"/>
+  <path d="M136 47h32M136 57h20"/>
+  <path d="M102 90v46h116V90"/>
+  <path d="M102 90L80 104M218 90l22 14"/>
+  <path d="M102 90h34M184 90h34"/>
+  <path d="M160 82v28M151 101l9 9 9-9"/>
+</g>
+</svg>

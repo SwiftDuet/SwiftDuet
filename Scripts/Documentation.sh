@@ -15,7 +15,7 @@ set -euo pipefail
 cd "${0:A:h}/.."
 
 # The public modules, each after those that it depends on, whose symbols its documentation links to.
-publicModules=(SwiftDuet SwiftDuetTesting Cassette CassettePacking LoopbackRedirect)
+publicModules=(SwiftDuet SwiftDuetTesting Cassette CassettePacking LoopbackRedirect SwiftDuetBundler)
 
 version=$(Scripts/SetVersion.sh)
 work=.build/documentation
@@ -99,6 +99,7 @@ swiftduet_testing = find_ref("SwiftDuetTesting")
 cassette = find_ref("Cassette")
 cassette_packing = find_ref("CassettePacking")
 loopback_redirect = find_ref("LoopbackRedirect")
+swiftduet_bundler = find_ref("SwiftDuetBundler")
 
 data["abstract"] = [
     {
@@ -127,6 +128,11 @@ data["topicSections"] = [
         "title": "Goodies",
         "anchor": "goodies",
         "identifiers": [loopback_redirect],
+    },
+    {
+        "title": "Tools",
+        "anchor": "tools",
+        "identifiers": [swiftduet_bundler],
     },
 ]
 

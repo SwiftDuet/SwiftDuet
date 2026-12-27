@@ -1,6 +1,6 @@
 // MARK: - AppVersion
 
-/// Application version parsed from the profile's `Version` field after ``ProfileMacros`` expansion.
+/// Application version parsed from the profile's `Version` field, once its macros are replaced.
 ///
 /// Must begin with a `X.Y.Z` numeric triplet (used for numeric OS fields), followed by any optional suffix:
 ///

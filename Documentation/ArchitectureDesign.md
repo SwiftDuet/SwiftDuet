@@ -422,7 +422,7 @@ Three lessons from macOS are worth keeping in mind when porting. Termination ask
 
 ### A.1 Public interfaces
 
-The public declarations, with their documentation, are in the code, organised by each module's DocC catalogue (`Sources/SwiftDuet/SwiftDuet.docc`, and those of `Cassette`, `CassettePacking`, `LoopbackRedirect` and `SwiftDuetTesting`), which `Scripts/Documentation.sh` builds. They aren't copied here, so that they can't drift apart. The only public declarations of the ports are `Window`'s `addOverlay(_:)` and `removeOverlays(where:)`, with `Win32Overlay` and `GTKOverlay`, and `Desktop.Linux.disableTransparentHugePages()` (sections 3.2 and 4.7).
+The public declarations, with their documentation, are in the code, organised by each module's DocC catalogue (`Sources/SwiftDuet/SwiftDuet.docc`, and those of `Cassette`, `CassettePacking`, `LoopbackRedirect`, `SwiftDuetTesting` and `SwiftDuetBundler`), which `Scripts/Documentation.sh` builds. They aren't copied here, so that they can't drift apart. The only public declarations of the ports are `Window`'s `addOverlay(_:)` and `removeOverlays(where:)`, with `Win32Overlay` and `GTKOverlay`, and `Desktop.Linux.disableTransparentHugePages()` (sections 3.2 and 4.7).
 
 ### A.2 Application events
 

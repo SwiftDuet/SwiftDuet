@@ -277,9 +277,19 @@ public struct PackageGraph: Sendable {
 
     /// Whether `product` depends on SwiftDuet's `Cassette` or `CassettePacking` product (requiring LZ4 licensing).
     public func usesCassette(_ product: Product) -> Bool {
+        uses(["Cassette", "CassettePacking"], in: product)
+    }
+
+    /// Whether `product` depends on SwiftDuet's `SwiftDuetBundler` product (requiring the licences of Yams,
+    /// LibYAML and PathWorks).
+    public func usesBundler(_ product: Product) -> Bool {
+        uses(["SwiftDuetBundler"], in: product)
+    }
+
+    /// Whether `product` depends on one of SwiftDuet's products `names`.
+    private func uses(_ names: [String], in product: Product) -> Bool {
         productDependencies(of: product).contains { reference in
-            ["Cassette", "CassettePacking"].contains(reference.name)
-                && (reference.package.map { swiftDuet?.matches($0) ?? false } ?? true)
+            names.contains(reference.name) && (reference.package.map { swiftDuet?.matches($0) ?? false } ?? true)
         }
     }
 
