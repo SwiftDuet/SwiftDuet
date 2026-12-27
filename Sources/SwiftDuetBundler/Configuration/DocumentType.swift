@@ -369,5 +369,4 @@ extension DocumentType {
         }
         return xml + "</mime-info>\n"
     }
-
 }

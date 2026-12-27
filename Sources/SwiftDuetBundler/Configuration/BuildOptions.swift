@@ -1,5 +1,4 @@
-    /// chain of `||` and `&&` comparisons in ``Profile/buildWarnings``
-    /// (https://github.com/swiftlang/swift/issues/92192).import Foundation
+import Foundation
 import PathWorks
 
 // MARK: - OptimizationLevel

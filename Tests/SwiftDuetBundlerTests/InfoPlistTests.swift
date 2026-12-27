@@ -62,6 +62,101 @@ struct InfoPlistTests {
         #expect(NSDictionary(dictionary: plist).isEqual(to: expected))
     }
 
+    /// The `Info.plist` that `bundle`, the text of a `MacOSAppBundle` in YAML's flow style, gives.
+    private func plist(_ bundle: String) throws -> [String: Any] {
+        let (profile, options) = try profile("""
+        Mac:
+          AppID: a
+          Name: b
+          Version: 1.0.0
+          MacOSAppBundle: \(bundle)
+        """)
+        return try MacOSAppBundle.infoPlist(
+            profile: profile,
+            options: options,
+            version: AppVersion("1.0.0"),
+            executableName: "b",
+            minimumSystemVersion: "14.0",
+            iconKeys: [:]
+        )
+    }
+
+    @Test func `The common keys have their own names`() throws {
+        let plist = try plist("""
+        {
+            ApplicationIsAgent: true, ApplicationProhibitsMultipleInstances: true, DefaultLocalization: pt,
+            Localizations: [pt, en], SupportsAutomaticTermination: true, SupportsSuddenTermination: false,
+            AppTransportSecuritySettings: {
+              AllowArbitraryLoads: false, AllowArbitraryLoadsInWebContent: true, AllowsArbitraryLoadsForMedia: true,
+              AllowsLocalNetworking: true,
+              ExceptionDomains: { example.org: { NSExceptionAllowsInsecureHTTPLoads: true } }
+            }
+          }
+        """)
+        let expected: [String: Any] = [
+            "LSUIElement": true,
+            "LSMultipleInstancesProhibited": true,
+            "CFBundleDevelopmentRegion": "pt",
+            "CFBundleLocalizations": ["pt", "en"],
+            "NSSupportsAutomaticTermination": true,
+            "NSSupportsSuddenTermination": false,
+            "NSAppTransportSecurity": [
+                "NSAllowsArbitraryLoads": false,
+                "NSAllowsArbitraryLoadsInWebContent": true,
+                "NSAllowsArbitraryLoadsForMedia": true,
+                "NSAllowsLocalNetworking": true,
+                "NSExceptionDomains": ["example.org": ["NSExceptionAllowsInsecureHTTPLoads": true]],
+            ] as [String: Any],
+        ]
+        #expect(NSDictionary(dictionary: plist.filter { expected[$0.key] != nil }).isEqual(to: expected))
+    }
+
+    @Test func `The common keys that the profile doesn't give are left out`() throws {
+        let plist = try plist("{}")
+        #expect(plist["CFBundleDevelopmentRegion"] as? String == "en")
+        for key in [
+            "LSUIElement",
+            "LSMultipleInstancesProhibited",
+            "CFBundleLocalizations",
+            "NSSupportsAutomaticTermination",
+            "NSSupportsSuddenTermination",
+            "NSAppTransportSecurity",
+        ] {
+            #expect(plist[key] == nil, "\(key)")
+        }
+    }
+
+    @Test func `InfoPlist replaces the common keys`() throws {
+        let plist = try plist("""
+        {
+            ApplicationIsAgent: true, DefaultLocalization: pt,
+            AppTransportSecuritySettings: { AllowsLocalNetworking: true },
+            InfoPlist: {
+              LSUIElement: false, CFBundleDevelopmentRegion: fr, NSAppTransportSecurity: { NSAllowsArbitraryLoads: true }
+            }
+          }
+        """)
+        #expect(plist["LSUIElement"] as? Bool == false)
+        #expect(plist["CFBundleDevelopmentRegion"] as? String == "fr")
+        #expect(plist["NSAppTransportSecurity"] as? [String: Bool] == ["NSAllowsArbitraryLoads": true])
+    }
+
+    @Test func `A common key with a value of another type is an error`() {
+        #expect(throws: BundlerError.self) { try plist("{ ApplicationIsAgent: agent }") }
+        #expect(throws: BundlerError.self) {
+            try plist("{ AppTransportSecuritySettings: { AllowsLocalNetworking: 3 } }")
+        }
+    }
+
+    @Test func `A null in an exception domain is an error`() {
+        #expect(throws: BundlerError("""
+        Mac.MacOSAppBundle.AppTransportSecuritySettings.ExceptionDomains.example.org.Empty has no value, which a \
+        property list can't hold
+        """)) {
+            try plist("{ AppTransportSecuritySettings: { ExceptionDomains: { example.org: { Empty: } } } }")
+        }
+    }
+
     @Test func `Without a build number, CFBundleVersion is the whole version`() throws {
         let (profile, options) = try profile("""
         Mac:

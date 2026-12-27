@@ -135,13 +135,23 @@ private struct LibSecret: @unchecked Sendable {
     typealias Lookup = @convention(c) (Schema, Attributes, OpaquePointer?, ErrorPointer) -> Value?
     /// The type of ``store``.
     typealias Store = @convention(c) (
-        Schema, Attributes, UnsafePointer<gchar>?, UnsafePointer<gchar>, Value, OpaquePointer?, ErrorPointer
+        Schema,
+        Attributes,
+        UnsafePointer<gchar>?,
+        UnsafePointer<gchar>,
+        Value,
+        OpaquePointer?,
+        ErrorPointer
     ) -> gboolean
     /// The type of ``clear``.
     typealias Clear = @convention(c) (Schema, Attributes, OpaquePointer?, ErrorPointer) -> gboolean
     /// The type of ``search``.
     typealias Search = @convention(c) (
-        Schema, Attributes, CInt, OpaquePointer?, ErrorPointer
+        Schema,
+        Attributes,
+        CInt,
+        OpaquePointer?,
+        ErrorPointer
     ) -> UnsafeMutablePointer<GList>?
     /// The type of ``attributes``.
     typealias GetAttributes = @convention(c) (UnsafeMutableRawPointer?) -> Attributes?

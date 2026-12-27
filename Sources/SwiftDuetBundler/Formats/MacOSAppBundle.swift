@@ -524,7 +524,7 @@ struct MacOSAppBundle: DistributableFormat {
         iconKeys: [String: Any]
     ) throws(BundlerError) -> [String: Any] {
         var plist: [String: Any] = [
-            "CFBundleDevelopmentRegion": "en",
+            "CFBundleDevelopmentRegion": options.defaultLocalization ?? "en",
             "CFBundleDisplayName": profile.displayName,
             "CFBundleExecutable": executableName,
             "CFBundleIdentifier": profile.appID,
@@ -543,6 +543,22 @@ struct MacOSAppBundle: DistributableFormat {
         if let category = options.category {
             plist["LSApplicationCategoryType"] = category
         }
+        if let localizations = options.localizations {
+            plist["CFBundleLocalizations"] = localizations
+        }
+        let flags = [
+            "LSMultipleInstancesProhibited": options.applicationProhibitsMultipleInstances,
+            "LSUIElement": options.applicationIsAgent,
+            "NSSupportsAutomaticTermination": options.supportsAutomaticTermination,
+            "NSSupportsSuddenTermination": options.supportsSuddenTermination,
+        ]
+        plist.merge(flags.compactMapValues(\.self)) { _, flag in flag }
+        if let security = options.appTransportSecurity {
+            plist["NSAppTransportSecurity"] = try appTransportSecurity(
+                security,
+                path: "\(profile.name).MacOSAppBundle.AppTransportSecuritySettings"
+            )
+        }
         if !profile.urlSchemes.isEmpty {
             plist["CFBundleURLTypes"] = [
                 ["CFBundleURLName": profile.appID, "CFBundleURLSchemes": profile.urlSchemes],
@@ -558,6 +574,32 @@ struct MacOSAppBundle: DistributableFormat {
             )
         }
         return plist
+    }
+
+    /// Returns the value of `NSAppTransportSecurity` for the profile's exceptions.
+    ///
+    /// - Parameters:
+    ///   - security: Exceptions of the profile.
+    ///   - path: Path of the exceptions in the configuration, for messages.
+    /// - Throws: ``BundlerError`` if a domain has values unsupported in a property list.
+    private static func appTransportSecurity(
+        _ security: MacOSAppBundleOptions.AppTransportSecurity,
+        path: String
+    ) throws(BundlerError) -> [String: Any] {
+        let flags = [
+            "NSAllowsArbitraryLoads": security.allowsArbitraryLoads,
+            "NSAllowsArbitraryLoadsForMedia": security.allowsArbitraryLoadsForMedia,
+            "NSAllowsArbitraryLoadsInWebContent": security.allowsArbitraryLoadsInWebContent,
+            "NSAllowsLocalNetworking": security.allowsLocalNetworking,
+        ]
+        var dictionary: [String: Any] = flags.compactMapValues(\.self)
+        if let domains = security.exceptionDomains {
+            dictionary["NSExceptionDomains"] = try propertyListValue(
+                .mapping(domains),
+                path: "\(path).ExceptionDomains"
+            )
+        }
+        return dictionary
     }
 
     /// Converts a configuration `ConfigValue` into a Cocoa property list value.
