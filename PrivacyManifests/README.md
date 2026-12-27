@@ -8,7 +8,7 @@ Apple asks every app that calls one of its [required-reason APIs](https://develo
 | | | `SystemBootTime` | `35F9.1` | `ProcessInfo.systemUptime` measures the time between events within the application: how often a window has reloaded its page after its web process ended (`Application/Window.swift`), and how long ago a status item's window closed (`Platforms/AppKit/NativeStatusItem.swift`). |
 | `LoopbackRedirect.xcprivacy` | `LoopbackRedirect` | `SystemBootTime` | `35F9.1` | `ProcessInfo.systemUptime` measures how long the listener has waited for the browser's redirect (`LoopbackRedirectListener.swift`). |
 
-The other modules, `Cassette` and `CassettePacking` themselves, `CassetteFormat`, `CassetteWriting`, `CassetteRegistry` and `MIMETypes`, call none of these APIs. Nor does any module collect data or track, so the manifests declare neither.
+The other modules, `Cassette` and `CassettePacking` themselves, `CassetteFormat`, `CassetteWriting`, `CassetteRegistry`, `MIMETypes` and `SwiftDuetBundler`, call none of these APIs. Nor does any module collect data or track, so the manifests declare neither.
 
 SwiftDuet reads no setting of the system's through `UserDefaults`: `CA92.1` covers only the application's own information, and Apple lists no reason for the system's. So a double click on a drag region zooms the window, rather than doing what the user chose in System Settings for title bars, `AppleActionOnDoubleClick`, which only `UserDefaults` reads.
 

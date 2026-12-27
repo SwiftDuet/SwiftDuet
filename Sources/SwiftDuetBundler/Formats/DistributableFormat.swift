@@ -303,6 +303,7 @@ extension AssemblyContext {
                     for: platform,
                     usesCassette: package.usesCassette(product),
                     usesSwiftLog: swiftDuet.traits.contains("WithAppleSwiftLog"),
+                    usesBundler: package.usesBundler(product),
                     packsWithWrappe: packsWithWrappe
                 )
             }

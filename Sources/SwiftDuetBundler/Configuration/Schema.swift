@@ -1,7 +1,7 @@
 // MARK: - SchemaType
 
 /// Expected value schema for a configuration key.
-indirect enum SchemaType: Sendable {
+public indirect enum SchemaType: Sendable {
     /// Scalar converted to text (`1.2` and `true` become `"1.2"` and `"true"`).
     case string
     /// Boolean (`true` or `false`).
@@ -31,14 +31,14 @@ indirect enum SchemaType: Sendable {
 // MARK: - SchemaField
 
 /// Allowed configuration mapping key paired with its expected ``SchemaType``.
-struct SchemaField: Sendable {
+public struct SchemaField: Sendable {
     /// Field key name.
-    let name: String
+    public let name: String
     /// Expected field type.
-    let type: SchemaType
+    public let type: SchemaType
     /// Path, in the same mapping, of the key that replaces this one (such as `FreeDesktopIcon.SVGIcon`), or `nil` if
     /// the field isn't deprecated. A deprecated key still works, with a warning.
-    let replacement: String?
+    public let replacement: String?
 
     /// Creates a schema field descriptor, deprecated if it has a `replacement`.
     init(_ name: String, _ type: SchemaType, replacedBy replacement: String? = nil) {
@@ -65,8 +65,15 @@ struct SchemaField: Sendable {
 
 // MARK: - Schema
 
-/// Expected schema definitions for `Distribute.yaml` profiles and format blocks.
-enum Schema {
+/// Expected schema definitions for `Distribute.yaml` profiles and format blocks: every key that `sd-cli bundle` knows,
+/// with the type of its value.
+///
+/// ```swift
+/// for field in Schema.profile {
+///     print(field.name)    // AppID, Name, Version, …
+/// }
+/// ```
+public enum Schema {
     /// Schema fields for `MacOSAppBundle`.
     static let macOSAppBundle: [SchemaField] = [
         SchemaField("AppIcon", .string),
@@ -178,8 +185,8 @@ enum Schema {
         ])),
     ]
 
-    /// Top-level profile schema fields.
-    static let profile: [SchemaField] = [
+    /// The keys of a profile. Those of a dictionary, such as a format, are in its ``SchemaType``.
+    public static let profile: [SchemaField] = [
         SchemaField("AppID", .string),
         SchemaField("Name", .string),
         SchemaField("Version", .string),

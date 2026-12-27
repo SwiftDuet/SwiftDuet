@@ -334,6 +334,7 @@ This document keeps the record that [ArchitectureDesign.md](ArchitectureDesign.m
 | A `ShareOutcome` that says whether the content was delivered | `.shared` as soon as the user chooses a destination | On macOS and Windows, a destination doesn't always say how it ended, and the window couldn't show another dialog while SwiftDuet waited |
 | On Windows, the share window on every version of Windows 10 | only from version 2004, the first whose data package tells that the user gave up, `ShareCanceled` | Without it, `present(_:)` would never return when the user dismisses the share window |
 | Settings of each platform for the share sheet, as `PrintDialog` has | a title and an anchor in `ShareSheet` itself | Each system's sheet has almost nothing to set: the title is Windows's and the anchor macOS's, and an application gives both without `#if` |
+| For tools that edit `Distribute.yaml`: a copy of the keys and rules in each tool, or a `check` subcommand of `sd-cli` that they run | `SwiftDuetBundler` as a library product, with `Schema` public and `ProfileDocument.check(_:configurationDirectory:git:environment:)`, which shares its checks with `Bundler` | A copy drifts from the rules, and a subcommand would need the file saved first, and SwiftPM to build `sd-cli` before the first answer. The check works on text that isn't saved yet, for profiles of any platform, and gives the messages that a run would. An application that doesn't depend on the product links nothing of it. |
 
 ## Open questions and future work
 

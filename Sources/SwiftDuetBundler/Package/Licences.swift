@@ -52,9 +52,10 @@ public struct LicencesOptions: Equatable, Sendable {
 
 /// Licence files from SwiftDuet's `Licenses` directory required by bundled applications.
 ///
-/// As documented in `Licenses/README.md`: SwiftDuet's licence is always included; LZ4's when using cassettes;
-/// WebView2's on Windows; swift-log's on Windows and Linux with `WithAppleSwiftLog`; and wrappe's on Windows and Linux
-/// when using `Packaging: wrappe`. What the profile's `Licenses: Copy` names is copied beside them.
+/// As documented in `Licenses/README.md`: SwiftDuet's licence is always included; LZ4's when using cassettes; those of
+/// Yams, LibYAML and PathWorks when using the `SwiftDuetBundler` product; WebView2's on Windows; swift-log's on Windows
+/// and Linux with `WithAppleSwiftLog`; and wrappe's on Windows and Linux when using `Packaging: wrappe`. What the
+/// profile's `Licenses: Copy` names is copied beside them.
 public enum Licences {
     /// Subdirectory in `Licenses` containing files for `platform`.
     ///
@@ -70,12 +71,14 @@ public enum Licences {
     ///   - platform: Target platform.
     ///   - usesCassette: Whether the application depends on the `Cassette` product.
     ///   - usesSwiftLog: Whether SwiftDuet uses the `WithAppleSwiftLog` trait.
+    ///   - usesBundler: Whether the application depends on the `SwiftDuetBundler` product.
     ///   - packsWithWrappe: Whether the executable is packed with `wrappe` on Windows or Linux.
     /// - Returns: Required licence file names within the platform directory.
     public static func files(
         for platform: Platform,
         usesCassette: Bool,
         usesSwiftLog: Bool,
+        usesBundler: Bool = false,
         packsWithWrappe: Bool = false
     ) -> [String] {
         var files = ["SwiftDuet.txt"]
@@ -84,6 +87,9 @@ public enum Licences {
         }
         if usesCassette {
             files.append("LZ4.txt")
+        }
+        if usesBundler {
+            files += ["LibYAML.txt", "PathWorks.txt", "Yams.txt"]
         }
         if usesSwiftLog, platform != .macOS {
             files += ["SwiftLog.txt", "SwiftLogNotice.txt"]

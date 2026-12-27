@@ -45,6 +45,7 @@ let package = Package(
         .library(name: "Cassette", targets: ["Cassette"]),
         .library(name: "CassettePacking", targets: ["CassettePacking"]),
         .library(name: "LoopbackRedirect", targets: ["LoopbackRedirect"]),
+        .library(name: "SwiftDuetBundler", targets: ["SwiftDuetBundler"]),
         .library(name: "SwiftDuetTesting", targets: ["SwiftDuetTesting"]),
         .executable(name: "sd-cli", targets: ["sd-cli"]),
         .plugin(name: "SwiftDuetGenPlugin", targets: ["SwiftDuetGenPlugin"]),
@@ -180,6 +181,8 @@ let package = Package(
             ],
             swiftSettings: swiftSettings
         ),
+        // The bundler behind sd-cli bundle, and a product for the tools that read, check or edit Distribute.yaml. It
+        // doesn't depend on SwiftDuet.
         .target(
             name: "SwiftDuetBundler",
             dependencies: [

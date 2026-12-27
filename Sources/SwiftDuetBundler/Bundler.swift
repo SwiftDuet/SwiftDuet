@@ -212,21 +212,11 @@ public struct Bundler {
     }
 
     /// Returns the ``DistributableFormat`` implementation corresponding to `profile`.
-    private func format(of profile: Profile) throws(BundlerError) -> any DistributableFormat {
-        let configurationDirectory = options.configurations.first?.removingLastPathComponent ?? packageDirectory
-        switch profile.format {
-        case let .macOSAppBundle(macOSOptions):
-            return MacOSAppBundle(
-                profile: profile,
-                options: macOSOptions,
-                configurationDirectory: configurationDirectory,
-                checksAppleCompliance: options.checksAppleCompliance
-            )
-        case let .linuxElfFolder(options):
-            return LinuxElfFolder(profile: profile, options: options, configurationDirectory: configurationDirectory)
-        case let .windowsExeFolder(options):
-            return WindowsExeFolder(profile: profile, options: options, configurationDirectory: configurationDirectory)
-        }
+    private func format(of profile: Profile) -> any DistributableFormat {
+        profile.distributableFormat(
+            configurationDirectory: options.configurations.first?.removingLastPathComponent ?? packageDirectory,
+            checksAppleCompliance: options.checksAppleCompliance
+        )
     }
 
     /// Builds the product and packages the distributable.
@@ -244,15 +234,13 @@ public struct Bundler {
     public func makeDistributable() throws(BundlerError) -> [String] {
         let output = options.output
         let profile = try loadProfile()
-        let format = try format(of: profile)
+        let format = format(of: profile)
         // A container holds all the parts; without one, each part is a distributable.
         let distributables = format.containerFileName == nil
             ? format.parts.map { PlannedDistributable(format: $0, parts: [$0], output: output) }
             : [PlannedDistributable(format: format, parts: format.parts, output: output)]
-        for warning in format.warnings
-            + distributables.flatMap({ $0.format.folderWarnings(output: $0.directory) })
-            + profile.buildWarnings
-            + (format.archive?.fileNameWarning(profile: profile.name).map { [$0] } ?? []) {
+        for warning in format.profileWarnings
+            + distributables.flatMap({ $0.format.folderWarnings(output: $0.directory) }) {
             report(.warning(warning))
         }
         if !options.checksAppleCompliance, profile.format.key == .macOSAppBundle {
@@ -265,11 +253,9 @@ public struct Bundler {
                 throw BundlerError("\(result) already exists: remove it, or replace it with --force")
             }
         }
-        for (key, path) in format.namedFiles where !FileSystem.exists(format.resolve(path)) {
-            throw BundlerError("\(profile.name).\(key) names \(format.resolve(path)), which doesn't exist")
+        if let error = format.profileErrors.first {
+            throw error
         }
-        let (licences, licencesKey) = format.licencesToCopy
-        try Licences.checkNoClash(Licences.copiedFiles(of: licences), key: licencesKey)
 
         let toolbox = try Toolbox(
             finding: [Tool.swift] + format.requiredTools + profile.requiredBuildTools

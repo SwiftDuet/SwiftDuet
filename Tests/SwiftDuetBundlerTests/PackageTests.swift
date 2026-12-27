@@ -30,6 +30,11 @@ struct PackageTests {
                 productDependencies: [PackageGraph.ProductReference(name: "CassettePacking", package: "SwiftDuet")]
             ),
             PackageGraph.Target(
+                name: "Editor",
+                targetDependencies: [],
+                productDependencies: [PackageGraph.ProductReference(name: "SwiftDuetBundler", package: "SwiftDuet")]
+            ),
+            PackageGraph.Target(
                 name: "Tool",
                 targetDependencies: [],
                 productDependencies: [PackageGraph.ProductReference(name: "Charts", package: "charts")]
@@ -80,6 +85,8 @@ struct PackageTests {
         #expect(package.usesCassette(app))
         #expect(try !package.usesCassette(package.executableProduct(named: "Tool")))
         #expect(package.usesCassette(PackageGraph.Product(name: "Packer", isExecutable: true, targets: ["Packer"])))
+        #expect(!package.usesBundler(app))
+        #expect(package.usesBundler(PackageGraph.Product(name: "Editor", isExecutable: true, targets: ["Editor"])))
     }
 
     @Test func `Only the product's resource bundles are copied`() throws {
@@ -111,12 +118,20 @@ struct PackageTests {
             == ["SwiftDuet.txt", "Wrappe.txt"])
         #expect(Licences.files(for: .macOS, usesCassette: false, usesSwiftLog: false, packsWithWrappe: true)
             == ["SwiftDuet.txt"])
+        #expect(Licences.files(for: .linux, usesCassette: true, usesSwiftLog: false, usesBundler: true)
+            == ["SwiftDuet.txt", "LZ4.txt", "LibYAML.txt", "PathWorks.txt", "Yams.txt"])
     }
 
     @Test func `Every licence file named exists in Licenses`() {
         let root = Paths.absolute("../../../Licenses", from: Paths.absolute(#filePath))
         for platform in [Platform.macOS, .windows, .linux] {
-            for file in Licences.files(for: platform, usesCassette: true, usesSwiftLog: true, packsWithWrappe: true) {
+            for file in Licences.files(
+                for: platform,
+                usesCassette: true,
+                usesSwiftLog: true,
+                usesBundler: true,
+                packsWithWrappe: true
+            ) {
                 let path = root.appendingPathComponents([Licences.directory(for: platform), file])
                 #expect(FileManager.default.fileExists(atPath: path), "\(path)")
             }
