@@ -80,6 +80,12 @@ struct LoopbackRedirectTests {
         #expect(await browser.value.hasPrefix("HTTP/1.1 405 Method Not Allowed\r\n"))
     }
 
+    /// The shortest time, in seconds, that a wait with a timeout of 0.2 seconds may take.
+    ///
+    /// On Windows, the system uptime that the listener measures the timeout with advances only every 10 to 16
+    /// milliseconds, so the wait can end up to that much earlier by the clock of the tests.
+    private static let shortestWait: TimeInterval = 0.18
+
     /// Without a redirect, the wait ends at the timeout, given in seconds.
     @Test func timeout() async throws {
         let start = Date()
@@ -87,7 +93,7 @@ struct LoopbackRedirectTests {
             let listener = try LoopbackRedirectListener()
             return try await listener.waitForRedirect(respondingWith: "ok", timeout: 0.2)
         }
-        #expect(Date().timeIntervalSince(start) >= 0.2)
+        #expect(Date().timeIntervalSince(start) >= Self.shortestWait)
     }
 
     /// Without a redirect, the wait ends at the timeout, given as a `Duration`.
@@ -97,7 +103,7 @@ struct LoopbackRedirectTests {
             let listener = try LoopbackRedirectListener()
             return try await listener.waitForRedirect(respondingWith: "ok", timeout: .milliseconds(200))
         }
-        #expect(Date().timeIntervalSince(start) >= 0.2)
+        #expect(Date().timeIntervalSince(start) >= Self.shortestWait)
     }
 
     /// Cancelling the task ends the wait with `CancellationError`.
