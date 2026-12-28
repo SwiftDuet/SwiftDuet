@@ -98,6 +98,39 @@ final class ChildRepeatingName: ParentWithName {
     @Tell("shared") var second = 2
 }
 
+/// A window whose sales have identifiers of 64 bits, which JavaScript may change.
+@Exposed
+final class SalesWindow: Window {
+    struct Sale: Codable, Equatable {
+        var id: Int64
+        var soda = "cola"
+    }
+
+    @Tell var last: Sale?
+    /// The numbers that the page sent, as Swift received them.
+    var received: (weight: Double, price: Decimal)?
+
+    override var page: any Page {
+        LiteralPage(html: "")
+    }
+
+    @Invocable func refund(id: Int64) {
+        last = Sale(id: id)
+    }
+
+    @Invocable func restore(_ sales: [Sale]) {
+        last = sales.last
+    }
+
+    @Invocable func weigh(_ weight: Double, price: Decimal, id: UInt64?) {
+        received = (weight, price)
+    }
+
+    @Invocable func largest() -> Int64 {
+        .max
+    }
+}
+
 // MARK: - Helpers
 
 /// A bridge connected to a window, recording what it sends to the page.
@@ -344,6 +377,86 @@ struct BridgeTests {
         #expect(errors.count == 1)
         #expect(errors.first?.contains("property 'sum' of CounterWindow") == true)
         #expect(connection.messages.isEmpty)
+    }
+
+    // MARK: Integers that JavaScript may change
+
+    @Test func tellsWithALargeIntegerAreNotSent() {
+        let connection = Connection(SalesWindow())
+        connection.receive(#"{"t":"hello"}"#)
+        connection.clear()
+        let errors = recordingProgrammingErrors {
+            connection.window.last = SalesWindow.Sale(id: 9_007_199_254_740_993)
+        }
+        #expect(errors.count == 1)
+        #expect(errors.first?.hasPrefix(
+            "property 'last' of SalesWindow may change in the page: 9007199254740993 is too large for JavaScript"
+        ) == true)
+        #expect(connection.messages.isEmpty)
+    }
+
+    @Test func returnValuesWithALargeIntegerGetAProtocolError() {
+        let connection = Connection(SalesWindow())
+        let errors = recordingProgrammingErrors {
+            connection.receive(#"{"t":"invoke","id":1,"name":"largest","args":{}}"#)
+        }
+        #expect(errors.count == 1)
+        #expect(errors.first?.hasPrefix("the value returned by method 'largest()' may change in the page") == true)
+        #expect(connection.messages.first?.hasPrefix(#"{"id":1,"error":{"type":"ProtocolError""#) == true)
+    }
+
+    @Test(arguments: [
+        (#"{"t":"invoke","id":1,"name":"refund","args":{"id":9007199254740992}}"#, "9007199254740992"),
+        (#"{"t":"invoke","id":1,"name":"refund","args":{"id":-9007199254740992}}"#, "-9007199254740992"),
+        (
+            #"{"t":"invoke","id":1,"name":"restore","args":{"sales":[{"id":1,"soda":""},{"id":9007199254740994,"soda":""}]}}"#,
+            "9007199254740994"
+        ),
+        (
+            #"{"t":"invoke","id":1,"name":"weigh","args":{"weight":9007199254740992,"price":1,"id":9007199254740996}}"#,
+            "9007199254740996"
+        ),
+        // `Int64.max`, as JavaScript writes it: it doesn't fit its type any more.
+        (#"{"t":"invoke","id":1,"name":"refund","args":{"id":9223372036854776000}}"#, "9223372036854776000"),
+    ])
+    func argumentsWithALargeIntegerGetAProtocolError(message: String, integer: String) throws {
+        let connection = Connection(SalesWindow())
+        let errors = recordingProgrammingErrors {
+            connection.receive(message)
+        }
+        #expect(errors.count == 1)
+        let error = try #require(errors.first)
+        #expect(error.contains(": \(integer) is too large for JavaScript"), "\(error)")
+        #expect(error.contains("use a String instead. JSON received: {"))
+        #expect(connection.window.last == nil)
+        #expect(connection.window.received == nil)
+        #expect(connection.messages.count == 1)
+        #expect(connection.messages.first?.hasPrefix(#"{"id":1,"error":{"type":"ProtocolError","message":"#) == true)
+    }
+
+    @Test func largeNumbersReachArgumentsThatArentIntegers() throws {
+        let connection = Connection(SalesWindow())
+        let errors = recordingProgrammingErrors {
+            connection.receive(
+                #"{"t":"invoke","id":1,"name":"weigh","args":{"weight":100000000000000000000,"price":9007199254740993}}"#
+            )
+        }
+        #expect(errors.isEmpty)
+        let received = try #require(connection.window.received)
+        #expect(received.weight == 1e20)
+        #expect(received.price == Decimal(string: "9007199254740993"))
+        #expect(connection.messages == [#"{"id":1,"ok":null}"#])
+    }
+
+    @Test func otherErrorsInAMessageWithALargeIntegerKeepTheirMessage() {
+        let connection = Connection(SalesWindow())
+        let errors = recordingProgrammingErrors {
+            connection.receive(
+                #"{"t":"invoke","id":1,"name":"weigh","args":{"weight":9007199254740992,"price":1,"id":"1"}}"#
+            )
+        }
+        #expect(errors.count == 1)
+        #expect(errors.first?.contains("argument 'id': Expected to decode") == true)
     }
 
     @Test func failedNavigationSendsStateAgain() {

@@ -63,7 +63,7 @@ Lifecycle: `Detached` → `Desktop.shared.attach(w)` → `Attached` (native wind
 | Swift | TS Generated | Wire Notes / Pitfalls |
 |---|---|---|
 | `String`, `Character`, `Substring`, `Date`, `URL`, `UUID`, `Data` | `string` | `Date`: ISO-8601 ms; `Data`: Base64 |
-| `Int*`, `UInt*`, `Float`, `Double`, `CGFloat`, `Decimal` | `number` | `Double` `NaN`/±∞ = programming error. `Decimal` loses precision in JS → use `Int` cents or `String`. |
+| `Int*`, `UInt*`, `Float`, `Double`, `CGFloat`, `Decimal` | `number` | `Double` `NaN`/±∞ = programming error. `Decimal` loses precision in JS → use `Int` cents or `String`. **Integers beyond ±(2^53 − 1)** (64-bit IDs, `Int.max`) may silently become other integers in JS → ALWAYS declare large numbers as `String` (`String(id)` out, `Int64(text)` in). In debug builds they are programming errors in both directions (also a whole `Decimal` sent from Swift); release builds don't check. |
 | `Bool` | `boolean` | Strict decoding: `0`/`1` rejected |
 | `T?` | `T \| null` (struct/enum field: `k?: T`) | Struct/enum `nil` omitted on encode (`undefined` in JS). `@Invocable` accepts `null` or omission; `@Ask` omits `nil` (`undefined`). |
 | `[T]`, `Set<T>`, `ContiguousArray<T>`, `ArraySlice<T>` | `readonly T[]` | — |

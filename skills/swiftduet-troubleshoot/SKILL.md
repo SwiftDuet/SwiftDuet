@@ -42,6 +42,7 @@ description: Diagnose and fix SwiftDuet build, macro, generator, cassette, bridg
 | `'T' is private, so the TestPage members ... can't use it` | `--emit swift` / `SwiftDuetTestPagePlugin` uses `@testable import`, which sees `internal`+, not `private`/`fileprivate`. | Raise exposed type visibility to `internal`. |
 | Duplicate JS name error only at runtime (not compile time) | Macros inspect one class at a time; subclass/superclass JS name collisions validate on first runtime use. | Rename via `@Tell("...")`, `@Invocable("...")`, or `@Ask("...")`. |
 | JS `Decimal` rounding bugs | `Decimal` encodes as JSON number → IEEE-754 float64 precision loss in JS. | Transmit exact values (money) as `Int` (cents) or `String`. |
+| Debug trap `… is too large for JavaScript, whose numbers hold every integer only up to ±9007199254740991`; or, in release, a 64-bit ID that comes back as another one | A JS `number` is float64, so integers beyond ±(2^53 − 1) round silently. Only debug builds look for them, in both directions. | Declare large numbers as `String` in DTOs and in `@Tell`/`@Invocable`/`@Ask`; convert in Swift with `String(id)` and `Int64(text)`. |
 
 ---
 
@@ -66,7 +67,7 @@ Inside `TestPage`, these record a `Testing.Issue` instead of trapping. Check imm
 
 | Subsystem | Trigger | Release Fallback |
 |---|---|---|
-| Bridge / JSON | Malformed JSON, unknown key/method, wrong type, missing/extra arg, `Double.nan`/±∞, 2-key associated-value enum object, `@Ask` on detached window or `WebSitePage` | `ProtocolError` / `AskError.protocolError` / dropped |
+| Bridge / JSON | Malformed JSON, unknown key/method, wrong type, missing/extra arg, `Double.nan`/±∞, integer beyond ±(2^53 − 1) (debug only), 2-key associated-value enum object, `@Ask` on detached window or `WebSitePage` | `ProtocolError` / `AskError.protocolError` / dropped (large integers: passed on, maybe rounded) |
 | `Window` / `Page` | Missing `override var page`; `updatePage()` inside `page` getter; `startPath` without leading `/` or with `?`; `WebSitePage` non-`http(s)` or hostless URL; invalid `PageResponse` status (outside 200–299/400–599) or Range mismatch (`200` for ranged request, `206`/`416` for unranged); `addOverlay` on detached window; `shape(for:)` on framed/status-item window; invalid `Color` string literal | Error page / `500` / ignored / black |
 | `MenuBar` | Uppercase shortcut letter; unmodified non-function key shortcut (or Shift-only); function key outside F1–F12; duplicate shortcut in same bar; `updateMenuBar()` inside `menuBar` getter | Lowercased / shortcut omitted / no-op |
 | `ModalDialog` / `FileDialog` | 0 actions or >1 `.cancel()` action; `FileType` extension containing `.` or `*` | No cancel action / invalid |

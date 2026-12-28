@@ -327,9 +327,10 @@ final class Bridge {
             sendAllState()
             sendWaitingQuestions()
         case let .invoke(id, name, keys, arguments):
+            let arguments = arguments.map { refusingLargeIntegers($0, of: data) }
             invoke(id: id, name: name, keys: keys, arguments: arguments, text: text)
         case let .answer(id, value?):
-            finish(id, with: .success(Answer(value: value, message: text)))
+            finish(id, with: .success(Answer(value: refusingLargeIntegers(value, of: data), message: text)))
         case .answer(_, nil):
             // The question already ended.
             break
@@ -345,6 +346,46 @@ final class Bridge {
             fileData(batch: batch, index: index, type: type, data: data, text: text)
         }
     }
+
+    /// Returns `payload`, the arguments or the answer of the message `data`, or a ``LargeInteger`` in its place if it
+    /// has an integer that JavaScript may have changed.
+    ///
+    /// JavaScript may round an integer out of its type's range, as it does `Int64.max`: then `payload` is already an
+    /// error, which has the integer but doesn't say what's wrong with it. Debug builds also look for an integer that
+    /// still fits its type, and so was decoded.
+    private func refusingLargeIntegers(_ payload: Result<Any, any Error>, of data: Data) -> Result<Any, any Error> {
+        switch payload {
+        case let .failure(error):
+            let problem = String(describing: error)
+            return LargeInteger.all(in: data).first { problem.contains($0.text) }.map { .failure($0) } ?? payload
+        case .success:
+            #if DEBUG
+                let integers = LargeInteger.all(in: data)
+                if !integers.isEmpty, areDecodedAsIntegers(integers, of: data) {
+                    return .failure(integers.first { areDecodedAsIntegers([$0], of: data) } ?? integers[0])
+                }
+            #endif
+            return payload
+        }
+    }
+
+    #if DEBUG
+        /// Returns whether any of `integers`, in the message `data`, is decoded as an integer type, and not as a
+        /// `Double` or a `Decimal`.
+        ///
+        /// Only the types know, so it decodes the message again with 0.5 in the place of `integers`, which an integer
+        /// type refuses and the others take.
+        private func areDecodedAsIntegers(_ integers: [LargeInteger], of data: Data) -> Bool {
+            var data = data
+            for integer in integers.reversed() {
+                data.replaceSubrange(integer.range, with: Data("0.5".utf8))
+            }
+            switch try? decoder.decode(IncomingMessage.self, from: data) {
+            case .invoke(_, _, _, .failure?), .answer(_, .failure?): return true
+            default: return false
+            }
+        }
+    #endif
 
     /// Gives the window what was kept for the `fileDrop` message `id`, on macOS and Linux; when `zone` is `nil`, it was
     /// dropped outside the page's drop zones, and is forgotten.

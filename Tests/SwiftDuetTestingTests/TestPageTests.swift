@@ -263,6 +263,14 @@ struct TestPageConnectionTests {
         #expect(try page.state.temperature == 4.5)
     }
 
+    @Test func integersThatARealPageMayChangeAreIssues() throws {
+        let page = try TestPage(for: VendingMachine())
+        withKnownIssue {
+            try page.invoke.insert(coin: 9_007_199_254_740_993)
+        }
+        #expect(try page.state.credit == 0)
+    }
+
     @Test func waitingTooLongThrows() async throws {
         let page = try TestPage(for: VendingMachine())
         await #expect(throws: TestPageError("the condition wasn't met within 0.2 seconds")) {

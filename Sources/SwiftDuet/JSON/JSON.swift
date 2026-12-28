@@ -7,6 +7,7 @@ import Foundation
 /// Configures `JSONEncoder` and `JSONDecoder` with SwiftDuet's conventions:
 ///
 /// - `NaN` and non-finite floating-point values fail encoding cleanly (logged as programming errors and omitted);
+/// - integers beyond ±(2^53 − 1), which JavaScript may change, are programming errors that debug builds look for;
 /// - dates use ISO 8601 strings with millisecond precision.
 enum JSON {
     /// Returns an encoder configured for outgoing bridge JSON with sorted keys and millisecond ISO 8601 dates.
@@ -39,11 +40,24 @@ enum JSON {
 
     /// Encodes `value` to a JSON string, logging a programming error and returning `nil` on failure.
     ///
+    /// Debug builds also refuse a value with a ``LargeInteger``. Release builds don't look for one, which takes time in
+    /// every message, and send the value as it is.
+    ///
     /// - Parameter subject: Label identifying the value in error messages (such as `"property 'count' of Clicker"`).
     /// - Returns: The encoded JSON string, or `nil` if encoding failed.
     static func encode(_ value: some Encodable, with encoder: JSONEncoder, subject: String) -> String? {
         do {
-            return try String(decoding: encoder.encode(value), as: UTF8.self)
+            let json = try encoder.encode(value)
+            #if DEBUG
+                if let integer = LargeInteger.all(in: json).first {
+                    // The JSON up to the integer, whose end shows its key.
+                    let text = String(decoding: json[..<integer.range.upperBound], as: UTF8.self)
+                    let excerpt = text.count > 80 ? "…\(text.suffix(80))" : text
+                    programmingError("\(subject) may change in the page: \(integer). JSON: \(excerpt)")
+                    return nil
+                }
+            #endif
+            return String(decoding: json, as: UTF8.self)
         }
         catch {
             programmingError("\(subject) cannot be represented in JSON: \(ErrorText.describe(error))")
