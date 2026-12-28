@@ -34,8 +34,9 @@ env:
 jobs:
   build:
     name: Build
-    # DocC documents what the platform compiles, so the site has macOS's version of the API.
-    runs-on: macos-26
+    # On Linux because GitHub's macOS runners are often unavailable. DocC documents what the platform compiles, so the
+    # site has Linux's version of the API.
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: read
@@ -51,6 +52,11 @@ jobs:
         uses: tryswift/setup-swift@v1
         with:
           swift-version: ${{ env.SWIFT_VERSION }}
+
+      - name: Install GTK and WebKitGTK
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
 
       - name: Configure Pages
         id: pages
@@ -90,13 +96,12 @@ jobs:
               catalog=("Sources/$module/$module.docc")
             fi
 
-            # macOS's Bash takes an empty array for an unset variable, hence the expansion of the arrays.
-            xcrun docc convert ${catalog[@]+"${catalog[@]}"} \
+            docc convert "${catalog[@]}" \
               --additional-symbol-graph-dir "$symbols/$module" \
               --fallback-display-name "$module" \
               --fallback-bundle-identifier "org.swiftduet.$module" \
               --enable-experimental-external-link-support \
-              ${dependencies[@]+"${dependencies[@]}"} \
+              "${dependencies[@]}" \
               --hosting-base-path "$BASE_PATH" \
               --checkout-path "$PWD" \
               --source-service github \
@@ -107,7 +112,7 @@ jobs:
           done
 
           # Merge in $MODULES order so the sidebar keeps SwiftDuet first.
-          xcrun docc merge "${archives_list[@]}" \
+          docc merge "${archives_list[@]}" \
             --synthesized-landing-page-name "SwiftDuet $VERSION" \
             --output-path "$RUNNER_TEMP/site"
 
