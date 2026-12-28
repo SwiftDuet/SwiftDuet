@@ -306,6 +306,21 @@ The documentation comments (`///` or `/** … */`) of the windows, their `@Tell`
 
 Standard types may be written with their module, such as `Foundation.Date` or `Swift.Int`. `Date` is a string in ISO 8601, and `Data` a Base64 string, as `JSONEncoder` writes them; `Decimal` loses precision in JavaScript, so exact values such as money are better as integers in cents, or as strings.
 
+A JavaScript `number` holds every integer only up to ±9007199254740991 (2^53 − 1), and may change a larger one into a different integer on its way to the page or back. Declare large numbers, such as 64-bit identifiers, as `String`, and convert them in Swift:
+
+```swift
+struct Sale: Codable, Equatable {
+    let id: String   // String(identifier), where identifier is an Int64
+}
+
+@Invocable func refund(id: String) throws {
+    guard let identifier = Int64(id) else { throw SaleError.notFound }
+    …
+}
+```
+
+In debug builds, an integer beyond that limit that goes to the page or comes from it is a programming error. Release builds don't look for one.
+
 For the `Document` structure and the `Wrapping` enum of section 2.1, the generated file has:
 
 ```ts

@@ -56,6 +56,9 @@ public macro Exposed(_ path: String? = nil) = #externalMacro(module: "SwiftDuetM
 /// Must be applied to a stored `var` property inside an ``Exposed(_:)`` class whose type conforms to `Encodable` (and
 /// `Equatable` when using ``TellEmission/onChange``).
 ///
+/// JavaScript numbers hold every integer only up to ±(2^53 − 1). Publish larger ones, such as 64-bit identifiers, as a
+/// `String`: sending one as an integer is a programming error in debug builds, and may change it in release builds.
+///
 /// Updates are not coalesced. To avoid exposing intermediate values to JavaScript, group related fields into a struct,
 /// mutate a local copy, and assign it in one step.
 ///
@@ -83,6 +86,10 @@ public macro Tell(_ name: String? = nil, emit: TellEmission = .onChange) = #exte
 /// Must be declared directly inside an ``Exposed(_:)`` class. Parameters must conform to `Decodable` (optional
 /// parameters accept `null` or omitted keys), and any return value must conform to `Encodable`. Thrown errors reject
 /// the `Promise` with a `BeError` containing the error type and message.
+///
+/// JavaScript numbers hold every integer only up to ±(2^53 − 1). Take and return larger ones, such as 64-bit
+/// identifiers, as a `String`: passing one as an integer is a programming error in debug builds, and may change it in
+/// release builds.
 ///
 /// Methods must be synchronous; for asynchronous work, mutate state and spawn a `Task`. Generic, static, `inout`,
 /// variadic, and default-valued parameters are not supported.
@@ -138,7 +145,8 @@ public macro Invocable(
 /// ``AskError/cancelled`` if the page navigates, the window closes, or the task is cancelled.
 ///
 /// Must be declared inside an ``Exposed(_:)`` class as `async throws(AskError)` returning a `Decodable` type, with
-/// `Encodable` parameters. Generic, static, `inout`, variadic, and default-valued parameters are not supported.
+/// `Encodable` parameters. Generic, static, `inout`, variadic, and default-valued parameters are not supported. As with
+/// ``Invocable(_:arguments:)``, use a `String` for integers beyond ±(2^53 − 1), which JavaScript may change.
 ///
 /// - Parameters:
 ///   - name: JavaScript question name. Must be a valid identifier and unique within the class. Defaults to the Swift

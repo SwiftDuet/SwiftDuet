@@ -243,6 +243,44 @@ struct AskTests {
         #expect(connection.messages.isEmpty)
     }
 
+    @Test func argumentsWithALargeIntegerAreNotSent() async {
+        let connection = readyConnection()
+        let window = connection.window
+        let recorder = ProgrammingErrorRecorder()
+        let task = ProgrammingErrors.$recorder.withValue(recorder) {
+            Task { try await window.__swiftDuetAsk("refund", ["id": Int64.max], as: Bool.self, timeout: 10) }
+        }
+        guard case .protocolError? = await askError(task) else {
+            Issue.record("expected .protocolError")
+            return
+        }
+        #expect(recorder.messages.count == 1)
+        #expect(recorder.messages.first?.hasPrefix("the arguments of the question 'refund'") == true)
+        #expect(recorder.messages.first?.contains("9223372036854775807 is too large for JavaScript") == true)
+        #expect(connection.messages.isEmpty)
+    }
+
+    @Test func answersWithALargeIntegerAreAProgrammingError() async throws {
+        let connection = readyConnection()
+        let recorder = ProgrammingErrorRecorder()
+        let task = ProgrammingErrors.$recorder.withValue(recorder) {
+            ask(connection, "sale", as: Int64.self)
+        }
+        await waitUntil { connection.messages.count == 1 }
+        connection.receive(#"{"t":"answer","id":1,"ok":9007199254740992}"#)
+        guard case .protocolError? = await askError(task) else {
+            Issue.record("expected .protocolError")
+            return
+        }
+        #expect(recorder.messages.count == 1)
+        #expect(recorder.messages.first?.contains("9007199254740992 is too large for JavaScript") == true)
+
+        let weight = ask(connection, "weight", as: Double.self)
+        await waitUntil { connection.messages.count == 2 }
+        connection.receive(#"{"t":"answer","id":2,"ok":9007199254740992}"#)
+        #expect(try await weight.value == 9_007_199_254_740_992)
+    }
+
     @Test func askingWithoutABridgeIsAProgrammingError() async {
         let window = CounterWindow()
         let recorder = ProgrammingErrorRecorder()

@@ -342,6 +342,10 @@ An `<input type="file">` shows the system's dialog, as in a browser: the page re
 
 Values are encoded and decoded with the system's `JSONEncoder` and `JSONDecoder`. Two settings matter. Dates are ISO 8601 strings with milliseconds, which is what JavaScript's `JSON.stringify` produces and what the system's `.iso8601` strategy loses. And `NaN` and infinities, which don't exist in JSON, are programming errors.
 
+JavaScript reads every number as a double-precision value, which holds every integer only up to ±(2^53 − 1). A larger one may change, without an error: `9007199254740993` becomes `9007199254740992`, which may be another valid identifier. So large numbers, such as 64-bit identifiers, are sent as a `String`, and in debug builds an integer beyond that limit is a programming error, in both directions. Release builds don't look for one, which takes time in every message, and send it as it is.
+
+The bridge looks for those integers in the JSON text, because `JSONEncoder` and `JSONDecoder` don't say which types they go through. In what Swift sends, a whole `Decimal` looks like an integer, and as JavaScript changes it too, it's refused as well. In what the page sends, a number that large may be meant for a `Double`, so the bridge decodes the message again with `0.5` in its place, which only the integer types refuse.
+
 ### 4.6 Errors
 
 SwiftDuet tells three kinds of error apart. **Programming errors** are mistakes in the code, such as an unknown method, an argument of the wrong type, or a question asked without a bridge: they fail fast. **Business errors** are thrown by an `@Invocable` method, such as "file not found", and reject the page's `Promise` with a `BeError`. **Messages from untrusted origins** are ignored and logged: they are not mistakes but attempts.
@@ -620,9 +624,9 @@ Breaking a rule is a compile-time error, except for JavaScript names repeated ac
 |---|---|---|
 | `String` | string | |
 | `Bool` | boolean | |
-| `Int`, `Int64`, `UInt64`… | number | |
+| `Int`, `Int64`, `UInt64`… | number | Beyond ±(2^53 − 1), JavaScript may change them, so they are programming errors in debug builds (section 4.5). Use `String` for large numbers, such as 64-bit identifiers. |
 | `Double` | number | `NaN` and ±infinity are programming errors. |
-| `Decimal` | number | Loses precision in JavaScript. For exact values, such as money, use integers in cents or `String`. |
+| `Decimal` | number | Loses precision in JavaScript. For exact values, such as money, use integers in cents or `String`. In debug builds, a whole one that Swift sends is refused beyond the same limit as integers. |
 | `enum` with a `String` `rawValue` | string | Invalid values fail during decoding. |
 | `enum` with associated values | object | One key, the case's, as Swift's synthesized `Codable` writes it: `{"jammed":{"reason":"…"}}`. Values without a label are `_0`, `_1`…; a case without values is `{}`. An object with two keys fails during decoding. |
 | `Optional` | `null` | A `nil` property inside a structure is left out, so it is `undefined` in JavaScript. |
@@ -633,7 +637,7 @@ Breaking a rule is a compile-time error, except for JavaScript names repeated ac
 
 | Kind of error | Examples | Debug | Release |
 |---|---|---|---|
-| Programming error | malformed JSON, unknown method, argument with the wrong type, missing or extra argument, repeated JavaScript name, value that cannot be represented, a question asked without a bridge, answer with the wrong type | Fatal error | Error in the log (`SDLogger`'s: the system log on Apple's platforms, swift-log or the standard output on the others), then: a `ProtocolError` reply to an invalid invocation; an invalid message without an `id` discarded; a value that can't be represented not sent; `AskError.protocolError` thrown by the `@Ask` method |
+| Programming error | malformed JSON, unknown method, argument with the wrong type, missing or extra argument, repeated JavaScript name, value that cannot be represented, integer that JavaScript may change (in debug builds only), a question asked without a bridge, answer with the wrong type | Fatal error | Error in the log (`SDLogger`'s: the system log on Apple's platforms, swift-log or the standard output on the others), then: a `ProtocolError` reply to an invalid invocation; an invalid message without an `id` discarded; a value that can't be represented not sent; `AskError.protocolError` thrown by the `@Ask` method |
 | Business error | "file not found", "permission denied" | The `@Invocable` method throws, and the `Promise` is rejected with a `BeError`. | Same |
 | Message from an untrusted origin | a frame or another origin trying to talk to the backend | Ignored and logged | Same |
 
