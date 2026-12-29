@@ -110,6 +110,18 @@ final class WebView2: LayerWebViewOwner {
         }
     }
 
+    /// Starts WebView2 and makes a webview that the next window takes, so that its page is ready sooner.
+    ///
+    /// If no window takes it within `seconds`, it's closed, so that an application that opens no window when it
+    /// launches, such as one that lives in the notification area, doesn't keep WebView2's processes.
+    static func prewarm(keepingFor seconds: TimeInterval = 10) {
+        dataFolder.windowsPath.withUTF16Text { WLWebViewPrewarm($0) }
+        Task {
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            WLWebViewReleaseSpare()
+        }
+    }
+
     /// Handles an event from the `WLWebView`.
     func receive(_ event: LayerWebViewEvent) {
         switch event {

@@ -657,6 +657,15 @@ WLWebView *_Nullable WLWebViewCreate(
     void *context
 );
 
+/// Starts WebView2 and makes a spare webview in a hidden window, which the next ``WLWebViewCreate`` takes, so that its
+/// page is ready sooner. Does nothing if there's already a spare one, or if WebView2 is starting for another webview.
+///
+/// - Parameter dataFolder: Directory for WebView2 user data, as in ``WLWebViewOptions``.
+void WLWebViewPrewarm(const uint16_t *dataFolder);
+
+/// Closes the spare webview, and with it WebView2's processes if there's no other. Does nothing if one was taken.
+void WLWebViewReleaseSpare(void);
+
 /// Loads `url` into the webview and tags subsequent events with `page`.
 ///
 /// - Parameter script: JavaScript injected into every frame before the page's own scripts run, or `NULL`.

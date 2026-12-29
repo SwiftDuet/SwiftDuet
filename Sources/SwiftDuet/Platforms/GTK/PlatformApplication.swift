@@ -43,7 +43,7 @@ final class PlatformApplication {
         GTKThread.start()
     }
 
-    /// Does nothing: webviews are prewarmed only on macOS.
+    /// Does nothing: webviews are prewarmed only on macOS and Windows.
     func prewarmWebView() {
     }
 

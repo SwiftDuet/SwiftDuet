@@ -18,6 +18,9 @@ final class PlatformApplication {
     /// The application-wide menu bar, and the window that shows it.
     var menuBar = ApplicationMenuBar()
 
+    /// Whether ``run()`` makes a webview before a window needs it.
+    private var prewarmsWebView = false
+
     /// Routes asynchronous diagnostics from ``WindowsThread`` to ``SDLogger/swiftDuet``.
     init() {
         WindowsThread.reportProblems { level, message in
@@ -28,8 +31,10 @@ final class PlatformApplication {
         }
     }
 
-    /// Does nothing: webviews are prewarmed only on macOS.
+    /// Asks ``run()`` to prewarm the first window's webview, once it knows that the process isn't a second instance,
+    /// which would start WebView2 for nothing.
     func prewarmWebView() {
+        prewarmsWebView = true
     }
 
     /// The applications' theme in Windows' settings, light or dark.
@@ -49,6 +54,9 @@ final class PlatformApplication {
         if let identifier = Desktop.shared.singleInstanceID, forwardsToFirstInstance(identifier, opening: urls) {
             WindowsThread.stop()
             exit(EXIT_SUCCESS)
+        }
+        if prewarmsWebView {
+            WebView2.prewarm()
         }
         if !WLIsPackaged() {
             URLSchemeRegistration.register(Desktop.shared.validURLSchemes)
