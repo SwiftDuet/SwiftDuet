@@ -160,6 +160,29 @@ extension ScreenTests {
             }
         }
 
+        @Test func aWindowEntersAndLeavesFullScreen() async throws {
+            try await withWindow(configuration: .normal.frameless(true)) { window, native in
+                window.show()
+                try #require(await wait { isEdge(1, 100, of: native) })
+
+                window.enterFullScreen()
+                #expect(await wait { window.isFullScreen })
+                #expect(window.isMaximized)
+                #expect(await wait { !isEdge(1, 100, of: native) })
+
+                window.exitFullScreen()
+                #expect(await wait { !window.isFullScreen })
+                #expect(!window.isMaximized)
+                #expect(await wait { isEdge(1, 100, of: native) })
+
+                // Leaving before the compositor answers still leaves.
+                window.enterFullScreen()
+                window.exitFullScreen()
+                let gtkWindow = native.window
+                #expect(await wait { GTKThread.sync { gtk_window_is_fullscreen(gtkWindow.window) == 0 } })
+            }
+        }
+
         @Test func aToolWindowIsTransientForItsOwner() async throws {
             try await withWindow { owner, ownerNative in
                 let tool = PageWindow(

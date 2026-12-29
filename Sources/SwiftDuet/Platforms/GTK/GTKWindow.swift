@@ -18,6 +18,8 @@ final class GTKWindow: @unchecked Sendable {
         case maximized
         /// Window returned from minimised or maximised state to normal.
         case restored
+        /// Window entered or left full screen.
+        case fullScreenChanged(Bool)
         case focused
         case unfocused
         /// Pointer entered the content area.
@@ -118,6 +120,10 @@ final class GTKWindow: @unchecked Sendable {
     private lazy var signals = SignalReceiver(self)
     /// Most recently emitted display state.
     private var displayState = DisplayState.normal
+    /// Whether the window was last reported in full screen.
+    private var isFullScreen = false
+    /// Whether full screen was asked for last, which the compositor may not have answered yet.
+    private var hasAskedForFullScreen = false
     /// Most recently emitted content size.
     private var reportedSize: Size
     /// Pending content size requested from Swift, cleared once GTK completes layout at that size.
@@ -408,8 +414,11 @@ final class GTKWindow: @unchecked Sendable {
     /// GTK only applies default-size changes to a mapped window when its surface is re-presented with the updated
     /// layout, without altering activation. Because compositor configure events in flight can override the new size,
     /// this method retries every 100 ms (up to 2 seconds) until the size takes effect or gives up (for example on
-    /// maximised windows).
+    /// maximised windows). Does nothing in full screen.
     func setContentSize(_ size: Size) {
+        guard !isDestroyed, gtk_window_is_fullscreen(window) == 0 else {
+            return
+        }
         requestedSize = size
         resizeAttempts = 0
         applyRequestedSize()
@@ -541,6 +550,30 @@ final class GTKWindow: @unchecked Sendable {
         else if gtk_window_is_maximized(window) != 0 {
             gtk_window_unmaximize(window)
         }
+    }
+
+    /// Unminimises if needed and requests full screen when resizable (compositors may ignore it).
+    func enterFullScreen() {
+        guard !isDestroyed, gtk_window_get_resizable(window) != 0 else {
+            return
+        }
+        if isMinimized {
+            gtk_window_unminimize(window)
+        }
+        hasAskedForFullScreen = true
+        gtk_window_fullscreen(window)
+    }
+
+    /// Unminimises if needed and leaves full screen.
+    func exitFullScreen() {
+        guard !isDestroyed, hasAskedForFullScreen || gtk_window_is_fullscreen(window) != 0 else {
+            return
+        }
+        hasAskedForFullScreen = false
+        if isMinimized {
+            gtk_window_unminimize(window)
+        }
+        gtk_window_unfullscreen(window)
     }
 
     /// Hides the window without destroying it.
@@ -1195,7 +1228,7 @@ final class GTKWindow: @unchecked Sendable {
         }
     }
 
-    /// Broadcasts window active, minimised, maximised, and restored state transitions.
+    /// Broadcasts window active, minimised, maximised, restored, and full-screen state transitions.
     fileprivate func stateChanged() {
         let isActive = gtk_window_is_active(window) != 0
         if isActive != self.isActive {
@@ -1216,21 +1249,25 @@ final class GTKWindow: @unchecked Sendable {
         }
         let state = gdk_toplevel_get_state(surface).rawValue
         let isMinimized = state & GDK_TOPLEVEL_STATE_MINIMIZED.rawValue != 0
-        let isMaximized = gtk_window_is_maximized(window) != 0 || gtk_window_is_fullscreen(window) != 0
+        let isFullScreen = gtk_window_is_fullscreen(window) != 0
+        let isMaximized = gtk_window_is_maximized(window) != 0 || isFullScreen
         edges?.setVisible(!isMaximized)
         let displayState: DisplayState = isMinimized ? .minimized : isMaximized ? .maximized : .normal
-        guard displayState != self.displayState else {
-            return
+        if displayState != self.displayState {
+            self.displayState = displayState
+            switch displayState {
+            case .minimized:
+                updateMouse(isInside: false)
+                send(.minimized)
+            case .maximized:
+                send(.maximized)
+            case .normal:
+                send(.restored)
+            }
         }
-        self.displayState = displayState
-        switch displayState {
-        case .minimized:
-            updateMouse(isInside: false)
-            send(.minimized)
-        case .maximized:
-            send(.maximized)
-        case .normal:
-            send(.restored)
+        if isFullScreen != self.isFullScreen {
+            self.isFullScreen = isFullScreen
+            send(.fullScreenChanged(isFullScreen))
         }
     }
 

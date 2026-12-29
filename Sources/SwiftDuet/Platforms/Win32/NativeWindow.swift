@@ -242,6 +242,8 @@ final class NativeWindow {
         case .minimized: owner?.displayStateDidChange(to: .minimized)
         case .maximized: owner?.displayStateDidChange(to: .maximized)
         case .restored: owner?.displayStateDidChange(to: .normal)
+        case .enteredFullScreen: owner?.fullScreenDidChange(to: true)
+        case .exitedFullScreen: owner?.fullScreenDidChange(to: false)
         case .focused: owner?.focusGained()
         case .unfocused:
             hideFromStatusItem()
@@ -415,10 +417,24 @@ final class NativeWindow {
         }
     }
 
-    /// Restores a minimised or maximised window to its previous state.
+    /// Restores a minimised, full-screen or maximised window to its previous state.
     func restore() {
         if let layerWindow {
             WLWindowRestore(layerWindow)
+        }
+    }
+
+    /// Makes the window cover its monitor if it is resizable.
+    func enterFullScreen() {
+        if let layerWindow {
+            WLWindowEnterFullScreen(layerWindow)
+        }
+    }
+
+    /// Takes the window out of full screen.
+    func exitFullScreen() {
+        if let layerWindow {
+            WLWindowExitFullScreen(layerWindow)
         }
     }
 

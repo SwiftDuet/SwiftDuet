@@ -1673,11 +1673,14 @@ struct WebViewTests {
             window.minimize()
             window.maximize()
             window.restore()
+            window.enterFullScreen()
+            window.exitFullScreen()
         }
 
-        #expect(messages.count == 3)
+        #expect(messages.count == 5)
         #expect(!window.isMinimized)
         #expect(!window.isMaximized)
+        #expect(!window.isFullScreen)
     }
 
     @Test func aHiddenWindowIsNeitherMinimisedNorMaximised() throws {
@@ -1693,8 +1696,11 @@ struct WebViewTests {
             window.minimize()
             window.maximize()
             window.restore()
+            window.enterFullScreen()
+            window.exitFullScreen()
         }
         #expect(messages.isEmpty)
+        #expect(!native.window.styleMask.contains(.fullScreen))
         #expect(!native.window.isMiniaturized)
         #expect(!native.window.isVisible)
         #expect(native.window.frame == frame)
@@ -1721,6 +1727,36 @@ struct WebViewTests {
         native.windowDidMiniaturize(Notification(name: NSWindow.didMiniaturizeNotification))
         window.close()
         #expect(!window.isMinimized)
+    }
+
+    /// Tells the native window what AppKit would, because really entering full screen would take the user's screen.
+    @Test func fullScreenIsWhatTheWindowWasLastTold() throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        let window = DisplayStateWindow()
+        Desktop.shared.attach(window)
+        let native = try #require(window.native)
+        let size = window.size
+
+        native.windowWillEnterFullScreen(Notification(name: NSWindow.willEnterFullScreenNotification))
+        #expect(!window.isFullScreen)
+        // The size and the position are the system's meanwhile.
+        window.size = Size(width: 300, height: 150)
+        #expect(window.size == size)
+        native.windowDidEnterFullScreen(Notification(name: NSWindow.didEnterFullScreenNotification))
+        #expect(window.isFullScreen)
+        #expect(window.events == ["enterFullScreen"])
+
+        native.windowWillExitFullScreen(Notification(name: NSWindow.willExitFullScreenNotification))
+        #expect(window.isFullScreen)
+        native.windowDidExitFullScreen(Notification(name: NSWindow.didExitFullScreenNotification))
+        #expect(!window.isFullScreen)
+        #expect(window.events == ["enterFullScreen", "exitFullScreen"])
+        window.size = Size(width: 300, height: 150)
+        #expect(window.size == Size(width: 300, height: 150))
+
+        native.windowDidEnterFullScreen(Notification(name: NSWindow.didEnterFullScreenNotification))
+        window.close()
+        #expect(!window.isFullScreen)
     }
 
     @Test func visualEffectsAreBehindThePage() throws {
@@ -1975,7 +2011,7 @@ final class MouseWindow: Window {
     }
 }
 
-/// A window that stays hidden and records when it's minimised, maximised and restored.
+/// A window that stays hidden and records when it's minimised, maximised, restored, and in and out of full screen.
 final class DisplayStateWindow: Window {
     private(set) var events: [String] = []
 
@@ -2000,6 +2036,14 @@ final class DisplayStateWindow: Window {
 
     override func didRestore() {
         events.append("restore")
+    }
+
+    override func didEnterFullScreen() {
+        events.append("enterFullScreen")
+    }
+
+    override func didExitFullScreen() {
+        events.append("exitFullScreen")
     }
 }
 

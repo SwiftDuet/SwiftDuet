@@ -33,6 +33,8 @@ final class StartWindow: Window {
     private lazy var share = ShareWindow(beside: self)
     /// Demonstration window for hotkeys, to which the delegate gives the global ones that fail.
     lazy var hotkeysWindow = HotkeysWindow(beside: self)
+    /// Demonstration window for full screen.
+    private lazy var fullScreen = FullScreenWindow(beside: self)
     /// Demonstration status item whose click opens an ordinary window.
     private lazy var documentStatus = DocumentStatusItem()
 
@@ -43,7 +45,7 @@ final class StartWindow: Window {
 
     /// Creates the launcher window.
     init() {
-        super.init(title: "SwiftDuet Lab", size: Size(width: 300, height: 652), position: .topLeft)
+        super.init(title: "SwiftDuet Lab", size: Size(width: 300, height: 692), position: .topLeft)
     }
 
     /// Opens the dialogs demonstration window.
@@ -109,6 +111,11 @@ final class StartWindow: Window {
     /// Opens the hotkeys demonstration window.
     @Invocable func openHotkeys() {
         hotkeysWindow.open()
+    }
+
+    /// Opens the full screen demonstration window.
+    @Invocable func openFullScreen() {
+        fullScreen.open()
     }
 
     /// Shows the status item that opens a document window, unless it's already shown.
