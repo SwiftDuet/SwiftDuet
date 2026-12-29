@@ -617,8 +617,11 @@ static void passFollowers(const WLWindow *window) {
     }
 }
 
-/// Restores dynamic followers that were hidden while `window` was minimised.
-static void showFollowers(const WLWindow *window) {
+/// Hides dynamic followers of `window` if it is minimised, or restores them if it no longer is.
+///
+/// Windows hides them by itself, but when one of them was active it then activates `window` just before minimising it,
+/// and ``didActivate`` shows them again.
+static void matchFollowers(const WLWindow *window) {
     for (WLWindow *follower = WLWindows; follower; follower = follower->next) {
         if (follower->followsActiveWindow && GetWindow(follower->handle, GW_OWNER) == window->handle) {
             matchOwner(follower);
@@ -806,9 +809,7 @@ static bool receive(WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam
             coverMonitor(window);
         }
         didResize(window, wParam);
-        if (wParam != SIZE_MINIMIZED) {
-            showFollowers(window);
-        }
+        matchFollowers(window);
         return false;
     case WM_MOVE:
         if (window->webView) {

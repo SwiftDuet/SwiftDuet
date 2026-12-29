@@ -852,12 +852,8 @@ extension ScreenTests {
 
         @Test func aWindowHiddenWithItsMinimisedOwnerReappearsWithTheNext() throws {
             let first = try makeShownWindow()
-            let second = try makeShownWindow()
-            defer {
-                first.close()
-                second.close()
-            }
-            let (firstHandle, secondHandle) = (handle(of: first), handle(of: second))
+            defer { first.close() }
+            let firstHandle = handle(of: first)
             activate(firstHandle)
             let follower = try makeFollower()
             let followerHandle = handle(of: follower)
@@ -868,6 +864,10 @@ extension ScreenTests {
             follower.settle()
             #expect(!isShowing(followerHandle))
 
+            // Created only now, because Windows may activate another window of the app when it minimises the first.
+            let second = try makeShownWindow()
+            defer { second.close() }
+            let secondHandle = handle(of: second)
             activate(secondHandle)
             #expect(owner(of: followerHandle) == secondHandle)
             #expect(isShowing(followerHandle))
