@@ -33,7 +33,7 @@ import Foundation
 /// 1. **Apple platforms**: Apple's unified system log via `os.Logger`, visible in Console, Xcode, and `log stream`
 /// (e.g. `log stream --level debug --predicate 'subsystem == "SwiftDuet"'`).
 /// 2. **Other platforms with `WithAppleSwiftLog` enabled**: `swift-log` (disabled by default; enable via
-///    `.package(path: "../SwiftDuet", traits: ["WithAppleSwiftLog"])`). Configure its handler via
+///    `.package(path: "../SwiftDuet", traits: [.defaults, "WithAppleSwiftLog"])`). Configure its handler via
 ///    `LoggingSystem.bootstrap(_:)` in `main` before creating any logger.
 /// 3. **Fallback**: Standard output, written sequentially on a dedicated queue (blocking only on ``Level/critical`` or
 /// process exit).

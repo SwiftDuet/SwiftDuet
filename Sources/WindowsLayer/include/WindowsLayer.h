@@ -84,6 +84,18 @@ size_t WLDescribe(WLResult result, uint16_t *buffer, size_t capacity);
 /// An opaque handle to a native Win32 window.
 typedef struct WLWindow WLWindow;
 
+/// Materials that the system can draw behind a window's content.
+typedef enum WL_CLOSED {
+    /// No material.
+    WLBackdropNone,
+    /// The material of a long-lived window (`DWMSBT_MAINWINDOW`): Mica.
+    WLBackdropMainWindow,
+    /// The material of a window with tabs in its title bar (`DWMSBT_TABBEDWINDOW`): Mica Alt.
+    WLBackdropTabbedWindow,
+    /// The material of a transient window (`DWMSBT_TRANSIENTWINDOW`): Acrylic.
+    WLBackdropTransientWindow,
+} WLBackdrop;
+
 /// Initial configuration options for creating a window. All properties except title and size are immutable after
 /// creation.
 typedef struct {
@@ -124,6 +136,9 @@ typedef struct {
     /// Colour painting an opaque window's content area where the webview doesn't, as `0xRRGGBB`, used only when
     /// `hasBackgroundColor` is `true`.
     uint32_t backgroundColor;
+    /// Material drawn behind the window's content, over what `isOpaque` and `backgroundColor` say. Versions of Windows
+    /// without it ignore it; ``WLWindowHasBackdrop`` tells whether the window has it.
+    WLBackdrop backdrop;
     /// Path to an `.ico` file for the window icon, or `NULL` to use the default system icon. Reloaded when moving to a
     /// monitor with a different DPI scale. If the file cannot be read, the previous icon is kept and a warning is
     /// reported.
@@ -216,6 +231,9 @@ WLWindowGeometry WLWindowGetGeometry(WLWindow *window);
 
 /// Returns the underlying Win32 `HWND` for `window`.
 void *_Nullable WLWindowGetHandle(WLWindow *window);
+
+/// Returns whether the system draws the backdrop that the window was created with. Doesn't change after creation.
+bool WLWindowHasBackdrop(const WLWindow *window);
 
 /// Updates the window's title bar text.
 void WLWindowSetTitle(WLWindow *window, const uint16_t *title);

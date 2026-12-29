@@ -55,6 +55,15 @@ body.frameless {
 .frameless main { flex: 1; align-content: center; justify-items: center; text-align: center; }
 .frameless .size { margin: 0; font: 600 28px ui-monospace, "Cascadia Mono", monospace; }
 
+/* Window with a system backdrop: the page paints no background, so the material shows. */
+body.backdrop {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.backdrop header { padding: 14px 20px 0; -webkit-user-select: none; user-select: none; }
+
 /* Shaped window: omit the border (which the mask would clip) and add a tint so the window shape stands out. */
 body.shapes {
   height: 100vh;

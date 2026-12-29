@@ -241,20 +241,23 @@ public struct WindowConfiguration: Sendable {
     /// configuration: .normal.frameless(true).transparent(true)
     /// ```
     ///
-    /// Removes any colour set by ``backgroundColor(_:)``, whether `isTransparent` is `true` or `false`.
+    /// Removes any colour set by ``backgroundColor(_:)`` and any material set by ``systemBackdrop(_:)``, whether
+    /// `isTransparent` is `true` or `false`.
     ///
     /// Updates ``AppKitWindowConfiguration/webViewDrawsBackground``, ``AppKitWindowConfiguration/isOpaque``, and
     /// ``AppKitWindowConfiguration/backgroundColor`` on macOS; ``Win32WindowConfiguration/webViewDrawsBackground``,
-    /// ``Win32WindowConfiguration/isOpaque`` and ``Win32WindowConfiguration/backgroundColor`` on Windows; and
-    /// ``GTK4WindowConfiguration/webViewDrawsBackground``, ``GTK4WindowConfiguration/isOpaque`` and
-    /// ``GTK4WindowConfiguration/backgroundColor`` on Linux.
+    /// ``Win32WindowConfiguration/isOpaque``, ``Win32WindowConfiguration/backgroundColor`` and
+    /// ``Win32WindowConfiguration/systemBackdrop`` on Windows; and ``GTK4WindowConfiguration/webViewDrawsBackground``,
+    /// ``GTK4WindowConfiguration/isOpaque`` and ``GTK4WindowConfiguration/backgroundColor`` on Linux.
     ///
     /// - Important: On macOS, page transparency requires the `ApplePrivateAPIs` package trait because WebKit provides
     /// no public API for it. Note that Apple may reject App Store builds using private APIs. Without the trait, the
     /// page remains opaque and a warning is logged in debug builds:
     ///
     ///   ```swift
-    ///   .package(url: "https://github.com/SwiftDuet/SwiftDuet.git", from: "1.7.0", traits: ["ApplePrivateAPIs"])
+    ///   .package(
+    ///       url: "https://github.com/SwiftDuet/SwiftDuet.git", from: "1.7.0", traits: [.defaults, "ApplePrivateAPIs"]
+    ///   )
     ///   ```
     ///
     /// - Parameter isTransparent: Whether the window and its page are transparent.
@@ -268,6 +271,7 @@ public struct WindowConfiguration: Sendable {
             $0.webViewDrawsBackground = !isTransparent
             $0.isOpaque = !isTransparent
             $0.backgroundColor = nil
+            $0.systemBackdrop = nil
         }.gtk {
             $0.webViewDrawsBackground = !isTransparent
             $0.isOpaque = !isTransparent
@@ -297,6 +301,30 @@ public struct WindowConfiguration: Sendable {
         appKit { $0.backgroundColor = color.map { .color($0) } ?? .standard }
             .win32 { $0.backgroundColor = color }
             .gtk { $0.backgroundColor = color }
+    }
+
+    /// Returns a copy setting the material that Windows draws behind the page, such as Mica or Acrylic.
+    ///
+    /// The material shows wherever the page's CSS does not paint; `html` and `body` must have transparent backgrounds:
+    ///
+    /// ```swift
+    /// configuration: .normal.systemBackdrop(.mica)
+    /// ```
+    ///
+    /// Sets both ``Win32WindowConfiguration/systemBackdrop`` and ``Win32WindowConfiguration/webViewDrawsBackground`` on
+    /// Windows, where it requires Windows 11 version 22H2; on earlier versions the window looks as it would without the
+    /// material, in the colour set by ``backgroundColor(_:)`` if there is one. ``transparent(_:)`` replaces it.
+    ///
+    /// Has no effect on macOS, whose materials are set with ``AppKitWindowConfiguration/visualEffect``, nor on Linux,
+    /// which has none. There, a page without a background of its own shows the webview's.
+    ///
+    /// - Parameter backdrop: The material, or `nil` for none, which gives the page its background back.
+    /// - Returns: The updated configuration.
+    public func systemBackdrop(_ backdrop: Win32WindowConfiguration.SystemBackdrop?) -> WindowConfiguration {
+        win32 {
+            $0.systemBackdrop = backdrop
+            $0.webViewDrawsBackground = backdrop == nil
+        }
     }
 
     /// Returns a copy setting whether the page can be inspected with the web engine's developer tools.

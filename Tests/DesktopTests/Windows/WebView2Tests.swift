@@ -797,6 +797,68 @@ extension ScreenTests {
             #expect(edges == ["ff", "ff", "ff", "ff", "ff00", "ff00", "ff00"])
         }
 
+        @Test(arguments: [false, true])
+        func aSystemBackdropShowsWhereThePageDoesNotPaint(isFrameless: Bool) async throws {
+            Session.prepare()
+            let window = PageWindow(
+                page: literal(
+                    #"<body style="margin: 0"><div style="width: 200px; height: 100vh; background: #00ff00"></div>"#
+                ),
+                size: Size(width: 400, height: 300),
+                position: .point(Point(x: 120, y: 90)),
+                // Magenta, which no material is, shows if the material doesn't.
+                configuration: .normal.frameless(isFrameless).floating(true).systemBackdrop(.mica)
+                    .backgroundColor("#FF00FF")
+            )
+            window.contentSecurityPolicy = nil
+            Desktop.shared.attach(window)
+            defer { window.close() }
+            #expect(await wait { window.loads == 1 })
+            let native = try #require(window.native)
+            window.show()
+            let hasBackdrop = try WLWindowHasBackdrop(#require(native.layerWindow))
+            // The page is drawn a moment after it's shown.
+            #expect(await wait(atMost: .seconds(10)) { color(at: Point(x: 100, y: 150), of: native) == 0x00FF00 })
+            // Without the material, the colour shows; with it, neither the colour, nor the black that the layer paints
+            // for the compositor to replace, nor the white of a window without either.
+            let isShown = await wait(atMost: .seconds(10)) {
+                let color = color(at: Point(x: 300, y: 150), of: native)
+                return hasBackdrop ? ![0xFF00FF, 0, 0xFFFFFF].contains(color) : color == 0xFF00FF
+            }
+            let right = String(color(at: Point(x: 300, y: 150), of: native), radix: 16)
+            #expect(isShown, "beside the page is \(right)")
+        }
+
+        @Test func aPageThatCoversTheSystemBackdropIsAProgrammingError() {
+            Session.prepare()
+            let errors = ProgrammingErrorRecorder()
+            ProgrammingErrors.$recorder.withValue(errors) {
+                let window = PageWindow(
+                    page: literal("<p>Hello</p>"),
+                    configuration: .normal.win32 { $0.systemBackdrop = .mica }
+                )
+                Desktop.shared.attach(window)
+                window.close()
+            }
+            #expect(errors.messages == [
+                "PageWindow has a systemBackdrop in its configuration's win32 settings, but the page covers it: set "
+                    + "webViewDrawsBackground to false",
+            ])
+        }
+
+        @Test func thePageKeepsItsBackgroundWhereTheSystemHasNoBackdrop() {
+            let mica = WindowConfiguration.normal.systemBackdrop(.mica)
+            #expect(!NativeWindow.webViewDrawsBackground(mica.win32, hasBackdrop: true))
+            #expect(NativeWindow.webViewDrawsBackground(mica.win32, hasBackdrop: false))
+            let transparent = WindowConfiguration.normal.transparent(true).systemBackdrop(.mica)
+            #expect(!NativeWindow.webViewDrawsBackground(transparent.win32, hasBackdrop: false))
+            #expect(!NativeWindow.webViewDrawsBackground(
+                WindowConfiguration.normal.transparent(true).win32,
+                hasBackdrop: false
+            ))
+            #expect(NativeWindow.webViewDrawsBackground(WindowConfiguration.normal.win32, hasBackdrop: false))
+        }
+
         @Test func theEdgesOfAWindowWithoutAFrameAreInFrontOfThePage() async throws {
             Session.prepare()
             let window = PageWindow(

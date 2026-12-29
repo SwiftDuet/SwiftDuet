@@ -25,6 +25,8 @@ final class StartWindow: Window {
     private lazy var drop = DropWindow(beside: self)
     /// Demonstration window for ``Desktop/appearance``, which the delegate also logs to.
     lazy var appearance = AppearanceWindow(beside: self)
+    /// Demonstration window for Windows's materials behind the page.
+    private lazy var backdrops = BackdropsWindow(beside: self)
     /// Demonstration window for ``Desktop/notifications``, to which the delegate gives the user's responses.
     lazy var notifications = NotificationsWindow(beside: self)
     /// Demonstration window for the system's share sheet.
@@ -41,7 +43,7 @@ final class StartWindow: Window {
 
     /// Creates the launcher window.
     init() {
-        super.init(title: "SwiftDuet Lab", size: Size(width: 300, height: 614), position: .topLeft)
+        super.init(title: "SwiftDuet Lab", size: Size(width: 300, height: 652), position: .topLeft)
     }
 
     /// Opens the dialogs demonstration window.
@@ -87,6 +89,11 @@ final class StartWindow: Window {
     /// Opens the appearance demonstration window.
     @Invocable func openAppearance() {
         appearance.open()
+    }
+
+    /// Opens the system backdrops demonstration window.
+    @Invocable func openBackdrops() {
+        backdrops.open()
     }
 
     /// Opens the notifications demonstration window.

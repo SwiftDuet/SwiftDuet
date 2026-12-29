@@ -53,6 +53,7 @@ let package = Package(
         .plugin(name: "SwiftDuetTestPagePlugin", targets: ["SwiftDuetTestPagePlugin"]),
     ],
     traits: [
+        .default(enabledTraits: ["WindowsUndocumentedAPIs"]),
         .trait(
             name: "ApplePrivateAPIs",
             description: "Compiles code that uses Apple's private APIs, which the App Store's rules don't allow."
@@ -62,6 +63,13 @@ let package = Package(
             description: """
             Sends SDLogger's messages to Apple's swift-log on the platforms without Apple's system log, instead of \
             the standard output.
+            """
+        ),
+        .trait(
+            name: "WindowsUndocumentedAPIs",
+            description: """
+            Compiles code that uses functions and messages that Windows doesn't document, such as those of dark menus. \
+            Enabled by default.
             """
         ),
     ],
@@ -355,7 +363,9 @@ let package = Package(
     package.targets += [
         .target(
             name: "WindowsLayer",
-            exclude: ["WebView2/LICENSE.txt", "WebView2/Loader"]
+            exclude: ["WebView2/LICENSE.txt", "WebView2/Loader"],
+            // SwiftPM tells the trait to Swift by itself, but not to C.
+            cSettings: [.define("WindowsUndocumentedAPIs", to: "1", .when(traits: ["WindowsUndocumentedAPIs"]))]
         ),
         // The lab's video player, a control made with Media Foundation, which the lab shows above its page.
         .target(name: "LabVideo"),

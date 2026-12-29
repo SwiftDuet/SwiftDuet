@@ -274,6 +274,7 @@ static unsigned __stdcall threadMain(void *argument) {
     HRESULT result = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     bool isInitialized = SUCCEEDED(result);
     if (isInitialized) {
+        WLDarkMenusStart();
         WLRegisterClass(L"SwiftDuet.Hub", NULL, hubProcedure);
         HWND window = WLMakeWindow(L"SwiftDuet.Hub", L"", 0, 0, HWND_MESSAGE);
         if (window) {

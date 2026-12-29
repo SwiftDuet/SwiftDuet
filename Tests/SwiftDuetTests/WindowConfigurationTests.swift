@@ -200,6 +200,35 @@ struct WindowConfigurationTests {
         #expect(tinted.win32.backgroundColor == dark)
     }
 
+    @Test func systemBackdropSetsTheMaterialAndRemovesThePagesBackgroundOnWindowsOnly() {
+        #expect(WindowConfiguration.normal.win32.systemBackdrop == nil)
+        for backdrop in [Win32WindowConfiguration.SystemBackdrop.mica, .micaAlt, .acrylic] {
+            let configuration = WindowConfiguration.normal.systemBackdrop(backdrop)
+            #expect(configuration.win32.systemBackdrop == backdrop)
+            #expect(!configuration.win32.webViewDrawsBackground)
+            #expect(configuration.win32.isOpaque)
+            #expect(configuration.appKit.webViewDrawsBackground)
+            #expect(configuration.appKit.visualEffect == nil)
+            #expect(configuration.gtk.webViewDrawsBackground)
+        }
+        let undone = WindowConfiguration.normal.systemBackdrop(.mica).systemBackdrop(nil).win32
+        #expect(undone.systemBackdrop == nil)
+        #expect(undone.webViewDrawsBackground)
+    }
+
+    @Test func transparentReplacesTheSystemBackdrop() {
+        for isTransparent in [true, false] {
+            let settings = WindowConfiguration.normal.systemBackdrop(.acrylic).transparent(isTransparent).win32
+            #expect(settings.systemBackdrop == nil)
+            #expect(settings.webViewDrawsBackground == !isTransparent)
+        }
+        let painted = WindowConfiguration.normal.systemBackdrop(.mica)
+            .backgroundColor(Color(red: 30, green: 30, blue: 30))
+            .win32
+        #expect(painted.systemBackdrop == .mica)
+        #expect(!painted.webViewDrawsBackground)
+    }
+
     @Test func transparentAndFramelessChangeTheWindowsSettings() {
         let changed = WindowConfiguration.normal.transparent(true).frameless(true)
         #expect(!changed.win32.isOpaque)

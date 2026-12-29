@@ -33,6 +33,10 @@
 /// bar). On Windows and Linux, each window displays its own menu bar (the first attached window without its own
 /// displays the application menu bar instead); borderless windows hide the bar visually while preserving shortcuts.
 ///
+/// On Windows, menus are dark when the system's theme for applications is, which takes functions that Windows doesn't
+/// document. They're compiled with the `WindowsUndocumentedAPIs` package trait, which is on by default; without it,
+/// menus are always light.
+///
 /// Use `#if` inside the builder for platform-specific items:
 ///
 /// ```swift

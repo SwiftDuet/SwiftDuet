@@ -31,6 +31,7 @@ static LRESULT CALLBACK themeProcedure(HWND window, UINT message, WPARAM wParam,
     // The system broadcasts `"ImmersiveColorSet"` when the user switches between light and dark mode, and when the
     // accent colour changes.
     if (message == WM_SETTINGCHANGE && lParam && wcscmp((const wchar_t *)lParam, L"ImmersiveColorSet") == 0) {
+        WLDarkMenusThemeChanged();
         WLAppThemeHandler _Nullable handler = themeHandler;
         if (handler) {
             handler();

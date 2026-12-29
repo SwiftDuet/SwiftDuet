@@ -84,6 +84,15 @@ final class NativeWindow {
                 options.hasBackgroundColor = true
                 options.backgroundColor = color.rgb
             }
+            if let backdrop = settings.systemBackdrop {
+                if settings.webViewDrawsBackground {
+                    programmingError(
+                        "\(type(of: owner)) has a systemBackdrop in its configuration's win32 settings, but the page "
+                            + "covers it: set webViewDrawsBackground to false"
+                    )
+                }
+                options.backdrop = backdrop.native
+            }
             options.iconPath = memory.text(settings.icon?.windowsPath)
             if let png = settings.pngIcon {
                 options.iconPNG = memory.bytes(png)
@@ -110,10 +119,18 @@ final class NativeWindow {
             preconditionFailure("SwiftDuet: could not create a window: \(error)")
         }
         layerWindow = window
+        let hasBackdrop = WLWindowHasBackdrop(window)
+        #if DEBUG
+            if options.backdrop != .none, !hasBackdrop {
+                SDLogger.swiftDuet.warning(
+                    "\(type(of: owner)): the window has no systemBackdrop, because it requires Windows 11 version 22H2"
+                )
+            }
+        #endif
         webView = WebView2(
             owner: owner,
             window: window,
-            drawsBackground: settings.webViewDrawsBackground,
+            drawsBackground: Self.webViewDrawsBackground(settings, hasBackdrop: hasBackdrop),
             backgroundColor: settings.backgroundColor,
             isInspectable: settings.webViewIsInspectable,
             acceptsFileDrops: settings.webViewAcceptsFileDrops
@@ -158,10 +175,17 @@ final class NativeWindow {
             isOpaque: true,
             hasBackgroundColor: false,
             backgroundColor: 0,
+            backdrop: .none,
             iconPath: nil,
             iconPNG: nil,
             iconPNGLength: 0
         )
+    }
+
+    /// Whether the webview draws its background: as `settings` say, except in an opaque window whose backdrop the
+    /// system doesn't have (`hasBackdrop` is `false`), where the page would otherwise have nothing behind it.
+    static func webViewDrawsBackground(_ settings: Win32WindowConfiguration, hasBackdrop: Bool) -> Bool {
+        settings.webViewDrawsBackground || (settings.systemBackdrop != nil && settings.isOpaque && !hasBackdrop)
     }
 
     /// Creates a hidden `WLWindow` routing events to `context` once `context.window` is set.

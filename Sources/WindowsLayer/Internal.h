@@ -124,6 +124,8 @@ struct WLWindow {
     bool hasFrame;
     bool canClose;
     bool isOpaque;
+    /// Whether the system draws a material behind the content.
+    bool hasBackdrop;
     /// Brush painting an opaque window's content area, owned by the window, or `NULL` for the system window colour.
     HBRUSH background;
     /// Path to the `.ico` file, or `NULL` if none.
@@ -233,6 +235,20 @@ bool WLHandleShortcutMessage(const MSG *message);
 
 /// Frees a window's menu bar metadata (the `HMENU` itself is destroyed automatically with the window).
 void WLWindowFreeMenuBar(WLWindow *window);
+
+// Dark menus
+
+/// Asks the system to draw the process's menus dark in dark mode. The windows thread calls it before it makes any
+/// window; does nothing without the `WindowsUndocumentedAPIs` trait, nor before Windows 10 version 1809.
+void WLDarkMenusStart(void);
+
+/// Has the menus follow a change between light and dark mode.
+void WLDarkMenusThemeChanged(void);
+
+/// Draws `window`'s menu bar dark, in dark mode, when `message` is one of those that draw it.
+///
+/// - Returns: `true` if handled (with `*answer` set); `false` for the system to handle the message.
+bool WLDarkMenuBarReceive(const WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam, LRESULT *answer);
 
 // Hotkeys
 
