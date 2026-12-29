@@ -410,7 +410,8 @@ static void paintBackground(const WLWindow *window, HDC context) {
     FillRect(context, &content, window->background);
 }
 
-/// Fills a non-opaque window's background with black (interpreted by DWM as transparent).
+/// Fills the background of a window that is transparent or has a backdrop with black (interpreted by DWM as
+/// transparent).
 static void clearBackground(const WLWindow *window, HDC context) {
     RECT content = {0};
     GetClientRect(window->handle, &content);
@@ -617,21 +618,28 @@ static void showFollowers(const WLWindow *window) {
 
 /// `DWMWA_USE_IMMERSIVE_DARK_MODE` for Windows 10 20H1 and later; absent from older SDK headers.
 #define IMMERSIVE_DARK_MODE 20
+#if WindowsUndocumentedAPIs
 /// The same attribute under the undocumented identifier that Windows 10 versions 1809 and 1903 answer to.
 #define IMMERSIVE_DARK_MODE_LEGACY 19
+#endif
 
-/// Makes the title bar of a framed `window` follow the system's app theme (dark or light).
+/// Makes the title bar and the backdrop of `window` follow the system's app theme (dark or light).
 ///
 /// Windows draws a light title bar unless the window asks for a dark one, even when the system is in dark mode. The
 /// request is ignored on Windows versions without dark title bars.
 static void applyTheme(const WLWindow *window) {
-    if (!window->hasFrame) {
+    if (!window->hasFrame && !window->hasBackdrop) {
         return;
     }
     BOOL dark = WLIsAppThemeDark();
-    if (FAILED(DwmSetWindowAttribute(window->handle, IMMERSIVE_DARK_MODE, &dark, sizeof(dark)))) {
+    HRESULT result = DwmSetWindowAttribute(window->handle, IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+#if WindowsUndocumentedAPIs
+    if (FAILED(result)) {
         DwmSetWindowAttribute(window->handle, IMMERSIVE_DARK_MODE_LEGACY, &dark, sizeof(dark));
     }
+#else
+    (void)result;
+#endif
 }
 
 // Message handling
@@ -691,7 +699,7 @@ static bool receive(WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam
         }
         return !window->hasFrame;
     case WM_ERASEBKGND:
-        if (!window->isOpaque) {
+        if (!window->isOpaque || window->hasBackdrop) {
             clearBackground(window, (HDC)wParam);
             *answer = 1;
             return true;
@@ -750,6 +758,9 @@ static bool receive(WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam
         // The system broadcasts `"ImmersiveColorSet"` when the user switches between light and dark mode.
         if (lParam && wcscmp((const wchar_t *)lParam, L"ImmersiveColorSet") == 0) {
             applyTheme(window);
+            if (window->menu) {
+                DrawMenuBar(window->handle);
+            }
         }
         return false;
     case WM_DPICHANGED: {
@@ -778,7 +789,9 @@ static bool receive(WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam
 static LRESULT CALLBACK windowProcedure(HWND handle, UINT message, WPARAM wParam, LPARAM lParam) {
     WLWindow *window = (WLWindow *)GetWindowLongPtrW(handle, GWLP_USERDATA);
     LRESULT answer;
-    if (window && receive(window, message, wParam, lParam, &answer)) {
+    if (window
+        && (WLDarkMenuBarReceive(window, message, wParam, lParam, &answer)
+            || receive(window, message, wParam, lParam, &answer))) {
         return answer;
     }
     return DefWindowProcW(handle, message, wParam, lParam);
@@ -792,8 +805,9 @@ static DWORD styleOf(const WLWindowOptions *options) {
     // Keep `WS_OVERLAPPED | WS_CAPTION` even on frameless windows so Windows preserves standard animations and snap
     // behaviour; `WM_NCCALCSIZE` lets the client area cover the entire frame.
     DWORD style = WS_OVERLAPPED | WS_CAPTION;
-    if (options->isOpaque) {
-        // Non-opaque windows skip `WS_CLIPCHILDREN` so DWM transparency composites properly over the webview.
+    if (options->isOpaque && options->backdrop == WLBackdropNone) {
+        // Windows that are transparent or have a backdrop skip `WS_CLIPCHILDREN`, so that the black that DWM replaces
+        // is painted under the webview too.
         style |= WS_CLIPCHILDREN;
     }
     if (options->canResize) {
@@ -817,10 +831,32 @@ static DWORD extendedStyleOf(const WLWindowOptions *options) {
     return (options->isToolWindow ? WS_EX_TOOLWINDOW : 0) | (options->isTopmost ? WS_EX_TOPMOST : 0);
 }
 
+/// Asks DWM to draw `backdrop` behind the whole of the window `handle`.
+///
+/// - Returns: Whether DWM draws it: `false` for no backdrop, and before Windows 11 version 22H2, whose DWM was the
+///   first to know the attribute.
+static bool applyBackdrop(HWND handle, WLBackdrop backdrop) {
+    enum DWM_SYSTEMBACKDROP_TYPE type = DWMSBT_NONE;
+    switch (backdrop) {
+    case WLBackdropNone:
+        return false;
+    case WLBackdropMainWindow:
+        type = DWMSBT_MAINWINDOW;
+        break;
+    case WLBackdropTabbedWindow:
+        type = DWMSBT_TABBEDWINDOW;
+        break;
+    case WLBackdropTransientWindow:
+        type = DWMSBT_TRANSIENTWINDOW;
+        break;
+    }
+    return SUCCEEDED(DwmSetWindowAttribute(handle, DWMWA_SYSTEMBACKDROP_TYPE, &type, sizeof(type)));
+}
+
 /// Configures window shadow, transparency, and frameless appearance via DWM.
 static void applyAppearance(const WLWindow *window) {
     HWND handle = window->handle;
-    if (!window->isOpaque) {
+    if (!window->isOpaque || window->hasBackdrop) {
         // An empty blur region enables per-pixel alpha transparency without blur.
         HRGN region = CreateRectRgn(0, 0, -1, -1);
         DWM_BLURBEHIND blur = {.dwFlags = DWM_BB_ENABLE | DWM_BB_BLURREGION, .fEnable = TRUE, .hRgnBlur = region};
@@ -830,7 +866,7 @@ static void applyAppearance(const WLWindow *window) {
     if (window->hasFrame) {
         return;
     }
-    if (window->isOpaque) {
+    if (window->isOpaque || window->hasBackdrop) {
         // Extending 1px of frame into the client area enables the standard DWM drop shadow on frameless windows.
         MARGINS margins = {.cyTopHeight = 1};
         WLCheck(DwmExtendFrameIntoClientArea(handle, &margins), L"DwmExtendFrameIntoClientArea");
@@ -925,6 +961,7 @@ static void create(void *payload) {
 
     // Attach `window` before configuring appearance/size so subsequent messages reach `receive`.
     SetWindowLongPtrW(handle, GWLP_USERDATA, (LONG_PTR)window);
+    window->hasBackdrop = applyBackdrop(handle, options->backdrop);
     applyAppearance(window);
     applyTheme(window);
     applyIcons(window, GetDpiForWindow(handle));
@@ -1243,6 +1280,11 @@ WLWindowGeometry WLWindowGetGeometry(WLWindow *window) {
 void *WLWindowGetHandle(WLWindow *window) {
     // Immutable for the window's lifetime.
     return window->handle;
+}
+
+bool WLWindowHasBackdrop(const WLWindow *window) {
+    // Immutable for the window's lifetime.
+    return window->hasBackdrop;
 }
 
 // Mouse tracking and title-bar dragging

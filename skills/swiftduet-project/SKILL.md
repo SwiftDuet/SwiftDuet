@@ -1,6 +1,6 @@
 ---
 name: swiftduet-project
-description: Configure SwiftDuet project layout, Package.swift manifests, SwiftDuet/app traits (ApplePrivateAPIs, WithAppleSwiftLog, HotReloadable), frontend delivery modes (LocalPage, bundled/linked CassettePage, Vite FrontendSource), SDBundlerMailbox, helper Scripts/*.py, sd-cli (generate, cassette, bundle), and Distribute.yaml packaging profiles; update SwiftDuet to a newer release (release notes, migration guides, installed skills). Use when scaffolding or restructuring a SwiftDuet app, editing Package.swift or Distribute.yaml, wiring cassettes/plugins/traits, setting up dev/release scripts, or updating or upgrading SwiftDuet.
+description: Configure SwiftDuet project layout, Package.swift manifests, SwiftDuet/app traits (ApplePrivateAPIs, WithAppleSwiftLog, WindowsUndocumentedAPIs, HotReloadable), frontend delivery modes (LocalPage, bundled/linked CassettePage, Vite FrontendSource), SDBundlerMailbox, helper Scripts/*.py, sd-cli (generate, cassette, bundle), and Distribute.yaml packaging profiles; update SwiftDuet to a newer release (release notes, migration guides, installed skills). Use when scaffolding or restructuring a SwiftDuet app, editing Package.swift or Distribute.yaml, wiring cassettes/plugins/traits, setting up dev/release scripts, or updating or upgrading SwiftDuet.
 ---
 
 # SwiftDuet Project, Build System & Packaging
@@ -38,6 +38,7 @@ Dependency in `Package.swift`:
 |---|---|---|---|
 | `ApplePrivateAPIs` | `SwiftDuet` | off | Compiles macOS KVC `drawsBackground` (transparent/HUD `WKWebView`) & `_relatedWebView` (`WebProcessGroup`). **Hard error** under `Distribution: AppStore`. |
 | `WithAppleSwiftLog` | `SwiftDuet` | off | Routes `SDLogger` `.console` sink to `swift-log` on Windows/Linux (Apple always uses `os.Logger`). Adds `SwiftLog.txt` + `SwiftLogNotice.txt` to bundled licences. |
+| `WindowsUndocumentedAPIs` | `SwiftDuet` | **on** | Compiles the undocumented Windows calls that make menus (menu bar, pop-up, tray) follow dark mode. Off: menus stay light. Lost if `traits:` omits `.defaults`. |
 | `HotReloadable` | App package | off | Convention: `#if HotReloadable` switches `Window.page` to `ExternalPage(http://localhost:5173/)`. Run with `swift run --traits HotReloadable --scratch-path .build/HotRun <App>` to isolate build cache from `.build`. |
 
 **SwiftPM trait rule:** `swift build --traits X` disables default traits unless `defaults` is named (`--traits defaults,X`). In `Distribute.yaml`, `Traits: [X]` auto-includes defaults while `DefaultTraits: true` (default); `Traits: all` + `DefaultTraits: false` is an error.

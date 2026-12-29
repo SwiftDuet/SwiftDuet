@@ -56,6 +56,24 @@ public struct Win32WindowConfiguration: Sendable {
         }
     }
 
+    /// A material that Windows draws behind the whole window, matching Win32's `DWM_SYSTEMBACKDROP_TYPE`.
+    ///
+    /// Each material follows the system's light or dark mode, and Windows draws a plain colour in its place where the
+    /// user or the system turns transparency off.
+    public enum SystemBackdrop: Sendable, Hashable {
+        /// Mica, tinted with the user's wallpaper: the material of an application's main windows, matching
+        /// `DWMSBT_MAINWINDOW`.
+        case mica
+
+        /// Mica Alt, with a stronger tint than ``mica``: the material of windows with tabs in their title bar, matching
+        /// `DWMSBT_TABBEDWINDOW`.
+        case micaAlt
+
+        /// Acrylic, which blurs whatever is behind the window: the material of windows shown for a moment, matching
+        /// `DWMSBT_TRANSIENTWINDOW`.
+        case acrylic
+    }
+
     /// The window frame elements. Defaults to all styles enabled.
     public var style: Style = [.caption, .minimizeBox, .maximizeBox, .thickFrame]
 
@@ -75,6 +93,20 @@ public struct Win32WindowConfiguration: Sendable {
     /// When `false`, the window background shows through wherever the page's CSS does not paint; the page's `html` and
     /// `body` elements must have transparent backgrounds.
     public var webViewDrawsBackground = true
+
+    /// The material behind the page, or `nil` for none. Defaults to `nil`.
+    ///
+    /// The material shows wherever the page's CSS does not paint, so ``webViewDrawsBackground`` must also be `false`;
+    /// otherwise it is a programming error. ``WindowConfiguration/systemBackdrop(_:)`` sets both:
+    ///
+    /// ```swift
+    /// .normal.systemBackdrop(.mica)
+    /// ```
+    ///
+    /// Requires Windows 11 version 22H2. On earlier versions, the window looks as it would without the material: if
+    /// it is opaque (``isOpaque``), the webview draws its background, in ``backgroundColor`` if there is one, whatever
+    /// ``webViewDrawsBackground`` says, and a warning is logged in debug builds.
+    public var systemBackdrop: SystemBackdrop?
 
     /// A Boolean value indicating whether the user can open WebView2's developer tools, matching its settings'
     /// `AreDevToolsEnabled`. Defaults to `true` in debug builds and `false` in release builds.
@@ -96,8 +128,8 @@ public struct Win32WindowConfiguration: Sendable {
     ///
     /// Paints the window before WebView2 is ready, and becomes WebView2's `DefaultBackgroundColor`, which also shows
     /// wherever a loaded page's CSS does not paint. The alpha channel is ignored. Has no effect on a window that isn't
-    /// opaque (``isOpaque``), nor on the webview when ``webViewDrawsBackground`` is `false`. Set by
-    /// ``WindowConfiguration/backgroundColor(_:)``.
+    /// opaque (``isOpaque``) or shows a ``systemBackdrop``, nor on the webview when ``webViewDrawsBackground`` is
+    /// `false`. Set by ``WindowConfiguration/backgroundColor(_:)``.
     public var backgroundColor: Color?
 
     /// A Boolean value indicating whether the user can close the window. Defaults to `true`.

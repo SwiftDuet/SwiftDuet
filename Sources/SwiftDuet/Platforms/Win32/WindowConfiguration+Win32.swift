@@ -1,3 +1,5 @@
+import WindowsLayer
+
 // MARK: - WindowConfiguration + Win32
 
 /// Platform-neutral accessors bridging Windows-specific configuration settings into the core layer.
@@ -26,5 +28,19 @@ extension WindowConfiguration {
     /// extended style of a tool window.
     var platformIsToolWindow: Bool {
         win32.extendedStyle.contains(.toolWindow)
+    }
+}
+
+extension Win32WindowConfiguration.SystemBackdrop {
+    /// The layer's corresponding material.
+    var native: WLBackdrop {
+        switch self {
+        case .mica:
+            .mainWindow
+        case .micaAlt:
+            .tabbedWindow
+        case .acrylic:
+            .transientWindow
+        }
     }
 }

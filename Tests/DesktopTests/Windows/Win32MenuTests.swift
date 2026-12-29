@@ -1,6 +1,7 @@
 @testable import SwiftDuet
 import Foundation
 import Testing
+import WindowsLayer
 import WinSDK
 
 extension ScreenTests {
@@ -194,6 +195,131 @@ extension ScreenTests {
                 #expect(await wait { window.chosen == ["reload"] })
             }
         }
+
+        // MARK: Dark mode
+
+        /// Whether the menus must be dark now: as the applications' theme is, if Windows can be asked for it.
+        private var hasDarkMenus: Bool {
+            #if WindowsUndocumentedAPIs
+                WLIsAppThemeDark()
+            #else
+                false
+            #endif
+        }
+
+        /// The brightness, from 0 to 255, of each of the screen's pixels in `area`.
+        private func brightness(of area: RECT) -> [Int] {
+            let width = area.right - area.left
+            let height = area.bottom - area.top
+            let screen = GetDC(nil)
+            defer { ReleaseDC(nil, screen) }
+            let context = CreateCompatibleDC(screen)
+            defer { DeleteDC(context) }
+            var information = BITMAPINFO()
+            information.bmiHeader.biSize = DWORD(MemoryLayout<BITMAPINFOHEADER>.size)
+            information.bmiHeader.biWidth = width
+            information.bmiHeader.biHeight = -height
+            information.bmiHeader.biPlanes = 1
+            information.bmiHeader.biBitCount = 32
+            var bits: UnsafeMutableRawPointer?
+            // Copied at once, because GetPixel waits for the compositor at each pixel.
+            guard let bitmap = CreateDIBSection(screen, &information, UINT(DIB_RGB_COLORS), &bits, nil, 0),
+                  let bits
+            else {
+                return []
+            }
+            defer { DeleteObject(bitmap) }
+            let previous = SelectObject(context, bitmap)
+            defer { SelectObject(context, previous) }
+            BitBlt(context, 0, 0, width, height, screen, area.left, area.top, DWORD(SRCCOPY))
+            GdiFlush()
+            return UnsafeRawBufferPointer(start: bits, count: Int(width * height) * 4)
+                .bindMemory(to: UInt32.self)
+                .map { Int(max($0 & 0xFF, $0 >> 8 & 0xFF, $0 >> 16 & 0xFF)) }
+        }
+
+        /// The rectangle on the screen of a window's menu bar, for `item` 0, or of one of its items, counted from 1.
+        private func menuBarArea(of handle: HWND?, item: LONG) throws -> RECT {
+            var information = MENUBARINFO()
+            information.cbSize = DWORD(MemoryLayout<MENUBARINFO>.size)
+            // OBJID_MENU
+            try #require(GetMenuBarInfo(handle, -3, item, &information))
+            return information.rcBar
+        }
+
+        @Test(arguments: [
+            WindowConfiguration.normal,
+            .normal.transparent(true),
+            .normal.systemBackdrop(.mica),
+        ])
+        func theMenuBarFollowsTheTheme(configuration: WindowConfiguration) async throws {
+            Session.prepare()
+            // White, which would show through the bar of a transparent window if the bar weren't opaque.
+            let behind = MenuWindow(
+                page: LiteralPage(html: #"<body style="background: white">"#),
+                size: Size(width: 600, height: 500),
+                position: .point(Point(x: 60, y: 40)),
+                configuration: .normal.frameless(true).floating(true)
+            )
+            Desktop.shared.attach(behind)
+            defer { Desktop.shared.detach(behind) }
+            behind.show()
+            try await withWindow(configuration: configuration.floating(true)) { window, native in
+                window.show()
+                await native.settle()
+                let bar = try menuBarArea(of: native.handle, item: 0)
+                let title = try menuBarArea(of: native.handle, item: 1)
+                // The end of the bar, without titles, and the line under it.
+                let empty = RECT(left: bar.right - 60, top: bar.top + 2, right: bar.right - 10, bottom: bar.bottom + 1)
+                let isDark = hasDarkMenus
+                let isRight = await wait(atMost: .seconds(10)) {
+                    let background = brightness(of: empty)
+                    let text = brightness(of: title)
+                    return isDark
+                        ? background.allSatisfy { $0 < 0x60 } && text.contains { $0 > 0xC0 }
+                        : background.allSatisfy { $0 > 0xC0 } && text.contains { $0 < 0x60 }
+                }
+                let background = brightness(of: empty)
+                #expect(isRight, "dark: \(isDark), and the bar goes from \(background.min()!) to \(background.max()!)")
+            }
+        }
+
+        @Test func theMenusThatOpenFollowTheTheme() async throws {
+            try await withWindow(configuration: .normal.floating(true)) { window, native in
+                window.show()
+                await native.settle()
+                PostMessageW(native.handle, UINT(WM_SYSCOMMAND), WPARAM(SC_KEYMENU), LPARAM(UInt8(ascii: "f")))
+                defer { PostMessageW(native.handle, UINT(WM_CANCELMODE), 0, 0) }
+                /// The rectangle of the menu that this process has open.
+                func openMenu() -> RECT? {
+                    let name = Array("#32768".utf16) + [0]
+                    var menu: HWND?
+                    while let next = FindWindowExW(nil, menu, name, nil) {
+                        var process: DWORD = 0
+                        GetWindowThreadProcessId(next, &process)
+                        var area = RECT()
+                        if process == GetCurrentProcessId(), IsWindowVisible(next), GetWindowRect(next, &area) {
+                            return area
+                        }
+                        menu = next
+                    }
+                    return nil
+                }
+                let isDark = hasDarkMenus
+                let isRight = await wait(atMost: .seconds(10)) {
+                    guard let area = openMenu() else {
+                        return false
+                    }
+                    // Most of a menu is its background.
+                    let pixels = brightness(of: area).sorted()
+                    let middle = pixels[pixels.count / 2]
+                    return isDark ? middle < 0x60 : middle > 0xC0
+                }
+                #expect(isRight, "dark: \(isDark), and there is a menu open: \(openMenu() != nil)")
+            }
+        }
+
+        // MARK: Windows without a menu bar
 
         @Test func windowsWithoutAFrameKeepOnlyTheShortcuts() async throws {
             try await withWindow(configuration: .normal.frameless(true)) { window, native in
