@@ -29,6 +29,8 @@ final class StartWindow: Window {
     lazy var notifications = NotificationsWindow(beside: self)
     /// Demonstration window for the system's share sheet.
     private lazy var share = ShareWindow(beside: self)
+    /// Demonstration window for hotkeys, to which the delegate gives the global ones that fail.
+    lazy var hotkeysWindow = HotkeysWindow(beside: self)
     /// Demonstration status item whose click opens an ordinary window.
     private lazy var documentStatus = DocumentStatusItem()
 
@@ -39,7 +41,7 @@ final class StartWindow: Window {
 
     /// Creates the launcher window.
     init() {
-        super.init(title: "SwiftDuet Lab", size: Size(width: 300, height: 580), position: .topLeft)
+        super.init(title: "SwiftDuet Lab", size: Size(width: 300, height: 614), position: .topLeft)
     }
 
     /// Opens the dialogs demonstration window.
@@ -95,6 +97,11 @@ final class StartWindow: Window {
     /// Opens the share sheet demonstration window.
     @Invocable func openShare() {
         share.open()
+    }
+
+    /// Opens the hotkeys demonstration window.
+    @Invocable func openHotkeys() {
+        hotkeysWindow.open()
     }
 
     /// Shows the status item that opens a document window, unless it's already shown.

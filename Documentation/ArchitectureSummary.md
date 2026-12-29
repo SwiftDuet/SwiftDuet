@@ -52,7 +52,7 @@ VendingMachine.answer("wantsReceipt", () => askCustomer("Do you want a receipt?"
 
 **Work that takes time.** `@Invocable` methods are synchronous on purpose: `buy` takes or refuses the order at once, before it changes anything. Longer work, such as the receipt, goes on in a `Task`, which changes the state as it progresses. Only `@Ask` waits for the page: for 10 seconds, unless it says otherwise, or until the page changes or the window closes. ([3.4](ArchitectureDesign.md#34-exposing-a-window-exposed-tell-and-invocable), [3.5](ArchitectureDesign.md#35-asking-the-page-ask))
 
-**The system's features.** Dialogs, printing, menus, the clipboard, status items and the user's settings belong to Swift: the page calls a method, which uses them and publishes the result. ([3.1](ArchitectureDesign.md#31-desktop-the-application), [3.2](ArchitectureDesign.md#32-window-the-lifecycle))
+**The system's features.** Dialogs, printing, menus, hotkeys, the clipboard, status items and the user's settings belong to Swift: the page calls a method, which uses them and publishes the result. ([3.1](ArchitectureDesign.md#31-desktop-the-application), [3.2](ArchitectureDesign.md#32-window-the-lifecycle))
 
 ## Rules to keep
 

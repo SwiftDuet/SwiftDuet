@@ -119,13 +119,14 @@ final class NativeWindow {
         case .minimized: owner.displayStateDidChange(to: .minimized)
         case .maximized: owner.displayStateDidChange(to: .maximized)
         case .restored: owner.displayStateDidChange(to: .normal)
-        case .focused: owner.didGainFocus()
+        case .focused: owner.focusGained()
         case .unfocused:
             hideFromStatusItem()
             owner.didLoseFocus()
         case .mouseEntered: owner.mouseDidEnter()
         case .mouseLeft: owner.mouseDidLeave()
         case let .menuItemChosen(id): menuItemChosen(id)
+        case let .hotkeyPressed(number): owner.resolvedHotkeys.hotkey(number)?.action()
         case let .fileDragMoved(point): owner.fileDragMoved(to: point)
         case let .dropped(dropped, point): owner.dropped(dropped, at: point)
         }
@@ -163,6 +164,12 @@ final class NativeWindow {
                 webView.performEdit(command)
             }
         }
+    }
+
+    /// Replaces the hotkeys that the window takes before its page.
+    func setHotkeys(_ hotkeys: ResolvedHotkeys) {
+        let hotkeys = hotkeys.hotkeys.map { GTKHotkey(number: $0.number, shortcut: .init($0.shortcut)) }
+        GTKThread.post(to: window) { $0.setHotkeys(hotkeys) }
     }
 
     // MARK: Window

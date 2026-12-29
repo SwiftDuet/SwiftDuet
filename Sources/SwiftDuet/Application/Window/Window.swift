@@ -240,6 +240,8 @@ open class Window {
     private var isAskingToClose = false
     /// Re-entrancy guard set while evaluating ``menuBar``.
     private var isReadingMenuBar = false
+    /// Re-entrancy guard set while evaluating ``hotkeys``.
+    private var isReadingHotkeys = false
     /// Re-entrancy guard set while evaluating ``page``.
     private var isReadingPage = false
     /// Re-entrancy guard set while evaluating ``shape(for:)``.
@@ -267,6 +269,18 @@ open class Window {
     let dialogs = DialogPresenter()
     /// Item ID generator for this window's menu bar.
     let menuIdentities = MenuItemIdentities()
+    /// Number allocator for this window's hotkeys.
+    let hotkeyIdentities = MenuItemIdentities()
+    /// The hotkeys last read from ``hotkeys``, while attached.
+    private var readHotkeys: [Hotkey] = []
+    /// The hotkeys that work, without those that break a rule or have a shortcut of the menu bar's.
+    private(set) var resolvedHotkeys = ResolvedHotkeys()
+    /// The shortcuts of the window's own menu bar, or `nil` if it has none.
+    private var menuShortcuts: Set<KeyboardShortcut>?
+    /// Position of the last time this window gained the focus among all the windows' (0 if it never did).
+    private(set) var focusOrder = 0
+    /// The ``focusOrder`` of the window that gained the focus last.
+    private static var lastFocusOrder = 0
     /// Underlying native window and webview while attached.
     private(set) var native: NativeWindow?
     /// Web process group shared by this window while attached in one.
@@ -783,6 +797,55 @@ open class Window {
             return
         }
         native.setMenuBar(resolvedMenuBar())
+        resolveHotkeys()
+    }
+
+    // MARK: Hotkeys
+
+    /// The keyboard shortcuts that the window responds to by itself, without a menu item.
+    ///
+    /// Override this property to give the window hotkeys. SwiftDuet reads it when the window is attached, and again
+    /// each
+    /// time ``updateHotkeys()`` is called:
+    ///
+    /// ```swift
+    /// override var hotkeys: [Hotkey] {
+    ///     [
+    ///         Hotkey("refill", description: "Refill the machine", shortcut: "r") { self.refill() },
+    ///     ]
+    /// }
+    /// ```
+    ///
+    /// They work while the window has the focus, and take the keys before the page sees them. Holding the keys down
+    /// repeats them, as it does a menu item's shortcut. A hotkey whose shortcut is also in ``Desktop/globalHotkeys``
+    /// works from any application too, even while the window is hidden or minimised.
+    ///
+    /// Actions may capture `self` freely because SwiftDuet retains them only while the window remains attached.
+    ///
+    /// The menu bar has priority: a hotkey with the shortcut of an item of the menu bar that the window shows is a
+    /// programming error, and is left out. See ``Hotkey`` for the other rules.
+    ///
+    /// Returns an empty array by default.
+    open var hotkeys: [Hotkey] {
+        []
+    }
+
+    /// Re-reads ``hotkeys``, after the state that they depend on changes.
+    ///
+    /// Does nothing if detached. Calling this re-entrantly from inside ``hotkeys`` logs a programming error and is
+    /// ignored.
+    public func updateHotkeys() {
+        guard !isReadingHotkeys else {
+            programmingError("\(type(of: self)).updateHotkeys() was called while its hotkeys were being read")
+            return
+        }
+        guard native != nil else {
+            return
+        }
+        isReadingHotkeys = true
+        readHotkeys = hotkeys
+        isReadingHotkeys = false
+        resolveHotkeys()
     }
 
     // MARK: Shape
@@ -1184,6 +1247,7 @@ open class Window {
             initialOrigin(of: native)
         }
         self.native = native
+        updateHotkeys()
         native.setWebViewOpacity(webViewOpacity)
         native.updateShape()
         load(readPage(), in: native)
@@ -1260,6 +1324,35 @@ open class Window {
         displayState = .normal
         reportedShapeProblem = nil
         menuIdentities.reset()
+        menuShortcuts = nil
+        readHotkeys = []
+        resolvedHotkeys = ResolvedHotkeys()
+        hotkeyIdentities.reset()
+        focusOrder = 0
+    }
+
+    /// Resolves again the hotkeys last read, when they or the menu bar that the window shows change, and gives them to
+    /// the native window.
+    func resolveHotkeys() {
+        guard let native else {
+            return
+        }
+        let applicationMenuBar = Desktop.shared.platform.applicationMenuBar(in: self)
+        resolvedHotkeys = ResolvedHotkeys(
+            readHotkeys,
+            identities: hotkeyIdentities,
+            owner: "\(type(of: self))",
+            menuShortcuts: menuShortcuts ?? applicationMenuBar?.shortcuts ?? []
+        )
+        native.setHotkeys(resolvedHotkeys)
+    }
+
+    /// Records that the window gained the focus, so that global hotkeys know which window had it last, and calls
+    /// ``didGainFocus()``.
+    func focusGained() {
+        Self.lastFocusOrder += 1
+        focusOrder = Self.lastFocusOrder
+        didGainFocus()
     }
 
     /// Records an OS-reported display state transition and invokes the corresponding lifecycle hook.
@@ -1375,7 +1468,9 @@ open class Window {
         isReadingMenuBar = true
         let bar = menuBar
         isReadingMenuBar = false
-        return bar.map { ResolvedMenuBar($0, identities: menuIdentities, owner: "\(type(of: self))") }
+        let resolved = bar.map { ResolvedMenuBar($0, identities: menuIdentities, owner: "\(type(of: self))") }
+        menuShortcuts = resolved?.shortcuts
+        return resolved
     }
 
     /// The page finished loading: sizes the window to fit it the first time, if needed, then calls ``didLoad()``.

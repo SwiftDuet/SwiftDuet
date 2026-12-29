@@ -63,6 +63,7 @@ final class PlatformApplication {
         }
         Desktop.shared.delegate?.didFinishLaunching()
         Desktop.shared.notifications.beginDelivering()
+        Desktop.shared.hotkeys.start()
         while true {
             if let exitStatus {
                 exit(exitStatus)
@@ -130,6 +131,11 @@ final class PlatformApplication {
     func setMenuBar(_ bar: ResolvedMenuBar?) {
         menuBar.bar = bar
         menuBar.window?.native?.showMenuBar()
+    }
+
+    /// The application's menu bar, if `window` is the one that shows it.
+    func applicationMenuBar(in window: Window) -> ResolvedMenuBar? {
+        menuBar.bar(in: window)
     }
 
     /// Terminates the application with `status` after windows and the delegate have approved quitting.

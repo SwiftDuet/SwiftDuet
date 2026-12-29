@@ -63,6 +63,7 @@ These need no permission, because they go through the desktop's portals:
 - **Notifications.** The desktop gets a copy of the image, in the middle of a transparent square. As outside a Flatpak, a click reaches the application only while it runs.
 - **Secrets.** They're kept in an encrypted file among the application's data, whose key the desktop's keyring keeps and gives only to this application. The secrets that the application stored outside the Flatpak aren't found inside it. If the user resets the keyring, the secrets are lost, and the application finds none, as on its first run.
 - **Printing** with the dialog. Without it, `showsDialog(false)`, printing fails: the sandbox doesn't know the computer's printers.
+- **Global hotkeys**, `Desktop.shared.globalHotkeys`, where the desktop's portal has them.
 - **File dialogs, and links** opened with `Desktop.openExternally(_:)`. The application reads and writes the files that the user chooses, or opens with it from the file manager, and no others.
 
 The user's settings and the application's other data are in `~/.var/app/<AppID>`.

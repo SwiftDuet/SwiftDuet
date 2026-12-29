@@ -35,3 +35,13 @@ struct GTKMenuItem: Sendable, Equatable {
     /// Separator item.
     static let separator = GTKMenuItem(kind: .separator)
 }
+
+// MARK: - GTKHotkey
+
+/// Window's hotkey as ``GTKThread`` takes it.
+struct GTKHotkey: Sendable {
+    /// Number reported when the user presses it.
+    let number: MenuItemID
+    /// The keys.
+    let shortcut: GTKMenuItem.Shortcut
+}

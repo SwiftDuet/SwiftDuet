@@ -239,6 +239,48 @@ public final class Desktop {
         respond: { Desktop.shared.delegate?.didRespond(to: $0) }
     )
 
+    /// The keyboard shortcuts that the application responds to from anywhere, even while another application has the
+    /// focus.
+    ///
+    /// Set it at any time; each new value replaces the one before. SwiftDuet registers the hotkeys with the system once
+    /// ``DesktopDelegate/didFinishLaunching()`` returns:
+    ///
+    /// ```swift
+    /// Desktop.shared.globalHotkeys = [
+    ///     Hotkey(
+    ///         "show-machine",
+    ///         description: "Show the vending machine",
+    ///         shortcut: KeyboardShortcut("v", modifiers: [.command, .shift])
+    ///     ) { machineWindow.activate() },
+    /// ]
+    /// ```
+    ///
+    /// Windows have priority. When the user presses a global hotkey, the window that had the focus last, among the
+    /// attached windows with the same shortcut in their ``Window/hotkeys``, responds with its own action, even while
+    /// it's hidden or minimised; the action given here runs only if there's no such window. Holding the keys down runs
+    /// it once.
+    ///
+    /// The system may refuse a hotkey, for example because another application has the shortcut:
+    /// ``DesktopDelegate/didFailToRegister(_:error:)`` tells which and why. While a global hotkey is registered, the
+    /// system takes its keys from every application, so choose shortcuts that others are unlikely to use, with two
+    /// modifiers at least:
+    ///
+    /// - On macOS, no permission is needed. Applications can share a shortcut, and then each of them responds.
+    /// - On Windows, F12 is reserved for the debugger.
+    /// - On Linux, the desktop's portal registers them, where it has `org.freedesktop.portal.GlobalShortcuts`. The
+    /// shortcut is only a suggestion: the desktop usually asks the user, who can choose other keys, and may ask again
+    /// when the hotkeys change. Outside a Flatpak, GNOME refuses the hotkeys of an application that it doesn't know:
+    /// ``applicationID`` must be the name of an installed `.desktop` file, such as `org.example.Editor` for
+    /// `~/.local/share/applications/org.example.Editor.desktop`, which `sd-cli bundle` writes for the profile's
+    /// `AppID`.
+    ///
+    /// See ``Hotkey`` for the rules that hotkeys follow. Defaults to empty.
+    public var globalHotkeys: [Hotkey] = [] {
+        didSet {
+            hotkeys.set(globalHotkeys)
+        }
+    }
+
     /// Web process groups that currently have attached windows, ordered by first window attachment.
     ///
     /// A group remains here from when its first window attaches until its last window closes. See ``WebProcessGroup``.
@@ -252,6 +294,12 @@ public final class Desktop {
         return groups
     }
 
+    /// Registers ``globalHotkeys`` and gives their presses to what responds to them.
+    let hotkeys = GlobalHotkeys(
+        backend: GlobalHotkeys.platformBackend(),
+        windows: { Desktop.shared.windows },
+        fail: { Desktop.shared.delegate?.didFailToRegister($0, error: $1) }
+    )
     /// Presenter managing standalone file dialogs (one at a time).
     let dialogs = DialogPresenter()
     /// Item ID generator for application menu bar items.
@@ -480,6 +528,9 @@ public final class Desktop {
         let bar = delegate.map(\.menuBar) ?? MenuBar.platformDefault
         isReadingMenuBar = false
         platform.setMenuBar(bar.map { ResolvedMenuBar($0, identities: menuIdentities, owner: "the application") })
+        for window in windows {
+            window.resolveHotkeys()
+        }
     }
 
     /// Requests graceful application termination.

@@ -81,6 +81,7 @@ final class AppleWebView: NSObject {
         )
         webView.acceptsFirstClick = acceptsFirstMouse
         webView.fileDropOwner = acceptsFileDrops ? owner : nil
+        webView.hotkeyOwner = owner
         if #available(macOS 13.3, *) {
             webView.isInspectable = isInspectable
         }
@@ -467,6 +468,8 @@ final class PageWebView: WKWebView {
     /// The window that receives the files dropped on the page, or `nil` if it doesn't accept file drops, so that WebKit
     /// handles every drag.
     weak var fileDropOwner: Window?
+    /// The window whose hotkeys are taken before the page sees the keys.
+    weak var hotkeyOwner: Window?
     /// Whether this view, not WebKit, handles the current drag, which carries files or an image, from its entrance to
     /// its end.
     private var isTakingFileDrag = false
@@ -574,12 +577,33 @@ final class PageWebView: WKWebView {
         acceptsFirstClick || super.acceptsFirstMouse(for: event)
     }
 
-    /// Intercepts shortcuts belonging to application items or non-editing standard menu items before the page receives
-    /// them (WebKit would otherwise dispatch to the page first, unlike WebView2, so this keeps platforms consistent).
+    /// Intercepts shortcuts belonging to application items or non-editing standard menu items, and then the window's
+    /// hotkeys, before the page receives them (WebKit would otherwise dispatch to the page first, unlike WebView2, so
+    /// this keeps platforms consistent).
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if Desktop.shared.platform.performShortcutFirst(event) {
+        if Desktop.shared.platform.performShortcutFirst(event) || performHotkey(event) {
             return true
         }
         return super.performKeyEquivalent(with: event)
+    }
+
+    /// Runs the window's hotkeys whose keys AppKit doesn't take for key equivalents, such as those with only Option,
+    /// before the page receives them.
+    override func keyDown(with event: NSEvent) {
+        if !performHotkey(event) {
+            super.keyDown(with: event)
+        }
+    }
+
+    /// Runs the hotkey of the window that `event` presses, if it has one.
+    ///
+    /// - Returns: `true` if a hotkey ran.
+    private func performHotkey(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown,
+              let hotkey = hotkeyOwner?.resolvedHotkeys.hotkeys.first(where: { $0.shortcut.isPressed(by: event) }) else {
+            return false
+        }
+        hotkey.action()
+        return true
     }
 }

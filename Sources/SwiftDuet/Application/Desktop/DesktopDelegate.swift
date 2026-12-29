@@ -3,9 +3,8 @@ import Foundation
 /// Delegate callbacks handling application-wide lifecycle events.
 ///
 /// Assign an instance to ``Desktop/delegate`` to respond to launch, termination, reopen events, URL/file openings,
-/// changes of the system's appearance and clicks on notifications, and to provide the application menu bar. Per-window
-/// events are handled by
-/// ``Window`` subclasses instead.
+/// changes of the system's appearance, clicks on notifications and global hotkeys that don't work, and to provide the
+/// application menu bar. Per-window events are handled by ``Window`` subclasses instead.
 ///
 /// Every method has a default no-op implementation (or returns `true` for `should…` methods), so implement only the
 /// hooks you need.
@@ -162,6 +161,25 @@ public protocol DesktopDelegate: AnyObject {
     ///
     /// - Parameter response: The notification, by its identifier and its own data, and what the user clicked.
     func didRespond(to response: UserNotificationResponse)
+
+    /// Tells the delegate that one of ``Desktop/globalHotkeys`` doesn't work, because the system didn't register it.
+    ///
+    /// ```swift
+    /// func didFailToRegister(_ hotkey: Hotkey, error: HotkeyError) {
+    ///     if error == .taken {
+    ///         settingsWindow.warn("Another application uses the shortcut for “\(hotkey.description)”.")
+    ///     }
+    /// }
+    /// ```
+    ///
+    /// Called once for each hotkey that fails, after the hotkeys are set and always after ``didFinishLaunching()``. The
+    /// others work. On Linux, the answer comes only after the user's, if the desktop asks. SwiftDuet also logs the
+    /// failure to ``SDLogger/swiftDuet``.
+    ///
+    /// - Parameters:
+    ///   - hotkey: The hotkey that doesn't work.
+    ///   - error: Why it doesn't.
+    func didFailToRegister(_ hotkey: Hotkey, error: HotkeyError)
 }
 
 public extension DesktopDelegate {
@@ -203,5 +221,9 @@ public extension DesktopDelegate {
 
     /// Default no-op implementation.
     func didRespond(to response: UserNotificationResponse) {
+    }
+
+    /// Default no-op implementation.
+    func didFailToRegister(_ hotkey: Hotkey, error: HotkeyError) {
     }
 }

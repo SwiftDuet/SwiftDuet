@@ -100,31 +100,38 @@ typedef struct {
     WLMenuBar *bar;
 } Builder;
 
-/// Resolves `item`'s shortcut against the active keyboard layout and records it in `builder->bar`.
-static void addShortcut(Builder *builder, const WLMenuItem *item) {
-    const WLShortcut *shortcut = &item->shortcut;
-    WLMenuShortcut entry = {
+bool WLShortcutResolve(const WLShortcut *shortcut, WLMenuShortcut *entry) {
+    *entry = (WLMenuShortcut){
         .virtualKey = shortcut->virtualKey,
         .control = shortcut->control,
         .shift = shortcut->shift,
         .alt = shortcut->alt,
-        .identifier = item->identifier,
     };
     if (!shortcut->virtualKey) {
         // Low byte is the virtual-key code; high byte holds required modifier flags (Shift, Ctrl, Alt).
         SHORT key = VkKeyScanW(shortcut->character);
         if (key == -1 || (HIBYTE(key) & 6)) {
-            WLReport(
-                WLProblemWarning,
-                L"No key of the keyboard types '%lc' without Ctrl and Alt: the shortcut of the menu item %u won't work",
-                shortcut->character,
-                (unsigned)item->identifier
-            );
-            return;
+            return false;
         }
-        entry.virtualKey = LOBYTE(key);
-        entry.shift = entry.shift || (HIBYTE(key) & 1);
+        entry->virtualKey = LOBYTE(key);
+        entry->shift = entry->shift || (HIBYTE(key) & 1);
     }
+    return true;
+}
+
+/// Resolves `item`'s shortcut against the active keyboard layout and records it in `builder->bar`.
+static void addShortcut(Builder *builder, const WLMenuItem *item) {
+    WLMenuShortcut entry;
+    if (!WLShortcutResolve(&item->shortcut, &entry)) {
+        WLReport(
+            WLProblemWarning,
+            L"No key of the keyboard types '%lc' without Ctrl and Alt: the shortcut of the menu item %u won't work",
+            item->shortcut.character,
+            (unsigned)item->identifier
+        );
+        return;
+    }
+    entry.identifier = item->identifier;
     builder->bar->shortcuts[builder->bar->shortcutCount++] = entry;
 }
 
@@ -260,18 +267,33 @@ static void openMenuBar(WLWindow *window, wchar_t mnemonic) {
     PostMessageW(window->handle, WM_SYSCOMMAND, SC_KEYMENU, (LPARAM)mnemonic);
 }
 
-/// Checks if `virtualKey` + current modifiers matches an intercepted shortcut on `window` and activates it.
-static bool chooseShortcut(WLWindow *window, UINT virtualKey) {
+/// Returns the one of `shortcuts` that `virtualKey` and the modifiers held now press, or `NULL`.
+static const WLMenuShortcut *pressedShortcut(const WLMenuShortcut *shortcuts, size_t count, UINT virtualKey) {
     bool control = isHeld(VK_CONTROL);
     bool shift = isHeld(VK_SHIFT);
     bool alt = isHeld(VK_MENU);
-    for (size_t index = 0; index < window->shortcutCount; index++) {
-        const WLMenuShortcut *shortcut = &window->shortcuts[index];
+    for (size_t index = 0; index < count; index++) {
+        const WLMenuShortcut *shortcut = &shortcuts[index];
         if (shortcut->virtualKey == virtualKey && shortcut->control == control && shortcut->shift == shift
             && shortcut->alt == alt) {
-            WLWindowChooseMenuItem(window, shortcut->identifier);
-            return true;
+            return shortcut;
         }
+    }
+    return NULL;
+}
+
+/// Checks if `virtualKey` + current modifiers matches an intercepted shortcut of `window`'s menu bar, or else one of
+/// its hotkeys, and activates it.
+static bool chooseShortcut(WLWindow *window, UINT virtualKey) {
+    const WLMenuShortcut *shortcut = pressedShortcut(window->shortcuts, window->shortcutCount, virtualKey);
+    if (shortcut) {
+        WLWindowChooseMenuItem(window, shortcut->identifier);
+        return true;
+    }
+    const WLMenuShortcut *hotkey = pressedShortcut(window->hotkeys, window->hotkeyCount, virtualKey);
+    if (hotkey) {
+        WLWindowPressHotkey(window, hotkey->identifier);
+        return true;
     }
     return false;
 }

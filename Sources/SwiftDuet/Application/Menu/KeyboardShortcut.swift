@@ -1,6 +1,6 @@
 // MARK: - KeyboardShortcut
 
-/// Key and modifier combination triggering a ``MenuItem`` from the keyboard.
+/// Key and modifier combination triggering a ``MenuItem`` or a ``Hotkey`` from the keyboard.
 ///
 /// String/character literals default to ``Modifiers/command`` (`⌘` on macOS, `Ctrl` on Windows and Linux):
 ///
@@ -147,6 +147,54 @@ public struct KeyboardShortcut: Sendable, Hashable, ExpressibleByExtendedGraphem
             modifiers.insert(.command)
         }
         return .init(key == .forwardDelete ? .delete : key, modifiers: modifiers)
+    }
+
+    /// Validates the shortcut of `item`, logging a programming error and returning `nil` if it breaks a rule. An
+    /// uppercase letter is one too, but it's taken in lowercase.
+    ///
+    /// Shortcuts that the page doesn't see require a modifier key other than Shift (unless using a function key) so
+    /// they
+    /// never shadow normal typing or text navigation on the web page.
+    ///
+    /// - Parameters:
+    ///   - item: What has the shortcut, as the messages name it.
+    ///   - takesKeyFirst: Whether the shortcut is taken before the page sees the key.
+    func checked(for item: String, takesKeyFirst: Bool) -> KeyboardShortcut? {
+        var shortcut = self
+        var isFunctionKey = false
+        switch key {
+        case let .character(character):
+            if character.isUppercase, let lowercase = String(character).lowercased().first {
+                programmingError(
+                    "\(item) has the shortcut '\(text)', in uppercase: write letters in lowercase, and add .shift to "
+                        + "the modifiers"
+                )
+                shortcut = KeyboardShortcut(lowercase, modifiers: modifiers)
+            }
+            let isControl = character.unicodeScalars.contains { $0.properties.generalCategory == .control }
+            if character.isWhitespace || isControl {
+                programmingError(
+                    "\(item) has a shortcut whose character isn't a key: use .space, .return or .tab; it is left out"
+                )
+                return nil
+            }
+        case let .function(number):
+            guard (1 ... 12).contains(number) else {
+                programmingError("\(item) has the shortcut F\(number): function keys go from F1 to F12; it is left out")
+                return nil
+            }
+            isFunctionKey = true
+        default:
+            break
+        }
+        if takesKeyFirst, !isFunctionKey, modifiers.isDisjoint(with: [.command, .control, .option]) {
+            programmingError(
+                "\(item) has the shortcut '\(shortcut.text)', which would take the key from the page: add .command, "
+                    + ".control or .option; it is left out"
+            )
+            return nil
+        }
+        return shortcut
     }
 
     /// Diagnostic string representation (such as `"command+shift+s"`).

@@ -1,7 +1,7 @@
 import SwiftDuet
 
-/// Attaches the lab's launcher window once the application finishes launching, and logs changes of the appearance
-/// and responses to notifications.
+/// Attaches the lab's launcher window once the application finishes launching, and logs changes of the appearance,
+/// responses to notifications and global hotkeys that fail.
 @MainActor
 final class LabDelegate: DesktopDelegate {
     /// Launcher window containing buttons to open each feature demo window.
@@ -20,6 +20,11 @@ final class LabDelegate: DesktopDelegate {
     /// Shows the response in the notifications window.
     func didRespond(to response: UserNotificationResponse) {
         start.notifications.didRespond(to: response)
+    }
+
+    /// Shows the failure in the hotkeys window.
+    func didFailToRegister(_ hotkey: Hotkey, error: HotkeyError) {
+        start.hotkeysWindow.didFailToRegister(hotkey, error: error)
     }
 }
 

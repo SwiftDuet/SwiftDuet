@@ -25,6 +25,8 @@ final class GTKWindow: @unchecked Sendable {
         case mouseLeft
         /// User activated a menu bar item or pressed its keyboard shortcut.
         case menuItemChosen(MenuItemID)
+        /// User pressed the window's hotkey with the given number.
+        case hotkeyPressed(MenuItemID)
         /// A drag that carries files moved over the page to the given point, in CSS pixels, or left it when `nil`.
         case fileDragMoved(Point?)
         /// Files or an image were dropped on the page at the given point, in CSS pixels.
@@ -94,6 +96,10 @@ final class GTKWindow: @unchecked Sendable {
     private var actions: UnsafeMutablePointer<GSimpleActionGroup>?
     /// Shortcut controller routing menu accelerators ahead of the web page, or `nil`.
     private var shortcuts: OpaquePointer?
+    /// Action group of the window's hotkeys, or `nil`.
+    private var hotkeyActions: UnsafeMutablePointer<GSimpleActionGroup>?
+    /// Shortcut controller taking the window's hotkeys ahead of the web page, or `nil`.
+    private var hotkeyShortcuts: OpaquePointer?
     /// Realised GDK surface for the window (allocated eagerly at creation).
     private let surface: OpaquePointer
     /// Frame clock driving paint callbacks on ``surface``.
@@ -576,6 +582,7 @@ final class GTKWindow: @unchecked Sendable {
             g_object_unref(UnsafeMutableRawPointer(actions))
             self.actions = nil
         }
+        removeHotkeys()
         gtk_window_destroy(window)
         g_object_unref(window)
     }
@@ -745,6 +752,71 @@ final class GTKWindow: @unchecked Sendable {
         send(.menuItemChosen(id))
     }
 
+    // MARK: Hotkeys
+
+    /// Action group prefix used by the window's hotkeys.
+    static let hotkeyPrefix = "swiftduet-hotkeys"
+
+    /// Replaces the shortcuts that the window takes ahead of the web page without a menu item.
+    func setHotkeys(_ hotkeys: [GTKHotkey]) {
+        guard !isDestroyed else {
+            return
+        }
+        removeHotkeys()
+        guard !hotkeys.isEmpty, let actions = g_simple_action_group_new(),
+              let shortcuts = gtk_shortcut_controller_new() else {
+            return
+        }
+        hotkeyActions = actions
+        hotkeyShortcuts = shortcuts
+        for hotkey in hotkeys {
+            let name = "hotkey\(hotkey.number)"
+            guard let action = g_simple_action_new(name, nil) else {
+                continue
+            }
+            signals.connect(
+                UnsafeMutableRawPointer(action),
+                "activate",
+                handleHotkeyAction as @convention(c) (gpointer?, OpaquePointer?, gpointer?) -> Void
+            )
+            g_action_map_add_action(OpaquePointer(actions), action)
+            g_object_unref(UnsafeMutableRawPointer(action))
+            let modifiers = GdkModifierType(rawValue: hotkey.shortcut.modifiers)
+            if let trigger = gtk_keyval_trigger_new(hotkey.shortcut.keyval, modifiers),
+               let named = gtk_named_action_new("\(Self.hotkeyPrefix).\(name)"),
+               let shortcut = gtk_shortcut_new(trigger, named) {
+                gtk_shortcut_controller_add_shortcut(shortcuts, shortcut)
+            }
+        }
+        // A modal dialog blocks them, as it does the menu bar's.
+        let phase = dialogLayer == nil ? GTK_PHASE_CAPTURE : GTK_PHASE_NONE
+        gtk_event_controller_set_propagation_phase(shortcuts, phase)
+        gtk_widget_insert_action_group(widget, Self.hotkeyPrefix, OpaquePointer(actions))
+        gtk_widget_add_controller(widget, shortcuts)
+    }
+
+    /// Takes away the window's hotkeys.
+    private func removeHotkeys() {
+        if let hotkeyActions {
+            gtk_widget_insert_action_group(widget, Self.hotkeyPrefix, nil)
+            g_object_unref(UnsafeMutableRawPointer(hotkeyActions))
+            self.hotkeyActions = nil
+        }
+        if let hotkeyShortcuts {
+            gtk_widget_remove_controller(widget, hotkeyShortcuts)
+            self.hotkeyShortcuts = nil
+        }
+    }
+
+    /// Handles the press of one of the window's hotkeys.
+    fileprivate func hotkeyActionActivated(_ action: OpaquePointer?) {
+        guard let action, let name = g_action_get_name(action).map({ String(cString: $0) }),
+              let number = MenuItemID(name.dropFirst("hotkey".count)) else {
+            return
+        }
+        send(.hotkeyPressed(number))
+    }
+
     // MARK: Modal dialogs
 
     /// Displays a modal dialog overlay above the menu bar and content (unminimising first if needed) and blocks input
@@ -812,6 +884,9 @@ final class GTKWindow: @unchecked Sendable {
         }
         if let shortcuts {
             gtk_event_controller_set_propagation_phase(shortcuts, isBlocked ? GTK_PHASE_NONE : GTK_PHASE_CAPTURE)
+        }
+        if let hotkeyShortcuts {
+            gtk_event_controller_set_propagation_phase(hotkeyShortcuts, isBlocked ? GTK_PHASE_NONE : GTK_PHASE_CAPTURE)
         }
         gtk_window_set_handle_menubar_accel(window, isBlocked ? 0 : 1)
     }
@@ -1448,6 +1523,11 @@ private func handlePress(_ controller: gpointer?, _ event: OpaquePointer?, _ dat
 /// `GSimpleAction::activate` handler for menu bar items.
 private func handleMenuAction(_ action: gpointer?, _ parameter: OpaquePointer?, _ data: gpointer?) {
     SignalReceiver.object(from: data, as: GTKWindow.self)?.menuActionActivated(action.map(OpaquePointer.init))
+}
+
+/// `GSimpleAction::activate` handler for the window's hotkeys.
+private func handleHotkeyAction(_ action: gpointer?, _ parameter: OpaquePointer?, _ data: gpointer?) {
+    SignalReceiver.object(from: data, as: GTKWindow.self)?.hotkeyActionActivated(action.map(OpaquePointer.init))
 }
 
 /// `GtkOverlay::get-child-position` handler positioning overlay hosts and leaving dialog layers to GTK.
