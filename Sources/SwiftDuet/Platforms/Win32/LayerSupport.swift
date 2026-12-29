@@ -37,6 +37,12 @@ enum WindowsThread {
     static func stop() {
         WLStop()
     }
+
+    /// Whether the process is ending and Windows has already terminated every other thread, so waiting for one would
+    /// never end.
+    static var isProcessEnding: Bool {
+        WLIsProcessEnding()
+    }
 }
 
 /// C callback forwarding asynchronous WindowsLayer diagnostics to ``WindowsThread``.

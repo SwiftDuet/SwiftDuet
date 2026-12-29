@@ -373,3 +373,12 @@ void WLStop(void) {
         WaitForSingleObject(thread, 3000);
     }
 }
+
+bool WLIsProcessEnding(void) {
+    // Documented, but in no header of the SDK. Linking `ntdll.lib` could also replace functions of the C runtime.
+    typedef BOOLEAN(NTAPI * IsShutdownInProgress)(void);
+    HMODULE library = GetModuleHandleW(L"ntdll.dll");
+    IsShutdownInProgress isShutdownInProgress =
+        library ? (IsShutdownInProgress)(void *)GetProcAddress(library, "RtlDllShutdownInProgress") : NULL;
+    return isShutdownInProgress && isShutdownInProgress();
+}
