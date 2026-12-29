@@ -179,6 +179,7 @@ final class WebKitView: @unchecked Sendable {
     ) -> UnsafeMutablePointer<WebKitWebView> {
         // Register the custom scheme before creating the first webview so the web process receives it at startup.
         SchemeRequest.registerScheme()
+        _ = keepsNetworkSession
         let new = if let related { newView(relatedTo: related) } else { webkit_web_view_new() }
         guard let widget = new else {
             preconditionFailure("SwiftDuet: could not create a webview")
@@ -186,6 +187,19 @@ final class WebKitView: @unchecked Sendable {
         g_object_ref_sink(widget)
         return gObject(widget)
     }
+
+    /// Retains WebKit's default network session, once, until the process ends.
+    ///
+    /// `exit` runs WebKit's static destructors, which release the session, on the main thread. If every webview was
+    /// already gone, that would destroy the session's data store, and WebKit aborts when that happens on another thread
+    /// than its own, GTK's.
+    private static let keepsNetworkSession: Bool = {
+        guard let session = webkit_network_session_get_default() else {
+            return false
+        }
+        g_object_ref(UnsafeMutableRawPointer(session))
+        return true
+    }()
 
     /// Creates a floating-reference `WebKitWebView` sharing the web process of `related` via `related-view`, or `nil`
     /// on failure.

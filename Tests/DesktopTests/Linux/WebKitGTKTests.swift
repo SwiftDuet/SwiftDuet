@@ -884,6 +884,16 @@ extension ScreenTests {
             #expect(await wait { spare == nil && webProcesses().isDisjoint(with: started) })
         }
 
+        /// `exit` runs WebKit's destructors on a thread that isn't GTK's.
+        @Test func theProcessExitsAfterItsLastWebViewIsGone() async {
+            await #expect(processExitsWith: .success) {
+                GTKThread.sync { WebKitView.prewarm(keepingFor: 0.5) }
+                _ = await wait { !webProcesses().isEmpty }
+                _ = await wait { webProcesses().isEmpty }
+                exit(EXIT_SUCCESS)
+            }
+        }
+
         /// Nothing is awaited until the windows are attached, so that no other window takes the webview.
         @Test func theNextWindowTakesThePrewarmedWebView() async throws {
             Session.prepare()
