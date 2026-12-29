@@ -218,13 +218,14 @@ final class NativeWindow {
         case .minimized: owner?.displayStateDidChange(to: .minimized)
         case .maximized: owner?.displayStateDidChange(to: .maximized)
         case .restored: owner?.displayStateDidChange(to: .normal)
-        case .focused: owner?.didGainFocus()
+        case .focused: owner?.focusGained()
         case .unfocused:
             hideFromStatusItem()
             owner?.didLoseFocus()
         case .mouseEntered: owner?.mouseDidEnter()
         case .mouseLeft: owner?.mouseDidLeave()
         case .menuItemChosen: menuItemChosen(event.item)
+        case .hotkeyPressed: owner?.resolvedHotkeys.hotkey(event.item)?.action()
         case .destroyed: break
         }
     }
@@ -263,6 +264,17 @@ final class NativeWindow {
             else if let command = standard.editCommand {
                 webView.performEdit(command)
             }
+        }
+    }
+
+    /// Replaces the hotkeys that the window takes before its page.
+    func setHotkeys(_ hotkeys: ResolvedHotkeys) {
+        guard let layerWindow else {
+            return
+        }
+        // WindowsLayer copies the hotkeys before returning.
+        hotkeys.hotkeys.compactMap(WLHotkey.init).withUnsafeBufferPointer {
+            WLWindowSetHotkeys(layerWindow, $0.baseAddress, $0.count)
         }
     }
 

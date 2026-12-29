@@ -59,6 +59,7 @@ final class PlatformApplication {
         }
         Desktop.shared.delegate?.didFinishLaunching()
         Desktop.shared.notifications.beginDelivering()
+        Desktop.shared.hotkeys.start()
         while true {
             if let exitStatus {
                 WindowsThread.stop()
@@ -124,6 +125,11 @@ final class PlatformApplication {
     func setMenuBar(_ bar: ResolvedMenuBar?) {
         menuBar.bar = bar
         menuBar.window?.native?.showMenuBar()
+    }
+
+    /// The application's menu bar, if `window` is the one that shows it.
+    func applicationMenuBar(in window: Window) -> ResolvedMenuBar? {
+        menuBar.bar(in: window)
     }
 
     /// Presents a fatal error alert (optionally offering to open `help`) and terminates with `EXIT_FAILURE` without

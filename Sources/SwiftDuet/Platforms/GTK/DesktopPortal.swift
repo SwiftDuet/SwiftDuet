@@ -29,16 +29,20 @@ enum DesktopPortal {
     ///   - method: Method name.
     ///   - interface: Interface defining the method.
     ///   - parameters: Tuple `GVariant` of arguments.
+    ///   - path: Object path that has the interface, such as that of a request.
+    ///   - connection: Connection to the session bus.
     /// - Returns: The reply, which the caller must unref, or the error, with the name that D-Bus gives it, or `nil` if
     ///   it isn't one that came by D-Bus.
     static func call(
         _ method: String,
         of interface: String,
-        _ parameters: OpaquePointer
+        _ parameters: OpaquePointer,
+        at path: String = path,
+        on connection: OpaquePointer? = DBus.sessionBus
     ) -> (reply: OpaquePointer?, errorName: String?, message: String) {
         var error: UnsafeMutablePointer<GError>?
         let reply = g_dbus_connection_call_sync(
-            DBus.sessionBus,
+            connection,
             service,
             path,
             interface,

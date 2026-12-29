@@ -73,6 +73,8 @@ struct ResolvedMenuItem: Sendable, Equatable {
 struct ResolvedMenuBar: Sendable {
     /// Top-level menus (or top-level items when resolving a standalone menu such as a status item menu).
     let menus: [ResolvedMenuItem]
+    /// The shortcuts of the items, as the platform tells them apart: their ``KeyboardShortcut/platformEquivalent``.
+    let shortcuts: Set<KeyboardShortcut>
     /// Custom action closures keyed by item ID.
     private let actions: [MenuItemID: @MainActor () -> Void]
     /// Lookup map of all non-separator resolved items by ID.
@@ -89,6 +91,7 @@ struct ResolvedMenuBar: Sendable {
         identities.beginResolution()
         var resolver = Resolver(identities: identities, owner: owner)
         menus = resolver.resolveMenus(bar.menus)
+        shortcuts = resolver.shortcuts
         actions = resolver.actions
         itemsByID = resolver.items
     }
@@ -104,6 +107,7 @@ struct ResolvedMenuBar: Sendable {
         identities.beginResolution()
         var resolver = Resolver(identities: identities, owner: owner)
         menus = resolver.resolveItemsOnTheirOwn(of: menu)
+        shortcuts = resolver.shortcuts
         actions = resolver.actions
         itemsByID = resolver.items
     }
@@ -289,53 +293,13 @@ private struct Resolver {
     }
 
     /// Validates `shortcut`, logging a programming error and returning `nil` if invalid or duplicated.
-    ///
-    /// Menu-first shortcuts require a modifier key other than Shift (unless using a function key) so they never shadow
-    /// normal typing or text navigation on the web page.
     private mutating func checked(
         _ shortcut: KeyboardShortcut?,
         of path: [String],
         takesKeyFirst: Bool
     ) -> KeyboardShortcut? {
-        guard var shortcut else {
-            return nil
-        }
         let item = "the menu item '\(Self.describe(path))' of \(owner)"
-        switch shortcut.key {
-        case let .character(character):
-            if character.isUppercase, let lowercase = String(character).lowercased().first {
-                programmingError(
-                    "\(item) has the shortcut '\(shortcut.text)', in uppercase: write letters in lowercase, and add "
-                        + ".shift to the modifiers"
-                )
-                shortcut = KeyboardShortcut(lowercase, modifiers: shortcut.modifiers)
-            }
-            let isControl = character.unicodeScalars.contains { $0.properties.generalCategory == .control }
-            if character.isWhitespace || isControl {
-                programmingError(
-                    "\(item) has a shortcut whose character isn't a key: use .space, .return or .tab; it is left out"
-                )
-                return nil
-            }
-        case let .function(number):
-            guard (1 ... 12).contains(number) else {
-                programmingError("\(item) has the shortcut F\(number): function keys go from F1 to F12; it is left out")
-                return nil
-            }
-        default:
-            break
-        }
-        let isFunctionKey = switch shortcut.key {
-        case .function:
-            true
-        default:
-            false
-        }
-        if takesKeyFirst, !isFunctionKey, shortcut.modifiers.isDisjoint(with: [.command, .control, .option]) {
-            programmingError(
-                "\(item) has the shortcut '\(shortcut.text)', which would take the key from the page: add .command, "
-                    + ".control or .option; it is left out"
-            )
+        guard let shortcut = shortcut?.checked(for: item, takesKeyFirst: takesKeyFirst) else {
             return nil
         }
         guard shortcuts.insert(shortcut.platformEquivalent).inserted else {

@@ -68,6 +68,11 @@ Native, multi-platform desktop applications in Swift with a web frontend.
 - ``MenuBarBuilder``
 - ``MenuBuilder``
 
+### Hotkeys
+
+- ``Hotkey``
+- ``HotkeyError``
+
 ### Status Items
 
 - ``StatusItem``

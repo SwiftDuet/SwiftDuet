@@ -58,16 +58,21 @@ HWND WLMakeWindow(const wchar_t *className, const wchar_t *title, DWORD style, D
 /// Message posted to a window to apply a menu bar update that was deferred while a menu was open.
 #define WL_MENU_BAR_MESSAGE (WM_APP + 1)
 
-/// A keyboard shortcut that triggers a menu bar item before the key reaches the webview.
+/// A keyboard shortcut that triggers a menu bar item, or a hotkey, before the key reaches the webview.
 typedef struct {
     /// Win32 virtual-key code.
     UINT virtualKey;
     bool control;
     bool shift;
     bool alt;
-    /// Target menu item identifier.
+    /// Target menu item identifier, or hotkey identifier.
     uint16_t identifier;
 } WLMenuShortcut;
+
+/// Resolves `shortcut` against the active keyboard layout into `entry`, whose identifier stays `0`.
+///
+/// - Returns: `false` if no key types the shortcut's character without Ctrl and Alt.
+bool WLShortcutResolve(const WLShortcut *shortcut, WLMenuShortcut *entry);
 
 /// Built menu bar state passed to a window.
 typedef struct {
@@ -168,6 +173,9 @@ struct WLWindow {
     /// Shortcuts intercepted before the webview handles key events.
     WLMenuShortcut *shortcuts;
     size_t shortcutCount;
+    /// The window's hotkeys, taken after the menu bar's shortcuts, or `NULL`.
+    WLMenuShortcut *hotkeys;
+    size_t hotkeyCount;
     /// Null-terminated lowercase string of top-level menu mnemonic characters, or `NULL`.
     wchar_t *mnemonics;
     /// Menu bar update waiting for the active menu loop to finish, or `NULL`.
@@ -209,19 +217,27 @@ void WLWindowApplyMenuBar(WLWindow *window, WLMenuBar *bar);
 /// Notifies `window`'s handler that menu item `identifier` was chosen.
 void WLWindowChooseMenuItem(WLWindow *window, uint16_t identifier);
 
-/// Processes a key-down or key-up event from `window` or its webview. Dispatches intercepted menu shortcuts and, when
-/// originating in the webview, handles Alt, F10, and menu mnemonics to open the menu bar.
+/// Notifies `window`'s handler that its hotkey `identifier` was pressed.
+void WLWindowPressHotkey(WLWindow *window, uint16_t identifier);
+
+/// Processes a key-down or key-up event from `window` or its webview. Dispatches intercepted menu shortcuts and
+/// hotkeys and, when originating in the webview, handles Alt, F10, and menu mnemonics to open the menu bar.
 ///
 /// - Returns: `true` if the key event was handled and must not be forwarded further.
 bool WLWindowHandleKey(WLWindow *window, UINT virtualKey, bool isDown, bool isSystemKey, bool isInWebView);
 
-/// Checks whether a thread-loop `MSG` is a key-down for an intercepted menu shortcut and dispatches it if so.
+/// Checks whether a thread-loop `MSG` is a key-down for an intercepted menu shortcut or hotkey and dispatches it if so.
 ///
 /// - Returns: `true` if handled (so the caller should not translate/dispatch the message).
 bool WLHandleShortcutMessage(const MSG *message);
 
 /// Frees a window's menu bar metadata (the `HMENU` itself is destroyed automatically with the window).
 void WLWindowFreeMenuBar(WLWindow *window);
+
+// Hotkeys
+
+/// Passes on a `WM_HOTKEY` that the hub window received, with the hotkey's `identifier`.
+void WLHotkeyPressed(WPARAM identifier);
 
 // Dialogs
 

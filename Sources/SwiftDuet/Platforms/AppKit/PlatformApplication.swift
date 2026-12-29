@@ -84,6 +84,11 @@ final class PlatformApplication {
         showMenuBar(of: application.mainWindow)
     }
 
+    /// The application's menu bar, which macOS shows for every window that has none of its own.
+    func applicationMenuBar(in window: Window) -> ResolvedMenuBar? {
+        menuBar.bar
+    }
+
     /// Activates the menu bar of `mainWindow` if it defines one, otherwise falling back to the application menu bar.
     ///
     /// - Parameter mainWindow: The current main window, or `nil` if none exists.
@@ -150,6 +155,7 @@ private final class ApplicationAdapter: NSObject, NSApplicationDelegate {
         }
         Desktop.shared.delegate?.didFinishLaunching()
         Desktop.shared.notifications.beginDelivering()
+        Desktop.shared.hotkeys.start()
     }
 
     /// Delegates termination approval to ``PlatformApplication/shouldTerminate()``.

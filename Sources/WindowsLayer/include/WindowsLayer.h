@@ -1,5 +1,5 @@
-// C wrapper over the Windows APIs used by SwiftDuet: windows, menu bars, WebView2 instances, overlays, status
-// items, dialogs, clipboard, registry, credentials, and the dedicated UI thread they run on.
+// C wrapper over the Windows APIs used by SwiftDuet: windows, menu bars, hotkeys, WebView2 instances, overlays,
+// status items, dialogs, clipboard, registry, credentials, and the dedicated UI thread they run on.
 //
 // This layer is written in C so that only its internal files include the Win32 and WebView2 headers. SwiftDuet's
 // `Platforms/Win32` and `Platforms/WebView2` modules call these functions directly.
@@ -160,6 +160,8 @@ typedef enum WL_CLOSED {
     WLWindowMouseLeft,
     /// The user activated a menu bar item via mouse, keyboard, or shortcut.
     WLWindowMenuItemChosen,
+    /// The user pressed one of the window's hotkeys.
+    WLWindowHotkeyPressed,
     /// The window was destroyed. Always the final event; `context` is not used afterwards.
     WLWindowDestroyed,
 } WLWindowEventKind;
@@ -172,7 +174,8 @@ typedef struct {
     WLSize size;
     /// New top-left frame position (for ``WLWindowMoved``).
     WLPoint position;
-    /// Chosen menu item identifier (for ``WLWindowMenuItemChosen``).
+    /// Chosen menu item identifier (for ``WLWindowMenuItemChosen``), or pressed hotkey identifier (for
+    /// ``WLWindowHotkeyPressed``).
     uint16_t item;
 } WLWindowEvent;
 
@@ -318,6 +321,57 @@ typedef struct {
 /// the menu bar visually, though its keyboard shortcuts remain active. If a menu is currently open, the update is
 /// deferred until the menu closes.
 void WLWindowSetMenuBar(WLWindow *window, const WLMenuItem *_Nullable items, size_t count);
+
+// Hotkeys
+
+/// A keyboard shortcut without a menu item.
+typedef struct {
+    /// Identifier reported when the user presses it, from `1` to `0xBFFF`.
+    uint16_t identifier;
+    /// Keyboard shortcut.
+    WLShortcut shortcut;
+} WLHotkey;
+
+/// Replaces the hotkeys that `window` takes before the webview while it has the focus, after its menu bar's shortcuts.
+void WLWindowSetHotkeys(WLWindow *window, const WLHotkey *_Nullable hotkeys, size_t count);
+
+/// What came of registering a global hotkey.
+typedef enum WL_CLOSED {
+    /// The system reports its presses.
+    WLHotkeyRegistered,
+    /// Another application, or the system, has the same keys.
+    WLHotkeyTaken,
+    /// No key of the keyboard types the shortcut's character without Ctrl and Alt.
+    WLHotkeyHasNoKey,
+    /// The system refused it for another reason.
+    WLHotkeyRefused,
+} WLHotkeyOutcome;
+
+/// The result of registering a global hotkey.
+typedef struct {
+    /// What came of it.
+    WLHotkeyOutcome outcome;
+    /// The system's error (for ``WLHotkeyTaken`` and ``WLHotkeyRefused``).
+    WLResult error;
+} WLHotkeyResult;
+
+/// Callback invoked on the windows thread when the user presses a global hotkey, whatever application has the focus.
+typedef void (*WLHotkeyHandler)(uint16_t identifier);
+
+/// Registers the process's global hotkeys in place of those registered before, starting the windows thread if it isn't
+/// running, and blocks until it's done.
+///
+/// - Parameters:
+///   - hotkeys: The hotkeys, or `NULL` if `count` is 0.
+///   - count: Number of hotkeys.
+///   - handler: Callback for the presses.
+///   - results: Receives the result of each of the `count` hotkeys, or `NULL` if `count` is 0.
+void WLRegisterGlobalHotkeys(
+    const WLHotkey *_Nullable hotkeys,
+    size_t count,
+    WLHotkeyHandler handler,
+    WLHotkeyResult *_Nullable results
+);
 
 // Overlays
 

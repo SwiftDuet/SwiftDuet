@@ -189,11 +189,14 @@ static void runItems(void) {
     }
 }
 
-/// Window procedure for the hidden message-only hub window.
+/// Window procedure for the hidden message-only hub window, which also receives raw input and global hotkeys.
 static LRESULT CALLBACK hubProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
     case WORK_MESSAGE:
         runItems();
+        return 0;
+    case WM_HOTKEY:
+        WLHotkeyPressed(wParam);
         return 0;
     case WM_INPUT:
         WLMouseMoved();

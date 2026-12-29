@@ -220,6 +220,10 @@ final class NativeWindow: NSObject {
         }
     }
 
+    /// Does nothing: the webview asks its window for the hotkeys at each key press.
+    func setHotkeys(_ hotkeys: ResolvedHotkeys) {
+    }
+
     /// Resizes the window's content area while keeping its top-left corner anchored.
     func setContentSize(_ size: Size) {
         if let popover {
@@ -344,7 +348,7 @@ final class NativeWindow: NSObject {
             center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: popoverWindow, queue: .main) {
                 [weak self] _ in
                 MainActor.assumeIsolated {
-                    self?.owner?.didGainFocus()
+                    self?.owner?.focusGained()
                 }
             },
             center.addObserver(forName: NSWindow.didResignKeyNotification, object: popoverWindow, queue: .main) {
@@ -770,7 +774,7 @@ extension NativeWindow: NSWindowDelegate {
 
     /// Notifies the owner when the window becomes key.
     func windowDidBecomeKey(_ notification: Notification) {
-        owner?.didGainFocus()
+        owner?.focusGained()
     }
 
     /// Notifies the owner when the window resigns key status.

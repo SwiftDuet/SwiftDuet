@@ -444,6 +444,10 @@ void WLWindowChooseMenuItem(WLWindow *window, uint16_t identifier) {
     emitEvent(window, (WLWindowEvent){.kind = WLWindowMenuItemChosen, .item = identifier});
 }
 
+void WLWindowPressHotkey(WLWindow *window, uint16_t identifier) {
+    emitEvent(window, (WLWindowEvent){.kind = WLWindowHotkeyPressed, .item = identifier});
+}
+
 void WLWindowApplyMenuBar(WLWindow *window, WLMenuBar *bar) {
     if (window->isInMenuLoop) {
         // Replacing or destroying an open `HMENU` would dismiss it while the user is interacting with it.
@@ -955,6 +959,7 @@ WLResult WLWindowCreate(
 static void finish(WLWindow *window) {
     DestroyWindow(window->handle);
     WLWindowFreeMenuBar(window);
+    free(window->hotkeys);
     if (window->bigIcon) {
         DestroyIcon(window->bigIcon);
     }

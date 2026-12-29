@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>SwiftDuet Lab: Hotkeys</title>
+  <link rel="stylesheet" href="lab.css">
+</head>
+<body>
+  <main>
+    <section>
+      <h2>Window.hotkeys</h2>
+      <p class="note">
+        Command+J, or Ctrl+J, logs a line while this window has the focus, and the page doesn't see it. Type here to see
+        which keys the page gets: with a modifier, or a function key, they're logged.
+      </p>
+      <input id="keys" class="wide" placeholder="Type here">
+    </section>
+
+    <section>
+      <h2>Desktop.shared.globalHotkeys</h2>
+      <div class="row">
+        <select id="choice"></select>
+        <button id="register" class="primary">Register</button>
+        <button id="remove">Remove</button>
+      </div>
+      <label class="inline"><input id="answers" type="checkbox"> This window has a hotkey with the same shortcut</label>
+      <div class="row">
+        <button id="hideWindow">Hide this window</button>
+        <button id="openSecondWindow">Open the second window</button>
+      </div>
+      <p class="note">
+        Register it, go to another application, and press it: a window comes to the front, and its log says whether the
+        window's hotkey or the global one responded. The window's has priority; with it in both windows, the one that had
+        the focus last responds. Try it with the window hidden, too.
+      </p>
+    </section>
+
+    <section class="events">
+      <h2>Events <button id="clearEvents">Clear</button></h2>
+      <ol id="events"></ol>
+    </section>
+  </main>
+  <script type="module" src="hotkeys.js"></script>
+</body>
+</html>
