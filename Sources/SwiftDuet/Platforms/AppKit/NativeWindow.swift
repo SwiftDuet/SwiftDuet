@@ -48,6 +48,11 @@ final class NativeWindow: NSObject {
     /// Whether the window is going into full screen, which `styleMask` says only once it's there, so that it's made a
     /// rectangle before the transition.
     private var isEnteringFullScreen = false
+    /// Whether the window is leaving full screen.
+    private var isExitingFullScreen = false
+    /// Whether the window must be in full screen once the current transition or deminiaturisation ends, or `nil` if
+    /// nothing was asked meanwhile. AppKit ignores `toggleFullScreen(_:)` during them.
+    private var pendingFullScreen: Bool?
 
     /// Creates the hidden native window and webview for `owner` with the given content size, macOS settings, and menu
     /// bar, optionally sharing the web process with `peer`, and positions it via `place`.
@@ -230,6 +235,9 @@ final class NativeWindow: NSObject {
             popover.contentSize = NSSize(width: size.width, height: size.height)
             return
         }
+        guard !isInFullScreen else {
+            return
+        }
         window.setContentSize(NSSize(width: size.width, height: size.height))
     }
 
@@ -303,7 +311,7 @@ final class NativeWindow: NSObject {
 
     /// Moves the window's top-left frame corner to `position` (ignored for status item popovers).
     func setPosition(_ position: Point) {
-        guard popover == nil else {
+        guard popover == nil, !isInFullScreen else {
             return
         }
         window.setFrameTopLeftPoint(NSPoint(x: position.x, y: mainScreenTop - position.y))
@@ -422,11 +430,66 @@ final class NativeWindow: NSObject {
         if window.isMiniaturized {
             window.deminiaturize(nil)
         }
-        else if window.styleMask.contains(.fullScreen) {
-            window.toggleFullScreen(nil)
+        else if isInFullScreen {
+            exitFullScreen()
         }
         else if isMaximized, window.isZoomed {
             window.zoom(nil)
+        }
+    }
+
+    /// Whether the window is in full screen, or on its way in or out.
+    private var isInFullScreen: Bool {
+        isEnteringFullScreen || isExitingFullScreen || window.styleMask.contains(.fullScreen)
+    }
+
+    /// Takes the window into full screen, deminiaturising it first if needed. Does nothing if non-resizable.
+    func enterFullScreen() {
+        guard popover == nil, window.styleMask.contains(.resizable) else {
+            return
+        }
+        setFullScreen(true)
+    }
+
+    /// Takes the window out of full screen.
+    func exitFullScreen() {
+        guard popover == nil else {
+            return
+        }
+        setFullScreen(false)
+    }
+
+    /// Takes the window into or out of full screen, now or when the transition or the deminiaturisation under way ends.
+    private func setFullScreen(_ isFullScreen: Bool) {
+        if isEnteringFullScreen || isExitingFullScreen {
+            pendingFullScreen = isFullScreen
+            return
+        }
+        guard window.styleMask.contains(.fullScreen) != isFullScreen else {
+            return
+        }
+        if window.isMiniaturized {
+            pendingFullScreen = isFullScreen
+            window.deminiaturize(nil)
+            return
+        }
+        if isFullScreen {
+            // AppKit gives it by itself only to windows with a title bar.
+            window.collectionBehavior.remove([.fullScreenAuxiliary, .fullScreenNone])
+            window.collectionBehavior.insert(.fullScreenPrimary)
+        }
+        window.toggleFullScreen(nil)
+    }
+
+    /// Does what was asked of full screen during the transition or deminiaturisation that ended.
+    private func applyPendingFullScreen() {
+        guard let isFullScreen = pendingFullScreen else {
+            return
+        }
+        pendingFullScreen = nil
+        // The owner may have closed or hidden the window when it was told that the transition ended.
+        if isShown {
+            setFullScreen(isFullScreen)
         }
     }
 
@@ -727,20 +790,37 @@ extension NativeWindow: NSWindowDelegate {
     /// Gives the window its shape back when it couldn't go into full screen.
     func windowDidFailToEnterFullScreen(_ window: NSWindow) {
         isEnteringFullScreen = false
+        pendingFullScreen = nil
         updateShapeIfShapeable()
     }
 
-    /// Re-evaluates shape and maximised state upon entering full screen.
+    /// Re-evaluates shape and maximised state upon entering full screen, and notifies the owner.
     func windowDidEnterFullScreen(_ notification: Notification) {
         isEnteringFullScreen = false
         updateShapeIfShapeable()
         updateMaximized()
+        owner?.fullScreenDidChange(to: true)
+        applyPendingFullScreen()
     }
 
-    /// Restores the window shape and updates maximised state after exiting full screen.
+    /// Records that the window is leaving full screen.
+    func windowWillExitFullScreen(_ notification: Notification) {
+        isExitingFullScreen = true
+    }
+
+    /// Records that the window stayed in full screen.
+    func windowDidFailToExitFullScreen(_ window: NSWindow) {
+        isExitingFullScreen = false
+        pendingFullScreen = nil
+    }
+
+    /// Restores the window shape, updates maximised state after exiting full screen, and notifies the owner.
     func windowDidExitFullScreen(_ notification: Notification) {
+        isExitingFullScreen = false
         updateShapeIfShapeable()
         updateMaximized()
+        owner?.fullScreenDidChange(to: false)
+        applyPendingFullScreen()
     }
 
     /// Notifies the owner that the window was minimised.
@@ -753,6 +833,7 @@ extension NativeWindow: NSWindowDelegate {
     func windowDidDeminiaturize(_ notification: Notification) {
         displayState = isMaximized ? .maximized : .normal
         owner?.displayStateDidChange(to: displayState)
+        applyPendingFullScreen()
     }
 
     /// Clears mouse-inside state when the window becomes completely occluded (AppKit may omit exit events).

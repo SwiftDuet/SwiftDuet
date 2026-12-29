@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>SwiftDuet Lab: Full screen</title>
+  <link rel="stylesheet" href="lab.css">
+</head>
+<body>
+  <main>
+    <section>
+      <h2 data-be-drag>Full screen</h2>
+      <p id="state"></p>
+      <div class="row">
+        <button id="toggleFullScreen" class="primary">Enter or leave (F11)</button>
+        <button id="enterAndExit">Enter and leave at once</button>
+      </div>
+      <div class="row">
+        <button id="maximizeWindow">Maximise</button>
+        <button id="minimizeWindow">Minimise</button>
+        <button id="restoreWindow">Restore</button>
+        <button id="closeWindow">Close</button>
+      </div>
+      <button id="openSecondWindow">Open a window without a frame</button>
+      <p class="note">
+        Enter full screen from a normal and from a maximised window: it comes back as it was. In full screen, the window
+        can't be dragged by its heading.
+      </p>
+    </section>
+
+    <section class="events">
+      <h2>Events <button id="clearEvents">Clear</button></h2>
+      <ol id="events"></ol>
+    </section>
+  </main>
+  <script type="module" src="fullscreen.js"></script>
+</body>
+</html>

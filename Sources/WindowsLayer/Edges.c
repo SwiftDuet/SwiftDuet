@@ -87,7 +87,8 @@ HWND WLEdgesCreate(HWND parent) {
 
 void WLEdgesUpdate(HWND edges) {
     HWND parent = GetParent(edges);
-    if (IsZoomed(parent)) {
+    // A window in full screen has no resizable frame.
+    if (IsZoomed(parent) || !(GetWindowLongPtrW(parent, GWL_STYLE) & WS_THICKFRAME)) {
         ShowWindow(edges, SW_HIDE);
         return;
     }

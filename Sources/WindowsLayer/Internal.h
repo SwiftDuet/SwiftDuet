@@ -138,6 +138,13 @@ struct WLWindow {
     HICON smallIcon;
     /// Most recently reported display state.
     WLDisplayState state;
+    /// Whether the window is in full screen, without its frame and menu bar.
+    bool isFullScreen;
+    /// Whether the window is entering or leaving full screen, while its size and position changes aren't reported.
+    bool isChangingFullScreen;
+    /// Placement and style of the window before it entered full screen.
+    WINDOWPLACEMENT windowedPlacement;
+    LONG_PTR windowedStyle;
     /// Most recently reported content size.
     WLSize reportedSize;
     /// Most recently reported frame position.
@@ -170,7 +177,8 @@ struct WLWindow {
     WLOverlay *overlays;
     /// Child control inside an overlay that held keyboard focus when this window was last active, or `NULL`.
     HWND overlayFocus;
-    /// Active menu bar handle, or `NULL` (destroyed automatically with the window).
+    /// Active menu bar handle, or `NULL` (destroyed automatically with the window, except in full screen, when the
+    /// window doesn't show it).
     HMENU menu;
     /// Shortcuts intercepted before the webview handles key events.
     WLMenuShortcut *shortcuts;

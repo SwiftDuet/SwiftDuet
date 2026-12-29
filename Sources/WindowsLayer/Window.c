@@ -68,7 +68,7 @@ static RECT frameOf(const WLWindow *window) {
 /// Returns the non-client border insets in pixels (`left` and `top` are negative).
 static RECT bordersOf(const WLWindow *window) {
     RECT borders = {0};
-    if (window->hasFrame) {
+    if (window->hasFrame && !window->isFullScreen) {
         // Include the menu bar in the non-client insets (assuming a single-row menu bar).
         AdjustWindowRectExForDpi(
             &borders,
@@ -152,7 +152,7 @@ static void didResize(WLWindow *window, WPARAM kind) {
         if (window->edges) {
             WLEdgesUpdate(window->edges);
         }
-        if (!window->isReporting) {
+        if (!window->isReporting || window->isChangingFullScreen) {
             return;
         }
         WLSize size = contentSizeOf(window);
@@ -169,14 +169,20 @@ static void didResize(WLWindow *window, WPARAM kind) {
         updateState(window, WLDisplayMaximized, WLWindowMaximized);
         break;
     case SIZE_RESTORED:
-        updateState(window, WLDisplayNormal, WLWindowRestored);
+        if (window->isFullScreen) {
+            // For Windows it's a normal window as large as the monitor.
+            updateState(window, WLDisplayMaximized, WLWindowMaximized);
+        }
+        else {
+            updateState(window, WLDisplayNormal, WLWindowRestored);
+        }
         break;
     }
 }
 
 /// Emits a move event if the window moved (ignoring off-screen moves caused by minimising).
 static void didMove(WLWindow *window) {
-    if (!window->isReporting || IsIconic(window->handle)) {
+    if (!window->isReporting || window->isChangingFullScreen || IsIconic(window->handle)) {
         return;
     }
     WLPoint position = positionOf(window);
@@ -425,6 +431,10 @@ static void limitSize(const WLWindow *window, MINMAXINFO *information) {
         // Override Windows' default minimum track size, which reserves space for a title bar.
         information->ptMinTrackSize = (POINT){.x = 1, .y = 1};
     }
+    if (window->isFullScreen) {
+        // The window is as large as its monitor, whatever its limits.
+        return;
+    }
     if (window->minimum.width > 0 || window->minimum.height > 0) {
         information->ptMinTrackSize.x = pixels(window, window->minimum.width) + widthOf(&borders);
         information->ptMinTrackSize.y = pixels(window, window->minimum.height) + heightOf(&borders);
@@ -459,7 +469,7 @@ void WLWindowApplyMenuBar(WLWindow *window, WLMenuBar *bar) {
         return;
     }
     WLSize size = contentSizeOf(window);
-    bool keepsSize = !IsIconic(window->handle) && !IsZoomed(window->handle);
+    bool keepsSize = !window->isFullScreen && !IsIconic(window->handle) && !IsZoomed(window->handle);
     HMENU previous = window->menu;
     // Frameless windows cannot display a menu bar visually, though they still register its shortcuts.
     HMENU menu = window->hasFrame ? bar->menu : NULL;
@@ -478,7 +488,9 @@ void WLWindowApplyMenuBar(WLWindow *window, WLMenuBar *bar) {
         return;
     }
     window->menu = menu;
-    SetMenu(window->handle, menu);
+    if (!window->isFullScreen) {
+        SetMenu(window->handle, menu);
+    }
     if (previous) {
         DestroyMenu(previous);
     }
@@ -614,6 +626,80 @@ static void showFollowers(const WLWindow *window) {
     }
 }
 
+// Full screen
+
+/// Makes a window in full screen as large as its monitor.
+static void coverMonitor(const WLWindow *window) {
+    RECT area = screenOf(window).rcMonitor;
+    SetWindowPos(
+        window->handle,
+        HWND_TOP,
+        area.left,
+        area.top,
+        widthOf(&area),
+        heightOf(&area),
+        SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED
+    );
+}
+
+/// Reports the size, position and display state of `window` once it has entered or left full screen, and then `kind`.
+static void didChangeFullScreen(WLWindow *window, WLWindowEventKind kind) {
+    window->isChangingFullScreen = false;
+    didMove(window);
+    didResize(window, IsZoomed(window->handle) ? SIZE_MAXIMIZED : SIZE_RESTORED);
+    emitKind(window, kind);
+}
+
+/// Removes the frame and menu bar of `window` and makes it cover its monitor.
+static void enterFullScreen(WLWindow *window) {
+    HWND handle = window->handle;
+    if (window->isInMenuLoop) {
+        EndMenu();
+    }
+    window->windowedPlacement = (WINDOWPLACEMENT){.length = sizeof(WINDOWPLACEMENT)};
+    GetWindowPlacement(handle, &window->windowedPlacement);
+    window->windowedStyle = GetWindowLongPtrW(handle, GWL_STYLE);
+    window->isChangingFullScreen = true;
+    window->isFullScreen = true;
+    if (window->menu) {
+        SetMenu(handle, NULL);
+    }
+    // Without `WS_MAXIMIZE`, which a maximised window has, Windows doesn't keep the window in the work area; without
+    // `WS_MAXIMIZEBOX`, the user can't maximise it with the keyboard.
+    LONG_PTR frame = WS_CAPTION | WS_THICKFRAME | WS_MAXIMIZE | WS_MAXIMIZEBOX;
+    SetWindowLongPtrW(handle, GWL_STYLE, window->windowedStyle & ~frame);
+    coverMonitor(window);
+    didChangeFullScreen(window, WLWindowEnteredFullScreen);
+}
+
+/// Gives `window` back its frame, menu bar and placement from before it entered full screen.
+static void exitFullScreen(WLWindow *window) {
+    HWND handle = window->handle;
+    window->isChangingFullScreen = true;
+    window->isFullScreen = false;
+    // Showing the window maximised sets `WS_MAXIMIZE` again.
+    SetWindowLongPtrW(handle, GWL_STYLE, (window->windowedStyle & ~(LONG_PTR)WS_MAXIMIZE) | WS_VISIBLE);
+    if (window->menu) {
+        SetMenu(handle, window->menu);
+    }
+    WINDOWPLACEMENT placement = window->windowedPlacement;
+    if (placement.showCmd != SW_SHOWMAXIMIZED) {
+        // Unlike `SW_SHOWNORMAL`, doesn't activate the window.
+        placement.showCmd = SW_SHOWNOACTIVATE;
+    }
+    SetWindowPlacement(handle, &placement);
+    SetWindowPos(
+        handle,
+        NULL,
+        0,
+        0,
+        0,
+        0,
+        SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE
+    );
+    didChangeFullScreen(window, WLWindowExitedFullScreen);
+}
+
 // Theme
 
 /// `DWMWA_USE_IMMERSIVE_DARK_MODE` for Windows 10 20H1 and later; absent from older SDK headers.
@@ -679,7 +765,11 @@ static bool receive(WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam
         emitKind(window, WLWindowCloseRequested);
         return true;
     case WM_SYSCOMMAND:
-        // Block Alt+F4 and taskbar close when `!window->canClose` (low 4 bits are reserved by Windows).
+        // The system menu would move a window in full screen off its monitor (low 4 bits are reserved by Windows).
+        if ((wParam & 0xFFF0) == SC_MOVE && window->isFullScreen) {
+            return true;
+        }
+        // Block Alt+F4 and taskbar close when `!window->canClose`.
         return (wParam & 0xFFF0) == SC_CLOSE && !window->canClose;
     case WM_GETMINMAXINFO:
         limitSize(window, (MINMAXINFO *)lParam);
@@ -711,6 +801,10 @@ static bool receive(WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam
         }
         return false;
     case WM_SIZE:
+        if (wParam == SIZE_RESTORED && window->isFullScreen && window->state == WLDisplayMinimized) {
+            // The monitor may have changed while the window was minimised.
+            coverMonitor(window);
+        }
         didResize(window, wParam);
         if (wParam != SIZE_MINIMIZED) {
             showFollowers(window);
@@ -763,18 +857,29 @@ static bool receive(WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam
             }
         }
         return false;
+    case WM_DISPLAYCHANGE:
+        if (window->isFullScreen && !IsIconic(window->handle)) {
+            coverMonitor(window);
+        }
+        return false;
     case WM_DPICHANGED: {
-        // Apply Windows' suggested frame rectangle to preserve size in points.
         const RECT *frame = (const RECT *)lParam;
-        SetWindowPos(
-            window->handle,
-            NULL,
-            frame->left,
-            frame->top,
-            widthOf(frame),
-            heightOf(frame),
-            SWP_NOZORDER | SWP_NOACTIVATE
-        );
+        if (window->isFullScreen) {
+            coverMonitor(window);
+        }
+        else if (!window->isChangingFullScreen) {
+            // Apply Windows' suggested frame rectangle to preserve size in points. A window leaving full screen for
+            // the monitor it was on already has its size there.
+            SetWindowPos(
+                window->handle,
+                NULL,
+                frame->left,
+                frame->top,
+                widthOf(frame),
+                heightOf(frame),
+                SWP_NOZORDER | SWP_NOACTIVATE
+            );
+        }
         WLWindowPlaceOverlays(window);
         // `LOWORD(wParam)` holds the new monitor DPI.
         applyIcons(window, LOWORD(wParam));
@@ -995,6 +1100,9 @@ WLResult WLWindowCreate(
 /// Destroys the native Win32 window and frees its associated resources.
 static void finish(WLWindow *window) {
     DestroyWindow(window->handle);
+    if (window->isFullScreen && window->menu) {
+        DestroyMenu(window->menu);
+    }
     WLWindowFreeMenuBar(window);
     free(window->hotkeys);
     if (window->bigIcon) {
@@ -1106,6 +1214,9 @@ void WLWindowSetTitle(WLWindow *window, const uint16_t *title) {
 /// Resizes the window's content area.
 static void setContentSize(void *payload) {
     Call call = take(payload);
+    if (call.window->isFullScreen) {
+        return;
+    }
     applyContentSize(call.window, (WLSize){.width = call.first, .height = call.second});
 }
 
@@ -1116,6 +1227,9 @@ void WLWindowSetContentSize(WLWindow *window, WLSize size) {
 /// Moves the window to the requested frame position.
 static void setPosition(void *payload) {
     Call call = take(payload);
+    if (call.window->isFullScreen) {
+        return;
+    }
     SetWindowPos(
         call.window->handle,
         NULL,
@@ -1206,16 +1320,56 @@ void WLWindowMaximize(WLWindow *window) {
     post(maximize, window, 0, 0, NULL);
 }
 
-/// Restores `window` from minimised or maximised state.
+/// Restores `window` from minimised, full-screen or maximised state.
 static void restore(void *payload) {
     WLWindow *window = take(payload).window;
-    if (isShownOrMinimized(window) && (IsIconic(window->handle) || IsZoomed(window->handle))) {
+    if (!isShownOrMinimized(window)) {
+        return;
+    }
+    if (window->isFullScreen && !IsIconic(window->handle)) {
+        exitFullScreen(window);
+    }
+    else if (IsIconic(window->handle) || IsZoomed(window->handle)) {
         ShowWindow(window->handle, SW_RESTORE);
     }
 }
 
 void WLWindowRestore(WLWindow *window) {
     post(restore, window, 0, 0, NULL);
+}
+
+/// Restores `window` if it's minimised, so that it can enter or leave full screen.
+static void unminimize(const WLWindow *window) {
+    if (IsIconic(window->handle)) {
+        ShowWindow(window->handle, SW_RESTORE);
+    }
+}
+
+/// Takes `window` into full screen if visible and resizable.
+static void requestFullScreen(void *payload) {
+    WLWindow *window = take(payload).window;
+    bool canResize = GetWindowLongPtrW(window->handle, GWL_STYLE) & WS_THICKFRAME;
+    if (isShownOrMinimized(window) && canResize && !window->isFullScreen) {
+        unminimize(window);
+        enterFullScreen(window);
+    }
+}
+
+void WLWindowEnterFullScreen(WLWindow *window) {
+    post(requestFullScreen, window, 0, 0, NULL);
+}
+
+/// Takes `window` out of full screen if visible.
+static void leaveFullScreen(void *payload) {
+    WLWindow *window = take(payload).window;
+    if (isShownOrMinimized(window) && window->isFullScreen) {
+        unminimize(window);
+        exitFullScreen(window);
+    }
+}
+
+void WLWindowExitFullScreen(WLWindow *window) {
+    post(leaveFullScreen, window, 0, 0, NULL);
 }
 
 /// Requests or cancels user attention on `window`.
@@ -1318,7 +1472,8 @@ static void pressTitleBar(void *payload) {
     HWND handle = call.window->handle;
     POINT mouse = {0};
     GetCursorPos(&mouse);
-    if (!isMousePressed() || !containsPoint(call.window, mouse)) {
+    // A window in full screen has no title bar to drag it by.
+    if (call.window->isFullScreen || !isMousePressed() || !containsPoint(call.window, mouse)) {
         return;
     }
     switch ((int)call.first) {

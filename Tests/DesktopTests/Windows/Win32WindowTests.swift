@@ -51,6 +51,14 @@ extension ScreenTests {
                 events.append("restore")
             }
 
+            override func didEnterFullScreen() {
+                events.append("enterFullScreen")
+            }
+
+            override func didExitFullScreen() {
+                events.append("exitFullScreen")
+            }
+
             override func didGainFocus() {
                 events.append("focus")
             }
@@ -281,6 +289,117 @@ extension ScreenTests {
                 #expect(!window.isMinimized)
                 #expect(!window.isMaximized)
                 #expect(window.events.isEmpty)
+            }
+        }
+
+        /// Whether a window covers the whole of its monitor, the taskbar's part too.
+        private func coversMonitor(_ handle: HWND?) -> Bool {
+            var monitor = MONITORINFO()
+            monitor.cbSize = DWORD(MemoryLayout<MONITORINFO>.size)
+            var frame = RECT()
+            guard GetMonitorInfoW(MonitorFromWindow(handle, DWORD(MONITOR_DEFAULTTONEAREST)), &monitor),
+                  GetWindowRect(handle, &frame) else {
+                return false
+            }
+            let area = monitor.rcMonitor
+            return frame.left == area.left && frame.top == area.top && frame.right == area.right
+                && frame.bottom == area.bottom
+        }
+
+        /// The events of `window` that say in what state it is.
+        private func states(of window: EventWindow) -> [String] {
+            window.events
+                .filter { ["minimize", "maximize", "restore", "enterFullScreen", "exitFullScreen"].contains($0) }
+        }
+
+        @Test func fullScreenCoversTheMonitorAndGivesTheWindowBack() async throws {
+            let limited = WindowConfiguration.normal.maximumSize(Size(width: 500, height: 400))
+            for configuration in [.normal, .normal.frameless(true), limited] {
+                try await withWindow(configuration: configuration) { window, native in
+                    window.show()
+                    await native.settle()
+                    let frame = native.frame
+                    let style = GetWindowLongPtrW(native.handle, GWL_STYLE)
+                    window.events = []
+
+                    window.enterFullScreen()
+                    await native.settle()
+                    #expect(window.isFullScreen)
+                    #expect(window.isMaximized)
+                    #expect(coversMonitor(native.handle))
+                    #expect(native.contentSize == native.frame.size)
+                    #expect(states(of: window) == ["maximize", "enterFullScreen"])
+
+                    // Nothing changes its size or position meanwhile.
+                    window.events = []
+                    window.size = Size(width: 300, height: 200)
+                    window.position = Point(x: 10, y: 10)
+                    window.enterFullScreen()
+                    await native.settle()
+                    #expect(coversMonitor(native.handle))
+                    #expect(window.events.isEmpty)
+
+                    window.exitFullScreen()
+                    await native.settle()
+                    #expect(!window.isFullScreen)
+                    #expect(!window.isMaximized)
+                    #expect(native.frame == frame)
+                    #expect(GetWindowLongPtrW(native.handle, GWL_STYLE) == style)
+                    #expect(states(of: window) == ["restore", "exitFullScreen"])
+                }
+            }
+        }
+
+        @Test func aMaximisedWindowComesBackMaximisedFromFullScreen() async throws {
+            try await withWindow { window, native in
+                window.show()
+                window.maximize()
+                await native.settle()
+                window.events = []
+
+                window.enterFullScreen()
+                await native.settle()
+                #expect(coversMonitor(native.handle))
+                #expect(states(of: window) == ["enterFullScreen"])
+
+                // Minimising doesn't take it out of full screen.
+                window.minimize()
+                await native.settle()
+                #expect(window.isMinimized)
+                #expect(window.isFullScreen)
+                window.restore()
+                await native.settle()
+                #expect(window.isFullScreen)
+                #expect(coversMonitor(native.handle))
+
+                window.events = []
+                window.restore()
+                await native.settle()
+                #expect(IsZoomed(native.handle))
+                #expect(window.isMaximized)
+                #expect(!window.isFullScreen)
+                #expect(states(of: window) == ["exitFullScreen"])
+
+                window.restore()
+                await native.settle()
+                #expect(isClose(native.contentSize.width, 400))
+                #expect(isClose(native.contentSize.height, 300))
+            }
+        }
+
+        @Test func aFixedOrHiddenWindowDoesNotEnterFullScreen() async throws {
+            try await withWindow(configuration: .normal.resizable(false)) { window, native in
+                window.show()
+                window.enterFullScreen()
+                await native.settle()
+                #expect(!window.isFullScreen)
+                #expect(!coversMonitor(native.handle))
+            }
+            try await withWindow { window, native in
+                window.enterFullScreen()
+                await native.settle()
+                #expect(!window.isFullScreen)
+                #expect(!isShowing(native.handle))
             }
         }
 

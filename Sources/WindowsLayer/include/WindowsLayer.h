@@ -172,6 +172,10 @@ typedef enum WL_CLOSED {
     WLWindowMaximized,
     /// The window was restored to its normal state.
     WLWindowRestored,
+    /// The window entered full screen. Follows ``WLWindowMaximized`` if the window wasn't maximised.
+    WLWindowEnteredFullScreen,
+    /// The window left full screen. Follows ``WLWindowRestored`` if the window returned to its normal state.
+    WLWindowExitedFullScreen,
     /// The window gained keyboard focus.
     WLWindowFocused,
     /// The window lost keyboard focus.
@@ -245,10 +249,10 @@ bool WLWindowHasBackdrop(const WLWindow *window);
 /// Updates the window's title bar text.
 void WLWindowSetTitle(WLWindow *window, const uint16_t *title);
 
-/// Resizes the window's content area while keeping its top-left frame corner fixed.
+/// Resizes the window's content area while keeping its top-left frame corner fixed. Has no effect in full screen.
 void WLWindowSetContentSize(WLWindow *window, WLSize size);
 
-/// Moves the window so its top-left outer frame corner is at `position`.
+/// Moves the window so its top-left outer frame corner is at `position`. Has no effect in full screen.
 void WLWindowSetPosition(WLWindow *window, WLPoint position);
 
 /// Shows the window and activates it.
@@ -266,9 +270,17 @@ void WLWindowMinimize(WLWindow *window);
 /// Maximises the window if it is visible and has a maximise button. Restores and maximises if currently minimised.
 void WLWindowMaximize(WLWindow *window);
 
-/// Restores a minimised window to its previous state (normal or maximised), or restores a maximised window to its
-/// normal size and position. Has no effect if the window is visible and neither minimised nor maximised.
+/// Restores a minimised window to its previous state (normal, maximised or full screen), takes a window out of full
+/// screen, or restores a maximised window to its normal size and position. Has no effect if the window is visible and in
+/// none of those states.
 void WLWindowRestore(WLWindow *window);
+
+/// Makes the window cover its monitor, without its frame and menu bar, if it is visible and resizable. Restores it first
+/// if minimised.
+void WLWindowEnterFullScreen(WLWindow *window);
+
+/// Returns a visible window in full screen to its previous state (normal or maximised). Restores it first if minimised.
+void WLWindowExitFullScreen(WLWindow *window);
 
 /// Urgency level for requesting user attention on a window.
 typedef enum WL_CLOSED {

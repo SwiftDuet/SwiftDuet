@@ -307,7 +307,7 @@ bool WLWindowHandleKey(WLWindow *window, UINT virtualKey, bool isDown, bool isSy
     }
     // Native Win32 windows open the menu bar via normal `WM_SYSCOMMAND` processing; only WebView2 needs explicit
     // forwarding.
-    if (!isInWebView || !window->menu || window->isInMenuLoop) {
+    if (!isInWebView || !window->menu || window->isFullScreen || window->isInMenuLoop) {
         return false;
     }
     if (virtualKey == VK_MENU) {

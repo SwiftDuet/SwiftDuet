@@ -223,9 +223,19 @@ open class Window {
     /// Always `false` while minimised (even if it will unminimise maximised) or detached. On macOS, a window counts as
     /// maximised when full screen or covering more than 90% of its screen's visible frame; see ``didMaximize()``. Like
     /// ``isMinimized``, updates asynchronously when notified by the OS.
+    ///
+    /// A full-screen window counts as maximised on every platform; ``isFullScreen`` tells the two apart.
     public var isMaximized: Bool {
         displayState == .maximized
     }
+
+    /// A Boolean value indicating whether the window is in full screen, covering the whole of its screen.
+    ///
+    /// Updates asynchronously when the OS notifies SwiftDuet (just before ``didEnterFullScreen()`` or
+    /// ``didExitFullScreen()``), rather than synchronously inside ``enterFullScreen()``, and also when the user enters
+    /// or leaves full screen, such as with macOS's green button. ``isMaximized`` is `true` too, except while the window
+    /// is minimised, which doesn't take it out of full screen. Always `false` while detached.
+    public private(set) var isFullScreen = false
 
     /// Stored content size used while detached.
     private var storedSize: Size
@@ -484,23 +494,69 @@ open class Window {
         native.maximize()
     }
 
-    /// Unminimises a minimised window, or restores a maximised window to its previous size and position.
+    /// Unminimises a minimised window, takes a window out of full screen, or restores a maximised window to its
+    /// previous size and position.
     ///
-    /// Minimised windows return to their pre-minimised state (either normal or maximised) and may be activated by the
-    /// OS. Maximised and full-screen windows return to their prior normal bounds. Updates ``isMinimized`` /
-    /// ``isMaximized`` and calls ``didRestore()`` (or ``didMaximize()`` if unminimised directly into maximised state)
-    /// asynchronously.
+    /// Minimised windows return to their pre-minimised state (normal, maximised or full screen) and may be activated by
+    /// the OS. Full-screen windows return to the state they were in before, as with ``exitFullScreen()``, and maximised
+    /// windows to their prior normal bounds. Updates ``isMinimized`` / ``isMaximized`` and calls ``didRestore()`` (or
+    /// ``didMaximize()`` if unminimised directly into maximised state) asynchronously.
     ///
     /// On macOS, windows manually dragged to fill the screen without zooming have no prior zoomed frame and stay
     /// unchanged. Linux compositors may ignore the request.
     ///
-    /// Has no effect if neither minimised nor maximised, hidden, or attached to a ``StatusItem``. The window must be
+    /// Has no effect if not minimised, maximised or in full screen, hidden, or attached to a ``StatusItem``. The window
+    /// must be
     /// attached.
     public func restore() {
         guard let native = attachedNative(), native.isShown, statusItem == nil else {
             return
         }
         native.restore()
+    }
+
+    /// Makes the window cover the whole of its screen, without its title bar and borders.
+    ///
+    /// Unminimises a minimised window first. Updates ``isFullScreen`` to `true` and calls ``didEnterFullScreen()``
+    /// asynchronously, after the system's animation if it has one. ``exitFullScreen()`` returns the window to its
+    /// previous bounds. No key leaves full screen by itself on every platform, so give the user a way out, such as a
+    /// button in the page or a ``Hotkey``:
+    ///
+    /// ```swift
+    /// @Invocable func toggleFullScreen() {
+    ///     if isFullScreen {
+    ///         exitFullScreen()
+    ///     }
+    ///     else {
+    ///         enterFullScreen()
+    ///     }
+    /// }
+    /// ```
+    ///
+    /// On macOS, the window moves to a space of its own, as with its green button. On Windows, its menu bar is hidden
+    /// until it leaves full screen, though the shortcuts still work. Linux compositors may ignore the request. While
+    /// the window is in full screen, setting ``size`` or ``position`` has no effect.
+    ///
+    /// Has no effect if already in full screen, hidden, attached to a ``StatusItem``, or configured with
+    /// ``WindowConfiguration/resizable(_:)`` set to `false`. The window must be attached.
+    public func enterFullScreen() {
+        guard let native = attachedNative(), native.isShown, statusItem == nil else {
+            return
+        }
+        native.enterFullScreen()
+    }
+
+    /// Takes the window out of full screen, back to the state it was in before, normal or maximised.
+    ///
+    /// Unminimises a minimised window first. Updates ``isFullScreen`` to `false` and calls ``didExitFullScreen()``
+    /// asynchronously. Linux compositors may ignore the request.
+    ///
+    /// Has no effect if not in full screen, hidden, or attached to a ``StatusItem``. The window must be attached.
+    public func exitFullScreen() {
+        guard let native = attachedNative(), native.isShown, statusItem == nil else {
+            return
+        }
+        native.exitFullScreen()
     }
 
     /// Immediately closes the window without calling ``shouldClose()``.
@@ -947,12 +1003,29 @@ open class Window {
     /// On macOS, a window counts as maximised when full screen or covering over 90% of its screen's visible frame
     /// (evaluated at resize end and screen changes, and fired only on transitions). Default implementation does
     /// nothing.
+    ///
+    /// A full-screen window counts as maximised on every platform, so this is also called when a window that wasn't
+    /// maximised enters full screen, before ``didEnterFullScreen()``.
     open func didMaximize() {
     }
 
     /// Called when the window returns from minimised or maximised state to normal (``isMinimized`` and ``isMaximized``
     /// are both `false`). Default implementation does nothing.
     open func didRestore() {
+    }
+
+    /// Called after the window enters full screen (``isFullScreen`` is already `true`), by ``enterFullScreen()`` or by
+    /// the user. Default implementation does nothing.
+    ///
+    /// ``didMaximize()`` is called first if the window wasn't maximised.
+    open func didEnterFullScreen() {
+    }
+
+    /// Called after the window leaves full screen (``isFullScreen`` is already `false`), by ``exitFullScreen()``,
+    /// ``restore()`` or the user. Default implementation does nothing.
+    ///
+    /// ``didRestore()`` is called first if the window returns to its normal state rather than to maximised.
+    open func didExitFullScreen() {
     }
 
     /// Called when the window gains keyboard focus. Default implementation does nothing.
@@ -1322,6 +1395,7 @@ open class Window {
         isLoadingPage = false
         contentProcessRestarts = ContentProcessRestarts()
         displayState = .normal
+        isFullScreen = false
         reportedShapeProblem = nil
         menuIdentities.reset()
         menuShortcuts = nil
@@ -1365,6 +1439,20 @@ open class Window {
         case .minimized: didMinimize()
         case .maximized: didMaximize()
         case .normal: didRestore()
+        }
+    }
+
+    /// Records an OS-reported entry into or exit from full screen and invokes the corresponding lifecycle hook.
+    func fullScreenDidChange(to isFullScreen: Bool) {
+        guard native != nil, isFullScreen != self.isFullScreen else {
+            return
+        }
+        self.isFullScreen = isFullScreen
+        if isFullScreen {
+            didEnterFullScreen()
+        }
+        else {
+            didExitFullScreen()
         }
     }
 

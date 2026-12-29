@@ -4,6 +4,6 @@ enum WindowDisplayState: Sendable {
     case normal
     /// Minimised to the Dock, taskbar, or desktop panel.
     case minimized
-    /// Maximised (on macOS: full screen or covering more than 90% of the visible screen area).
+    /// Maximised or full screen (on macOS, also covering more than 90% of the visible screen area).
     case maximized
 }

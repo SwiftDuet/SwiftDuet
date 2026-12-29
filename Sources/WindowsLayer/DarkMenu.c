@@ -95,7 +95,7 @@ void WLDarkMenusThemeChanged(void) {
 /// Returns whether `window` shows a menu bar that must be dark: in dark mode, unless the user has a high contrast
 /// theme, whose colours the system draws.
 static bool isBarDark(const WLWindow *window) {
-    if (!allowDarkMode || !window->hasFrame || !window->menu || !WLIsAppThemeDark()) {
+    if (!allowDarkMode || !window->hasFrame || !window->menu || window->isFullScreen || !WLIsAppThemeDark()) {
         return false;
     }
     HIGHCONTRASTW contrast = {.cbSize = sizeof(HIGHCONTRASTW)};

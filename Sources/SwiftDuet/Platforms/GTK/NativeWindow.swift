@@ -119,6 +119,7 @@ final class NativeWindow {
         case .minimized: owner.displayStateDidChange(to: .minimized)
         case .maximized: owner.displayStateDidChange(to: .maximized)
         case .restored: owner.displayStateDidChange(to: .normal)
+        case let .fullScreenChanged(isFullScreen): owner.fullScreenDidChange(to: isFullScreen)
         case .focused: owner.focusGained()
         case .unfocused:
             hideFromStatusItem()
@@ -272,6 +273,16 @@ final class NativeWindow {
     /// Unminimises or unmaximises the window back to its normal state.
     func restore() {
         GTKThread.post(to: window) { $0.restore() }
+    }
+
+    /// Requests that the desktop environment make the window full screen (if resizable).
+    func enterFullScreen() {
+        GTKThread.post(to: window) { $0.enterFullScreen() }
+    }
+
+    /// Takes the window out of full screen.
+    func exitFullScreen() {
+        GTKThread.post(to: window) { $0.exitFullScreen() }
     }
 
     /// No-op: GTK 4 offers no cross-desktop user attention request API.
