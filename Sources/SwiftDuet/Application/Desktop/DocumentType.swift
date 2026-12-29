@@ -4,8 +4,8 @@ import WindowsIdentity
 
 /// A type of document that the application opens, as Windows registers it.
 ///
-/// Give the application's types to ``Desktop/documentTypes`` before ``Desktop/run()``, usually from the `AppIdentity`
-/// that `sd-cli bundle` writes from the profile's `DocumentTypes`:
+/// Give the application's types to ``Desktop/documentTypes`` before ``Desktop/run(prewarmsWebView:)``, usually from the
+/// `AppIdentity` that `sd-cli bundle` writes from the profile's `DocumentTypes`:
 ///
 /// ```swift
 /// Desktop.shared.applicationID = AppIdentity.appID

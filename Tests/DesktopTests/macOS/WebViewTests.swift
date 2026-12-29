@@ -1501,6 +1501,74 @@ struct WebViewTests {
         #endif
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func prewarmingStartsAWebProcessWithoutAPage() async throws {
+        let process = { (parts: WebViewParts) in
+            parts.webView.value(forKey: "_webProcessIdentifier") as? Int32 ?? 0
+        }
+        let cold = WebViewParts()
+        let warm = WebViewParts()
+        warm.startWebProcess()
+        try await wait { process(warm) != 0 }
+        #expect(process(warm) != 0)
+        // Fails if WebKit starts the process with the webview, which would make prewarming useless.
+        #expect(process(cold) == 0)
+        #expect(warm.webView.url == nil)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func aPrewarmedWebViewThatNoWindowTakesIsReleasedWithItsProcess() async throws {
+        // The one made when the application launched, if it's still there, is kept for longer.
+        _ = WebViewParts.takeSpareOrMake()
+        WebViewParts.prewarm(keepingFor: 1)
+        weak let spare = WebViewParts.spare?.webView
+        var process: Int32 = 0
+        try await wait {
+            process = spare?.value(forKey: "_webProcessIdentifier") as? Int32 ?? 0
+            return process != 0
+        }
+        try #require(process != 0)
+        let hasEnded = { kill(process, 0) != 0 && errno == ESRCH }
+        #expect(!hasEnded())
+
+        try await wait { spare == nil && hasEnded() }
+        #expect(spare == nil)
+        #expect(hasEnded())
+    }
+
+    /// Nothing is awaited until the windows are attached, so that no window of another suite takes the webview.
+    @Test(.timeLimit(.minutes(1)))
+    func theNextWindowTakesThePrewarmedWebView() async throws {
+        Desktop.shared.terminatesAfterLastWindowClosed = false
+        WebViewParts.prewarm()
+        let spare = try #require(WebViewParts.spare?.webView)
+        WebViewParts.prewarm()
+        #expect(WebViewParts.spare?.webView === spare)
+
+        let first = ProbeWindow(page: LiteralPage(html: Self.countReporter), size: Size(width: 200, height: 100))
+        first.contentSecurityPolicy = nil
+        first.count = 41
+        let second = ProbeWindow(page: LiteralPage(html: Self.countReporter), size: Size(width: 200, height: 100))
+        second.contentSecurityPolicy = nil
+        Desktop.shared.attach(first)
+        #expect(WebViewParts.spare == nil)
+        Desktop.shared.attach(second)
+        defer {
+            first.close()
+            second.close()
+        }
+        #expect(first.native?.webView.webView === spare)
+        #expect(second.native?.webView.webView !== spare)
+        #expect(spare.frame.size == CGSize(width: 200, height: 100))
+
+        // Each page is served and talks to its own window, and only its load is told.
+        try await wait { first.report != nil && second.report != nil && first.loads > 0 && second.loads > 0 }
+        #expect(first.report == "41")
+        #expect(second.report == "0")
+        #expect(first.loads == 1)
+        #expect(!spare.canGoBack)
+    }
+
     @Test func framelessWindowsKeepTheKeyboardAndTheMenu() throws {
         Desktop.shared.terminatesAfterLastWindowClosed = false
         let window = LoggingWindow("window", log: CloseLog(), configuration: .normal.frameless(true).minimizable(false))

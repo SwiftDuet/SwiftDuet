@@ -96,7 +96,8 @@ final class WebKitView: @unchecked Sendable {
     }
 
     /// Creates a `WebKitWebView` on ``GTKThread``, optionally transparent or with an opaque `backgroundColor` instead
-    /// of white, inspectable with Web Inspector or not, and/or sharing a web process with `related`.
+    /// of white, inspectable with Web Inspector or not, and/or sharing a web process with `related`. Without `related`,
+    /// it takes the one prewarmed when the application launched, if it's still there.
     init(
         drawsBackground: Bool,
         backgroundColor: Color? = nil,
@@ -106,14 +107,8 @@ final class WebKitView: @unchecked Sendable {
     ) {
         precondition(GTKThread.isCurrent, "SwiftDuet: a webview must be created on GTK's thread")
         self.send = send
-        // Register the custom scheme before creating the first webview so the web process receives it at startup.
-        SchemeRequest.registerScheme()
-        let new = if let related { Self.newView(relatedTo: related.view) } else { webkit_web_view_new() }
-        guard let widget = new else {
-            preconditionFailure("SwiftDuet: could not create a webview")
-        }
-        g_object_ref_sink(widget)
-        view = gObject(widget)
+        view = if let related { Self.makeView(relatedTo: related.view) } else { Self.takeSpare() ?? Self.makeView() }
+        let widget: UnsafeMutablePointer<GtkWidget> = gObject(view)
         guard let contentManager = webkit_web_view_get_user_content_manager(view) else {
             preconditionFailure("SwiftDuet: a webview has no user content manager")
         }
@@ -178,6 +173,34 @@ final class WebKitView: @unchecked Sendable {
         }
     }
 
+    /// Creates a retained `WebKitWebView`, sharing the web process of `related` if it's given.
+    private static func makeView(
+        relatedTo related: UnsafeMutablePointer<WebKitWebView>? = nil
+    ) -> UnsafeMutablePointer<WebKitWebView> {
+        // Register the custom scheme before creating the first webview so the web process receives it at startup.
+        SchemeRequest.registerScheme()
+        _ = keepsNetworkSession
+        let new = if let related { newView(relatedTo: related) } else { webkit_web_view_new() }
+        guard let widget = new else {
+            preconditionFailure("SwiftDuet: could not create a webview")
+        }
+        g_object_ref_sink(widget)
+        return gObject(widget)
+    }
+
+    /// Retains WebKit's default network session, once, until the process ends.
+    ///
+    /// `exit` runs WebKit's static destructors, which release the session, on the main thread. If every webview was
+    /// already gone, that would destroy the session's data store, and WebKit aborts when that happens on another thread
+    /// than its own, GTK's.
+    private static let keepsNetworkSession: Bool = {
+        guard let session = webkit_network_session_get_default() else {
+            return false
+        }
+        g_object_ref(UnsafeMutableRawPointer(session))
+        return true
+    }()
+
     /// Creates a floating-reference `WebKitWebView` sharing the web process of `related` via `related-view`, or `nil`
     /// on failure.
     ///
@@ -196,6 +219,56 @@ final class WebKitView: @unchecked Sendable {
         }
         return object.map { gObject(UnsafeMutableRawPointer($0)) }
     }
+
+    // MARK: Prewarming
+
+    /// A `WebKitWebView` made before a window needs it.
+    struct Spare {
+        /// Retained `WebKitWebView` pointer, whose reference passes to the ``WebKitView`` that takes it.
+        let view: UnsafeMutablePointer<WebKitWebView>
+        /// GLib source that releases it if no ``WebKitView`` takes it in time.
+        let timeout: guint
+    }
+
+    /// The webview made by ``prewarm(keepingFor:)`` that no ``WebKitView`` has taken yet.
+    private(set) nonisolated(unsafe) static var spare: Spare?
+
+    /// Makes a spare webview on ``GTKThread`` and starts its web process, unless there's already one that no
+    /// ``WebKitView`` has taken.
+    ///
+    /// WebKitGTK starts a web process only when a webview first needs it. A script that does nothing needs it, and,
+    /// unlike loading `about:blank`, isn't a navigation: it leaves nothing in the page's history, and no event of it
+    /// can reach the ``WebKitView`` that takes the webview.
+    ///
+    /// If nothing takes it within `seconds`, it's released, so that an application that opens no window when it
+    /// launches, such as one that lives in the panel, doesn't keep a web process.
+    static func prewarm(keepingFor seconds: TimeInterval = 10) {
+        precondition(GTKThread.isCurrent, "SwiftDuet: a webview must be created on GTK's thread")
+        guard spare == nil else {
+            return
+        }
+        let view = makeView()
+        webkit_web_view_evaluate_javascript(view, "0", -1, nil, nil, nil, nil, nil)
+        spare = Spare(view: view, timeout: g_timeout_add(guint(seconds * 1000), handleSpareTimeout, nil))
+    }
+
+    /// Returns the spare webview, which is then no longer spare, with its reference, or `nil` if there's none.
+    private static func takeSpare() -> UnsafeMutablePointer<WebKitWebView>? {
+        guard let spare = spare.take() else {
+            return nil
+        }
+        g_source_remove(spare.timeout)
+        return spare.view
+    }
+
+    /// Releases the spare webview, and with it its web process, when its time is over.
+    fileprivate static func spareTimedOut() {
+        if let spare = spare.take() {
+            g_object_unref(spare.view)
+        }
+    }
+
+    // MARK: Scripts
 
     /// Channel script bridging `be.js` to the isolated forwarder script.
     ///
@@ -513,6 +586,14 @@ final class WebKitView: @unchecked Sendable {
         let url = webkit_web_view_get_uri(view).flatMap { URL(string: String(cString: $0)) }
         send(.location(page: page, url))
     }
+}
+
+// MARK: - Spare webview
+
+/// The `GSourceFunc` that releases the spare webview, once.
+private func handleSpareTimeout(_ data: gpointer?) -> gboolean {
+    WebKitView.spareTimedOut()
+    return 0
 }
 
 // MARK: - Signal handlers

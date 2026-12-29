@@ -834,5 +834,100 @@ extension ScreenTests {
                 #expect(window.reports == ["tried"])
             }
         }
+
+        // MARK: Prewarming
+
+        /// The address of the `WebKitWebView` that no window has taken yet, or `nil` if there's none.
+        private var spare: Int? {
+            GTKThread.sync {
+                WebKitView.spare.map { Int(bitPattern: $0.view) }
+            }
+        }
+
+        /// The address of the `WebKitWebView` of an attached window.
+        private func webView(of window: PageWindow) -> Int? {
+            window.native.map { Int(bitPattern: $0.webView.view.view) }
+        }
+
+        @Test func prewarmingStartsAWebProcessWithoutAPage() async throws {
+            Session.prepare()
+            let others = webProcesses()
+            let make: @Sendable () -> WebKitView = {
+                WebKitView(drawsBackground: true, relatedTo: nil) { _ in }
+            }
+            let cold = GTKThread.sync(make)
+            let warm = GTKThread.sync {
+                WebKitView.prewarm()
+                return make()
+            }
+            defer {
+                GTKThread.post(to: cold) { $0.tearDown() }
+            }
+            #expect(await wait { !webProcesses().isSubset(of: others) })
+            let started = webProcesses().subtracting(others)
+            // Fails if WebKit starts the process with the webview, which would make the script useless.
+            #expect(started.count == 1)
+            #expect(GTKThread.sync { webkit_web_view_get_uri(warm.view) == nil })
+
+            GTKThread.post(to: warm) { $0.tearDown() }
+            #expect(await wait { webProcesses().isDisjoint(with: started) })
+        }
+
+        @Test func aPrewarmedWebViewThatNoWindowTakesIsReleasedWithItsProcess() async throws {
+            Session.prepare()
+            let others = webProcesses()
+            GTKThread.sync { WebKitView.prewarm(keepingFor: 1) }
+            #expect(await wait { !webProcesses().isSubset(of: others) })
+            let started = webProcesses().subtracting(others)
+            #expect(spare != nil)
+
+            #expect(await wait { spare == nil && webProcesses().isDisjoint(with: started) })
+        }
+
+        /// `exit` runs WebKit's destructors on a thread that isn't GTK's.
+        @Test func theProcessExitsAfterItsLastWebViewIsGone() async {
+            await #expect(processExitsWith: .success) {
+                GTKThread.sync { WebKitView.prewarm(keepingFor: 0.5) }
+                _ = await wait { !webProcesses().isEmpty }
+                _ = await wait { webProcesses().isEmpty }
+                exit(EXIT_SUCCESS)
+            }
+        }
+
+        /// Nothing is awaited until the windows are attached, so that no other window takes the webview.
+        @Test func theNextWindowTakesThePrewarmedWebView() async throws {
+            Session.prepare()
+            GTKThread.sync { WebKitView.prewarm() }
+            let prewarmed = try #require(spare)
+            GTKThread.sync { WebKitView.prewarm() }
+            #expect(spare == prewarmed)
+
+            let page = literal("""
+            <script>be.ready.then(() => be.invoke("report", { text: String(be.state.count) }));</script>
+            """)
+            let first = PageWindow(page: page, size: Size(width: 200, height: 100))
+            first.contentSecurityPolicy = nil
+            first.count = 41
+            let second = PageWindow(page: page, size: Size(width: 200, height: 100))
+            second.contentSecurityPolicy = nil
+            Desktop.shared.attach(first)
+            #expect(spare == nil)
+            Desktop.shared.attach(second)
+            defer {
+                first.close()
+                second.close()
+            }
+            #expect(webView(of: first) == prewarmed)
+            #expect(webView(of: second) != prewarmed)
+
+            // Each page is served and talks to its own window, and only its load is told.
+            #expect(await report(of: first) == "41")
+            #expect(await report(of: second) == "0")
+            #expect(await wait { first.loads > 0 && second.loads > 0 })
+            #expect(first.loads == 1)
+            #expect(first.locations == second.locations)
+            let view = try #require(first.native?.webView.view)
+            #expect(GTKThread.sync { webkit_web_view_can_go_back(view.view) == 0 })
+        }
     }
 }

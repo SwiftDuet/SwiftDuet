@@ -33,6 +33,8 @@ final class NativeStatusItem: NSObject {
     ///
     /// - Parameter owner: The owning status item.
     init(owner: StatusItem) {
+        // Before run(), nothing else may have created it, and AppKit needs it.
+        _ = NSApplication.shared
         self.owner = owner
         ownerName = "\(type(of: owner))"
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)

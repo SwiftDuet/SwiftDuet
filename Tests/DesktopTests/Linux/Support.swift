@@ -23,6 +23,36 @@ enum Session {
     }()
 }
 
+/// The process identifiers of WebKit's web processes that this process started, directly or through their sandbox.
+func webProcesses() -> Set<pid_t> {
+    /// The name and the parent of a process that hasn't ended, from `/proc/<process>/stat`.
+    func status(of process: pid_t) -> (name: Substring, parent: pid_t)? {
+        // The name is between parentheses, and may have some of its own; the state and the parent come after it.
+        guard let line = try? String(contentsOfFile: "/proc/\(process)/stat", encoding: .utf8),
+              let start = line.firstIndex(of: "("), let end = line.lastIndex(of: ")") else {
+            return nil
+        }
+        let fields = line[end...].split(separator: " ")
+        guard fields.count > 2, fields[1] != "Z", let parent = pid_t(fields[2]) else {
+            return nil
+        }
+        return (line[line.index(after: start)..<end], parent)
+    }
+
+    let processes = (try? FileManager.default.contentsOfDirectory(atPath: "/proc"))?.compactMap { pid_t($0) } ?? []
+    return Set(processes.filter { process in
+        // The kernel keeps only the first 15 characters of a name.
+        guard let web = status(of: process), web.name == "WebKitWebProces" else {
+            return false
+        }
+        var ancestor = web.parent
+        while ancestor > 1, ancestor != getpid() {
+            ancestor = status(of: ancestor)?.parent ?? 0
+        }
+        return ancestor == getpid()
+    })
+}
+
 /// Waits until `condition` is true, or the time is over.
 ///
 /// - Returns: Whether the condition became true.

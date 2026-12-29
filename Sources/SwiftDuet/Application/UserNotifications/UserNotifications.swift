@@ -134,8 +134,8 @@ public final class UserNotifications {
 
     // MARK: Responses
 
-    /// Starts listening to the system for responses. The platforms call it in ``Desktop/run()``, before the application
-    /// finishes launching.
+    /// Starts listening to the system for responses. The platforms call it in ``Desktop/run(prewarmsWebView:)``, before
+    /// the application finishes launching.
     func start() {
         let applicationID = applicationID().flatMap { ApplicationIdentifier.isValid($0) ? $0 : nil }
         backend.start(applicationID: applicationID) { [weak self] response in

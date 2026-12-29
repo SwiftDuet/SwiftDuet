@@ -12,8 +12,9 @@ final class PlatformApplication {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? ProcessInfo.processInfo.processName
     }
 
-    /// Shared AppKit application instance, created upfront so windows can exist before ``run()``.
-    private let application = NSApplication.shared
+    /// Shared AppKit application instance, created when it's first needed, so that ``prewarmWebView()`` can come before
+    /// it.
+    private lazy var application = NSApplication.shared
     /// AppKit application delegate adapter forwarding lifecycle events to ``Desktop``.
     private let adapter = ApplicationAdapter()
     /// Set by ``terminate()`` after windows and the delegate approve quitting, so AppKit proceeds without re-prompting.
@@ -28,6 +29,12 @@ final class PlatformApplication {
     /// Creates the platform application wrapper and binds its AppKit delegate adapter.
     init() {
         adapter.platform = self
+    }
+
+    /// Makes the webview of the first window and starts its web process, before `NSApplication` is created if nothing
+    /// needed it yet, so that WebKit starts while AppKit does.
+    func prewarmWebView() {
+        WebViewParts.prewarm()
     }
 
     /// The application's effective appearance, light or dark.

@@ -24,6 +24,6 @@ struct LabStatusItem {
         Desktop.shared.showsDockIcon = false
         Desktop.shared.terminatesAfterLastWindowClosed = false
         Desktop.shared.delegate = StatusItemLabDelegate()
-        Desktop.shared.run()
+        Desktop.shared.run(prewarmsWebView: false)
     }
 }

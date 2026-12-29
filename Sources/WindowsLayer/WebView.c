@@ -756,6 +756,11 @@ static void listenToKeys(WLWebView *view) {
 
 // Creation
 
+/// Gives `view` the spare controller, now or as soon as it's ready.
+///
+/// - Returns: `false` if there's none to take.
+static bool takeSpare(WLWebView *view);
+
 /// Shared WebView2 browser environment, or `NULL` before initialisation completes.
 static ICoreWebView2Environment *environment;
 /// Failure `HRESULT` if shared environment creation failed.
@@ -860,10 +865,9 @@ static void fail(WLWebView *view, HRESULT result) {
     emitEvent(view, (WLWebViewEvent){.kind = WLWebViewFailed, .result = result});
 }
 
-/// Completion callback for `CreateCoreWebView2Controller`; configures the controller and starts the pending page load.
-static void didCreateController(WLHandler *handler, HRESULT status, void *argument) {
-    WLWebView *view = handler->view;
-    ICoreWebView2Controller *controller = argument;
+/// Gives `view` its `controller`, or fails with `status` if there's none; configures it and starts the pending page
+/// load.
+static void useController(WLWebView *view, HRESULT status, ICoreWebView2Controller *controller) {
     if (isClosed(view)) {
         // The owner window closed while controller creation was pending; close the controller cleanly.
         if (controller) {
@@ -898,9 +902,14 @@ static void didCreateController(WLHandler *handler, HRESULT status, void *argume
     loadPage(view);
 }
 
-/// Starts asynchronous `ICoreWebView2Controller` creation using the shared environment.
+/// Completion callback for `CreateCoreWebView2Controller`.
+static void didCreateController(WLHandler *handler, HRESULT status, void *argument) {
+    useController(handler->view, status, argument);
+}
+
+/// Starts asynchronous `ICoreWebView2Controller` creation using the shared environment, or takes the spare one.
 static void createController(WLWebView *view) {
-    if (isClosed(view)) {
+    if (isClosed(view) || takeSpare(view)) {
         return;
     }
     WLHandler *handler = WLCompletionHandlerCreate(
@@ -919,6 +928,146 @@ static void createController(WLWebView *view) {
     WLHandlerRelease(handler);
 }
 
+// The spare controller
+
+/// Stages of the controller made by ``WLWebViewPrewarm`` before a webview needs it.
+typedef enum {
+    /// There's none, or a webview has it already.
+    SpareNone,
+    /// It's wanted once the shared environment is ready.
+    SpareWanted,
+    /// WebView2 is making it.
+    SpareStarting,
+    /// It's ready to be taken.
+    SpareReady,
+} SpareState;
+
+static SpareState spareState = SpareNone;
+/// How many spare controllers were asked for, to tell the current one from one given up while WebView2 was making it.
+static uint64_t spareNumber;
+/// Hidden window that the spare controller belongs to until a webview takes it. It isn't a message-only window, because
+/// WebView2 can't move a controller out of one.
+static HWND spareWindow;
+/// The spare controller, once it's ready.
+static ICoreWebView2Controller *spareController;
+/// Webview that takes the spare controller as soon as it's ready (retained), or `NULL`.
+static WLWebView *spareTaker;
+
+/// Forgets the spare controller, and destroys its window. A controller still in the window must be closed before.
+static void endSpare(void) {
+    spareState = SpareNone;
+    if (spareController) {
+        ICoreWebView2Controller_Release(spareController);
+        spareController = NULL;
+    }
+    if (spareWindow) {
+        DestroyWindow(spareWindow);
+        spareWindow = NULL;
+    }
+}
+
+/// Moves the spare controller, which is ready, to `view`'s window.
+///
+/// - Returns: `false` if WebView2 refused, after closing the controller.
+static bool moveSpare(WLWebView *view) {
+    ICoreWebView2Controller *controller = spareController;
+    ICoreWebView2Controller_AddRef(controller);
+    bool isMoved = WLCheck(
+        ICoreWebView2Controller_put_ParentWindow(controller, view->window),
+        L"ICoreWebView2Controller.ParentWindow"
+    );
+    if (!isMoved) {
+        ICoreWebView2Controller_Close(controller);
+    }
+    endSpare();
+    if (isMoved) {
+        useController(view, S_OK, controller);
+    }
+    ICoreWebView2Controller_Release(controller);
+    return isMoved;
+}
+
+static bool takeSpare(WLWebView *view) {
+    if (spareState == SpareReady) {
+        return moveSpare(view);
+    }
+    if (spareState == SpareStarting && !spareTaker) {
+        WLWebViewRetain(view);
+        spareTaker = view;
+        return true;
+    }
+    return false;
+}
+
+/// Completion callback for the spare controller's `CreateCoreWebView2Controller`.
+static void didCreateSpare(WLHandler *handler, HRESULT status, void *argument) {
+    ICoreWebView2Controller *controller = argument;
+    if (spareState != SpareStarting || handler->page != spareNumber) {
+        // It was given up, and its window destroyed.
+        if (controller) {
+            ICoreWebView2Controller_Close(controller);
+        }
+        return;
+    }
+    WLWebView *taker = spareTaker;
+    spareTaker = NULL;
+    if (!controller || (taker && isClosed(taker))) {
+        // A webview that waits for it gets one of its own, or its error.
+        if (controller) {
+            ICoreWebView2Controller_Close(controller);
+        }
+        else {
+            WLCheck(status, L"Prewarming WebView2");
+        }
+        endSpare();
+    }
+    else {
+        ICoreWebView2Controller_AddRef(controller);
+        spareController = controller;
+        spareState = SpareReady;
+    }
+    if (taker) {
+        createController(taker);
+        WLWebViewRelease(taker);
+    }
+}
+
+/// Starts making the spare controller, in a hidden window of its own, using the shared environment.
+static void startSpare(void) {
+    WLRegisterClass(L"SwiftDuet.Spare", NULL, DefWindowProcW);
+    spareWindow = WLMakeWindow(L"SwiftDuet.Spare", L"", WS_POPUP, WS_EX_TOOLWINDOW, NULL);
+    if (!spareWindow) {
+        spareState = SpareNone;
+        return;
+    }
+    spareState = SpareStarting;
+    WLHandler *handler = WLCompletionHandlerCreate(
+        &IID_ICoreWebView2CreateCoreWebView2ControllerCompletedHandler,
+        didCreateSpare,
+        NULL
+    );
+    spareNumber += 1;
+    handler->page = spareNumber;
+    HRESULT result = ICoreWebView2Environment_CreateCoreWebView2Controller(
+        environment,
+        spareWindow,
+        (ICoreWebView2CreateCoreWebView2ControllerCompletedHandler *)handler
+    );
+    if (!WLCheck(result, L"ICoreWebView2Environment.CreateCoreWebView2Controller")) {
+        endSpare();
+    }
+    WLHandlerRelease(handler);
+}
+
+void WLWebViewEndSpare(void) {
+    if (spareController) {
+        WLCheck(ICoreWebView2Controller_Close(spareController), L"ICoreWebView2Controller.Close");
+    }
+    if (!spareTaker) {
+        endSpare();
+    }
+}
+
 /// Completes shared environment startup and flushes all queued webviews.
 static void finishEnvironment(HRESULT result, ICoreWebView2Environment *created) {
     isEnvironmentStarting = false;
@@ -929,6 +1078,13 @@ static void finishEnvironment(HRESULT result, ICoreWebView2Environment *created)
     }
     WLWebView *view = firstWaiting;
     firstWaiting = NULL;
+    if (spareState == SpareWanted) {
+        spareState = SpareNone;
+        // A webview that already waits is as soon ready with a controller of its own.
+        if (environment && !view) {
+            startSpare();
+        }
+    }
     while (view) {
         WLWebView *next = view->next;
         view->next = NULL;
@@ -970,6 +1126,33 @@ static void startEnvironment(const wchar_t *dataFolder) {
     if (FAILED(result) && isEnvironmentStarting) {
         finishEnvironment(result, NULL);
     }
+}
+
+/// Starts the shared environment and then the spare controller, unless a webview or another call did it before.
+static void prewarm(void *payload) {
+    wchar_t *dataFolder = payload;
+    if (!environment && !isEnvironmentStarting && SUCCEEDED(environmentResult)) {
+        spareState = SpareWanted;
+        startEnvironment(dataFolder);
+    }
+    else if (environment && spareState == SpareNone) {
+        startSpare();
+    }
+    free(dataFolder);
+}
+
+void WLWebViewPrewarm(const uint16_t *dataFolder) {
+    WLPost(prewarm, WLCopy(dataFolder));
+}
+
+/// Closes the spare controller on the windows thread.
+static void releaseSpare(void *payload) {
+    (void)payload;
+    WLWebViewEndSpare();
+}
+
+void WLWebViewReleaseSpare(void) {
+    WLPost(releaseSpare, NULL);
 }
 
 /// Synchronous creation request executed on the windows thread.

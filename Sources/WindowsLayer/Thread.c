@@ -303,6 +303,7 @@ static unsigned __stdcall threadMain(void *argument) {
         while (WLWindows) {
             WLWindowEnd(WLWindows);
         }
+        WLWebViewEndSpare();
         WLOverlayEndAll();
         // Explicitly remove tray icons so ghost icons do not linger in the notification area until hovered.
         while (WLStatusItems) {

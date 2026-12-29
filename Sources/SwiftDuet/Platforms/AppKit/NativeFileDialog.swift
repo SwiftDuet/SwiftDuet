@@ -18,6 +18,8 @@ final class NativeFileDialog: NSObject, PlatformFileDialog {
 
     /// Creates a panel configured for `request` without presenting it yet.
     init(_ request: FileDialogRequest) {
+        // Before run(), nothing else may have created it, and AppKit needs it.
+        _ = NSApplication.shared
         panel = request.kind == .saveFile ? NSSavePanel() : NSOpenPanel()
         super.init()
 

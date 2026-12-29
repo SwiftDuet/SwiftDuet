@@ -341,4 +341,7 @@ void WLWebViewTakeFocus(WLWebView *view);
 /// Closes and tears down a webview before its parent window is destroyed.
 void WLWebViewClose(WLWebView *view);
 
+/// Closes the spare webview, if there's one that no window has taken.
+void WLWebViewEndSpare(void);
+
 #endif

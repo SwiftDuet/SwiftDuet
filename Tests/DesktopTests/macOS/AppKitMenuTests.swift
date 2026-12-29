@@ -55,7 +55,7 @@ private final class MenuWindow: Window {
 struct AppKitMenuTests {
     /// AppKit validates and chooses items only once the application object exists.
     init() {
-        _ = Desktop.shared
+        _ = NSApplication.shared
     }
 
     /// A renderer showing a menu bar.

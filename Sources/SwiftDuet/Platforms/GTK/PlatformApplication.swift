@@ -26,6 +26,9 @@ final class PlatformApplication {
     /// Relays the portal's changes of the colour scheme to ``Desktop``.
     private let appearanceRelay = EventRelay<Appearance>()
 
+    /// Whether ``run()`` makes a webview before a window needs it.
+    private var prewarmsWebView = false
+
     /// The desktop's colour scheme, read from the XDG desktop portal when first asked for, and kept up to date from
     /// ``run()``; light without a portal.
     private(set) lazy var appearance: Appearance = PortalAppearance.read() ?? .light
@@ -43,8 +46,15 @@ final class PlatformApplication {
         GTKThread.start()
     }
 
-    /// Installs the `SIGTERM` handler, starts observing the appearance, forwards any command-line files and URLs to the
-    /// delegate, notifies it that launching completed, and runs the main run loop until the process terminates.
+    /// Asks ``run()`` to prewarm the first window's webview, once it knows that the process isn't a second instance,
+    /// which would start WebKit's processes for nothing.
+    func prewarmWebView() {
+        prewarmsWebView = true
+    }
+
+    /// Prewarms the first window's webview if ``prewarmWebView()`` asked for it, installs the `SIGTERM` handler, starts
+    /// observing the appearance, forwards any command-line files and URLs to the delegate, notifies it that launching
+    /// completed, and runs the main run loop until the process terminates.
     ///
     /// Command-line URLs are delivered before ``DesktopDelegate/didFinishLaunching()``, matching macOS. When
     /// ``DesktopDelegate/isSingleInstance`` is enabled, secondary instances forward their URLs to the primary instance
@@ -54,6 +64,9 @@ final class PlatformApplication {
         let urls = LaunchArguments.urls
         if let identifier = Desktop.shared.singleInstanceID, forwardsToFirstInstance(identifier, opening: urls) {
             exit(EXIT_SUCCESS)
+        }
+        if prewarmsWebView {
+            GTKThread.post { WebKitView.prewarm() }
         }
         handleTerminationSignal()
         observeAppearance()
