@@ -14,7 +14,7 @@ final class AppleWebView: NSObject {
     /// WebKit's view, which the platform's window shows.
     let webView: WKWebView
     /// Holds `be.js` and the script message handler.
-    private let contentController = WKUserContentController()
+    private let contentController: WKUserContentController
     /// Custom URL scheme handler serving `be://be.localhost`.
     private let schemeHandler: SchemeHandler
     /// Receives bridge messages posted by JavaScript.
@@ -56,7 +56,8 @@ final class AppleWebView: NSObject {
     /// inspectable with Safari's Web Inspector or not, taking drags that carry files before WebKit or not, invisible
     /// until WebKit draws its page in a visible window or not, letting the click that activates the window reach the
     /// page or not, and
-    /// sharing the web process of `peer` if it's given and WebKit can.
+    /// sharing the web process of `peer` if it's given and WebKit can. Without a `peer`, it takes the webview
+    /// prewarmed when the application launched, if it's still there.
     init(
         owner: Window,
         size: Size,
@@ -68,17 +69,19 @@ final class AppleWebView: NSObject {
         sharingProcessWith peer: AppleWebView?
     ) {
         self.owner = owner
-        schemeHandler = SchemeHandler(window: owner)
-        let configuration = WKWebViewConfiguration()
-        configuration.userContentController = contentController
-        configuration.setURLSchemeHandler(schemeHandler, forURLScheme: Origin.app.scheme)
-        if let peer {
-            Self.shareProcess(of: configuration, with: peer.webView, windowName: String(describing: type(of: owner)))
+        let parts = if let peer {
+            WebViewParts {
+                Self.shareProcess(of: $0, with: peer.webView, windowName: String(describing: type(of: owner)))
+            }
         }
-        let webView = PageWebView(
-            frame: CGRect(x: 0, y: 0, width: size.width, height: size.height),
-            configuration: configuration
-        )
+        else {
+            WebViewParts.takeSpareOrMake()
+        }
+        contentController = parts.contentController
+        schemeHandler = parts.schemeHandler
+        schemeHandler.window = owner
+        let webView = parts.webView
+        webView.frame = CGRect(x: 0, y: 0, width: size.width, height: size.height)
         webView.acceptsFirstClick = acceptsFirstMouse
         webView.fileDropOwner = acceptsFileDrops ? owner : nil
         webView.hotkeyOwner = owner

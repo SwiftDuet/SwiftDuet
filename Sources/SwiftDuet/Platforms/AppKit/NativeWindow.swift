@@ -59,6 +59,8 @@ final class NativeWindow: NSObject {
         sharingWebProcessWith peer: NativeWindow?,
         place: (NativeWindow) -> Point
     ) {
+        // Before run(), nothing else may have created it, and AppKit needs it.
+        _ = NSApplication.shared
         self.owner = owner
         let settings = configuration.appKit
         webView = AppleWebView(

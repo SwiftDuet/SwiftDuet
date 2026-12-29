@@ -32,8 +32,8 @@ import Foundation
 /// often attach fallback text or icon previews alongside copied files, ``text()`` and ``pngImage()`` intentionally
 /// return `nil` while files are present on the clipboard.
 ///
-/// Accessing the clipboard before ``Desktop/run()`` logs a programming error (Windows and Linux require their clipboard
-/// threads to be running); use it from ``DesktopDelegate/didFinishLaunching()`` onwards.
+/// Accessing the clipboard before ``Desktop/run(prewarmsWebView:)`` logs a programming error (Windows and Linux require
+/// their clipboard threads to be running); use it from ``DesktopDelegate/didFinishLaunching()`` onwards.
 ///
 /// OS restrictions still apply: macOS may prompt users before allowing background reads from other apps, and Wayland
 /// returns `nil` when reading without keyboard focus—read in response to direct user actions such as Paste or button

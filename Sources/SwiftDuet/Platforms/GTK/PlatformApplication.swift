@@ -43,6 +43,10 @@ final class PlatformApplication {
         GTKThread.start()
     }
 
+    /// Does nothing: webviews are prewarmed only on macOS.
+    func prewarmWebView() {
+    }
+
     /// Installs the `SIGTERM` handler, starts observing the appearance, forwards any command-line files and URLs to the
     /// delegate, notifies it that launching completed, and runs the main run loop until the process terminates.
     ///

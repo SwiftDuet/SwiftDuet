@@ -3,7 +3,7 @@
 /// Localisable strings used by SwiftDuet for standard menus, menu items, and default modal dialog chrome.
 ///
 /// Initialised with platform-appropriate English defaults. Customise any strings and assign to
-/// ``Desktop/standardTexts`` before calling ``Desktop/run()``:
+/// ``Desktop/standardTexts`` before calling ``Desktop/run(prewarmsWebView:)``:
 ///
 /// ```swift
 /// var texts = StandardTexts()

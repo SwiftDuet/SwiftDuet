@@ -6,7 +6,8 @@ import WebKit
 @MainActor
 final class SchemeHandler: NSObject, WKURLSchemeHandler {
     var content = SchemeResponse.Content.none
-    private weak var window: Window?
+    /// The window whose page is served, or `nil` while its webview belongs to none.
+    weak var window: Window?
     /// In-flight async response tasks keyed by the WebKit URL scheme task ID.
     private var answers: [ObjectIdentifier: Task<Void, Never>] = [:]
 
@@ -15,8 +16,8 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
         window.logName
     }
 
-    /// Creates a scheme handler serving pages for `window`.
-    init(window: Window) {
+    /// Creates a scheme handler serving pages for `window`, which can be given later.
+    init(window: Window? = nil) {
         self.window = window
     }
 

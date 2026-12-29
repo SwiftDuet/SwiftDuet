@@ -81,17 +81,17 @@ public protocol DesktopDelegate: AnyObject {
     /// starting a separate process.
     ///
     /// When `true`, a second instance passes its command-line files/URLs to ``open(urls:)`` (or triggers
-    /// ``shouldReopen(hasVisibleWindows:)`` if launched without arguments) and exits inside ``Desktop/run()`` before
-    /// ``didFinishLaunching()``. Attach initial windows in ``didFinishLaunching()`` rather than before
-    /// ``Desktop/run()``.
-    /// Strongly recommended when handling ``Desktop/urlSchemes`` callbacks on Windows and Linux.
+    /// ``shouldReopen(hasVisibleWindows:)`` if launched without arguments) and exits inside
+    /// ``Desktop/run(prewarmsWebView:)`` before ``didFinishLaunching()``. Attach initial windows in
+    /// ``didFinishLaunching()`` rather than before ``Desktop/run(prewarmsWebView:)``. Strongly recommended when
+    /// handling ``Desktop/urlSchemes`` callbacks on Windows and Linux.
     ///
     /// Requires a valid ``Desktop/applicationID`` (otherwise falls back to `false` after logging a programming error).
     /// Matches instances for the same user session via a message-only window on Windows and a session D-Bus name on
     /// Linux (if no session D-Bus exists on Linux, every launch runs independently).
     ///
-    /// Evaluated once inside ``Desktop/run()``. Ignored on macOS, where bundles are single-instance by default.
-    /// Defaults to `false`.
+    /// Evaluated once inside ``Desktop/run(prewarmsWebView:)``. Ignored on macOS, where bundles are single-instance by
+    /// default. Defaults to `false`.
     var isSingleInstance: Bool { get }
 
     /// Application-wide menu bar, or `nil` for none.

@@ -28,6 +28,10 @@ final class PlatformApplication {
         }
     }
 
+    /// Does nothing: webviews are prewarmed only on macOS.
+    func prewarmWebView() {
+    }
+
     /// The applications' theme in Windows' settings, light or dark.
     var appearance: Appearance {
         appThemeAppearance()
