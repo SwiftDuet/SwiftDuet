@@ -269,8 +269,10 @@ public final class Desktop {
     /// - On Windows, F12 is reserved for the debugger.
     /// - On Linux, the desktop's portal registers them, where it has `org.freedesktop.portal.GlobalShortcuts`. The
     /// shortcut is only a suggestion: the desktop usually asks the user, who can choose other keys, and may ask again
-    /// when the hotkeys change. Outside a Flatpak, the desktop may need a valid ``applicationID`` that is also the name
-    /// of an installed `.desktop` file.
+    /// when the hotkeys change. Outside a Flatpak, GNOME refuses the hotkeys of an application that it doesn't know:
+    /// ``applicationID`` must be the name of an installed `.desktop` file, such as `org.example.Editor` for
+    /// `~/.local/share/applications/org.example.Editor.desktop`, which `sd-cli bundle` writes for the profile's
+    /// `AppID`.
     ///
     /// See ``Hotkey`` for the rules that hotkeys follow. Defaults to empty.
     public var globalHotkeys: [Hotkey] = [] {

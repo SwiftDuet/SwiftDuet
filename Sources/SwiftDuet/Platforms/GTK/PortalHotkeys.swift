@@ -186,7 +186,10 @@ final class PortalHotkeys: GlobalHotkeyBackend {
                 g_variant_unref(reply)
             }
             else {
-                request.finish(with: .failed("the portal refused \(method): \(call.message)"))
+                // GNOME's needs to know the application, whose connection couldn't register its identifier.
+                let advice = call.errorName == "org.freedesktop.portal.Error.NotAllowed" && !Sandbox.isFlatpak
+                    ? "; Desktop.shared.applicationID must be the name of an installed .desktop file" : ""
+                request.finish(with: .failed("the portal refused \(method): \(call.message)\(advice)"))
             }
         }
         let answer = await request.answer()
