@@ -577,10 +577,10 @@ public final class Desktop {
     /// Call once from the main thread at the application's entry point. On Windows, the entry point must be synchronous
     /// (not `async`).
     ///
-    /// On macOS, WebKit runs pages in a process apart, and `run` starts one before AppKit, so that the page of the
-    /// first window is ready sooner. On Windows, `run` starts WebView2 before the first window is attached. An
-    /// application that opens no window when it launches, such as one that lives in the menu bar, has no use for it,
-    /// and avoids it with `prewarmsWebView`:
+    /// On macOS and Linux, WebKit runs pages in a process apart, and `run` starts one before the first window is
+    /// attached, and on macOS before AppKit, so that the page of that window is ready sooner. On Windows, `run` starts
+    /// WebView2 before the first window is attached. An application that opens no window when it launches, such as one
+    /// that lives in the menu bar, has no use for it, and avoids it with `prewarmsWebView`:
     ///
     /// ```swift
     /// Desktop.shared.showsDockIcon = false
@@ -590,7 +590,7 @@ public final class Desktop {
     ///
     /// - Parameter prewarmsWebView: Whether to start the web process of the first window before the window is attached.
     ///   The default is `true`. If no window is attached in the first ten seconds, the process ends. It has no effect
-    ///   on Linux, nor if a window is already attached.
+    ///   if a window is already attached.
     /// - Returns: Never returns; exits when the application terminates.
     public func run(prewarmsWebView: Bool = true) -> Never {
         precondition(!isRunning, "SwiftDuet: Desktop.run() was called more than once")
