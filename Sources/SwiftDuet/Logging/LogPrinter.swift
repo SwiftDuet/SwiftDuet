@@ -28,7 +28,7 @@ final class LogPrinter: @unchecked Sendable {
             fflush(nil)
         }
         atexit {
-            LogPrinter.standardOutput.flush()
+            LogPrinter.standardOutput.flushAtExit()
         }
         return printer
     }()
@@ -106,6 +106,20 @@ final class LogPrinter: @unchecked Sendable {
         queue.sync {
             writeWaiting()
         }
+    }
+
+    /// Flushes from an `atexit` handler, unless the thread that writes may already be gone.
+    ///
+    /// On Windows, the handlers registered by a DLL, as a test target is, run once the system has terminated every
+    /// other thread. One terminated while writing still owns the queue, so ``flush()`` would wait forever and the
+    /// process would never exit. What wasn't yet written is then lost.
+    func flushAtExit() {
+        #if os(Windows)
+            guard !WindowsThread.isProcessEnding else {
+                return
+            }
+        #endif
+        flush()
     }
 
     /// Drains buffered entries (plus any drop notice) and passes them to `write`. Must run on `queue`.

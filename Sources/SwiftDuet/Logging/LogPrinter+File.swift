@@ -40,18 +40,18 @@ private final class FilePrinters: @unchecked Sendable {
         }
     }
 
-    /// Flushes all registered file printers synchronously.
-    func flushAll() {
+    /// Flushes all registered file printers from an `atexit` handler, as ``LogPrinter/flushAtExit()`` does.
+    func flushAllAtExit() {
         let all = lock.withLock { Array(printers.values) }
         for printer in all {
-            printer.flush()
+            printer.flushAtExit()
         }
     }
 
     /// Registers an `atexit` handler once on first use to flush all file printers before the process exits.
     private static let flushRegistered: Void = {
         atexit {
-            filePrinters.flushAll()
+            filePrinters.flushAllAtExit()
         }
     }()
 }

@@ -63,6 +63,13 @@ WLResult WLStart(void);
 /// Waits up to a few seconds for the thread to exit. Must not be called from the windows thread itself.
 void WLStop(void);
 
+/// Returns whether the process is ending and Windows has already terminated every other thread, as while the functions
+/// that a DLL registered with `atexit` run. Those of an executable run before, with the other threads alive.
+///
+/// Nothing may then wait for another thread, nor for a lock or a queue that one may have held. Safe to call from any
+/// thread.
+bool WLIsProcessEnding(void);
+
 /// Severity level for asynchronous diagnostic messages.
 typedef enum WL_CLOSED {
     WLProblemDebug,
