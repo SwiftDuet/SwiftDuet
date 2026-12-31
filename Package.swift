@@ -204,9 +204,10 @@ let package = Package(
             name: "SwiftDuetVersion",
             swiftSettings: swiftSettings
         ),
-        // sd-cli, SwiftDuet's tool: `generate`, the generator; `cassette`, the cassettes; `bundle`, the bundler.
-        .executableTarget(
-            name: "sd-cli",
+        // The implementation of `sd-cli`, kept in a library target so `SwiftDuetCLITests` can test it on every
+        // platform without linking an executable entry point.
+        .target(
+            name: "SwiftDuetCLI",
             dependencies: [
                 "CassetteFormat",
                 "CassetteWriting",
@@ -215,7 +216,13 @@ let package = Package(
                 "SwiftDuetVersion",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
-            path: "Sources/SwiftDuetCLI",
+            swiftSettings: swiftSettings
+        ),
+        // sd-cli, SwiftDuet's tool: `generate`, the generator; `cassette`, the cassettes; `bundle`, the bundler.
+        .executableTarget(
+            name: "sd-cli",
+            dependencies: ["SwiftDuetCLI"],
+            path: "Sources/SwiftDuetCLIMain",
             swiftSettings: swiftSettings
         ),
         .plugin(
@@ -313,6 +320,15 @@ let package = Package(
                 "SwiftDuetBundler",
                 "WindowsIdentity",
                 .product(name: "PathWorks", package: "PathWorks"),
+            ],
+            swiftSettings: swiftSettings
+        ),
+        .testTarget(
+            name: "SwiftDuetCLITests",
+            dependencies: [
+                "SwiftDuetCLI",
+                "SwiftDuetGenerator",
+                .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ],
             swiftSettings: swiftSettings
         ),

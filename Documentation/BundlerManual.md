@@ -134,7 +134,7 @@ A profile with a format after inheritance, `MacOSAppBundle`, `WindowsExeFolder` 
 Keys are in `PascalCase`, with acronyms in capitals (`AppID`). The words a key chooses from, such as `release`, `arm64`, `PerMonitorV2` or `xz`, are written as the tables of section 4 give them. A key sd-cli bundle doesn't know, such as a misspelt one, gives a warning with the closest key it knows, and is ignored:
 
 ```text
-sd-cli bundle: warning: Mac.MacOSAppBundle.Architecture isn't a key that sd-cli bundle knows, and is ignored; did you mean Architectures?
+sd-cli: warning: Mac.MacOSAppBundle.Architecture isn't a key that sd-cli bundle knows, and is ignored; did you mean Architectures?
 ```
 
 A value of the wrong type, such as text where `true` or `false` goes, is an error. Paths are relative to the configuration file's directory, or to the first one's when there are several (section 3.4).
@@ -669,7 +669,7 @@ Its header says that sd-cli bundle generated it and that it shouldn't be changed
 ### 9.1 The command line
 
 ```text
-sd-cli bundle [Package.swift] [Distribute.yaml...] -p <profile> -o <directory> [-f|--force] [-c|--clean]
+sd-cli bundle [Package.swift] [Distribute.yaml...] -p <profile> -o <directory> [-f|--force] [-c|--clean] [--color auto|always|never] [-q|--quiet] [--json]
 ```
 
 | Option | Meaning |
@@ -680,6 +680,9 @@ sd-cli bundle [Package.swift] [Distribute.yaml...] -p <profile> -o <directory> [
 | `-f`, `--force` | Replaces the distributable if it's already there; without it, that's an error, checked before building. On Windows, a distributable is there when the output directory has its `<ExecutableName>.exe`, and on Linux its `<AppID>.desktop`, or a Flatpak's `<AppID>.yml`; its files are replaced, and those that the new one doesn't make, such as Swift's libraries after a change to `Packaging: static`, stay. With an archive, it's there when the output directory has a file of its `FileName`. |
 | `-c`, `--clean` | Removes `.bundlerBuild` once the distributable is made, to free the disk it takes. A build that fails leaves it. The next run starts from nothing (section 9.3). |
 | `--apple-compliance-check` | `true` or `false`, `true` by default: whether to check a macOS bundle against Apple's rules before signing it ([BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 9). No effect on Windows and Linux. |
+| `--color` | `auto` (the default), `always` or `never`: controls ANSI colours. In `auto` mode, colours are enabled on terminals unless `NO_COLOR`, `CLICOLOR=0` or `TERM=dumb` is set, and forced by `CLICOLOR_FORCE`. |
+| `-q`, `--quiet` | Suppresses progress messages and external build-tool output, keeping warnings and errors. |
+| `--json` | Suppresses human output and writes a single machine-readable JSON result (`ok`, `outputs`, `warnings`, `progress`, `error`) to standard output. |
 | `-h`, `--help` | Shows the options. |
 
 It exits with status 0 when it has made the distributable, and 1 at the first error.
@@ -743,7 +746,7 @@ sd-cli bundle finds the tools on the `PATH`, and checks every one the profile ne
 
 ## 11. Errors
 
-Errors are printed to standard error as `sd-cli bundle: <message>`, and warnings as `sd-cli bundle: warning: <message>`.
+Errors are printed to standard error as `sd-cli: error: <message>`, and warnings as `sd-cli: warning: <message>` (every line of multi-line messages starts with `sd-cli:`).
 
 The errors of signing, notarisation, the provisioning profile, `Distribution`, `Capabilities`, `PrivacyManifest`, the disk image, the installer package and the compliance check are in the annex [BundlerManual-AppleCompliance.md](BundlerManual-AppleCompliance.md), section 11, and those of signing and of MSIX packages on Windows in the annex [BundlerManual-MicrosoftCompliance.md](BundlerManual-MicrosoftCompliance.md), section 4. Those of a Flatpak are in the annex [BundlerManual-Flatpak.md](BundlerManual-Flatpak.md), section 5.
 

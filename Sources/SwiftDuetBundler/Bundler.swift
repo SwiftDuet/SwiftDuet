@@ -32,6 +32,8 @@ struct AssemblyContext {
     /// Arguments required by `swift package` commands (`--disable-sandbox` when running inside the command plugin, or
     /// empty).
     let sandboxArguments: [String]
+    /// Whether long-running external tools such as `flatpak-builder` stream their output directly to the terminal.
+    var showsToolOutput = true
     /// Progress and warning callback.
     let report: (BundlerMessage) -> Void
 
@@ -93,6 +95,9 @@ public struct Bundler {
         /// Whether to check a macOS bundle against Apple's rules before signing it (`--apple-compliance-check`); it has
         /// no effect on other platforms.
         public var checksAppleCompliance = true
+        /// Whether long-running build tools (`swift build`, `flatpak-builder`) stream their output directly to standard
+        /// output and standard error; `false` captures it instead, for quiet or machine-readable runs.
+        public var showsToolOutput = true
 
         /// Creates bundler options, resolving relative paths against the current working directory.
         ///
@@ -382,6 +387,7 @@ public struct Bundler {
                 temporaryDirectory: work,
                 outputDirectory: part.directory(in: output),
                 sandboxArguments: sandboxArguments,
+                showsToolOutput: options.showsToolOutput,
                 report: report
             )))
         }
@@ -509,7 +515,7 @@ public struct Bundler {
         let binDirectory = Paths.absolute(path, from: packageDirectory)
         try removeResourceBundles(of: product, of: package, in: binDirectory)
         report(.progress("Building \(product.name): swift \(arguments.joined(separator: " "))"))
-        try Subprocess.run(swift, arguments, in: packageDirectory, showsOutput: true)
+        try Subprocess.run(swift, arguments, in: packageDirectory, showsOutput: options.showsToolOutput)
         return binDirectory
     }
 

@@ -70,6 +70,9 @@ extension CassetteCommand {
         )
         var mime: [String] = []
 
+        @OptionGroup
+        var style: OutputOptions
+
         /// Packs the directory, or prints an error and exits with failure.
         func run() throws {
             let source = URL(fileURLWithPath: directory, isDirectory: true)
@@ -87,7 +90,8 @@ extension CassetteCommand {
                 }
                 mimeTypes[parts[0].hasPrefix(".") ? String(parts[0].dropFirst()) : parts[0]] = parts[1]
             }
-            try reportingFailure {
+            let console = style.console
+            try reportingFailure(using: style) {
                 var isDirectory: ObjCBool = false
                 guard FileManager.default.fileExists(atPath: source.path, isDirectory: &isDirectory),
                       isDirectory.boolValue else {
@@ -95,33 +99,54 @@ extension CassetteCommand {
                 }
                 let sources = try CassetteWriter.sources(in: source, mimeTypes: mimeTypes)
                 let files = fileCount(sources.count)
-                if try CassetteWriter.write(sources, to: cassette, force: force) {
-                    ConsoleStyle.print("Wrote \(cassette.path), with \(files)")
-                }
-                else {
-                    ConsoleStyle.print("\(cassette.path) already holds the \(files), and is left as it is")
-                }
-                guard writesCSource else {
-                    return
-                }
-                let fileName = cassette.lastPathComponent
-                let suffix = "." + CassetteFormat.fileExtension
-                let cassetteName = name
-                    ?? (fileName.hasSuffix(suffix) ? String(fileName.dropLast(suffix.count)) : fileName)
-                let text = try CassetteCSource.text(name: cassetteName, cassetteFileName: fileName)
-                let cFile = cassette.deletingLastPathComponent().appendingPathComponent(
-                    fileName + ".c",
-                    isDirectory: false
-                )
-                // Rewriting an unchanged file would make SwiftPM compile it again, with the whole cassette.
-                if (try? String(contentsOf: cFile, encoding: .utf8)) != text {
-                    do {
-                        try text.write(to: cFile, atomically: true, encoding: .utf8)
+                let wroteCassette = try CassetteWriter.write(sources, to: cassette, force: force)
+                if !style.json {
+                    if wroteCassette {
+                        console.progress("Wrote \(cassette.path), with \(files)")
                     }
-                    catch {
-                        throw CassetteFormatError("\(cFile.path) can't be written", from: error)
+                    else {
+                        console.progress("\(cassette.path) already holds the \(files), and is left as it is")
                     }
-                    ConsoleStyle.print("Wrote \(cFile.path)")
+                }
+                var cFilePath: String?
+                var wroteCSource: Bool?
+                if writesCSource {
+                    let fileName = cassette.lastPathComponent
+                    let suffix = "." + CassetteFormat.fileExtension
+                    let cassetteName = name
+                        ?? (fileName.hasSuffix(suffix) ? String(fileName.dropLast(suffix.count)) : fileName)
+                    let text = try CassetteCSource.text(name: cassetteName, cassetteFileName: fileName)
+                    let cFile = cassette.deletingLastPathComponent().appendingPathComponent(
+                        fileName + ".c",
+                        isDirectory: false
+                    )
+                    cFilePath = cFile.path
+                    // Rewriting an unchanged file would make SwiftPM compile it again, with the whole cassette.
+                    if (try? String(contentsOf: cFile, encoding: .utf8)) != text {
+                        do {
+                            try text.write(to: cFile, atomically: true, encoding: .utf8)
+                        }
+                        catch {
+                            throw CassetteFormatError("\(cFile.path) can't be written", from: error)
+                        }
+                        wroteCSource = true
+                        if !style.json {
+                            console.progress("Wrote \(cFile.path)")
+                        }
+                    }
+                    else {
+                        wroteCSource = false
+                    }
+                }
+                if style.json {
+                    console.writeJSON(PackJSON(
+                        ok: true,
+                        cassette: cassette.path,
+                        written: wroteCassette,
+                        fileCount: sources.count,
+                        cSource: cFilePath,
+                        cSourceWritten: wroteCSource
+                    ))
                 }
             }
         }
@@ -146,10 +171,37 @@ extension CassetteCommand {
         )
         var long = false
 
+        @OptionGroup
+        var style: OutputOptions
+
         /// Prints matching entries, or reports an error and exits with failure.
         func run() throws {
-            try reportingFailure {
+            let console = style.console
+            try reportingFailure(using: style) {
                 let reader = try CassetteReader(read(cassette), file: cassette)
+                if style.json {
+                    let total = reader.entries.reduce(0) { $0 + $1.length }
+                    let stored = reader.entries.reduce(0) { $0 + $1.storedRange.count }
+                    let entries = reader.entries.map { entry in
+                        ListEntryJSON(
+                            path: entry.path,
+                            length: entry.length,
+                            storedSize: entry.storedRange.count,
+                            checksum: String(entry.checksum, radix: 16).leftPadding(to: 8),
+                            method: entry.method.name,
+                            mimeType: entry.mimeType
+                        )
+                    }
+                    console.writeJSON(ListJSON(
+                        ok: true,
+                        cassette: cassette,
+                        dictionarySize: reader.dictionary.count,
+                        totalSize: total,
+                        storedSize: stored,
+                        entries: entries
+                    ))
+                    return
+                }
                 guard long else {
                     for entry in reader.entries {
                         print(entry.path)
@@ -195,16 +247,25 @@ extension CassetteCommand {
         @Flag(name: [.short, .long], help: "Overwrite existing files.")
         var force = false
 
+        @OptionGroup
+        var style: OutputOptions
+
         /// Extracts the files, or reports an error and exits with failure.
         func run() throws {
             let file = URL(fileURLWithPath: cassette, isDirectory: false)
             let directory = output.map { URL(fileURLWithPath: $0, isDirectory: true) }
                 ?? file.deletingPathExtension()
-            try reportingFailure {
+            let console = style.console
+            try reportingFailure(using: style) {
                 let data = try read(cassette)
                 _ = try CassetteReader(data, file: cassette)
                 try CassetteExtractor.extract(data, to: directory, replacing: force)
-                ConsoleStyle.print("Wrote the files of \(file.path) into \(directory.path)")
+                if style.json {
+                    console.writeJSON(UnpackJSON(ok: true, cassette: file.path, output: directory.path))
+                }
+                else {
+                    console.progress("Wrote the files of \(file.path) into \(directory.path)")
+                }
             }
         }
     }
@@ -212,13 +273,18 @@ extension CassetteCommand {
 
 // MARK: - Helpers
 
-/// Runs `body`, printing any thrown ``CassetteFormatError`` to standard error and exiting with failure.
-private func reportingFailure(_ body: () throws -> Void) throws {
+/// Runs `body`, reporting any thrown ``CassetteFormatError`` and exiting with failure.
+private func reportingFailure(using style: OutputOptions, _ body: () throws -> Void) throws {
     do {
         try body()
     }
     catch let error as CassetteFormatError {
-        ConsoleStyle.print("sd-cli cassette: \(error.message)", to: .error)
+        if style.json {
+            style.console.writeJSON(CassetteErrorJSON(ok: false, error: error.message))
+        }
+        else {
+            style.console.error(error.message)
+        }
         throw ExitCode.failure
     }
 }
@@ -251,7 +317,7 @@ private extension CassetteReader {
 }
 
 extension CassetteMethod {
-    /// Display name for the compression method used by `list --long`.
+    /// Display name for the compression method used by `list --long` and `--json`.
     var name: String {
         switch self {
         case .stored: "stored"
@@ -265,4 +331,72 @@ private extension String {
     func leftPadding(to length: Int, with padding: Character = "0") -> String {
         String(repeating: padding, count: max(0, length - count)) + self
     }
+}
+
+// MARK: - JSON Payloads
+
+/// JSON result emitted by `sd-cli cassette pack --json`.
+private struct PackJSON: Encodable {
+    /// Whether packing succeeded.
+    let ok: Bool
+    /// Path to the cassette file.
+    let cassette: String
+    /// Whether the cassette file was written (false when already up to date).
+    let written: Bool
+    /// Number of packed files.
+    let fileCount: Int
+    /// Path to the C source file, when `--c-source` was given.
+    let cSource: String?
+    /// Whether the C source file was written, when `--c-source` was given.
+    let cSourceWritten: Bool?
+}
+
+/// JSON entry emitted by `sd-cli cassette list --json`.
+private struct ListEntryJSON: Encodable {
+    /// Entry path inside the cassette.
+    let path: String
+    /// Uncompressed length in bytes.
+    let length: Int
+    /// Stored byte length in the archive.
+    let storedSize: Int
+    /// 8-digit lowercase hex CRC-32 checksum.
+    let checksum: String
+    /// Compression method (`"stored"` or `"lz4"`).
+    let method: String
+    /// Stored MIME type.
+    let mimeType: String
+}
+
+/// JSON result emitted by `sd-cli cassette list --json`.
+private struct ListJSON: Encodable {
+    /// Whether reading the cassette succeeded.
+    let ok: Bool
+    /// Path to the cassette file.
+    let cassette: String
+    /// Shared dictionary size in bytes.
+    let dictionarySize: Int
+    /// Total uncompressed size of all entries in bytes.
+    let totalSize: Int
+    /// Total stored size of all entries in bytes.
+    let storedSize: Int
+    /// Cassette entries in archive order.
+    let entries: [ListEntryJSON]
+}
+
+/// JSON result emitted by `sd-cli cassette unpack --json`.
+private struct UnpackJSON: Encodable {
+    /// Whether unpacking succeeded.
+    let ok: Bool
+    /// Path to the cassette file.
+    let cassette: String
+    /// Output directory path.
+    let output: String
+}
+
+/// JSON error payload emitted by `sd-cli cassette ... --json` on failure.
+private struct CassetteErrorJSON: Encodable {
+    /// Always `false`.
+    let ok: Bool
+    /// Error message.
+    let error: String
 }

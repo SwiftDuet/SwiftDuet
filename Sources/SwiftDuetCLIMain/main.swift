@@ -1,0 +1,3 @@
+import SwiftDuetCLI
+
+SwiftDuetCLI.main()
