@@ -256,7 +256,7 @@ public struct WindowConfiguration: Sendable {
     ///
     ///   ```swift
     ///   .package(
-    ///       url: "https://github.com/SwiftDuet/SwiftDuet.git", from: "1.7.0", traits: [.defaults, "ApplePrivateAPIs"]
+    ///       url: "https://github.com/SwiftDuet/SwiftDuet.git", from: "1.8.0", traits: [.defaults, "ApplePrivateAPIs"]
     ///   )
     ///   ```
     ///
