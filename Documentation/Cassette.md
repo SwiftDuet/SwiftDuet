@@ -28,7 +28,7 @@ A cassette embedded in the executable is the recommended way of distributing an 
 | Windows | A signature covers one executable or DLL, not the files beside it. The frontend can be changed, and the application still has its publisher's valid signature. | The signature covers the frontend, so a change breaks it, and protections such as Smart App Control can act on that. |
 | Linux | The system checks no signature when an application runs, and any text editor can change the frontend. | There's still no signature to check, but the frontend can't be changed without changing the executable, so the executable's permissions, or a checksum of it, protect both. |
 
-**On Windows and Linux, the files are also easier to reach.** Applications there are often in a folder that belongs to the user, such as one unpacked from a zip, or one in `%LOCALAPPDATA%` or `~/.local`. Any program that the user runs can change what's in it, without an administrator's rights. With `Packaging: wrappe` ([BundlerManual.md](BundlerManual.md), section 4.6), that's always so: the executable unpacks the application into the user's local data the first time it runs, and afterwards checks only that the files exist, not that they're unchanged.
+**On Windows and Linux, the files are also easier to reach.** Applications there are often in a folder that belongs to the user, such as one unpacked from a zip, or one in `%LOCALAPPDATA%` or `~/.local`. Any program that the user runs can change what's in it, without an administrator's rights. With `Packaging: wrappe` ([sd-cli bundle for Windows](https://swiftduet.github.io/CLI-Tools/windows/) and [Linux](https://swiftduet.github.io/CLI-Tools/linux/)), that's always so: the executable unpacks the application into the user's local data the first time it runs, and afterwards checks only that the files exist, not that they're unchanged.
 
 There are other reasons:
 
@@ -38,7 +38,7 @@ There are other reasons:
 
 A cassette has limits too:
 
-- **It doesn't replace a signature.** On macOS and Windows, a changed executable is noticed only if it was signed: see `Signature` in the bundler's annexes for [Apple](BundlerManual-AppleCompliance.md) and [Microsoft](BundlerManual-MicrosoftCompliance.md).
+- **It doesn't replace a signature.** On macOS and Windows, a changed executable is noticed only if it was signed: see `Signature` in the bundler documentation for [macOS](https://swiftduet.github.io/CLI-Tools/macos/) and [Windows](https://swiftduet.github.io/CLI-Tools/windows/).
 - **It doesn't hide the frontend.** Anyone can extract the files from the executable, so keep passwords and keys out of them.
 - **It protects the frontend only when it's embedded.** A cassette in a file of its own can be replaced as easily as loose files (section 3.2).
 

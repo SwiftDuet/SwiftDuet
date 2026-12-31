@@ -36,11 +36,11 @@ struct MakeCommand: ParsableCommand {
         The bundler builds the product in .bundlerBuild (separate from normal builds), then copies the executable, \
         resource bundles, icon, and SwiftDuet licenses into the distributable. Required system tools are checked \
         before building. Only the current host platform's distributables can be built until Swift supports \
-        cross-compilation; on Windows, those of both x86_64 and ARM64. See Documentation/BundlerManual.md for profile \
-        configuration keys, and Documentation/BundlerManual-AppleCompliance.md for signing, notarization, the App \
-        Store, disk images and the compliance check on macOS, Documentation/BundlerManual-MicrosoftCompliance.md for \
-        signing, MSIX packages and the Microsoft Store on Windows, and Documentation/BundlerManual-Flatpak.md for \
-        Flatpaks on Linux.
+        cross-compilation; on Windows, those of both x86_64 and ARM64. See \
+        https://swiftduet.github.io/CLI-Tools/distribute-yaml/ for profile configuration keys, \
+        https://swiftduet.github.io/CLI-Tools/macos/ for signing, notarization, the App Store, disk images and the \
+        compliance check on macOS, https://swiftduet.github.io/CLI-Tools/windows/ for signing, MSIX packages and the \
+        Microsoft Store on Windows, and https://swiftduet.github.io/CLI-Tools/linux/ for Flatpaks on Linux.
         """
     )
 
@@ -208,7 +208,7 @@ struct MailboxCommand: ParsableCommand {
         Writes the file with the profile's values, as sd-cli bundle does before building, and only when its text \
         changes. The mailbox target is the first of SDBundlerMailbox, SDBundleMailbox and SDMailbox that the package \
         has. The profile may be of any platform. Fails if the package has none of them. See \
-        Documentation/BundlerManual.md, section 8.
+        https://swiftduet.github.io/CLI-Tools/bundle/.
         """
     )
 
