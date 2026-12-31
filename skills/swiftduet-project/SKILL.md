@@ -73,6 +73,8 @@ Constraints:
 
 ## 4. `sd-cli` Command Reference
 
+All subcommands accept `--color <auto|always|never>`, `-q`/`--quiet` (suppresses progress lines), and `--json` (machine-readable JSON on stdout; NDJSON for `generate -w`). Human lines start with `sd-cli:` (clang-style severities and source snippets on errors); `cassette list` without `--json` stays raw for piping.
+
 ### Generator (`generate`)
 ```bash
 swift run sd-cli generate <inputs...> [-e ts|js|swift] [-r <emit-root>] [-o <out-dir>] [--module <name>] [--testable] [-w]

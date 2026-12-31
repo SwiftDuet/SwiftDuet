@@ -439,7 +439,7 @@ These are reported as errors:
 ### 6.1 The command line
 
 ```text
-sd-cli generate <inputs>... [-e|--emit ts|js|swift] [-r|--emit-root <directory>] [-o|--output-directory <directory>] [--module <name>] [--testable] [-w|--watch]
+sd-cli generate <inputs>... [-e|--emit ts|js|swift] [-r|--emit-root <directory>] [-o|--output-directory <directory>] [--module <name>] [--testable] [-w|--watch] [--color auto|always|never] [-q|--quiet] [--json]
 ```
 
 | Option | Meaning |
@@ -451,6 +451,9 @@ sd-cli generate <inputs>... [-e|--emit ts|js|swift] [-r|--emit-root <directory>]
 | `--module` | Required with `--emit swift`: the Swift module declaring the windows; also sets the output file name (`<module>TestPages.swift`). |
 | `--testable` | With `--emit swift`: emits `@testable import <module>` so a test target can access `internal` windows and types. |
 | `-w`, `--watch` | Keeps running, and generates the files again whenever the inputs change (section 6.4). |
+| `--color` | `auto` (the default), `always` or `never`: controls ANSI colours. In `auto` mode, colours are enabled on terminals unless `NO_COLOR`, `CLICOLOR=0` or `TERM=dumb` is set, and forced by `CLICOLOR_FORCE`. |
+| `-q`, `--quiet` | Suppresses progress lines while still reporting errors. |
+| `--json` | Writes machine-readable JSON to standard output (newline-delimited JSON events with `--watch`). |
 | `-h`, `--help` | Shows the options. |
 
 On Windows, the paths given to the command can be written with `\` or `/`.

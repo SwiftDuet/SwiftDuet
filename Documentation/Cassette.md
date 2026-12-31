@@ -203,12 +203,12 @@ An application that makes cassettes itself depends on the `CassettePacking` prod
 Run it from the project's directory with `swift run`, which uses the `sd-cli` of the SwiftDuet version that the project depends on:
 
 ```bash
-swift run sd-cli cassette pack <directory> [-o <x.cassette>] [--c-source] [--name <name>] [--mime <ext>=<type>]... [-f]
-swift run sd-cli cassette list <x.cassette> [-l]
-swift run sd-cli cassette unpack <x.cassette> [-o <directory>] [-f]
+swift run sd-cli cassette pack <directory> [-o <x.cassette>] [--c-source] [--name <name>] [--mime <ext>=<type>]... [-f] [--color auto|always|never] [-q|--quiet] [--json]
+swift run sd-cli cassette list <x.cassette> [-l] [--color auto|always|never] [-q|--quiet] [--json]
+swift run sd-cli cassette unpack <x.cassette> [-o <directory>] [-f] [--color auto|always|never] [-q|--quiet] [--json]
 ```
 
-Errors are printed to the standard error, naming the file, and the tool exits with status 1.
+Errors are printed to standard error prefixed with `sd-cli: error:`, naming the file, and the tool exits with status 1. All three subcommands accept `--color <auto|always|never>`, `-q`/`--quiet` (suppresses progress lines), and `--json` (emits machine-readable JSON on standard output). Without `--json`, `list` writes raw unprefixed lines for piping.
 
 ### 4.1 `pack`
 

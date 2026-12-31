@@ -206,7 +206,7 @@ extension LinuxElfFolder {
         try Subprocess.run(
             context.toolbox.path(of: .flatpakBuilder),
             Self.builderArguments(manifest: manifest, work: work),
-            showsOutput: true
+            showsOutput: context.showsToolOutput
         )
         try Subprocess.run(
             context.toolbox.path(of: .flatpak),

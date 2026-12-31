@@ -16,9 +16,11 @@ enum Subprocess {
         /// Trimmed standard error output.
         let errors: String
 
-        /// ``BundlerError`` describing a failed command using its captured stderr.
+        /// ``BundlerError`` describing a failed command using its captured stderr, falling back to stdout if stderr is
+        /// empty.
         var failure: BundlerError {
-            .init(errors.isEmpty ? "\(command) failed" : "\(command) failed:\n\(errors)")
+            let details = errors.isEmpty ? output.trimmingWhitespace() : errors
+            return .init(details.isEmpty ? "\(command) failed" : "\(command) failed:\n\(details)")
         }
     }
 

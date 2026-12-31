@@ -81,6 +81,9 @@ struct MakeCommand: ParsableCommand {
     @Flag(help: .hidden)
     var inPlugin = false
 
+    @OptionGroup
+    var style: OutputOptions
+
     /// Builds the distributable, or prints the error and exits with failure.
     func run() throws {
         var options = try Self.options(files: files, profile: profile, output: output)
@@ -88,7 +91,44 @@ struct MakeCommand: ParsableCommand {
         options.cleansUp = clean
         options.runsInPlugin = inPlugin
         options.checksAppleCompliance = appleComplianceCheck
-        try Self.run(Self.bundler(options)) { bundler throws(BundlerError) in
+        options.showsToolOutput = !style.json && !style.quiet
+        let console = style.console
+        if style.json {
+            var progress: [String] = []
+            var warnings: [String] = []
+            let bundler = Bundler(options: options) { message in
+                switch message {
+                case let .progress(text):
+                    if !style.quiet {
+                        progress.append(text)
+                    }
+                case let .warning(text):
+                    warnings.append(text)
+                }
+            }
+            do {
+                let outputs = try bundler.makeDistributable()
+                console.writeJSON(BundleJSON(
+                    ok: true,
+                    outputs: outputs,
+                    warnings: warnings,
+                    progress: style.quiet ? nil : progress,
+                    error: nil
+                ))
+            }
+            catch {
+                console.writeJSON(BundleJSON(
+                    ok: false,
+                    outputs: nil,
+                    warnings: warnings,
+                    progress: style.quiet ? nil : progress,
+                    error: error.message
+                ))
+                throw ExitCode.failure
+            }
+            return
+        }
+        try Self.run(Self.bundler(options, console: console), console: console) { bundler throws(BundlerError) in
             try bundler.makeDistributable()
         }
     }
@@ -127,26 +167,29 @@ struct MakeCommand: ParsableCommand {
         )
     }
 
-    /// A bundler that prints its progress to standard output and its warnings to standard error.
-    static func bundler(_ options: Bundler.Options) -> Bundler {
+    /// A bundler that prints its progress to standard output and its warnings to standard error via `console`.
+    static func bundler(_ options: Bundler.Options, console: ConsoleStyle) -> Bundler {
         Bundler(options: options) { message in
             switch message {
             case let .progress(text):
-                // Unbuffered, so that it comes in order with the output of swift build.
-                FileHandle.standardOutput.write(Data((ConsoleStyle.styled(text, for: .output) + "\n").utf8))
+                console.progress(text)
             case let .warning(text):
-                ConsoleStyle.print("sd-cli bundle: warning: \(text)", to: .error)
+                console.warning(text)
             }
         }
     }
 
-    /// Runs `work` with `bundler`, or prints its error and exits with failure.
-    static func run(_ bundler: Bundler, _ work: (Bundler) throws(BundlerError) -> some Any) throws {
+    /// Runs `work` with `bundler`, or prints its error via `console` and exits with failure.
+    static func run(
+        _ bundler: Bundler,
+        console: ConsoleStyle,
+        _ work: (Bundler) throws(BundlerError) -> some Any
+    ) throws {
         do {
             _ = try work(bundler)
         }
         catch {
-            ConsoleStyle.print("sd-cli bundle: \(error.message)", to: .error)
+            console.error(error.message)
             throw ExitCode.failure
         }
     }
@@ -184,12 +227,79 @@ struct MailboxCommand: ParsableCommand {
     @Flag(help: .hidden)
     var inPlugin = false
 
+    @OptionGroup
+    var style: OutputOptions
+
     /// Writes the file, or prints the error and exits with failure.
     func run() throws {
         var options = try MakeCommand.options(files: files, profile: profile, output: ".")
         options.runsInPlugin = inPlugin
-        try MakeCommand.run(MakeCommand.bundler(options)) { bundler throws(BundlerError) in
-            try bundler.writeMailbox()
+        options.showsToolOutput = !style.json && !style.quiet
+        let console = style.console
+        if style.json {
+            var progress: [String] = []
+            var warnings: [String] = []
+            let bundler = Bundler(options: options) { message in
+                switch message {
+                case let .progress(text):
+                    if !style.quiet {
+                        progress.append(text)
+                    }
+                case let .warning(text):
+                    warnings.append(text)
+                }
+            }
+            do {
+                try bundler.writeMailbox()
+                console.writeJSON(MailboxJSON(
+                    ok: true,
+                    warnings: warnings,
+                    progress: style.quiet ? nil : progress,
+                    error: nil
+                ))
+            }
+            catch {
+                console.writeJSON(MailboxJSON(
+                    ok: false,
+                    warnings: warnings,
+                    progress: style.quiet ? nil : progress,
+                    error: error.message
+                ))
+                throw ExitCode.failure
+            }
+            return
         }
+        try MakeCommand
+            .run(MakeCommand.bundler(options, console: console), console: console) { bundler throws(BundlerError) in
+                try bundler.writeMailbox()
+            }
     }
+}
+
+// MARK: - JSON Payloads
+
+/// JSON result emitted by `sd-cli bundle --json`.
+private struct BundleJSON: Encodable {
+    /// Whether bundling succeeded.
+    let ok: Bool
+    /// Absolute paths of the created distributables or archives.
+    let outputs: [String]?
+    /// Warnings reported during bundling.
+    let warnings: [String]
+    /// Progress messages (omitted when `--quiet` is passed).
+    let progress: [String]?
+    /// Error message on failure.
+    let error: String?
+}
+
+/// JSON result emitted by `sd-cli bundle mailbox --json`.
+private struct MailboxJSON: Encodable {
+    /// Whether writing the mailbox succeeded.
+    let ok: Bool
+    /// Warnings reported while resolving the profile or package.
+    let warnings: [String]
+    /// Progress messages (omitted when `--quiet` is passed).
+    let progress: [String]?
+    /// Error message on failure.
+    let error: String?
 }

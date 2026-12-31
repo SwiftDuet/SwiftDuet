@@ -5,6 +5,8 @@ import SwiftDuetGenerator
     import WinSDK
 #endif
 
+// MARK: - GenerateCommand
+
 /// `sd-cli generate`: generates typed TypeScript or JavaScript bindings for `@Exposed` windows in Swift sources.
 struct GenerateCommand: ParsableCommand {
     static let configuration = CommandConfiguration(
@@ -65,6 +67,9 @@ struct GenerateCommand: ParsableCommand {
     ))
     var expectedFile: [String] = []
 
+    @OptionGroup
+    var output: OutputOptions
+
     /// Validates that at least one input path was supplied, and that `--module` and `--testable` come with
     /// `--emit swift`, which needs the first.
     mutating func validate() throws {
@@ -89,27 +94,66 @@ struct GenerateCommand: ParsableCommand {
         if emit == .swift, let module {
             generator.testPages = TestPageOptions(module: module, isTestable: testable)
         }
+        let console = output.console
         guard watch else {
             let result = generator.generate(inputs)
-            report(result.diagnostics, timestamped: false)
             guard result.diagnostics.isEmpty else {
+                if output.json {
+                    console.writeJSON(GenerateJSON(
+                        ok: false,
+                        written: nil,
+                        diagnostics: result.diagnostics.map(DiagnosticJSON.init),
+                        error: nil
+                    ))
+                }
+                else {
+                    report(result.diagnostics, to: console, timestamped: false)
+                }
                 throw ExitCode.failure
             }
-            for url in try Generator.write(result.files) {
-                ConsoleStyle.print("Wrote \(generator.displayPath(url))")
+            let written: [URL]
+            do {
+                written = try Generator.write(result.files)
+            }
+            catch {
+                if output.json {
+                    console.writeJSON(GenerateJSON(
+                        ok: false,
+                        written: nil,
+                        diagnostics: nil,
+                        error: error.localizedDescription
+                    ))
+                }
+                else {
+                    console.error(error.localizedDescription)
+                }
+                throw ExitCode.failure
+            }
+            if output.json {
+                console.writeJSON(GenerateJSON(
+                    ok: true,
+                    written: written.map { generator.displayPath($0) },
+                    diagnostics: nil,
+                    error: nil
+                ))
+            }
+            else {
+                for url in written {
+                    console.progress("Wrote \(generator.displayPath(url))")
+                }
             }
             return
         }
         MainActor.assumeIsolated {
-            watchForChanges(with: generator)
+            watchForChanges(with: generator, console: console)
         }
     }
 
     /// Generates bindings initially and regenerates whenever inputs change, exiting 0 on SIGINT/SIGTERM or parent exit.
     @MainActor
-    private func watchForChanges(with generator: Generator) -> Never {
+    private func watchForChanges(with generator: Generator, console: ConsoleStyle) -> Never {
         // What's printed is seen at once: line by line or, on Windows, which can't do that, as it's written. On Linux,
-        // where Swift can't reach `stdout` safely, ``regenerate(with:)`` flushes what it printed.
+        // where Swift can't reach `stdout` safely, ``regenerate(with:console:)`` flushes what it printed.
         #if os(Windows)
             setvbuf(stdout, nil, _IONBF, 0)
         #elseif canImport(Darwin)
@@ -117,19 +161,51 @@ struct GenerateCommand: ParsableCommand {
         #endif
         let missing = generator.missingInputs(inputs)
         guard missing.isEmpty else {
-            report(missing, timestamped: false)
+            if output.json {
+                console.writeJSON(
+                    WatchEventJSON(
+                        event: "diagnostics",
+                        timestamp: nil,
+                        inputs: nil,
+                        files: nil,
+                        diagnostics: missing.map(DiagnosticJSON.init),
+                        message: nil
+                    ),
+                    compact: true
+                )
+            }
+            else {
+                report(missing, to: console, timestamped: false)
+            }
             Foundation.exit(1)
         }
 
         // The watcher starts before the first run, so that a change made during it causes another.
         var watcher: SourceWatcher?
         watcher = SourceWatcher(inputs: inputs, currentDirectory: generator.currentDirectory) {
-            regenerate(with: generator)
+            regenerate(with: generator, console: console)
             watcher?.refresh()
         }
         watcher?.start()
-        ConsoleStyle.print("Watching \(inputs.joined(separator: ", ")) for changes. Press Ctrl+C to stop.")
-        regenerate(with: generator)
+        if output.json {
+            if !output.quiet {
+                console.writeJSON(
+                    WatchEventJSON(
+                        event: "watching",
+                        timestamp: nil,
+                        inputs: inputs,
+                        files: nil,
+                        diagnostics: nil,
+                        message: nil
+                    ),
+                    compact: true
+                )
+            }
+        }
+        else {
+            console.progress("Watching \(inputs.joined(separator: ", ")) for changes. Press Ctrl+C to stop.")
+        }
+        regenerate(with: generator, console: console)
 
         let sources = makeStopSources()
         // The main run loop, unlike dispatchMain(), runs the main queue on the main thread, which the main actor needs.
@@ -180,40 +256,109 @@ struct GenerateCommand: ParsableCommand {
 
     /// Regenerates bindings once and prints timestamped write summaries or diagnostics.
     @MainActor
-    private func regenerate(with generator: Generator) {
+    private func regenerate(with generator: Generator, console: ConsoleStyle) {
         defer { fflush(nil) }
         let result = generator.generate(inputs)
         guard result.diagnostics.isEmpty else {
-            report(result.diagnostics, timestamped: true)
+            if output.json {
+                console.writeJSON(
+                    WatchEventJSON(
+                        event: "diagnostics",
+                        timestamp: Self.clockTime(),
+                        inputs: nil,
+                        files: nil,
+                        diagnostics: result.diagnostics.map(DiagnosticJSON.init),
+                        message: nil
+                    ),
+                    compact: true
+                )
+            }
+            else {
+                report(result.diagnostics, to: console, timestamped: true)
+            }
             return
         }
         do {
             let written = try Generator.write(result.files)
-            if written.isEmpty {
-                ConsoleStyle.print("\(Self.timestamp()) Up to date")
+            if output.json {
+                if written.isEmpty {
+                    if !output.quiet {
+                        console.writeJSON(
+                            WatchEventJSON(
+                                event: "upToDate",
+                                timestamp: Self.clockTime(),
+                                inputs: nil,
+                                files: nil,
+                                diagnostics: nil,
+                                message: nil
+                            ),
+                            compact: true
+                        )
+                    }
+                }
+                else {
+                    console.writeJSON(
+                        WatchEventJSON(
+                            event: "written",
+                            timestamp: Self.clockTime(),
+                            inputs: nil,
+                            files: written.map { generator.displayPath($0) },
+                            diagnostics: nil,
+                            message: nil
+                        ),
+                        compact: true
+                    )
+                }
             }
-            for url in written {
-                ConsoleStyle.print("\(Self.timestamp()) Wrote \(generator.displayPath(url))")
+            else {
+                let ts = Self.timestamp()
+                if written.isEmpty {
+                    console.progress("Up to date", timestamp: ts)
+                }
+                for url in written {
+                    console.progress("Wrote \(generator.displayPath(url))", timestamp: ts)
+                }
             }
         }
         catch {
-            ConsoleStyle.print("\(Self.timestamp()) error: \(error.localizedDescription)", to: .error)
+            if output.json {
+                console.writeJSON(
+                    WatchEventJSON(
+                        event: "error",
+                        timestamp: Self.clockTime(),
+                        inputs: nil,
+                        files: nil,
+                        diagnostics: nil,
+                        message: error.localizedDescription
+                    ),
+                    compact: true
+                )
+            }
+            else {
+                console.error(error.localizedDescription, timestamp: Self.timestamp())
+            }
         }
     }
 
-    /// Prints `diagnostics` to standard error, optionally prefixed with timestamps.
-    private func report(_ diagnostics: [GeneratorDiagnostic], timestamped: Bool) {
+    /// Prints `diagnostics` to standard error using clang-style formatting, optionally prefixed with timestamps.
+    private func report(_ diagnostics: [GeneratorDiagnostic], to console: ConsoleStyle, timestamped: Bool) {
+        let ts = timestamped ? Self.timestamp() : nil
         for diagnostic in diagnostics {
-            ConsoleStyle.print((timestamped ? Self.timestamp() + " " : "") + diagnostic.description, to: .error)
+            console.diagnostic(diagnostic, timestamp: ts)
         }
     }
 
-    /// Returns a timestamp prefix such as `[14:03:12]`.
-    private static func timestamp() -> String {
+    /// Returns a clock string such as `14:03:12`.
+    private static func clockTime() -> String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "HH:mm:ss"
-        return "[\(formatter.string(from: Date()))]"
+        return formatter.string(from: Date())
+    }
+
+    /// Returns a bracketed timestamp prefix such as `[14:03:12]`.
+    private static func timestamp() -> String {
+        "[\(clockTime())]"
     }
 }
 
@@ -236,4 +381,57 @@ enum Emission: String, CaseIterable, ExpressibleByArgument {
         case .swift: nil
         }
     }
+}
+
+// MARK: - JSON Payloads
+
+/// JSON payload for a single ``GeneratorDiagnostic``.
+private struct DiagnosticJSON: Encodable {
+    /// Severity level (`"error"`).
+    let severity: String
+    /// Source file path.
+    let path: String
+    /// Optional 1-based line number.
+    let line: Int?
+    /// Optional 1-based column number.
+    let column: Int?
+    /// Diagnostic message.
+    let message: String
+
+    /// Creates a JSON diagnostic from `diagnostic`.
+    init(_ diagnostic: GeneratorDiagnostic) {
+        severity = "error"
+        path = diagnostic.path
+        line = diagnostic.line
+        column = diagnostic.column
+        message = diagnostic.message
+    }
+}
+
+/// JSON result emitted by `sd-cli generate --json`.
+private struct GenerateJSON: Encodable {
+    /// Whether generation succeeded.
+    let ok: Bool
+    /// Display paths of files written on success.
+    let written: [String]?
+    /// Diagnostics reported on failure.
+    let diagnostics: [DiagnosticJSON]?
+    /// I/O error message if writing failed.
+    let error: String?
+}
+
+/// NDJSON event emitted by `sd-cli generate --watch --json`.
+private struct WatchEventJSON: Encodable {
+    /// Event kind (`"watching"`, `"upToDate"`, `"written"`, `"diagnostics"`, `"error"`).
+    let event: String
+    /// Wall-clock time (`HH:mm:ss`), when applicable.
+    let timestamp: String?
+    /// Watched inputs for `"watching"`.
+    let inputs: [String]?
+    /// Written file paths for `"written"`.
+    let files: [String]?
+    /// Diagnostics for `"diagnostics"`.
+    let diagnostics: [DiagnosticJSON]?
+    /// Error message for `"error"`.
+    let message: String?
 }
