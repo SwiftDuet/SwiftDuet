@@ -32,7 +32,7 @@ The errors and the warnings are those that `sd-cli bundle` prints. A profile can
 
 ``Schema`` has every key that a profile can have, with the type of its value.
 
-> Note: The keys and what they mean are in the [user manual of sd-cli bundle](https://github.com/SwiftDuet/SwiftDuet/blob/main/Documentation/BundlerManual.md).
+> Note: The keys and what they mean are in the [Distribute.yaml reference](https://swiftduet.github.io/CLI-Tools/distribute-yaml/) and the [sd-cli bundle documentation](https://swiftduet.github.io/CLI-Tools/bundle/).
 
 ## Topics
 

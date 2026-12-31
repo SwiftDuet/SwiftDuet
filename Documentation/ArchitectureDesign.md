@@ -250,7 +250,7 @@ The generator reads syntax, not compiled types, so it knows only what the files 
 
 The generator runs in three ways. From the command line, or with the package's command plugin (`swift package sd-cli generate`), it writes each file where its path says, in TypeScript or JavaScript; the files are then committed with the frontend, which may have its own build, such as Vite's. With the build-tool plugin, it runs on every build instead, and its files are added to the target's resources. A build-tool plugin can only write inside its own work directory, and SwiftPM puts the files it generates at the root of the target's resource bundle, so in that case only the file name of each path counts, the language is JavaScript, and the pages that import the generated modules must be at the root of the bundle too, for example with `.process("Web")`. The plugin can't use swift-syntax to find the paths it must declare before the generator runs, so it scans the `@Exposed` attributes itself, and the generator checks that it wrote exactly those files.
 
-With `--watch`, the generator keeps running and regenerates the files whenever its inputs change, learning of changes from FSEvents on macOS and inotify on Linux, and comparing modification dates twice a second where they're unavailable, as on Windows; a watch that ends is not a failure, so it exits with status 0 ([GeneratorManual.md](GeneratorManual.md), section 6.4). inotify watches each directory alone, so the watcher adds and removes a watch for each directory that it reads, and remembers the symbolic links that it followed, because inotify doesn't say that a removed entry was one.
+With `--watch`, the generator keeps running and regenerates the files whenever its inputs change, learning of changes from FSEvents on macOS and inotify on Linux, and comparing modification dates twice a second where they're unavailable, as on Windows; a watch that ends is not a failure, so it exits with status 0 ([sd-cli generate](https://swiftduet.github.io/CLI-Tools/generate/)). inotify watches each directory alone, so the watcher adds and removes a watch for each directory that it reads, and remembers the symbolic links that it followed, because inotify doesn't say that a removed entry was one.
 
 ### 3.7 Testing a window: `TestPage`
 
@@ -280,7 +280,7 @@ extension TestPage.Invocations where W: VendingMachine { ... }
 
 Because the extensions are constrained with `W: WindowClass`, subclasses automatically inherit their superclasses' members via Swift's standard overload resolution, with more specific extensions taking precedence.
 
-The `SwiftDuetTestPagePlugin` build-tool plugin runs this generator for the test target and its local package dependencies ([GeneratorManual.md](GeneratorManual.md), section 6.5), so the generated code lives only in the test target and never enters the application's builds.
+The `SwiftDuetTestPagePlugin` build-tool plugin runs this generator for the test target and its local package dependencies ([sd-cli generate](https://swiftduet.github.io/CLI-Tools/generate/)), so the generated code lives only in the test target and never enters the application's builds.
 
 #### Runtime behavior and scope
 
@@ -654,7 +654,7 @@ Error messages name the window, the method or property, the expected type and th
 
 ### A.14 `sd-cli generate`
 
-The command's options, the `@Exposed` paths, the three plugins, what is generated for each window and how Swift types become TypeScript are in [GeneratorManual.md](GeneratorManual.md) (sections 3 to 7).
+The command's options, the `@Exposed` paths, the three plugins, what is generated for each window and how Swift types become TypeScript are in the [sd-cli generate documentation](https://swiftduet.github.io/CLI-Tools/generate/).
 
 ### A.15 Menus
 

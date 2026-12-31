@@ -118,7 +118,7 @@ Scripts/SetVersion.sh X.Y.Z
 Scripts/CheckSkills.py
 ```
 
-`SetVersion.sh` changes the code, `README.md`, `Documentation/GeneratorManual.md`, a doc comment, `skills/swiftduet-project/SKILL.md`, and—when `../Learn` is present—the site's `swiftDuetVersion` and every example's `from:`. It exits with an error when it doesn't find the version where it expects it: fix that before going on. For a prerelease (`X.Y.Z-beta.1`) it changes only the code, and `../Learn` stays as it is.
+`SetVersion.sh` changes the code, `README.md`, a doc comment, `skills/swiftduet-project/SKILL.md`, and—when `../Learn` is present—the site's `swiftDuetVersion` and every example's `from:`. It exits with an error when it doesn't find the version where it expects it: fix that before going on. For a prerelease (`X.Y.Z-beta.1`) it changes only the code, and `../Learn` stays as it is.
 
 Commit only `SwiftDuet`'s change here, and open a PR:
 
