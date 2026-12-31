@@ -36,7 +36,7 @@ func webProcesses() -> Set<pid_t> {
         guard fields.count > 2, fields[1] != "Z", let parent = pid_t(fields[2]) else {
             return nil
         }
-        return (line[line.index(after: start)..<end], parent)
+        return (line[line.index(after: start) ..< end], parent)
     }
 
     let processes = (try? FileManager.default.contentsOfDirectory(atPath: "/proc"))?.compactMap { pid_t($0) } ?? []

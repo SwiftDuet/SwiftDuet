@@ -224,8 +224,7 @@ extension ScreenTests {
             var bits: UnsafeMutableRawPointer?
             // Copied at once, because GetPixel waits for the compositor at each pixel.
             guard let bitmap = CreateDIBSection(screen, &information, UINT(DIB_RGB_COLORS), &bits, nil, 0),
-                  let bits
-            else {
+                  let bits else {
                 return []
             }
             defer { DeleteObject(bitmap) }
