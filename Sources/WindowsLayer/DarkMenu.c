@@ -93,7 +93,7 @@ void WLDarkMenusThemeChanged(void) {
 }
 
 /// Returns whether `window` shows a menu bar that must be dark: in dark mode, unless the user has a high contrast
-/// theme, whose colours the system draws.
+/// theme, whose colors the system draws.
 static bool isBarDark(const WLWindow *window) {
     if (!allowDarkMode || !window->hasFrame || !window->menu || window->isFullScreen || !WLIsAppThemeDark()) {
         return false;
@@ -112,7 +112,7 @@ static void fill(HDC context, const RECT *area, COLORREF color) {
 /// Starts drawing `area` of `window`'s menu bar, filled with `color`, to be shown by `endDrawing`.
 ///
 /// GDI doesn't write opacity, which counts in windows that DWM blends with what's behind them. Drawn in a buffer, the
-/// bar can be opaque in transparent windows. In those with a backdrop it stays as it is, which adds its colours to the
+/// bar can be opaque in transparent windows. In those with a backdrop it stays as it is, which adds its colors to the
 /// material's.
 ///
 /// - Returns: The buffer, or `NULL` if it can't be made.

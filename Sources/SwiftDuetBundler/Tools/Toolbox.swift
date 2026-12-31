@@ -13,16 +13,16 @@ public enum Tool: String, CaseIterable, Sendable {
     case sips
     /// macOS utility converting `.iconset` directories into `.icns` files.
     case iconutil
-    /// Xcode asset catalogue compiler (`xcrun actool`) used to compile Icon Composer bundles and the images of the
+    /// Xcode asset catalog compiler (`xcrun actool`) used to compile Icon Composer bundles and the images of the
     /// documents' icons.
     case actool
     /// macOS code-signing CLI.
     case codesign
     /// macOS keychain tool used to list signing identities.
     case security
-    /// macOS archiving utility used to zip bundles for notarisation and `ZipArchive`.
+    /// macOS archiving utility used to zip bundles for notarization and `ZipArchive`.
     case ditto
-    /// Apple notarisation client (`xcrun notarytool`).
+    /// Apple notarization client (`xcrun notarytool`).
     case notarytool
     /// Apple ticket stapling tool (`xcrun stapler`).
     case stapler

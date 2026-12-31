@@ -6,7 +6,7 @@ import Foundation
 /// window.
 ///
 /// The underlying ``GTKModalDialog`` lives on the GTK thread and responds asynchronously without blocking the main
-/// actor, matching macOS sheet behaviour.
+/// actor, matching macOS sheet behavior.
 @MainActor
 final class NativeModalDialog: PlatformModalDialog {
     /// The underlying dialog managed on the GTK thread.
@@ -23,7 +23,7 @@ final class NativeModalDialog: PlatformModalDialog {
 
     // MARK: Showing
 
-    /// Presents the dialog over `window`'s content after restoring the window if minimised.
+    /// Presents the dialog over `window`'s content after restoring the window if minimized.
     func run(on window: NativeWindow, completion: @escaping @MainActor (ModalDialogAnswer) -> Void) {
         self.completion = completion
         let parent = window.window

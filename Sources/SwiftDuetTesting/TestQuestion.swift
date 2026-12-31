@@ -60,7 +60,7 @@
 
         /// Whether this question has been asked and is still awaiting a response.
         ///
-        /// Returns `false` before the question is asked, and once it has been answered, failed, expired, or cancelled
+        /// Returns `false` before the question is asked, and once it has been answered, failed, expired, or canceled
         /// (for example, by a reload, disconnection, or task cancellation).
         public var isPending: Bool {
             guard let id, let host else {
@@ -115,7 +115,7 @@
         /// Sends `answer` to the window, fulfilling the `@Ask` method call.
         ///
         /// If the question has already ended (for example, because the page reloaded), the answer is ignored, matching
-        /// runtime behaviour.
+        /// runtime behavior.
         ///
         /// - Parameters:
         ///   - answer: The response value, which must conform to `Encodable`.

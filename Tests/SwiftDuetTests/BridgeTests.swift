@@ -697,7 +697,7 @@ struct ImageSignatureTests {
         (Array("RIFF\0\0\0\0WEBP".utf8), "image/webp"),
         (Array("BM\0\0\0\0".utf8), "image/bmp"),
     ] as [([UInt8], String)])
-    func recognisesImages(bytes: [UInt8], type: String) {
+    func recognizesImages(bytes: [UInt8], type: String) {
         #expect(ImageSignature.mimeType(of: Data(bytes)) == type)
     }
 

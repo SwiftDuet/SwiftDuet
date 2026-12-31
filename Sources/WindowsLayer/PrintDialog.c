@@ -234,7 +234,7 @@ static void cancel(void *payload) {
 }
 
 void WLPrintDialogCancel(WLPrintDialog *dialog) {
-    // Mark cancelled immediately in case `show` has not started yet.
+    // Mark canceled immediately in case `show` has not started yet.
     InterlockedExchange(&dialog->isCancelled, TRUE);
     InterlockedIncrement(&dialog->references);
     WLPost(cancel, dialog);

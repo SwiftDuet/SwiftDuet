@@ -30,11 +30,11 @@ package enum OutputLanguage: String, CaseIterable, Sendable {
 ///
 /// Canonical internal paths use leading `/` and `/` separators on every platform. On Windows, the first component is
 /// the drive letter (e.g. `/C:/Users`) or UNC server share (e.g. `/\\server/share`). ``text(_:)`` and ``system(_:)``
-/// convert between normalised internal form and native system paths.
+/// convert between normalized internal form and native system paths.
 enum Paths {
     // MARK: The system's paths
 
-    /// Normalises a platform or user-supplied path string.
+    /// Normalizes a platform or user-supplied path string.
     ///
     /// Outside Windows, returns `path` unchanged. On Windows, backslashes become `/`, relative paths remain relative,
     /// and drive-relative paths such as `\Users` begin with `/`.
@@ -57,12 +57,12 @@ enum Paths {
         #endif
     }
 
-    /// Normalised path string for a file URL.
+    /// Normalized path string for a file URL.
     static func text(of url: URL) -> String {
         text(url.path)
     }
 
-    /// Converts a normalised absolute path back into a native system path.
+    /// Converts a normalized absolute path back into a native system path.
     static func system(_ text: String) -> String {
         #if os(Windows)
             if text.hasPrefix(#"/\\"#) {
@@ -76,13 +76,13 @@ enum Paths {
         #endif
     }
 
-    /// File URL corresponding to a normalised absolute path.
+    /// File URL corresponding to a normalized absolute path.
     static func url(_ text: String) -> URL {
         URL(fileURLWithPath: system(text))
     }
 
     #if os(Windows)
-        /// Leading drive letter or UNC server share in a normalised path, or `nil` if absent.
+        /// Leading drive letter or UNC server share in a normalized path, or `nil` if absent.
         private static func volume(of text: String) -> String? {
             guard text.hasPrefix("/"), let first = text.split(separator: "/").first,
                   first.hasPrefix(#"\\"#) || (first.count == 2 && first.last == ":") else {
@@ -92,7 +92,7 @@ enum Paths {
         }
     #endif
 
-    /// Resolves `path` (treated as relative even if it begins with `/`) against normalised `base`, clamping `..` to the
+    /// Resolves `path` (treated as relative even if it begins with `/`) against normalized `base`, clamping `..` to the
     /// filesystem or drive/UNC root.
     private static func append(_ path: String, to base: String) -> String {
         #if os(Windows)
@@ -157,7 +157,7 @@ enum Paths {
         }
     #endif
 
-    /// Resolves `path` against `directory` if relative and lexically normalises `.` and `..` segments.
+    /// Resolves `path` against `directory` if relative and lexically normalizes `.` and `..` segments.
     static func absolute(_ path: String, from directory: URL) -> String {
         let path = text(path)
         let directory = text(of: directory)
@@ -175,7 +175,7 @@ enum Paths {
         #endif
     }
 
-    /// Canonicalises `url` by resolving symlinks along its longest existing path prefix so equivalent paths compare
+    /// Canonicalizes `url` by resolving symlinks along its longest existing path prefix so equivalent paths compare
     /// equal even before the leaf file exists.
     static func canonical(_ url: URL) -> URL {
         let path = text(of: url).pathComponents.rootPath
@@ -244,11 +244,11 @@ enum SourceCollector {
     struct Collection: Equatable {
         /// Canonical file URLs of discovered Swift files in deterministic order, deduplicated.
         var files: [URL] = []
-        /// Normalised canonical paths of all traversed directories, including symlink targets.
+        /// Normalized canonical paths of all traversed directories, including symlink targets.
         var directories: [String] = []
-        /// Normalised canonical paths of files passed explicitly as inputs.
+        /// Normalized canonical paths of files passed explicitly as inputs.
         var explicitFiles: [String] = []
-        /// Normalised paths of traversed symlinks (each using its link path inside its canonical parent directory).
+        /// Normalized paths of traversed symlinks (each using its link path inside its canonical parent directory).
         var symbolicLinks: [String] = []
     }
 

@@ -4,7 +4,7 @@ import PathWorks
 // MARK: - WindowsExeFolder
 
 /// Implements the `WindowsExeFolder` format: a flat folder containing the executable, bundled DLLs, resources, and
-/// licences (written directly into the output directory alongside unrelated existing files).
+/// licenses (written directly into the output directory alongside unrelated existing files).
 ///
 /// ```text
 /// <output directory>/
@@ -144,7 +144,7 @@ struct WindowsExeFolder: DistributableFormat {
         case .thumbprint, .subject, nil:
             break
         }
-        return files + licenceFiles
+        return files + licenseFiles
     }
 
     /// Marker `.exe` file name indicating an existing installation in `output`, which a package isn't.
@@ -272,7 +272,7 @@ struct WindowsExeFolder: DistributableFormat {
                 try sign([packed], with: signature, context: context)
             }
         }
-        try copyLicences(
+        try copyLicenses(
             for: .windows,
             to: destination.appendingPathComponent("Licenses"),
             context: context,

@@ -106,7 +106,7 @@ struct LoopbackRedirectTests {
         #expect(Date().timeIntervalSince(start) >= Self.shortestWait)
     }
 
-    /// Cancelling the task ends the wait with `CancellationError`.
+    /// Canceling the task ends the wait with `CancellationError`.
     @Test func cancellation() async throws {
         let waiting = Task {
             let listener = try LoopbackRedirectListener()

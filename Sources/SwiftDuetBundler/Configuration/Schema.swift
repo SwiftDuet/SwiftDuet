@@ -233,7 +233,7 @@ public enum Schema {
     ///   - mapping: Configuration mapping to validate.
     ///   - fields: Expected field definitions.
     ///   - path: Dot-separated path prefix for diagnostics (such as `Mac.MacOSAppBundle`).
-    ///   - warnings: Array receiving warnings for unrecognised and deprecated keys.
+    ///   - warnings: Array receiving warnings for unrecognized and deprecated keys.
     /// - Throws: ``BundlerError`` on the first type mismatch.
     static func check(
         _ mapping: ConfigMapping,

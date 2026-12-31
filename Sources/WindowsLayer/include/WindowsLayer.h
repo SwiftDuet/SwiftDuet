@@ -118,17 +118,17 @@ typedef struct {
     WLWindow *_Nullable owner;
     /// Whether, when `owner` is `NULL`, this window dynamically tracks the most recently activated visible non-tool
     /// window as its owner. When that owner closes, ownership transfers to the next most recently activated visible
-    /// non-tool window (preferring non-minimised windows), or `NULL`, without destroying this window. Hidden while its
-    /// owner is minimised, and shown again when the owner is restored or another window is activated.
+    /// non-tool window (preferring non-minimized windows), or `NULL`, without destroying this window. Hidden while its
+    /// owner is minimized, and shown again when the owner is restored or another window is activated.
     bool followsActiveWindow;
     /// Whether the window has a standard title bar and borders. When `false`, the content area fills the entire window
     /// and invisible border windows handle resizing.
     bool hasFrame;
     /// Whether the user can resize the window.
     bool canResize;
-    /// Whether the user can minimise the window.
+    /// Whether the user can minimize the window.
     bool canMinimize;
-    /// Whether the user can maximise the window (only effective when `canResize` is `true`).
+    /// Whether the user can maximize the window (only effective when `canResize` is `true`).
     bool canMaximize;
     /// Whether the user can close the window.
     bool canClose;
@@ -138,9 +138,9 @@ typedef struct {
     bool isTopmost;
     /// Whether the window is opaque (hides content behind it even in unpainted areas).
     bool isOpaque;
-    /// Whether an opaque window paints its content area with `backgroundColor` instead of the system window colour.
+    /// Whether an opaque window paints its content area with `backgroundColor` instead of the system window color.
     bool hasBackgroundColor;
-    /// Colour painting an opaque window's content area where the webview doesn't, as `0xRRGGBB`, used only when
+    /// Color painting an opaque window's content area where the webview doesn't, as `0xRRGGBB`, used only when
     /// `hasBackgroundColor` is `true`.
     uint32_t backgroundColor;
     /// Material drawn behind the window's content, over what `isOpaque` and `backgroundColor` say. Versions of Windows
@@ -166,13 +166,13 @@ typedef enum WL_CLOSED {
     WLWindowResized,
     /// The window position changed.
     WLWindowMoved,
-    /// The window was minimised.
+    /// The window was minimized.
     WLWindowMinimized,
-    /// The window was maximised.
+    /// The window was maximized.
     WLWindowMaximized,
     /// The window was restored to its normal state.
     WLWindowRestored,
-    /// The window entered full screen. Follows ``WLWindowMaximized`` if the window wasn't maximised.
+    /// The window entered full screen. Follows ``WLWindowMaximized`` if the window wasn't maximized.
     WLWindowEnteredFullScreen,
     /// The window left full screen. Follows ``WLWindowRestored`` if the window returned to its normal state.
     WLWindowExitedFullScreen,
@@ -229,7 +229,7 @@ void WLWindowStartReporting(WLWindow *window);
 typedef struct {
     /// Size of the client (content) area.
     WLSize contentSize;
-    /// Outer window frame including title bar and borders (or the restored frame if minimised).
+    /// Outer window frame including title bar and borders (or the restored frame if minimized).
     WLRect frame;
     /// Work area of the window's current monitor (excluding the taskbar).
     WLRect screenArea;
@@ -258,28 +258,28 @@ void WLWindowSetPosition(WLWindow *window, WLPoint position);
 /// Shows the window and activates it.
 void WLWindowShow(WLWindow *window);
 
-/// Shows the window (restoring it if minimised), activates it, and attempts to bring the application to the foreground.
+/// Shows the window (restoring it if minimized), activates it, and attempts to bring the application to the foreground.
 void WLWindowActivate(WLWindow *window);
 
 /// Hides the window.
 void WLWindowHide(WLWindow *window);
 
-/// Minimises the window if it is visible and has a minimise button.
+/// Minimizes the window if it is visible and has a minimize button.
 void WLWindowMinimize(WLWindow *window);
 
-/// Maximises the window if it is visible and has a maximise button. Restores and maximises if currently minimised.
+/// Maximizes the window if it is visible and has a maximize button. Restores and maximizes if currently minimized.
 void WLWindowMaximize(WLWindow *window);
 
-/// Restores a minimised window to its previous state (normal, maximised or full screen), takes a window out of full
-/// screen, or restores a maximised window to its normal size and position. Has no effect if the window is visible and in
+/// Restores a minimized window to its previous state (normal, maximized or full screen), takes a window out of full
+/// screen, or restores a maximized window to its normal size and position. Has no effect if the window is visible and in
 /// none of those states.
 void WLWindowRestore(WLWindow *window);
 
 /// Makes the window cover its monitor, without its frame and menu bar, if it is visible and resizable. Restores it first
-/// if minimised.
+/// if minimized.
 void WLWindowEnterFullScreen(WLWindow *window);
 
-/// Returns a visible window in full screen to its previous state (normal or maximised). Restores it first if minimised.
+/// Returns a visible window in full screen to its previous state (normal or maximized). Restores it first if minimized.
 void WLWindowExitFullScreen(WLWindow *window);
 
 /// Urgency level for requesting user attention on a window.
@@ -575,7 +575,7 @@ typedef struct {
     bool drawsBackground;
     /// Whether that background is `backgroundColor` instead of WebView2's white (when `drawsBackground` is `true`).
     bool hasBackgroundColor;
-    /// Colour of the background behind the page, as `0xRRGGBB`, used only when `hasBackgroundColor` is `true`.
+    /// Color of the background behind the page, as `0xRRGGBB`, used only when `hasBackgroundColor` is `true`.
     uint32_t backgroundColor;
     /// Whether the user can open the developer tools, with their keyboard shortcuts or the page's context menu.
     bool isInspectable;
@@ -643,7 +643,7 @@ typedef struct {
     bool isErrorPage;
     /// Whether the navigation succeeded.
     bool isSuccess;
-    /// Whether the navigation was cancelled.
+    /// Whether the navigation was canceled.
     bool isCancelled;
     /// Whether the page's render process exited (rather than the browser process).
     bool isPageLost;
@@ -661,7 +661,7 @@ typedef struct {
 
 /// Creates a webview inside `window` (at most one per window), destroyed automatically with the window.
 ///
-/// Underlying WebView2 initialisation is asynchronous; calls issued beforehand are queued until creation completes.
+/// Underlying WebView2 initialization is asynchronous; calls issued beforehand are queued until creation completes.
 WLWebView *_Nullable WLWebViewCreate(
     WLWindow *window,
     const WLWebViewOptions *options,
@@ -779,7 +779,7 @@ typedef struct {
 /// Creates a hidden file dialog. Must be released with ``WLFileDialogRelease``.
 WLResult WLFileDialogCreate(const WLFileDialogOptions *options, WLFileDialog *_Nullable *_Nonnull dialog);
 
-/// Callback receiving selected paths (`count` is 0 if cancelled or on failure, as indicated by `result`).
+/// Callback receiving selected paths (`count` is 0 if canceled or on failure, as indicated by `result`).
 typedef void (*WLFileDialogCompletion)(
     void *context,
     WLResult result,
@@ -822,9 +822,9 @@ typedef enum WL_CLOSED {
     WLPrintDuplexShortEdge,
 } WLPrintDuplex;
 
-/// Colour mode for printing.
+/// Color mode for printing.
 typedef enum WL_CLOSED {
-    /// Printer's default colour mode.
+    /// Printer's default color mode.
     WLPrintColorDefault,
     WLPrintColorColor,
     WLPrintColorGrayscale,
@@ -861,7 +861,7 @@ typedef struct WLPrintDialog WLPrintDialog;
 /// ``WLPrintDialogRelease``.
 WLPrintDialog *WLPrintDialogCreate(WLPrintOrientation orientation);
 
-/// Callback receiving the chosen print settings, or `NULL` if cancelled or failed (check `result`).
+/// Callback receiving the chosen print settings, or `NULL` if canceled or failed (check `result`).
 typedef void (*WLPrintDialogCompletion)(void *context, WLResult result, const WLPrintSettings *_Nullable settings);
 
 /// Displays `dialog` over `owner` (required). `completion` is guaranteed to be called exactly once; returned settings
@@ -904,7 +904,7 @@ void WLWebViewPrintToPDF(
 ///
 /// Implemented as a modeless Win32 system dialog (created from an empty in-memory template) handled on the windows
 /// thread so it never blocks a thread's message loop. While open, the owner window is disabled. The bold heading sits
-/// above the message and labelled input fields, with action buttons right-aligned along the bottom (primary button last,
+/// above the message and labeled input fields, with action buttons right-aligned along the bottom (primary button last,
 /// matching other platforms). The dialog's window caption uses the owner's title, falling back to `title` if the owner
 /// has none.
 ///
@@ -957,7 +957,7 @@ typedef void (*WLModalDialogCompletion)(
     size_t count
 );
 
-/// Displays `dialog` over `owner` (restoring `owner` first if minimised) and returns immediately. `completion` is
+/// Displays `dialog` over `owner` (restoring `owner` first if minimized) and returns immediately. `completion` is
 /// guaranteed to be called once on the windows thread.
 void WLModalDialogShow(WLModalDialog *dialog, WLWindow *owner, WLModalDialogCompletion completion, void *context);
 
@@ -1001,15 +1001,15 @@ void WLNotifyFileAssociationsChanged(void);
 
 // Theme
 
-/// Callback invoked on the windows thread when the system announces a change of its colours: a switch between light
-/// and dark mode, or a change of the accent colour.
+/// Callback invoked on the windows thread when the system announces a change of its colors: a switch between light
+/// and dark mode, or a change of the accent color.
 typedef void (*WLAppThemeHandler)(void);
 
 /// Returns `true` if Windows is configured to use a dark theme for applications (`AppsUseLightTheme` is 0), which can
 /// differ from the taskbar's. Safe to call from any thread.
 bool WLIsAppThemeDark(void);
 
-/// Calls `handler` on the windows thread whenever the system announces a change of its colours, starting the thread if
+/// Calls `handler` on the windows thread whenever the system announces a change of its colors, starting the thread if
 /// it isn't running.
 ///
 /// The announcements reach a hidden top-level window of the windows thread, which is never shown. May be called at most
@@ -1048,7 +1048,7 @@ WLShareSheet *WLShareSheetCreate(const WLShareContent *content);
 /// `HRESULT_FROM_WIN32(ERROR_CANCELLED)` if they dismiss it or ``WLShareSheetCancel`` is called.
 typedef void (*WLShareCompletion)(void *context, WLResult result);
 
-/// Shows the share window over `owner`, restoring it if it's minimised. May be called once per share sheet.
+/// Shows the share window over `owner`, restoring it if it's minimized. May be called once per share sheet.
 /// `completion` is guaranteed to be called exactly once.
 void WLShareSheetShow(WLShareSheet *sheet, WLWindow *owner, WLShareCompletion completion, void *context);
 
@@ -1077,10 +1077,10 @@ WLResult WLShowToast(
     const uint16_t *group
 );
 
-/// Removes the toast with `tag` and `group` from the screen and the notification centre. Safe to call from any thread.
+/// Removes the toast with `tag` and `group` from the screen and the notification center. Safe to call from any thread.
 WLResult WLRemoveToast(const uint16_t *_Nullable appID, const uint16_t *tag, const uint16_t *group);
 
-/// Removes all the toasts of the application `appID` from the screen and the notification centre. Safe to call from any
+/// Removes all the toasts of the application `appID` from the screen and the notification center. Safe to call from any
 /// thread.
 WLResult WLRemoveAllToasts(const uint16_t *_Nullable appID);
 

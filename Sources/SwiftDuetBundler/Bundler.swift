@@ -7,7 +7,7 @@ import PathWorks
 public enum BundlerMessage: Equatable, Sendable {
     /// A completed build or packaging step.
     case progress(String)
-    /// A non-fatal issue, such as an unrecognised configuration key.
+    /// A non-fatal issue, such as an unrecognized configuration key.
     case warning(String)
 }
 

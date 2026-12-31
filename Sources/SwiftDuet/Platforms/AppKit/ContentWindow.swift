@@ -25,7 +25,7 @@ final class ContentWindow: NSWindow {
         }
     }
 
-    /// Minimises the window even when there is no title bar minimise button.
+    /// Minimizes the window even when there is no title bar minimize button.
     override func performMiniaturize(_ sender: Any?) {
         if !FramelessActions.miniaturize(self) {
             super.performMiniaturize(sender)
@@ -55,7 +55,7 @@ final class ContentPanel: NSPanel {
         }
     }
 
-    /// Minimises the panel even when there is no title bar minimise button.
+    /// Minimizes the panel even when there is no title bar minimize button.
     override func performMiniaturize(_ sender: Any?) {
         if !FramelessActions.miniaturize(self) {
             super.performMiniaturize(sender)
@@ -84,7 +84,7 @@ enum FramelessActions {
         return true
     }
 
-    /// Minimises a borderless window. Returns `false` if the window has a title bar or is not miniaturisable.
+    /// Minimizes a borderless window. Returns `false` if the window has a title bar or is not miniaturizable.
     static func miniaturize(_ window: NSWindow) -> Bool {
         guard !window.styleMask.contains(.titled), window.styleMask.contains(.miniaturizable) else {
             return false

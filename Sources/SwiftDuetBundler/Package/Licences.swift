@@ -2,7 +2,7 @@ import PathWorks
 
 // MARK: - LicencesOptions
 
-/// What the profile's `Licenses` key chooses: whether SwiftDuet's licences go with the application, and the files and
+/// What the profile's `Licenses` key chooses: whether SwiftDuet's licenses go with the application, and the files and
 /// directories to copy beside them.
 ///
 /// ```yaml
@@ -15,10 +15,10 @@ import PathWorks
 ///
 /// A Boolean stands for `SwiftDuetLicenses`: `Licenses: false` is `Licenses: {SwiftDuetLicenses: false}`.
 public struct LicencesOptions: Equatable, Sendable {
-    /// Whether the licences of what SwiftDuet brings are copied (`SwiftDuetLicenses`, `true` by default).
+    /// Whether the licenses of what SwiftDuet brings are copied (`SwiftDuetLicenses`, `true` by default).
     public var swiftDuetLicences: Bool
     /// Files and directories to copy (`Copy`), relative to the configuration file's directory: a file is copied as it
-    /// is, and a directory's contents, subdirectories included, go directly into the licences' directory.
+    /// is, and a directory's contents, subdirectories included, go directly into the licenses' directory.
     public var copy: [String]
 
     /// Creates the options, by default those of a profile without `Licenses`.
@@ -48,11 +48,11 @@ public struct LicencesOptions: Equatable, Sendable {
     }
 }
 
-// MARK: - Licences
+// MARK: - Licenses
 
-/// Licence files from SwiftDuet's `Licenses` directory required by bundled applications.
+/// License files from SwiftDuet's `Licenses` directory required by bundled applications.
 ///
-/// As documented in `Licenses/README.md`: SwiftDuet's licence is always included; LZ4's when using cassettes; those of
+/// As documented in `Licenses/README.md`: SwiftDuet's license is always included; LZ4's when using cassettes; those of
 /// Yams, LibYAML and PathWorks when using the `SwiftDuetBundler` product; WebView2's on Windows; swift-log's on Windows
 /// and Linux with `WithAppleSwiftLog`; and wrappe's on Windows and Linux when using `Packaging: wrappe`. What the
 /// profile's `Licenses: Copy` names is copied beside them.
@@ -65,7 +65,7 @@ public enum Licences {
         platform.rawValue
     }
 
-    /// Returns the licence file names required for an application with the given configuration.
+    /// Returns the license file names required for an application with the given configuration.
     ///
     /// - Parameters:
     ///   - platform: Target platform.
@@ -73,7 +73,7 @@ public enum Licences {
     ///   - usesSwiftLog: Whether SwiftDuet uses the `WithAppleSwiftLog` trait.
     ///   - usesBundler: Whether the application depends on the `SwiftDuetBundler` product.
     ///   - packsWithWrappe: Whether the executable is packed with `wrappe` on Windows or Linux.
-    /// - Returns: Required licence file names within the platform directory.
+    /// - Returns: Required license file names within the platform directory.
     public static func files(
         for platform: Platform,
         usesCassette: Bool,
@@ -100,12 +100,12 @@ public enum Licences {
         return files
     }
 
-    /// Returns the files that `Licenses: Copy` brings, each with the path it has in the licences' directory.
+    /// Returns the files that `Licenses: Copy` brings, each with the path it has in the licenses' directory.
     ///
     /// A file goes in under its own name, and a directory's contents under their paths inside it.
     ///
     /// - Parameter items: Absolute paths of the files and directories that exist.
-    /// - Returns: Each file's destination, relative to the licences' directory, and its source.
+    /// - Returns: Each file's destination, relative to the licenses' directory, and its source.
     /// - Throws: ``BundlerError`` if a directory can't be read.
     static func copiedFiles(of items: [String]) throws(BundlerError) -> [(destination: String, source: String)] {
         var files: [(destination: String, source: String)] = []
@@ -122,12 +122,12 @@ public enum Licences {
         return files
     }
 
-    /// Checks that no two files of `Licenses: Copy`, and none of them and the licences of `reserved`, would be written
+    /// Checks that no two files of `Licenses: Copy`, and none of them and the licenses of `reserved`, would be written
     /// to the same place, which no platform's file system tells apart in the case of letters either.
     ///
     /// - Parameters:
     ///   - copied: The files that `Copy` brings, from ``copiedFiles(of:)``.
-    ///   - reserved: Names of the licences of SwiftDuet that go in the same directory.
+    ///   - reserved: Names of the licenses of SwiftDuet that go in the same directory.
     ///   - occupied: Other names already in the directory, each with what it is, such as a disk image's bundle.
     ///   - key: Dot-separated path of `Copy` for diagnostics (such as `Mac.Licenses.Copy`).
     /// - Throws: ``BundlerError`` naming the two sources that clash.
@@ -137,7 +137,7 @@ public enum Licences {
         occupied: [(destination: String, source: String)] = [],
         key: String
     ) throws(BundlerError) {
-        var taken: [(destination: String, source: String)] = reserved.map { ($0, "SwiftDuet's licence \($0)") }
+        var taken: [(destination: String, source: String)] = reserved.map { ($0, "SwiftDuet's license \($0)") }
             + occupied
         for file in copied {
             let name = file.destination.lowercased()

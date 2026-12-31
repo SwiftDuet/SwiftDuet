@@ -148,7 +148,7 @@ public final class Cassette: Sendable, Hashable, CustomStringConvertible {
         entry(at: path)?.mimeType
     }
 
-    /// Looks up the entry at `path` using Swift string equality (matching across equivalent Unicode normalisations).
+    /// Looks up the entry at `path` using Swift string equality (matching across equivalent Unicode normalizations).
     func entry(at path: String) -> CassetteEntry? {
         entriesByPath[path]
     }
@@ -284,7 +284,7 @@ public extension Cassette {
 
 /// Lazily parses cassettes registered in the executable via linked C sources.
 private final class EmbeddedCassettes: @unchecked Sendable {
-    /// Synchronises access to ``read``.
+    /// Synchronizes access to ``read``.
     private let lock = NSLock()
     /// Cached cassettes keyed by registration name (`nil` entry indicates a known corrupted cassette).
     private var read: [String: Cassette?] = [:]

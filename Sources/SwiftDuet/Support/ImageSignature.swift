@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - ImageSignature
 
-/// Recognises an image's format from its first bytes, for an image that comes without a type, such as one that
+/// Recognizes an image's format from its first bytes, for an image that comes without a type, such as one that
 /// Chromium drags as `application/octet-stream` on Linux.
 enum ImageSignature {
     /// Returns the MIME type of the PNG, JPEG, GIF, WebP or BMP image in `data`, or `nil` if it's none of them.

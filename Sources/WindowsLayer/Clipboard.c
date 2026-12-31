@@ -155,7 +155,7 @@ typedef struct {
     bool hasNoAlpha;
 } BitmapLayout;
 
-/// Parses a DIB header (`BITMAPINFOHEADER` or later) to locate its pixel buffer and colour format.
+/// Parses a DIB header (`BITMAPINFOHEADER` or later) to locate its pixel buffer and color format.
 static HRESULT readLayout(const BYTE *dib, size_t size, BitmapLayout *layout) {
     const BITMAPINFOHEADER *header = (const BITMAPINFOHEADER *)dib;
     if (size < sizeof(BITMAPINFOHEADER) || header->biSize < sizeof(BITMAPINFOHEADER) || header->biSize > size) {
@@ -167,7 +167,7 @@ static HRESULT readLayout(const BYTE *dib, size_t size, BitmapLayout *layout) {
     if (layout->width <= 0 || layout->height <= 0) {
         return WINCODEC_ERR_BADIMAGE;
     }
-    // `BITMAPINFOHEADER` places colour masks immediately after the header; later versions embed them inside `biSize`.
+    // `BITMAPINFOHEADER` places color masks immediately after the header; later versions embed them inside `biSize`.
     bool hasMasksAfter = header->biCompression == BI_BITFIELDS && header->biSize == sizeof(BITMAPINFOHEADER);
     const DWORD *masks = (const DWORD *)(dib + sizeof(BITMAPINFOHEADER));
     if (header->biCompression == BI_BITFIELDS && size < sizeof(BITMAPINFOHEADER) + 3 * sizeof(DWORD)) {
@@ -175,11 +175,11 @@ static HRESULT readLayout(const BYTE *dib, size_t size, BitmapLayout *layout) {
     }
     // `BITMAPV3INFOHEADER` and later include a fourth `DWORD` mask for the alpha channel.
     bool hasAlphaMask = header->biSize >= sizeof(BITMAPINFOHEADER) + 4 * sizeof(DWORD);
-    size_t colours = header->biClrUsed;
-    if (colours == 0 && header->biBitCount <= 8) {
-        colours = (size_t)1 << header->biBitCount;
+    size_t colors = header->biClrUsed;
+    if (colors == 0 && header->biBitCount <= 8) {
+        colors = (size_t)1 << header->biBitCount;
     }
-    layout->pixelsOffset = header->biSize + (hasMasksAfter ? 3 * sizeof(DWORD) : 0) + colours * sizeof(RGBQUAD);
+    layout->pixelsOffset = header->biSize + (hasMasksAfter ? 3 * sizeof(DWORD) : 0) + colors * sizeof(RGBQUAD);
     layout->isBGRA = header->biBitCount == 32
         && (header->biCompression == BI_RGB
             || (header->biCompression == BI_BITFIELDS && masks[0] == 0x00FF0000 && masks[1] == 0x0000FF00
@@ -410,7 +410,7 @@ static HRESULT readImage(Bytes *content) {
     if (png && IsClipboardFormatAvailable(png)) {
         return copyFormat(png, content);
     }
-    // Windows synthesises `CF_DIBV5` and `CF_DIB` from each other automatically.
+    // Windows synthesizes `CF_DIBV5` and `CF_DIB` from each other automatically.
     UINT bitmapFormat = IsClipboardFormatAvailable(CF_DIBV5) ? CF_DIBV5 : CF_DIB;
     if (!IsClipboardFormatAvailable(bitmapFormat)) {
         return S_FALSE;
@@ -509,7 +509,7 @@ typedef struct {
     Bytes content;
 } Writing;
 
-/// A prepared clipboard format and its serialised payload.
+/// A prepared clipboard format and its serialized payload.
 typedef struct {
     UINT format;
     Bytes bytes;

@@ -18,7 +18,7 @@
 
         /// Creates a test-page error with a description.
         ///
-        /// - Parameter description: A brief explanation of the failure, without a trailing full stop.
+        /// - Parameter description: A brief explanation of the failure, without a trailing period.
         public init(_ description: String) {
             self.description = description
         }

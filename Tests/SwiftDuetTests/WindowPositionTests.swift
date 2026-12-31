@@ -57,7 +57,7 @@ struct WindowPositionTests {
 
     @Test func windowsAreAlignedAlongTheSideTheyArePlacedOn() {
         let other = Window()
-        // The window is 200 × 100 and the other 240 × 180, so the middles and centres are 40 and 40 apart.
+        // The window is 200 × 100 and the other 240 × 180, so the middles and centers are 40 and 40 apart.
         let reference = Rect(origin: Point(x: 300, y: 200), size: Size(width: 240, height: 180))
         #expect(origin(.beside(other, .leftTop), reference: reference) == Point(x: 92, y: 200))
         #expect(origin(.beside(other, .leftMiddle), reference: reference) == Point(x: 92, y: 240))
@@ -82,7 +82,7 @@ struct WindowPositionTests {
         #expect(origin(.beside(other, .rightTop), reference: nil) == Point(x: 400, y: 325))
     }
 
-    @Test func cascadesStartInTheCentreAndWrapAround() {
+    @Test func cascadesStartInTheCenterAndWrapAround() {
         #expect(origin(.cascade) == Point(x: 400, y: 325))
         let last = Rect(origin: Point(x: 100, y: 100), size: Size(width: 300, height: 200))
         #expect(origin(.cascade, reference: last) == Point(x: 124, y: 124))

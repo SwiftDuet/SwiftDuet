@@ -41,7 +41,7 @@
             bridge.receive(message)
         }
 
-        /// Notifies the bridge that a navigation (such as a reload) has started, cancelling in-flight `@Ask` questions.
+        /// Notifies the bridge that a navigation (such as a reload) has started, canceling in-flight `@Ask` questions.
         package func navigationStarted() {
             bridge.navigationStarted()
         }
@@ -51,7 +51,7 @@
             bridge.navigationFailed()
         }
 
-        /// Disconnects the bridge from the window, simulating window closure and cancelling pending `@Ask` questions.
+        /// Disconnects the bridge from the window, simulating window closure and canceling pending `@Ask` questions.
         package func disconnect() {
             if isConnected {
                 window?.bridge = nil

@@ -18,7 +18,7 @@ extension Secrets {
 ///
 /// Secrets are stored in the default collection (typically the login keyring) with attributes `xdg:schema`
 /// (``schema``),
-/// `service`, and `key`, and labelled `<key> (<service>)` for display in tools such as Seahorse. Each operation opens
+/// `service`, and `key`, and labeled `<key> (<service>)` for display in tools such as Seahorse. Each operation opens
 /// a `plain` transport session; the session bus is local to the user session and the Secret Service specification
 /// itself does not rely on transport encryption against an active attacker. Locked items or collections are unlocked
 /// before access, which may present a system unlock prompt that blocks the operation until answered.

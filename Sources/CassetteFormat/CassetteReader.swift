@@ -257,7 +257,7 @@ package struct CassetteReader: Sendable {
         }
     }
 
-    /// Returns a human-readable name for `tag` (such as `"path"`), or its hexadecimal value if unrecognised.
+    /// Returns a human-readable name for `tag` (such as `"path"`), or its hexadecimal value if unrecognized.
     private static func name(of tag: UInt16) -> String {
         if let known = CassetteTag(rawValue: tag) {
             return "\(known)"

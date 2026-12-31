@@ -21,7 +21,7 @@ HRESULT WLMakeString(const wchar_t *text, HSTRING *string);
 /// Gets the object with the static methods of the Windows Runtime class `name`.
 HRESULT WLGetFactory(const wchar_t *name, REFIID identifier, void **factory);
 
-/// Makes an object of the Windows Runtime class `name`, with its default initialiser.
+/// Makes an object of the Windows Runtime class `name`, with its default initializer.
 HRESULT WLMakeObject(const wchar_t *name, REFIID identifier, void **object);
 
 #endif

@@ -55,7 +55,7 @@ import WinSDK
 /// removal, so pause or stop it in ``Window/didClose()``. Handle `WM_DESTROY` in `handleMessage` to release resources
 /// tied to the windows thread.
 ///
-/// The host window is opaque and fills unpainted areas with the system window background colour.
+/// The host window is opaque and fills unpainted areas with the system window background color.
 @MainActor
 public final class Win32Overlay {
     /// Underlying `WLOverlay` pointer.

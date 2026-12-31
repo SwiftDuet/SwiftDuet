@@ -61,7 +61,7 @@ public enum WindowShape: Sendable, Hashable {
     /// Clipped to the opaque pixels of a 9-sliced PNG image stretched across the content area.
     ///
     /// `insets` divide the image into 9 regions: unstretched corners, horizontally stretched top/bottom edges,
-    /// vertically stretched left/right edges, and a bi-directionally stretched centre (pass ``EdgeInsets/zero`` to
+    /// vertically stretched left/right edges, and a bi-directionally stretched center (pass ``EdgeInsets/zero`` to
     /// stretch uniformly). Zero-alpha pixels become transparent click-through regions; partial alpha yields soft edges.
     ///
     /// ```swift

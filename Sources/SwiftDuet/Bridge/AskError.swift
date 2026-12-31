@@ -11,7 +11,7 @@ public enum AskError: Error {
     /// The question was abandoned before an answer arrived.
     ///
     /// Raised when the page navigates or reloads, the window closes or switches pages, or the calling task is
-    /// cancelled.
+    /// canceled.
     case cancelled
 
     /// The page's handler threw an error or returned a rejected `Promise`.

@@ -6,7 +6,7 @@ import Foundation
 /// alert).
 @MainActor
 protocol PlatformDialog: AnyObject, Sendable {
-    /// Dismisses the dialog programmatically as cancelled (no-op if already finished).
+    /// Dismisses the dialog programmatically as canceled (no-op if already finished).
     func cancel()
 }
 
@@ -34,7 +34,7 @@ protocol PlatformPrintDialog: PlatformDialog {
 /// Platform share sheet interface implemented by each backend's `NativeShareSheet`.
 @MainActor
 protocol PlatformShareSheet: PlatformDialog {
-    /// Shows the sheet over `window` (unminimising if needed), invoking `completion` once with the outcome.
+    /// Shows the sheet over `window` (unminimizing if needed), invoking `completion` once with the outcome.
     func run(on window: NativeWindow, completion: @escaping @MainActor (ShareOutcome) -> Void)
 }
 
@@ -43,14 +43,14 @@ protocol PlatformShareSheet: PlatformDialog {
 /// Platform modal alert/input dialog interface implemented by each backend's `NativeModalDialog`.
 @MainActor
 protocol PlatformModalDialog: PlatformDialog {
-    /// Presents the dialog over `window` (unminimising if needed), invoking `completion` once when dismissed;
+    /// Presents the dialog over `window` (unminimizing if needed), invoking `completion` once when dismissed;
     /// ``cancel()`` completes with `button: nil`.
     func run(on window: NativeWindow, completion: @escaping @MainActor (ModalDialogAnswer) -> Void)
 }
 
 // MARK: - DialogPresenter
 
-/// Serialises file, print, share, and modal dialog presentation for a window or ``Desktop`` (showing one at a time).
+/// Serializes file, print, share, and modal dialog presentation for a window or ``Desktop`` (showing one at a time).
 @MainActor
 final class DialogPresenter {
     /// Factory constructing the platform file dialog (replaced in tests).
@@ -66,10 +66,10 @@ final class DialogPresenter {
 
     /// Presents a file dialog over `window` (or standalone when `nil`) and awaits selected URLs.
     ///
-    /// Concurrent presentations while another dialog is open log a warning naming `owner` and return `[]`. Cancelling
+    /// Concurrent presentations while another dialog is open log a warning naming `owner` and return `[]`. Canceling
     /// the awaiting task dismisses the dialog.
     ///
-    /// - Returns: Selected URLs, or `[]` if cancelled, dismissed, or ignored.
+    /// - Returns: Selected URLs, or `[]` if canceled, dismissed, or ignored.
     func present(_ request: FileDialogRequest, on window: NativeWindow?, owner: String) async -> [URL] {
         await show(
             what: "a file dialog",
@@ -83,7 +83,7 @@ final class DialogPresenter {
 
     /// Presents a print dialog over `owner`'s native window, prints the document, and awaits the outcome.
     ///
-    /// Concurrent presentations log a warning and return ``PrintOutcome/cancelled``. Cancelling the awaiting task
+    /// Concurrent presentations log a warning and return ``PrintOutcome/cancelled``. Canceling the awaiting task
     /// dismisses the dialog.
     func present(_ dialog: PrintDialog, on window: NativeWindow, owner: Window) async -> PrintOutcome {
         await show(
@@ -98,7 +98,7 @@ final class DialogPresenter {
 
     /// Presents a share sheet over `owner`'s native window and awaits the outcome.
     ///
-    /// Concurrent presentations log a warning and return ``ShareOutcome/cancelled``. Cancelling the awaiting task
+    /// Concurrent presentations log a warning and return ``ShareOutcome/cancelled``. Canceling the awaiting task
     /// dismisses the sheet where the system allows it, and stops waiting for it everywhere.
     func present(_ sheet: ShareSheet, on window: NativeWindow, owner: Window) async -> ShareOutcome {
         await show(
@@ -113,7 +113,7 @@ final class DialogPresenter {
 
     /// Presents a modal dialog over `window` and awaits the user's response.
     ///
-    /// Concurrent presentations log a warning naming `owner` and return ``ModalDialogAnswer/dismissed``. Cancelling the
+    /// Concurrent presentations log a warning naming `owner` and return ``ModalDialogAnswer/dismissed``. Canceling the
     /// awaiting task dismisses the dialog.
     func present(_ request: ModalDialogRequest, on window: NativeWindow, owner: String) async -> ModalDialogAnswer {
         await show(
@@ -126,13 +126,13 @@ final class DialogPresenter {
         }
     }
 
-    /// Dismisses the currently presented dialog, if any, as if the user had cancelled it.
+    /// Dismisses the currently presented dialog, if any, as if the user had canceled it.
     func cancel() {
         current?.cancel()
     }
 
     /// Presents a dialog created by `make` and awaits its result, returning `ignored` if another dialog is already open
-    /// or the task is cancelled. `what` and `owner` describe the dialog and its owner in the warning log.
+    /// or the task is canceled. `what` and `owner` describe the dialog and its owner in the warning log.
     private func show<Answer: Sendable>(
         what: String,
         owner: String,

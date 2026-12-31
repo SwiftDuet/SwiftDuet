@@ -9,7 +9,7 @@ enum PropertyList {
         (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any]
     }
 
-    /// Serialises `dictionary` as an XML property list.
+    /// Serializes `dictionary` as an XML property list.
     ///
     /// - Parameters:
     ///   - dictionary: The property list.

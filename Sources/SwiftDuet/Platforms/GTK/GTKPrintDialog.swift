@@ -112,7 +112,7 @@ final class GTKPrintDialog: @unchecked Sendable {
     // MARK: The dialog
 
     /// Presents the print dialog (optionally modal to `window`) and returns the user's chosen setup, `nil` if
-    /// cancelled, or a failure reason.
+    /// canceled, or a failure reason.
     func chooseSetup(over window: GTKWindow?, completion: @escaping @Sendable (Result<Setup?, DialogFailure>) -> Void) {
         let dialog = dialog
         let box = CallbackBox<OpaquePointer?> { result in

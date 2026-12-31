@@ -58,7 +58,7 @@ final class NativeStatusItem {
         remove()
     }
 
-    /// Synchronises changed icon, tooltip, menu, and window-toggle settings with the underlying `WLStatusItem`.
+    /// Synchronizes changed icon, tooltip, menu, and window-toggle settings with the underlying `WLStatusItem`.
     func update(_ item: ResolvedStatusItem) {
         menu = item.menu
         guard let layerItem else {

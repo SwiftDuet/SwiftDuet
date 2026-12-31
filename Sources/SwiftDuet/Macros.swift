@@ -23,7 +23,7 @@ import Foundation
 ///
 /// When `path` is provided, `sd-cli generate` emits typed TypeScript or JavaScript bindings at that path (relative to
 /// the declaring Swift file, or relative to the generator's output root if starting with `/`). The macro validates
-/// `path` without affecting runtime behaviour.
+/// `path` without affecting runtime behavior.
 ///
 /// ```swift
 /// @Exposed("../Web/Clicker.ts") final class Clicker: Window { … }
@@ -112,7 +112,7 @@ public macro Invocable(
     arguments: JavaScriptArguments = .positional
 ) = #externalMacro(module: "SwiftDuetMacros", type: "InvocableMacro")
 
-/// Declares a question that a window asks its web page and synthesises its body.
+/// Declares a question that a window asks its web page and synthesizes its body.
 ///
 /// Use `@Ask` when only the page knows a value at request time (such as a user response in an in-page confirmation
 /// dialog). When the page can instead push updates via ``Invocable(_:arguments:)``, prefer that so state stays in Swift
@@ -123,7 +123,7 @@ public macro Invocable(
 ///
 /// ```swift
 /// @Ask func canClose() async throws(AskError) -> Bool
-/// @Ask(timeout: 30) func pickColour() async throws(AskError) -> String
+/// @Ask(timeout: 30) func pickColor() async throws(AskError) -> String
 /// @Ask(timeout: nil) func confirm(title: String, options: [String]) async throws(AskError) -> Choice
 ///
 /// override func shouldClose() async -> Bool {
@@ -142,7 +142,7 @@ public macro Invocable(
 /// `timeout` for startup. Calling an `@Ask` method on an unattached window or one whose page failed to load is a
 /// programming error. Failures throw ``AskError``: ``AskError/noAnswer`` if no handler is registered,
 /// ``AskError/failed(type:message:)`` if the handler fails, ``AskError/timeout`` if the deadline expires, and
-/// ``AskError/cancelled`` if the page navigates, the window closes, or the task is cancelled.
+/// ``AskError/cancelled`` if the page navigates, the window closes, or the task is canceled.
 ///
 /// Must be declared inside an ``Exposed(_:)`` class as `async throws(AskError)` returning a `Decodable` type, with
 /// `Encodable` parameters. Generic, static, `inout`, variadic, and default-valued parameters are not supported. As with
@@ -162,13 +162,13 @@ public macro Ask(
     timeout: TimeInterval? = 10
 ) = #externalMacro(module: "SwiftDuetMacros", type: "AskMacro")
 
-/// Declares a question that a window asks its web page, using a `Duration` timeout, and synthesises its body.
+/// Declares a question that a window asks its web page, using a `Duration` timeout, and synthesizes its body.
 ///
 /// Equivalent to ``Ask(_:arguments:timeout:)-(_,_,TimeInterval?)``, which takes seconds (or `nil` for no timeout) and
 /// is also available on macOS 12:
 ///
 /// ```swift
-/// @Ask(timeout: .seconds(30)) func pickColour() async throws(AskError) -> String
+/// @Ask(timeout: .seconds(30)) func pickColor() async throws(AskError) -> String
 /// ```
 ///
 /// - Parameters:

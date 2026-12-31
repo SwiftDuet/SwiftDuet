@@ -242,7 +242,7 @@ struct ShapeGeometryTests {
     }
 
     /// The number of pixels that `alpha` shows clearly inside or outside the shape, but `test` finds on the other side,
-    /// at the pixel's centre.
+    /// at the pixel's center.
     private func disagreements(_ alpha: [UInt8], _ test: ShapeHitTest, size: Size, scale: Double = 1) -> Int {
         let width = Int(size.width * scale)
         var count = 0

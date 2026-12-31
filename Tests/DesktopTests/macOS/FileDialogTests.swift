@@ -9,7 +9,7 @@ import UniformTypeIdentifiers
 final class FakeFileDialog: PlatformFileDialog {
     let request: FileDialogRequest
     private(set) var window: NativeWindow?
-    private(set) var wasCancelled = false
+    private(set) var wasCanceled = false
     private var completion: (@MainActor ([URL]) -> Void)?
 
     init(_ request: FileDialogRequest) {
@@ -22,11 +22,11 @@ final class FakeFileDialog: PlatformFileDialog {
     }
 
     func cancel() {
-        wasCancelled = true
+        wasCanceled = true
         choose([])
     }
 
-    /// Ends the dialog as if the user had chosen `urls`, or cancelled if there are none.
+    /// Ends the dialog as if the user had chosen `urls`, or canceled if there are none.
     func choose(_ urls: [URL]) {
         let completion = completion
         self.completion = nil
@@ -295,7 +295,7 @@ struct FileDialogTests {
         #expect(await directories == [Self.second])
     }
 
-    @Test func cancelledDialogsAnswerNothing() async throws {
+    @Test func canceledDialogsAnswerNothing() async throws {
         let window = attachedWindow()
         defer { window.close() }
         let dialogs = FakeFileDialogs(replacingThoseOf: window.dialogs)
@@ -357,7 +357,7 @@ struct FileDialogTests {
         async let file = window.present(.openFile)
         let dialog = try await dialogs.dialog()
         window.close()
-        #expect(dialog.wasCancelled)
+        #expect(dialog.wasCanceled)
         #expect(await file == nil)
 
         // Attached again, the window can show dialogs again.
@@ -368,7 +368,7 @@ struct FileDialogTests {
         #expect(await again == Self.first)
     }
 
-    @Test func cancellingTheTaskDismissesTheDialog() async throws {
+    @Test func cancelingTheTaskDismissesTheDialog() async throws {
         let window = attachedWindow()
         defer { window.close() }
         let dialogs = FakeFileDialogs(replacingThoseOf: window.dialogs)
@@ -377,10 +377,10 @@ struct FileDialogTests {
         let dialog = try await dialogs.dialog()
         task.cancel()
         #expect(await task.value == nil)
-        #expect(dialog.wasCancelled)
+        #expect(dialog.wasCanceled)
     }
 
-    @Test func aCancelledTaskShowsNoDialog() async {
+    @Test func aCanceledTaskShowsNoDialog() async {
         let window = attachedWindow()
         defer { window.close() }
         let dialogs = FakeFileDialogs(replacingThoseOf: window.dialogs)

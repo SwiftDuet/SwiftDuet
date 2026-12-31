@@ -184,7 +184,7 @@ extension DocumentType {
         }
     }
 
-    /// Whether `text` is two or more names of ASCII letters, digits and `-`, separated by full stops.
+    /// Whether `text` is two or more names of ASCII letters, digits and `-`, separated by periods.
     private static func isValidUTI(_ text: String) -> Bool {
         let names = text.split(separator: ".", omittingEmptySubsequences: false)
         return names.count >= 2 && names.allSatisfy { name in
@@ -278,7 +278,7 @@ extension DocumentType {
         icons.macOSFile.map { _ in iconName + ".icns" }
     }
 
-    /// The name in the bundle's asset catalogue of the image that `MacOSIcon` has in `key`.
+    /// The name in the bundle's asset catalog of the image that `MacOSIcon` has in `key`.
     func assetName(_ key: String) -> String {
         "\(iconName)-\(key)"
     }

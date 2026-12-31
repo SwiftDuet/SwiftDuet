@@ -244,7 +244,7 @@ extension ScreenTests {
             #expect(await wait { window.loads == 1 })
         }
 
-        /// Answers only after an hour, unless it's cancelled.
+        /// Answers only after an hour, unless it's canceled.
         private struct SilentPage: Page {
             /// Waits an hour, and answers 404.
             func response(to request: PageRequest) async throws -> PageResponse {
@@ -735,7 +735,7 @@ extension ScreenTests {
 
         // MARK: The window
 
-        /// The colour of the screen at a point of a window's content area, in points, as `0xBBGGRR`.
+        /// The color of the screen at a point of a window's content area, in points, as `0xBBGGRR`.
         private func color(at point: Point, of native: NativeWindow) -> COLORREF {
             let scale = Double(GetDpiForWindow(native.handle)) / 96
             var pixel = POINT(x: LONG(point.x * scale), y: LONG(point.y * scale))
@@ -819,7 +819,7 @@ extension ScreenTests {
             let hasBackdrop = try WLWindowHasBackdrop(#require(native.layerWindow))
             // The page is drawn a moment after it's shown.
             #expect(await wait(atMost: .seconds(10)) { color(at: Point(x: 100, y: 150), of: native) == 0x00FF00 })
-            // Without the material, the colour shows; with it, neither the colour, nor the black that the layer paints
+            // Without the material, the color shows; with it, neither the color, nor the black that the layer paints
             // for the compositor to replace, nor the white of a window without either.
             let isShown = await wait(atMost: .seconds(10)) {
                 let color = color(at: Point(x: 300, y: 150), of: native)

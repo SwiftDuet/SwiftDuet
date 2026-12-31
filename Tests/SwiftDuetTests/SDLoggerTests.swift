@@ -135,7 +135,7 @@ struct SDLoggerTests {
         #expect(log.entries.allSatisfy { $0.date >= before && $0.date <= Date() })
     }
 
-    @Test func anEntryWithoutACategoryIsLabelledByItsSubsystem() {
+    @Test func anEntryWithoutACategoryIsLabeledByItsSubsystem() {
         let entry = SDLoggerLogEntry(
             date: Date(),
             level: .info,
@@ -442,7 +442,7 @@ struct SDLoggerTests {
         return .init(root: root, url: url)
     }
 
-    /// A message at a level, from a logger labelled `Tests`.
+    /// A message at a level, from a logger labeled `Tests`.
     private func entry(_ message: String, level: SDLogger.Level = .info) -> LogPrinter.Entry {
         .init(date: Date(), level: level, label: "Tests", message: message)
     }

@@ -2,7 +2,7 @@
 import CGTK
 import Testing
 
-/// The appearance that the XDG desktop portal's colour scheme gives.
+/// The appearance that the XDG desktop portal's color scheme gives.
 struct PortalAppearanceTests {
     @Test func onlyOneIsDark() {
         #expect(Appearance(portalColorScheme: 1) == .dark)
@@ -14,19 +14,19 @@ struct PortalAppearanceTests {
 
     @Test func theSchemeIsReadThroughItsVariants() {
         // `ReadOne` wraps it in one variant, and the older `Read` in two.
-        #expect(colourScheme(of: DBusValue.uint32(1)) == 1)
-        #expect(colourScheme(of: DBusValue.variant(DBusValue.uint32(1))) == 1)
-        #expect(colourScheme(of: DBusValue.variant(DBusValue.variant(DBusValue.uint32(2)))) == 2)
+        #expect(colorScheme(of: DBusValue.uint32(1)) == 1)
+        #expect(colorScheme(of: DBusValue.variant(DBusValue.uint32(1))) == 1)
+        #expect(colorScheme(of: DBusValue.variant(DBusValue.variant(DBusValue.uint32(2)))) == 2)
     }
 
     @Test func aValueOfAnotherTypeIsNoScheme() {
-        #expect(colourScheme(of: DBusValue.variant(DBusValue.string("dark"))) == nil)
+        #expect(colorScheme(of: DBusValue.variant(DBusValue.string("dark"))) == nil)
     }
 
-    /// The colour scheme in the floating `value`, which it consumes.
-    private func colourScheme(of value: OpaquePointer) -> UInt32? {
+    /// The color scheme in the floating `value`, which it consumes.
+    private func colorScheme(of value: OpaquePointer) -> UInt32? {
         let value = g_variant_ref_sink(value)!
         defer { g_variant_unref(value) }
-        return PortalAppearance.colourScheme(in: value)
+        return PortalAppearance.colorScheme(in: value)
     }
 }

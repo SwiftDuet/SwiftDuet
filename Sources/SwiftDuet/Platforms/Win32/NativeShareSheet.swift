@@ -57,7 +57,7 @@ final class NativeShareSheet: PlatformShareSheet {
 
     // MARK: Showing
 
-    /// Shows the share window over `window`, restoring it if it's minimised.
+    /// Shows the share window over `window`, restoring it if it's minimized.
     func run(on window: NativeWindow, completion: @escaping @MainActor (ShareOutcome) -> Void) {
         self.completion = completion
         guard let layerWindow = window.layerWindow else {

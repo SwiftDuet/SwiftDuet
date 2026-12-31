@@ -133,7 +133,7 @@ enum Subprocess {
 
 /// Thread-safe data accumulator populated from pipe readability handlers.
 private final class LockedData: @unchecked Sendable {
-    /// Synchronises access to `storage`.
+    /// Synchronizes access to `storage`.
     private let lock = NSLock()
     /// Accumulated pipe bytes.
     private var storage = Data()

@@ -5,7 +5,7 @@ import CGTK
 /// A native GTK view layered above the web page on Linux, consisting of a host widget that the application populates.
 ///
 /// SwiftDuet creates the host—a vertical `GtkBox` whose children share its height equally—positions it above the page,
-/// and keeps its bounds synchronised. Your application adds whatever GTK widgets it needs, such as a `GtkCalendar`, a
+/// and keeps its bounds synchronized. Your application adds whatever GTK widgets it needs, such as a `GtkCalendar`, a
 /// `GtkVideo`, or a custom drawing widget. `GtkVideo` relies on GTK's GStreamer media backend (packaged separately on
 /// older distributions such as `libgtk-4-media-gstreamer` on Debian 12) and supports formats covered by the installed
 /// GStreamer plugins.
@@ -212,7 +212,7 @@ final class GTKOverlayHost: @unchecked Sendable {
         window?.overlayDidChange(self)
     }
 
-    /// Synchronises the GTK widget's visibility with ``isVisible``.
+    /// Synchronizes the GTK widget's visibility with ``isVisible``.
     func updateVisibility() {
         if let widget {
             gtk_widget_set_visible(widget, isVisible ? 1 : 0)

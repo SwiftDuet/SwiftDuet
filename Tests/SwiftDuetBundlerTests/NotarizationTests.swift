@@ -104,7 +104,7 @@ struct NotarizationTests {
             "Mac.MacOSAppBundle.Notarization needs a secure timestamp"
         ),
     ])
-    func `Credentials, timeouts and signatures that can't be notarised are errors`(
+    func `Credentials, timeouts and signatures that can't be notarized are errors`(
         line: String,
         expected: String
     ) {

@@ -20,10 +20,10 @@ package struct TellDeclaration {
     package let javaScriptName: String
     /// Update emission mode.
     package let emission: Emission
-    /// Pattern binding containing the property's type annotation and initialiser.
+    /// Pattern binding containing the property's type annotation and initializer.
     package let binding: PatternBindingSyntax
 
-    /// Name of the synthesised private backing storage property.
+    /// Name of the synthesized private backing storage property.
     package var storage: String {
         "_" + bareProperty
     }
@@ -94,7 +94,7 @@ package struct TellDeclaration {
         }
 
         var emission = Emission.onChange
-        if let argument = attribute.argument(labelled: "emit") {
+        if let argument = attribute.argument(labeled: "emit") {
             guard let member = argument.expression.as(MemberAccessExprSyntax.self),
                   let value = Emission(rawValue: member.declName.baseName.text) else {
                 problems.append(SyntaxProblem(

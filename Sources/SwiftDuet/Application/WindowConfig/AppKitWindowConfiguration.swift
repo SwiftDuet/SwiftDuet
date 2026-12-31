@@ -4,7 +4,7 @@
 ///
 /// These settings mirror AppKit's `NSWindow` and `NSPanel` properties using SwiftDuet types so a configuration compiles
 /// on every platform. They default to an ordinary window. ``WindowConfiguration`` presets and modifiers update them
-/// automatically; adjust them directly for macOS-specific behaviour.
+/// automatically; adjust them directly for macOS-specific behavior.
 public struct AppKitWindowConfiguration: Sendable {
     /// The underlying AppKit window class.
     public enum Kind: Sendable, Hashable {
@@ -30,7 +30,7 @@ public struct AppKitWindowConfiguration: Sendable {
         /// Includes a close button.
         public static let closable = StyleMask(rawValue: 1 << 1)
 
-        /// Includes a button to minimise the window into the Dock.
+        /// Includes a button to minimize the window into the Dock.
         public static let miniaturizable = StyleMask(rawValue: 1 << 2)
 
         /// Allows the user to resize the window.
@@ -73,7 +73,7 @@ public struct AppKitWindowConfiguration: Sendable {
         case floating
     }
 
-    /// The window background colour behind the page, matching AppKit's `NSWindow.backgroundColor`.
+    /// The window background color behind the page, matching AppKit's `NSWindow.backgroundColor`.
     public enum BackgroundColor: Sendable, Hashable {
         /// AppKit's default background for the window kind (standard window background or HUD background).
         ///
@@ -84,12 +84,12 @@ public struct AppKitWindowConfiguration: Sendable {
         /// paints. Pair with ``AppKitWindowConfiguration/isOpaque`` set to `false`.
         case clear
 
-        /// A colour shown until WebKit draws the page, instead of the webview's white, ignoring its alpha channel.
+        /// A color shown until WebKit draws the page, instead of the webview's white, ignoring its alpha channel.
         ///
-        /// Because WebKit has no public API for the colour the webview draws before the page, a webview that draws a
+        /// Because WebKit has no public API for the color the webview draws before the page, a webview that draws a
         /// background stays invisible until its first page has finished loading (or failed to) and WebKit has drawn
         /// it in the shown window, and again after its web process ends, until the page that loads next is drawn; the
-        /// window's background, in this colour, shows instead. Set by ``WindowConfiguration/backgroundColor(_:)``.
+        /// window's background, in this color, shows instead. Set by ``WindowConfiguration/backgroundColor(_:)``.
         case color(Color)
     }
 
@@ -184,7 +184,7 @@ public struct AppKitWindowConfiguration: Sendable {
     /// The underlying AppKit window class. Defaults to ``Kind/window``.
     public var kind = Kind.window
 
-    /// The window frame elements. Defaults to a resizable titled window with close and minimise buttons.
+    /// The window frame elements. Defaults to a resizable titled window with close and minimize buttons.
     public var styleMask: StyleMask = [.titled, .closable, .miniaturizable, .resizable]
 
     /// The window level. Defaults to ``Level/normal``.
@@ -197,7 +197,7 @@ public struct AppKitWindowConfiguration: Sendable {
     /// `acceptsFirstMouse(for:)`. Defaults to `false`.
     ///
     /// By default on macOS, the first click in an inactive window only activates it. When `true`, the click also
-    /// interacts with the page (matching Windows and Linux behaviour), which is enabled for
+    /// interacts with the page (matching Windows and Linux behavior), which is enabled for
     /// ``WindowConfiguration/tool`` windows.
     public var acceptsFirstMouse = false
 
@@ -207,7 +207,7 @@ public struct AppKitWindowConfiguration: Sendable {
     /// is drawn.
     public var isOpaque = true
 
-    /// The background colour behind the page. Defaults to ``BackgroundColor/standard``.
+    /// The background color behind the page. Defaults to ``BackgroundColor/standard``.
     public var backgroundColor = BackgroundColor.standard
 
     /// A Boolean value indicating whether the window has a shadow. Defaults to `true`.

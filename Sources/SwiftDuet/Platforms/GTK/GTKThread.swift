@@ -4,7 +4,7 @@ import Synchronization
 
 // MARK: - GTKThread
 
-/// Manages the dedicated GTK thread that initialises GTK, owns all GTK windows and WebKit webviews, and runs the GLib
+/// Manages the dedicated GTK thread that initializes GTK, owns all GTK windows and WebKit webviews, and runs the GLib
 /// main loop.
 ///
 /// GTK and WebKitGTK must always be used from the same thread, which `@MainActor` does not guarantee: when Dispatch's
@@ -24,7 +24,7 @@ enum GTKThread {
     /// The GTK application instance that owns all windows. Created and used exclusively on the GTK thread.
     private(set) nonisolated(unsafe) static var application: UnsafeMutablePointer<GtkApplication>!
 
-    /// Starts the GTK thread on first call and waits until GTK is initialised.
+    /// Starts the GTK thread on first call and waits until GTK is initialized.
     static func start() {
         _ = isStarted
     }
@@ -49,7 +49,7 @@ enum GTKThread {
         return pthread_equal(pthread_self(), gtk) != 0
     }
 
-    /// Initialises GTK, registers the application instance, signals `ready`, and enters the GLib main loop permanently.
+    /// Initializes GTK, registers the application instance, signals `ready`, and enters the GLib main loop permanently.
     ///
     /// GLib's program name defaults to the executable name unless the application has already set one, because GTK 4 no
     /// longer reads it from the command line and registering without `g_application_run` skips that step. GTK sets this
@@ -68,11 +68,11 @@ enum GTKThread {
         }
         self.application = application
         var error: UnsafeMutablePointer<GError>?
-        // Registering the application initialises GTK.
+        // Registering the application initializes GTK.
         if g_application_register(gObject(application), nil, &error) == 0 {
             preconditionFailure("SwiftDuet: could not register GTK's application: \(takeMessage(of: error) ?? "")")
         }
-        precondition(gtk_is_initialized() != 0, "SwiftDuet: GTK could not be initialised; is there a display?")
+        precondition(gtk_is_initialized() != 0, "SwiftDuet: GTK could not be initialized; is there a display?")
         ready.signal()
         let loop = g_main_loop_new(nil, 0)
         g_main_loop_run(loop)

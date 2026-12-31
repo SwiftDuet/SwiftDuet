@@ -8,7 +8,7 @@ import MIMETypes
 package enum CassetteWriter {
     /// A source file to pack into a cassette.
     package struct Source: Hashable, Sendable {
-        /// The entry's normalised path within the cassette, such as `assets/app.js`.
+        /// The entry's normalized path within the cassette, such as `assets/app.js`.
         package let path: String
         /// The entry's MIME type.
         package let mimeType: String
@@ -65,7 +65,7 @@ package enum CassetteWriter {
     /// types.
     ///
     /// Symbolic links are followed. Names that start with a dot, such as `.DS_Store`, are left out. Each path is in
-    /// normalisation form C, as a cassette's paths are. The MIME types are SwiftDuet's own, never the system's type
+    /// normalization form C, as a cassette's paths are. The MIME types are SwiftDuet's own, never the system's type
     /// database's, so that packing the same files gives the same cassette on every machine; an extension that SwiftDuet
     /// doesn't know is `application/octet-stream`, unless `mimeTypes` gives its type.
     ///
@@ -74,7 +74,7 @@ package enum CassetteWriter {
     ///   - mimeTypes: Extension-to-MIME-type overrides, keyed by extension without a leading dot.
     /// - Returns: The discovered sources sorted by cassette path order.
     /// - Throws: ``CassetteFormatError`` if the directory cannot be read, a file name cannot form a valid cassette
-    /// path, two files collapse to the same path after normalisation, or a symbolic link forms a cycle.
+    /// path, two files collapse to the same path after normalization, or a symbolic link forms a cycle.
     package static func sources(in directory: URL, mimeTypes: [String: String] = [:]) throws -> [Source] {
         let overrides = Dictionary(mimeTypes.map { ($0.key.lowercased(), $0.value) }) { _, last in last }
         for (fileExtension, type) in overrides where !CassetteFormat.isValidMIMEType(type) {
@@ -90,7 +90,7 @@ package enum CassetteWriter {
         for (previous, next) in zip(sources, sources.dropFirst()) where previous.path == next.path {
             throw CassetteFormatError(
                 .files,
-                "\(previous.file.path) and \(next.file.path) have the same path once normalised: \(next.path)"
+                "\(previous.file.path) and \(next.file.path) have the same path once normalized: \(next.path)"
             )
         }
         return sources
@@ -294,7 +294,7 @@ package enum CassetteWriter {
             lengths[index] > 0 && lengths[index] <= compressionLimit && isCompressible(sources[index].mimeType)
         }
         let samples = try dictionary(of: candidates.map { (sources[$0], lengths[$0]) })
-        // Each iteration initialises only its own element.
+        // Each iteration initializes only its own element.
         nonisolated(unsafe) let results = UnsafeMutableBufferPointer<Result<(plain: Data?, shared: Data?), any Error>>
             .allocate(capacity: candidates.count)
         defer { results.deallocate() }
@@ -335,7 +335,7 @@ package enum CassetteWriter {
     ///
     /// Samples that already compress well against the dictionary so far are skipped so near-identical files do not
     /// crowd out useful patterns. Returns empty data when fewer than two files are eligible. Leading bytes of web
-    /// assets share common prologues such as `<!DOCTYPE html>`, licence headers, and imports that LZ4 cannot otherwise
+    /// assets share common prologues such as `<!DOCTYPE html>`, license headers, and imports that LZ4 cannot otherwise
     /// match within a single file.
     private static func dictionary(of files: [(source: Source, length: Int)]) throws -> Data {
         guard files.count >= 2 else {

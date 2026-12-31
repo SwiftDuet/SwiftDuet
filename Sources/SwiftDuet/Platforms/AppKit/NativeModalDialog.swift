@@ -91,7 +91,7 @@ final class NativeModalDialog: PlatformModalDialog {
 
     // MARK: Showing
 
-    /// Shows the alert as a sheet of `window`, after restoring it if it's minimised, or of a ``SheetHost`` if it isn't
+    /// Shows the alert as a sheet of `window`, after restoring it if it's minimized, or of a ``SheetHost`` if it isn't
     /// on the screen, as a status item's window, in a popover, never is.
     func run(on window: NativeWindow, completion: @escaping @MainActor (ModalDialogAnswer) -> Void) {
         self.completion = completion

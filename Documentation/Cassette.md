@@ -44,7 +44,7 @@ A cassette has limits too:
 
 ## 2. Embedding a page, step by step
 
-This section follows the [model project organisation](https://github.com/SwiftDuet/CreateAppAssistant/blob/main/Documentation/ModelProjectOrganization.md), for a cassette linked into the executable. Projects made with Create App Assistant can come with all of this set up, and the CassetteApp and SampleOAuthLogin samples use it.
+This section follows the [model project organization](https://github.com/SwiftDuet/CreateAppAssistant/blob/main/Documentation/ModelProjectOrganization.md), for a cassette linked into the executable. Projects made with Create App Assistant can come with all of this set up, and the CassetteApp and SampleOAuthLogin samples use it.
 
 This is how a page gets from its directory to a window:
 
@@ -109,7 +109,7 @@ From the project's directory:
 swift run sd-cli cassette pack Sources/Frontend --output Sources/FrontendCassette/Main.cassette --c-source
 ```
 
-In the model organisation, `Scripts/Run.py` and `Scripts/Distribute.py` do this, after building the frontend if it needs it, and before building the application.
+In the model organization, `Scripts/Run.py` and `Scripts/Distribute.py` do this, after building the frontend if it needs it, and before building the application.
 
 Pack before the first build, and again whenever a page changes: SwiftPM 6.4 can't do it as part of the build, because it doesn't compile C files that a build-tool plugin generates. Packing every time is cheap, since a cassette whose files haven't changed is left as it is.
 
@@ -167,7 +167,7 @@ final class HelpWindow: Window {
 
 Use this for pages that aren't part of the application, such as ones that it downloads, rather than for its own frontend. Outside a signed `.app`, a cassette in a file has no more protection than loose files: whoever can write to it can replace it, and reading it doesn't tell (section 7.4). Check one that was downloaded, by a signature or a digest, before showing it.
 
-The model organisation also allows the application's own cassette in its resource bundle, at `Sources/AppName/Frontend/Main.cassette`, read with `Cassette(contentsOf:)`. It has the same weakness on Windows and Linux, so prefer the embedded one.
+The model organization also allows the application's own cassette in its resource bundle, at `Sources/AppName/Frontend/Main.cassette`, read with `Cassette(contentsOf:)`. It has the same weakness on Windows and Linux, so prefer the embedded one.
 
 ### 3.3 A development server while developing
 
@@ -226,7 +226,7 @@ If the cassette there already holds the same files (section 7.4), it's left as i
 
 Packing stops with an error at:
 
-- two names that differ only in their Unicode normalisation;
+- two names that differ only in their Unicode normalization;
 - a name that can't be a path in a cassette, such as one with a backslash;
 - a symbolic link that makes a cycle;
 - a file that changes while it's being packed.
@@ -254,7 +254,7 @@ If any of the files is already there, nothing is written, unless `-f`, `--force`
 swift package --allow-writing-to-package-directory sd-cli cassette [pack] [--target <name>]...
 ```
 
-An alternative to `pack` for packages with another layout than the model organisation's, in which the pages are inside the C target. It runs `pack --c-source` for every directory at the top of each cassette target, except `include`, which it creates if it's missing. `Sources/WebCassette/Main` gives `Main.cassette` and `Main.cassette.c`, beside it.
+An alternative to `pack` for packages with another layout than the model organization's, in which the pages are inside the C target. It runs `pack --c-source` for every directory at the top of each cassette target, except `include`, which it creates if it's missing. `Sources/WebCassette/Main` gives `Main.cassette` and `Main.cassette.c`, beside it.
 
 - The cassette targets are the C targets that depend on the `Cassette` product, or those named with `--target`. Name the target the first time, because SwiftPM leaves out a C target that has no C file yet.
 - The target must exclude the pages' directories, as with `exclude: ["Main"]`, so that SwiftPM doesn't compile any `.c` or `.h` file among them.
@@ -321,7 +321,7 @@ If the page has `overrides`, that closure is asked first about each request, on 
 | A path that leaves the index file's directory, with `..` or `%2e%2e`, or that has an encoded `/` (`%2F`) or NUL (`%00`) | `403 Forbidden` |
 | A compressed file that LZ4 can't decompress to its length, or to the end of the range | `500 Internal Server Error` |
 
-- Paths are compared as Swift compares strings, so a request in another Unicode normalisation finds the same file.
+- Paths are compared as Swift compares strings, so a request in another Unicode normalization finds the same file.
 - For text types without parameters, SwiftDuet adds `; charset=utf-8` to the MIME type.
 - Requests are answered away from the main actor, so files that a page asks for at once are decompressed in parallel.
 - For a range of a file stored uncompressed, only that part is copied out of the cassette. A compressed file is decompressed from its start to the end of the range; such a file is never media, and is at most 16 MiB.
@@ -346,7 +346,7 @@ If the page has `overrides`, that closure is asked first about each request, on 
 - **Cassettes are a module of their own**, so an application that doesn't use them doesn't carry them. `SwiftDuet` knows nothing of them: a `CassettePage` is one more type that conforms to the `Page` protocol.
 - **Packing is a separate module** because the linker can't leave out public code that an application never calls. With `pack` in `Cassette`, every application that only showed a cassette would carry the compressor.
 - **The tool doesn't depend on `SwiftDuet`**, so it builds without AppKit or WebView2.
-- **LZ4 is the only foreign library.** It's the official one, version 1.11.1, unchanged, under the BSD 2-Clause licence. It comes from SwiftDuet's fork ([SwiftDuet/lz4](https://github.com/SwiftDuet/lz4), branch `release`), which only adds a Swift package with an `LZ4` module. Cassettes use its block format and its high-compression compressor (`lz4.c`, `lz4hc.c` and their headers). The rest is a few hundred lines of Swift with Foundation, including the CRC-32.
+- **LZ4 is the only foreign library.** It's the official one, version 1.11.1, unchanged, under the BSD 2-Clause license. It comes from SwiftDuet's fork ([SwiftDuet/lz4](https://github.com/SwiftDuet/lz4), branch `release`), which only adds a Swift package with an `LZ4` module. Cassettes use its block format and its high-compression compressor (`lz4.c`, `lz4hc.c` and their headers). The rest is a few hundred lines of Swift with Foundation, including the CRC-32.
 
 ### 7.2 Embedding
 
@@ -401,7 +401,7 @@ Some files are stored as they are instead, and so can be read without copies, wi
 
 **The dictionary.** LZ4 compresses by referring back to bytes that came before, and a small file has few of them. A page has many small files, so its blocks share a dictionary: up to 64 KiB of bytes that each block can refer to as if they came right before it.
 
-`pack` makes the dictionary from the starts of the files that it compresses, since these have much in common, such as `<!DOCTYPE html>`, licence comments and imports:
+`pack` makes the dictionary from the starts of the files that it compresses, since these have much in common, such as `<!DOCTYPE html>`, license comments and imports:
 
 1. It takes starts evenly across the files, of between 256 bytes and 4 KiB each, as many as fit.
 2. It leaves out a start that the dictionary so far mostly holds already: one that LZ4 would compress against it to less than half of what it compresses to on its own. Alike files therefore don't fill the dictionary with the same bytes.
@@ -488,7 +488,7 @@ The critical bit lets the format grow. A field that older readers can ignore is 
 | `0x4102` | Version | `u16`, 1 |
 | `0x4103` | Table length | `u64`, the length of the table record's value, which must match it |
 
-A cassette is recognised by its first bytes: `40 01`, the header's tag; then the header's length, 2 bytes; then `41 01 00 08 43 41 53 53 45 54 54 45`, the magic record.
+A cassette is recognized by its first bytes: `40 01`, the header's tag; then the header's length, 2 bytes; then `41 01 00 08 43 41 53 53 45 54 54 45`, the magic record.
 
 ### 8.4 Dictionary
 
@@ -514,7 +514,7 @@ An entry's value has a `u16` length and its other records take 57 bytes of it, s
 
 - `/` separates its components, none of which is empty, `.` or `..`;
 - it has no `\` or NUL;
-- it's in Unicode's normalisation form C;
+- it's in Unicode's normalization form C;
 - no two entries have the same path;
 - directories have no entries, and no entry's path is a directory of another's, as `a` is of `a/b`.
 

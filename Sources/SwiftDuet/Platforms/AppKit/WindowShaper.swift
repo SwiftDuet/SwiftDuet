@@ -88,7 +88,7 @@ final class WindowShaper {
     private var maskKind: MaskKind?
     /// Cached PNG decoding result to avoid re-decoding the same image across resizes.
     private var decoded: (png: Data, image: ShapeImage?)?
-    /// Original window opacity and background colour saved while shaped.
+    /// Original window opacity and background color saved while shaped.
     private var opacity: (isOpaque: Bool, background: NSColor)?
     /// Local and global pointer monitors active while shaped.
     private var monitors: [Any] = []

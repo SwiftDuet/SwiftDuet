@@ -145,7 +145,7 @@ struct CapabilitiesTests {
         }
     }
 
-    @Test func `A misspelt capability gets a warning, and an access that isn't one is an error`() throws {
+    @Test func `A misspelled capability gets a warning, and an access that isn't one is an error`() throws {
         var warnings: [String] = []
         _ = try bundle("""
             Capabilities: { NetworkClinet: true }

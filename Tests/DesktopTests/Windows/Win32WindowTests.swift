@@ -153,7 +153,7 @@ extension ScreenTests {
             }
         }
 
-        @Test func windowsAreCentredInTheVisibleArea() async throws {
+        @Test func windowsAreCenteredInTheVisibleArea() async throws {
             try await withWindow(position: .center) { _, native in
                 let area = native.screenArea
                 let frame = native.frame
@@ -198,7 +198,7 @@ extension ScreenTests {
             }
         }
 
-        @Test func minimisingMaximisingAndRestoringAreReportedOnce() async throws {
+        @Test func minimizingMaximizingAndRestoringAreReportedOnce() async throws {
             try await withWindow { window, native in
                 window.show()
                 await native.settle()
@@ -210,7 +210,7 @@ extension ScreenTests {
                 #expect(window.events.filter { $0 == "minimize" }.count == 1)
                 #expect(!window.events.contains("move"))
                 #expect(!window.events.contains { $0.hasPrefix("resize") })
-                // A minimised window is off the screen, but keeps the frame it goes back to.
+                // A minimized window is off the screen, but keeps the frame it goes back to.
                 #expect(isClose(native.contentSize.width, size.width))
                 #expect(isClose(native.contentSize.height, size.height))
                 #expect(isClose(native.position.x, position.x))
@@ -229,7 +229,7 @@ extension ScreenTests {
             }
         }
 
-        @Test func theWindowMinimisesMaximisesAndRestoresItself() async throws {
+        @Test func theWindowMinimizesMaximizesAndRestoresItself() async throws {
             try await withWindow { window, native in
                 window.show()
                 await native.settle()
@@ -242,7 +242,7 @@ extension ScreenTests {
                 #expect(!window.isMaximized)
                 #expect(window.events.filter { $0 == "minimize" }.count == 1)
 
-                // A minimised window comes back maximised.
+                // A minimized window comes back maximized.
                 window.events = []
                 window.maximize()
                 await native.settle()
@@ -268,7 +268,7 @@ extension ScreenTests {
             }
         }
 
-        @Test func aWindowWithoutTheButtonsOrHiddenIsNeitherMinimisedNorMaximised() async throws {
+        @Test func aWindowWithoutTheButtonsOrHiddenIsNeitherMinimizedNorMaximized() async throws {
             let fixed = WindowConfiguration.normal.resizable(false).minimizable(false)
             try await withWindow(configuration: fixed) { window, native in
                 window.show()
@@ -350,7 +350,7 @@ extension ScreenTests {
             }
         }
 
-        @Test func aMaximisedWindowComesBackMaximisedFromFullScreen() async throws {
+        @Test func aMaximizedWindowComesBackMaximizedFromFullScreen() async throws {
             try await withWindow { window, native in
                 window.show()
                 window.maximize()
@@ -362,7 +362,7 @@ extension ScreenTests {
                 #expect(coversMonitor(native.handle))
                 #expect(states(of: window) == ["enterFullScreen"])
 
-                // Minimising doesn't take it out of full screen.
+                // Minimizing doesn't take it out of full screen.
                 window.minimize()
                 await native.settle()
                 #expect(window.isMinimized)
@@ -594,7 +594,7 @@ extension ScreenTests {
             try await withWindow(configuration: fixed) { _, native in
                 #expect(has(WS_CAPTION, WS_SYSMENU, in: native.handle))
                 #expect(!has(WS_THICKFRAME, in: native.handle))
-                // Without a thick frame, the user can't maximise either.
+                // Without a thick frame, the user can't maximize either.
                 #expect(!has(WS_MAXIMIZEBOX, in: native.handle))
                 #expect(!has(WS_MINIMIZEBOX, in: native.handle))
                 #expect(isClose(native.contentSize.width, 400))
@@ -635,7 +635,7 @@ extension ScreenTests {
             }
         }
 
-        @Test func aMaximisedWindowWithoutAFrameFillsTheVisibleArea() async throws {
+        @Test func aMaximizedWindowWithoutAFrameFillsTheVisibleArea() async throws {
             try await withWindow(configuration: .normal.frameless(true)) { window, native in
                 window.show()
                 await native.settle()
@@ -850,7 +850,7 @@ extension ScreenTests {
             #expect(owner(of: followerHandle) == nil)
         }
 
-        @Test func aWindowHiddenWithItsMinimisedOwnerReappearsWithTheNext() throws {
+        @Test func aWindowHiddenWithItsMinimizedOwnerReappearsWithTheNext() throws {
             let first = try makeShownWindow()
             defer { first.close() }
             let firstHandle = handle(of: first)
@@ -864,7 +864,7 @@ extension ScreenTests {
             follower.settle()
             #expect(!isShowing(followerHandle))
 
-            // Created only now, because Windows may activate another window of the app when it minimises the first.
+            // Created only now, because Windows may activate another window of the app when it minimizes the first.
             let second = try makeShownWindow()
             defer { second.close() }
             let secondHandle = handle(of: second)
@@ -873,7 +873,7 @@ extension ScreenTests {
             #expect(isShowing(followerHandle))
         }
 
-        @Test func aWindowThatFollowsTheActiveOnePrefersAnOwnerThatIsNotMinimised() throws {
+        @Test func aWindowThatFollowsTheActiveOnePrefersAnOwnerThatIsNotMinimized() throws {
             let first = try makeShownWindow()
             let second = try makeShownWindow()
             let third = try makeShownWindow()
@@ -886,14 +886,14 @@ extension ScreenTests {
             defer { follower.close() }
             #expect(owner(of: followerHandle) == thirdHandle)
 
-            // The second was activated after the first, but it's minimised.
+            // The second was activated after the first, but it's minimized.
             ShowWindow(secondHandle, SW_SHOWMINNOACTIVE)
             third.close()
             follower.settle()
             #expect(owner(of: followerHandle) == firstHandle)
             #expect(isShowing(followerHandle))
 
-            // With only a minimised window left, it goes to that one, and hides with it until it's restored.
+            // With only a minimized window left, it goes to that one, and hides with it until it's restored.
             first.close()
             follower.settle()
             #expect(owner(of: followerHandle) == secondHandle)

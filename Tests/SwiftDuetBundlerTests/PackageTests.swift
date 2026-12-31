@@ -3,7 +3,7 @@ import Foundation
 import PathWorks
 import Testing
 
-/// What sd-cli bundle reads of the package: its products, the resource bundles and the licences they need.
+/// What sd-cli bundle reads of the package: its products, the resource bundles and the licenses they need.
 struct PackageTests {
     /// A package `App` with two executables, a library target with resources, and SwiftDuet with its dependencies.
     private let package = PackageGraph(
@@ -106,7 +106,7 @@ struct PackageTests {
             == ["App_Tool.bundle", "Charts_Charts.bundle"])
     }
 
-    @Test func `The licences follow Licenses/README.md`() {
+    @Test func `The licenses follow Licenses/README.md`() {
         #expect(Licences.files(for: .macOS, usesCassette: false, usesSwiftLog: true) == ["SwiftDuet.txt"])
         #expect(Licences.files(for: .macOS, usesCassette: true, usesSwiftLog: false) == ["SwiftDuet.txt", "LZ4.txt"])
         #expect(Licences.files(for: .windows, usesCassette: false, usesSwiftLog: true)
@@ -122,7 +122,7 @@ struct PackageTests {
             == ["SwiftDuet.txt", "LZ4.txt", "LibYAML.txt", "PathWorks.txt", "Yams.txt"])
     }
 
-    @Test func `Every licence file named exists in Licenses`() {
+    @Test func `Every license file named exists in Licenses`() {
         let root = Paths.absolute("../../../Licenses", from: Paths.absolute(#filePath))
         for platform in [Platform.macOS, .windows, .linux] {
             for file in Licences.files(

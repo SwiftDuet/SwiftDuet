@@ -9,7 +9,7 @@ import PathWorks
 /// gets the container instead of it:
 ///
 /// ```text
-/// Example.app → signed, notarised and stapled → Example.dmg → signed, notarised and stapled → Example.zip
+/// Example.app → signed, notarized and stapled → Example.dmg → signed, notarized and stapled → Example.zip
 /// Example.app → signed for the App Store → Example.pkg → Example.zip
 /// ```
 extension MacOSAppBundle {
@@ -44,7 +44,7 @@ extension MacOSAppBundle {
     }
 
     /// Stages `bundle` with a link to `/Applications` and the files of `Copy`, makes the image with `diskutil image
-    /// create from`, and signs, notarises and staples it as the bundle was.
+    /// create from`, and signs, notarizes and staples it as the bundle was.
     private func makeDiskImage(
         _ diskImage: MacOSAppBundleOptions.DiskImage,
         of bundle: String,

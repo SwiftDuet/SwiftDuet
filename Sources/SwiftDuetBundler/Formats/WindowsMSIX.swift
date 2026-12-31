@@ -316,7 +316,7 @@ extension WindowsExeFolder {
     // MARK: The manifest
 
     /// The newest version of Windows that packages say they were tested on, which only tells Windows not to give them
-    /// the behaviour of earlier ones.
+    /// the behavior of earlier ones.
     static let testedSystemVersion = "10.0.26100.0"
 
     /// Generates `AppxManifest.xml`.

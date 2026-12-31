@@ -5,7 +5,7 @@ import Foundation
 /// Linux configuration options for a file dialog, mirroring GTK 4's `GtkFileDialog` (which delegates to the desktop
 /// portal when available).
 ///
-/// ``FileDialog`` presets and modifiers populate these properties automatically; customise them directly for
+/// ``FileDialog`` presets and modifiers populate these properties automatically; customize them directly for
 /// Linux-specific options:
 ///
 /// ```swift

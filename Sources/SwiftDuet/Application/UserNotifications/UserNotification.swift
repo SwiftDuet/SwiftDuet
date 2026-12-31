@@ -52,7 +52,7 @@ public struct UserNotification: Sendable {
     /// Creates a notification.
     ///
     /// - Parameters:
-    ///   - id: The identifier, by which the notification is replaced, removed and recognised in a response. A new one,
+    ///   - id: The identifier, by which the notification is replaced, removed and recognized in a response. A new one,
     ///   unlike any other, by default.
     ///   - title: The first line.
     ///   - body: The text under the title. None by default.

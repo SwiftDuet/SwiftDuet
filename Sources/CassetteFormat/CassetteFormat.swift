@@ -27,7 +27,7 @@ import Foundation
 /// from the first byte of the data record's value, right after the table and the data record's own tag and length. Each
 /// entry's content starts at or after the end of the entry before it, and ends within the data.
 ///
-/// Paths are unique, relative, NFC-normalised, `/` separated, and free of empty segments, `.`, `..`, `\`, and NUL. MIME
+/// Paths are unique, relative, NFC-normalized, `/` separated, and free of empty segments, `.`, `..`, `\`, and NUL. MIME
 /// types are non-empty printable ASCII (e.g. `text/javascript`, `text/html; charset=iso-8859-1`).
 ///
 /// Entry CRC-32 checksums cover uncompressed file bytes, letting `sd-cli cassette pack` skip rebuilding unchanged
@@ -53,10 +53,10 @@ package enum CassetteFormat {
         tag & 0x4000 != 0
     }
 
-    /// Returns whether `path` is valid for a cassette entry: relative, `/`-separated, NFC-normalised, and free of empty
+    /// Returns whether `path` is valid for a cassette entry: relative, `/`-separated, NFC-normalized, and free of empty
     /// components, `.`, `..`, `\`, and NUL.
     ///
-    /// Fast-paths pure ASCII inputs in a single scan and only normalises strings containing non-ASCII bytes.
+    /// Fast-paths pure ASCII inputs in a single scan and only normalizes strings containing non-ASCII bytes.
     package static func isValidPath(_ path: String) -> Bool {
         /// Returns whether a path component of `length` bytes (`dots` of which are `.`) is neither empty, `.`, nor
         /// `..`.
@@ -253,7 +253,7 @@ package struct CassetteFormatError: Error, Hashable, CustomStringConvertible {
 
     /// Error category.
     package let kind: Kind
-    /// Error message formatted without a trailing full stop.
+    /// Error message formatted without a trailing period.
     package let message: String
 
     /// Creates a cassette format error.

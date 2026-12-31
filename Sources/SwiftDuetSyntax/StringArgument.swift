@@ -1,6 +1,6 @@
 import SwiftSyntax
 
-/// Optional unlabelled leading string literal argument on an attribute.
+/// Optional unlabeled leading string literal argument on an attribute.
 ///
 /// Represents the custom JavaScript name in `@Tell`, `@Invocable`, and `@Ask`, or the output path in `@Exposed`.
 package struct StringArgument {
@@ -11,7 +11,7 @@ package struct StringArgument {
     /// Whether the argument parsed successfully (or was omitted).
     package let isValid: Bool
 
-    /// Parses the leading unlabelled string argument from `attribute`.
+    /// Parses the leading unlabeled string argument from `attribute`.
     ///
     /// - Parameters:
     ///   - attribute: Target attribute syntax.

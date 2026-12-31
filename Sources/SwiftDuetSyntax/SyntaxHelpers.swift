@@ -44,7 +44,7 @@ package extension AttributeSyntax {
     }
 
     /// The argument with the given label, if the attribute has it.
-    func argument(labelled label: String) -> LabeledExprSyntax? {
+    func argument(labeled label: String) -> LabeledExprSyntax? {
         switch arguments {
         case let .argumentList(arguments):
             arguments.first { $0.label?.text == label }

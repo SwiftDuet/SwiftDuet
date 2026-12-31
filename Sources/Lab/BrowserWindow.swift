@@ -13,7 +13,7 @@ final class BrowserWindow: LogWindow {
     /// Redirect URI of the currently active listener, or `nil` when idle.
     @Tell var redirectURI: String?
 
-    /// Active task running the single-use listener, cancelled by ``cancelListening()``.
+    /// Active task running the single-use listener, canceled by ``cancelListening()``.
     private var waiting: Task<Void, Never>?
 
     /// HTML page hosting the controls and event log.
@@ -63,7 +63,7 @@ final class BrowserWindow: LogWindow {
                 log("waitForRedirect(respondingWith:timeout:) returned \(redirect.absoluteString)")
             }
             catch is CancellationError {
-                log("The wait was cancelled")
+                log("The wait was canceled")
             }
             catch let LoopbackRedirectError.socketFailed(function) {
                 log("LoopbackRedirectListener(path:) threw socketFailed(\"\(function)\")")

@@ -9,7 +9,7 @@ import Foundation
 /// termination via ``saveAll()``). Unreadable existing files remain read-only in memory to avoid data loss.
 @MainActor
 final class UserSettingsFile: UserSettingsStore {
-    /// Singleton stores keyed by standardised file URL.
+    /// Singleton stores keyed by standardized file URL.
     private static var stores: [URL: UserSettingsFile] = [:]
 
     /// Stores holding pending unsaved modifications.
@@ -211,7 +211,7 @@ private struct StoredSetting: Codable {
         self.value = value
     }
 
-    /// Decodes a setting entry from JSON, returning `nil` for unrecognised or invalid values. Whole numbers that fit in
+    /// Decodes a setting entry from JSON, returning `nil` for unrecognized or invalid values. Whole numbers that fit in
     /// `Int` (such as `1.0` and `1e2`) are stored as integers.
     init(from decoder: any Decoder) throws {
         let container = try decoder.singleValueContainer()

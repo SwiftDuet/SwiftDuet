@@ -5,8 +5,8 @@ import Foundation
 /// macOS configuration for a ``StatusItem`` menu bar icon.
 ///
 /// Menu bar icons are typically 16–18 points tall. Template images (including SF Symbols) use opacity only so macOS can
-/// automatically adapt colour to light/dark menu bars and open-menu highlights. ``StatusItemIcon`` presets and
-/// modifiers configure these properties automatically; customise them directly for macOS-specific control.
+/// automatically adapt color to light/dark menu bars and open-menu highlights. ``StatusItemIcon`` presets and
+/// modifiers configure these properties automatically; customize them directly for macOS-specific control.
 public struct AppKitStatusItemIcon: Sendable, Hashable {
     /// Icon image source.
     public enum Image: Sendable, Hashable {

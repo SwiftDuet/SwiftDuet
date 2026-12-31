@@ -499,7 +499,7 @@ struct TypeWriter {
     }
 
     /// Returns the type of the initial value `expression` of a property without a type annotation: a literal, an
-    /// array or dictionary of them, or a value made by a type's initialiser, such as `Model()`.
+    /// array or dictionary of them, or a value made by a type's initializer, such as `Model()`.
     private func inferredType(of expression: ExprSyntax, subject: String) throws(ResolutionError) -> String {
         let cannotInfer = ResolutionError(
             file: window.file,

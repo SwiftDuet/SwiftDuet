@@ -338,7 +338,7 @@ struct CassetteFormatTests {
         #expect(!CassetteFormat.isValidPath(path))
     }
 
-    @Test func pathsAreInNormalisationFormC() throws {
+    @Test func pathsAreInNormalizationFormC() throws {
         let fixture = try Fixture()
         // "é" as "e" and a combining accent.
         try Data("ola".utf8).write(to: fixture.page.appending(path: "cafe\u{301}.txt"))
@@ -686,7 +686,7 @@ struct CassettePageTests {
         #expect(page.hashValue == CassettePage(cassette).hashValue)
     }
 
-    @Test func indexFilesInAnotherNormalisationFormAreTheSame() async throws {
+    @Test func indexFilesInAnotherNormalizationFormAreTheSame() async throws {
         let fixture = try Fixture()
         let manager = FileManager.default
         try manager.createDirectory(at: fixture.page.appending(path: "caf\u{E9}"), withIntermediateDirectories: true)

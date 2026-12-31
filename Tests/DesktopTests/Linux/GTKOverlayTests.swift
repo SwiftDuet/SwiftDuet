@@ -266,7 +266,7 @@ extension ScreenTests {
         }
 
         @Test func releasingAnOverlayReleasesItsHostAndWhatItHolds() async throws {
-            /// A GObject weak pointer to the host, which GLib sets to `nil` when the host is finalised, given by its
+            /// A GObject weak pointer to the host, which GLib sets to `nil` when the host is finalized, given by its
             /// address so that it can go to GTK's thread.
             let location = UnsafeMutablePointer<gpointer?>.allocate(capacity: 1)
             location.initialize(to: nil)

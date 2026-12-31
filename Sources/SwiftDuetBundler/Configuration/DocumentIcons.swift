@@ -221,9 +221,9 @@ extension DocumentIcons {
 }
 
 extension DocumentIcons.Layers {
-    /// An image of the layers, which goes in the bundle's asset catalogue.
+    /// An image of the layers, which goes in the bundle's asset catalog.
     struct Image: Equatable {
-        /// The key in `MacOSIcon`, which also ends the image's name in the catalogue.
+        /// The key in `MacOSIcon`, which also ends the image's name in the catalog.
         let key: String
         /// The PNG's path, relative to the configuration file.
         let path: String

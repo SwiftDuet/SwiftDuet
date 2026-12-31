@@ -2,7 +2,7 @@ import SwiftDuetSyntax
 import SwiftSyntax
 import SwiftSyntaxMacros
 
-/// `@Ask`: synthesises the body of a method that asks the web page a question and awaits its answer.
+/// `@Ask`: synthesizes the body of a method that asks the web page a question and awaits its answer.
 ///
 /// The generated body packs parameters into an `Encodable` struct keyed by argument name and forwards the request to
 /// `Window.__swiftDuetAsk(_:_:as:timeout:)`.

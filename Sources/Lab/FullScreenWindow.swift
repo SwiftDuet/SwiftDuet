@@ -63,13 +63,13 @@ final class FullScreenWindow: LogWindow {
         exitFullScreen()
     }
 
-    /// Maximises the window.
+    /// Maximizes the window.
     @Invocable func maximizeWindow() {
         log("maximize()")
         maximize()
     }
 
-    /// Minimises the window.
+    /// Minimizes the window.
     @Invocable func minimizeWindow() {
         log("minimize()")
         minimize()
@@ -103,13 +103,13 @@ final class FullScreenWindow: LogWindow {
         updateState()
     }
 
-    /// Logs that the window was maximised.
+    /// Logs that the window was maximized.
     override func didMaximize() {
         log("didMaximize()")
         updateState()
     }
 
-    /// Logs that the window was minimised.
+    /// Logs that the window was minimized.
     override func didMinimize() {
         log("didMinimize()")
         updateState()

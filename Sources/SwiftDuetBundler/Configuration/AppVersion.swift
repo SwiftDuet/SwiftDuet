@@ -20,7 +20,7 @@ public struct AppVersion: Equatable, Sendable {
     /// - Throws: ``BundlerError`` if `text` does not begin with `X.Y.Z`.
     public init(_ text: String) throws(BundlerError) {
         guard let numeric = Self.numericPrefix(of: text) else {
-            throw BundlerError("the version, \(text), doesn't start with X.Y.Z, three numbers separated by full stops")
+            throw BundlerError("the version, \(text), doesn't start with X.Y.Z, three numbers separated by periods")
         }
         self.text = text
         self.numeric = numeric

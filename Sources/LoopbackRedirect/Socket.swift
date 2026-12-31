@@ -27,7 +27,7 @@ struct Socket: ~Copyable, Sendable {
     /// Underlying OS socket handle.
     let handle: Handle
 
-    /// Wraps ownership of `handle`, closing it on deinitialisation.
+    /// Wraps ownership of `handle`, closing it on deinitialization.
     private init(handle: Handle) {
         self.handle = handle
     }
@@ -185,7 +185,7 @@ struct Socket: ~Copyable, Sendable {
     /// Type representing a socket address length.
     private typealias AddressLength = Int32
 
-    /// Initialises Winsock 2.2 once on first access and returns whether startup succeeded.
+    /// Initializes Winsock 2.2 once on first access and returns whether startup succeeded.
     private let isWinsockStarted: Bool = {
         var data = WSADATA()
         return WSAStartup(0x0202, &data) == 0

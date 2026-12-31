@@ -49,7 +49,7 @@ static MONITORINFO screenOf(const WLWindow *window) {
     return screen;
 }
 
-/// Returns the outer window frame in pixels, or the restored frame if `window` is currently minimised.
+/// Returns the outer window frame in pixels, or the restored frame if `window` is currently minimized.
 static RECT frameOf(const WLWindow *window) {
     RECT frame = {0};
     if (!IsIconic(window->handle)) {
@@ -81,7 +81,7 @@ static RECT bordersOf(const WLWindow *window) {
     return borders;
 }
 
-/// Returns the content area size in points, or the restored content size if `window` is currently minimised.
+/// Returns the content area size in points, or the restored content size if `window` is currently minimized.
 static WLSize contentSizeOf(const WLWindow *window) {
     double scale = scaleOf(window->handle);
     if (!IsIconic(window->handle)) {
@@ -180,7 +180,7 @@ static void didResize(WLWindow *window, WPARAM kind) {
     }
 }
 
-/// Emits a move event if the window moved (ignoring off-screen moves caused by minimising).
+/// Emits a move event if the window moved (ignoring off-screen moves caused by minimizing).
 static void didMove(WLWindow *window) {
     if (!window->isReporting || window->isChangingFullScreen || IsIconic(window->handle)) {
         return;
@@ -215,7 +215,7 @@ static HICON loadIcon(const wchar_t *path, int widthMetric, int heightMetric, UI
     );
 }
 
-/// Decodes a PNG with WIC and scales it proportionally, centred inside a `side` x `side` premultiplied-alpha bitmap
+/// Decodes a PNG with WIC and scales it proportionally, centered inside a `side` x `side` premultiplied-alpha bitmap
 /// suitable for `CreateIconIndirect`.
 HICON WLIconFromPNG(const uint8_t *png, size_t length, int side, HRESULT *failure) {
     IWICImagingFactory *factory = NULL;
@@ -271,7 +271,7 @@ HICON WLIconFromPNG(const uint8_t *png, size_t length, int side, HRESULT *failur
     if (FAILED(result)) {
         goto finish;
     }
-    // Top-down 32-bit DIB, zero-initialised to transparent.
+    // Top-down 32-bit DIB, zero-initialized to transparent.
     BITMAPINFO info = {
         .bmiHeader = {
             .biSize = sizeof(BITMAPINFOHEADER),
@@ -396,10 +396,10 @@ static void applyIcons(WLWindow *window, UINT dpi) {
 
 // Frame and sizing
 
-/// Adjusts the client rectangle of a frameless window (clamping a maximised window's oversized bounds to the monitor's
+/// Adjusts the client rectangle of a frameless window (clamping a maximized window's oversized bounds to the monitor's
 /// work area).
 static void fillFrame(const WLWindow *window, RECT *rectangle) {
-    // Maximised windows extend off-screen by the invisible resize border thickness; clamp to the monitor work area.
+    // Maximized windows extend off-screen by the invisible resize border thickness; clamp to the monitor work area.
     if (!IsZoomed(window->handle)) {
         return;
     }
@@ -537,7 +537,7 @@ static bool isOwnedBy(HWND window, HWND owner) {
     return false;
 }
 
-/// Returns `true` if `window` takes priority over `other` as a dynamic owner: non-minimised windows beat minimised
+/// Returns `true` if `window` takes priority over `other` as a dynamic owner: non-minimized windows beat minimized
 /// ones, breaking ties by most recent activation.
 static bool leadsBetter(const WLWindow *window, const WLWindow *other) {
     bool isMinimized = IsIconic(window->handle);
@@ -562,8 +562,8 @@ static HWND lastActive(const WLWindow *_Nullable follower) {
     return leader ? leader->handle : NULL;
 }
 
-/// Synchronises a dynamic follower's visibility with its owner's minimised state (matching Win32's native owned-window
-/// behaviour even when ownership is reassigned dynamically).
+/// Synchronizes a dynamic follower's visibility with its owner's minimized state (matching Win32's native owned-window
+/// behavior even when ownership is reassigned dynamically).
 static void matchOwner(WLWindow *follower) {
     HWND owner = GetWindow(follower->handle, GW_OWNER);
     bool isOwnerMinimized = owner && IsIconic(owner);
@@ -579,7 +579,7 @@ static void matchOwner(WLWindow *follower) {
     }
 }
 
-/// Reassigns `follower`'s Win32 owner to `owner` (preventing ownership cycles) and syncs its minimised visibility.
+/// Reassigns `follower`'s Win32 owner to `owner` (preventing ownership cycles) and syncs its minimized visibility.
 ///
 /// - Parameter raises: Whether to raise `follower` in z-order because `owner` was just activated.
 static void setOwner(WLWindow *follower, HWND _Nullable owner, bool raises) {
@@ -617,9 +617,9 @@ static void passFollowers(const WLWindow *window) {
     }
 }
 
-/// Hides dynamic followers of `window` if it is minimised, or restores them if it no longer is.
+/// Hides dynamic followers of `window` if it is minimized, or restores them if it no longer is.
 ///
-/// Windows hides them by itself, but when one of them was active it then activates `window` just before minimising it,
+/// Windows hides them by itself, but when one of them was active it then activates `window` just before minimizing it,
 /// and ``didActivate`` shows them again.
 static void matchFollowers(const WLWindow *window) {
     for (WLWindow *follower = WLWindows; follower; follower = follower->next) {
@@ -667,8 +667,8 @@ static void enterFullScreen(WLWindow *window) {
     if (window->menu) {
         SetMenu(handle, NULL);
     }
-    // Without `WS_MAXIMIZE`, which a maximised window has, Windows doesn't keep the window in the work area; without
-    // `WS_MAXIMIZEBOX`, the user can't maximise it with the keyboard.
+    // Without `WS_MAXIMIZE`, which a maximized window has, Windows doesn't keep the window in the work area; without
+    // `WS_MAXIMIZEBOX`, the user can't maximize it with the keyboard.
     LONG_PTR frame = WS_CAPTION | WS_THICKFRAME | WS_MAXIMIZE | WS_MAXIMIZEBOX;
     SetWindowLongPtrW(handle, GWL_STYLE, window->windowedStyle & ~frame);
     coverMonitor(window);
@@ -680,7 +680,7 @@ static void exitFullScreen(WLWindow *window) {
     HWND handle = window->handle;
     window->isChangingFullScreen = true;
     window->isFullScreen = false;
-    // Showing the window maximised sets `WS_MAXIMIZE` again.
+    // Showing the window maximized sets `WS_MAXIMIZE` again.
     SetWindowLongPtrW(handle, GWL_STYLE, (window->windowedStyle & ~(LONG_PTR)WS_MAXIMIZE) | WS_VISIBLE);
     if (window->menu) {
         SetMenu(handle, window->menu);
@@ -805,7 +805,7 @@ static bool receive(WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam
         return false;
     case WM_SIZE:
         if (wParam == SIZE_RESTORED && window->isFullScreen && window->state == WLDisplayMinimized) {
-            // The monitor may have changed while the window was minimised.
+            // The monitor may have changed while the window was minimized.
             coverMonitor(window);
         }
         didResize(window, wParam);
@@ -830,7 +830,7 @@ static bool receive(WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam
         }
         return true;
     case WM_ACTIVATE:
-        // `LOWORD(wParam)` indicates activation state; `HIWORD(wParam)` indicates minimised state.
+        // `LOWORD(wParam)` indicates activation state; `HIWORD(wParam)` indicates minimized state.
         if (LOWORD(wParam) != WA_INACTIVE) {
             didActivate(window);
         }
@@ -841,7 +841,7 @@ static bool receive(WLWindow *window, UINT message, WPARAM wParam, LPARAM lParam
         didChangeFocus(window, LOWORD(wParam) != WA_INACTIVE);
         return false;
     case WM_SHOWWINDOW:
-        // Track automatic hiding/showing triggered by an owner window being minimised or restored.
+        // Track automatic hiding/showing triggered by an owner window being minimized or restored.
         if (lParam == SW_PARENTCLOSING) {
             window->isHiddenWithOwner = true;
         }
@@ -909,7 +909,7 @@ static LRESULT CALLBACK windowProcedure(HWND handle, UINT message, WPARAM wParam
 static DWORD styleOf(const WLWindowOptions *options) {
     bool canMaximize = options->canMaximize && options->canResize;
     // Keep `WS_OVERLAPPED | WS_CAPTION` even on frameless windows so Windows preserves standard animations and snap
-    // behaviour; `WM_NCCALCSIZE` lets the client area cover the entire frame.
+    // behavior; `WM_NCCALCSIZE` lets the client area cover the entire frame.
     DWORD style = WS_OVERLAPPED | WS_CAPTION;
     if (options->isOpaque && options->backdrop == WLBackdropNone) {
         // Windows that are transparent or have a backdrop skip `WS_CLIPCHILDREN`, so that the black that DWM replaces
@@ -1018,7 +1018,7 @@ typedef struct {
     HRESULT result;
 } Creation;
 
-/// Creates the Win32 window and initialises its `WLWindow` state.
+/// Creates the Win32 window and initializes its `WLWindow` state.
 static void create(void *payload) {
     Creation *creation = payload;
     const WLWindowOptions *options = creation->options;
@@ -1263,7 +1263,7 @@ void WLWindowShow(WLWindow *window) {
     post(show, window, 0, 0, NULL);
 }
 
-/// Restores (if minimised), shows, and foregrounds a window.
+/// Restores (if minimized), shows, and foregrounds a window.
 static void activate(void *payload) {
     WLWindow *window = take(payload).window;
     if (IsIconic(window->handle)) {
@@ -1290,12 +1290,12 @@ void WLWindowHide(WLWindow *window) {
     post(hide, window, 0, 0, NULL);
 }
 
-/// Returns `true` if `window` is logically shown (even if minimised, excluding windows hidden with a minimised owner).
+/// Returns `true` if `window` is logically shown (even if minimized, excluding windows hidden with a minimized owner).
 static bool isShownOrMinimized(const WLWindow *window) {
     return window->isShown && !window->isHiddenWithOwner;
 }
 
-/// Minimises `window` if visible and configured with a minimise box.
+/// Minimizes `window` if visible and configured with a minimize box.
 static void minimize(void *payload) {
     WLWindow *window = take(payload).window;
     bool canMinimize = GetWindowLongPtrW(window->handle, GWL_STYLE) & WS_MINIMIZEBOX;
@@ -1308,7 +1308,7 @@ void WLWindowMinimize(WLWindow *window) {
     post(minimize, window, 0, 0, NULL);
 }
 
-/// Maximises `window` if visible and configured with a maximise box.
+/// Maximizes `window` if visible and configured with a maximize box.
 static void maximize(void *payload) {
     WLWindow *window = take(payload).window;
     bool canMaximize = GetWindowLongPtrW(window->handle, GWL_STYLE) & WS_MAXIMIZEBOX;
@@ -1321,7 +1321,7 @@ void WLWindowMaximize(WLWindow *window) {
     post(maximize, window, 0, 0, NULL);
 }
 
-/// Restores `window` from minimised, full-screen or maximised state.
+/// Restores `window` from minimized, full-screen or maximized state.
 static void restore(void *payload) {
     WLWindow *window = take(payload).window;
     if (!isShownOrMinimized(window)) {
@@ -1339,7 +1339,7 @@ void WLWindowRestore(WLWindow *window) {
     post(restore, window, 0, 0, NULL);
 }
 
-/// Restores `window` if it's minimised, so that it can enter or leave full screen.
+/// Restores `window` if it's minimized, so that it can enter or leave full screen.
 static void unminimize(const WLWindow *window) {
     if (IsIconic(window->handle)) {
         ShowWindow(window->handle, SW_RESTORE);
@@ -1467,7 +1467,7 @@ static bool isMousePressed(void) {
     return GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) < 0;
 }
 
-/// Initiates a window drag (1 click) or toggle-maximise (2 clicks) when triggered by a genuine press inside the window.
+/// Initiates a window drag (1 click) or toggle-maximize (2 clicks) when triggered by a genuine press inside the window.
 static void pressTitleBar(void *payload) {
     Call call = take(payload);
     HWND handle = call.window->handle;

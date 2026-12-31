@@ -27,7 +27,7 @@ static bool isExtendedKey(UINT virtualKey) {
     }
 }
 
-/// Appends the localised key name (such as `"Ctrl"` or `"Del"`) for `virtualKey` to `text`.
+/// Appends the localized key name (such as `"Ctrl"` or `"Del"`) for `virtualKey` to `text`.
 static void appendKeyName(wchar_t *text, size_t capacity, UINT virtualKey) {
     LONG parameter = (LONG)(MapVirtualKeyW(virtualKey, MAPVK_VK_TO_VSC) << 16);
     if (isExtendedKey(virtualKey)) {

@@ -126,10 +126,10 @@ extension DistributableFormat {
         for (key, path) in namedFiles where !FileSystem.exists(resolve(path)) {
             errors.append(BundlerError("\(profile.name).\(key) names \(resolve(path)), which doesn't exist"))
         }
-        let (licences, key) = licencesToCopy
+        let (licenses, key) = licensesToCopy
         // A file that doesn't exist has its error already.
         do throws(BundlerError) {
-            try Licences.checkNoClash(Licences.copiedFiles(of: licences.filter(FileSystem.exists)), key: key)
+            try Licences.checkNoClash(Licences.copiedFiles(of: licenses.filter(FileSystem.exists)), key: key)
         }
         catch {
             errors.append(error)

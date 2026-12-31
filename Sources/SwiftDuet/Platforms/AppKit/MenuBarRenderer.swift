@@ -196,7 +196,7 @@ extension KeyboardShortcut {
     /// Whether `event` triggers this shortcut.
     ///
     /// Shift doesn't need to be in the shortcut of a character that the keyboard types with it, such as `?`. It does in
-    /// that of a letter, which Shift only capitalises, and of a key of its own, such as an arrow, Tab, Return, Space or
+    /// that of a letter, which Shift only capitalizes, and of a key of its own, such as an arrow, Tab, Return, Space or
     /// ⌫, which types the same with Shift and without it: ⌘⇧← isn't ⌘←.
     func isPressed(by event: NSEvent) -> Bool {
         guard var pressed = event.charactersIgnoringModifiers?.lowercased(), !pressed.isEmpty else {

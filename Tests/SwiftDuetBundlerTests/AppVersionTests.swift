@@ -20,7 +20,7 @@ struct AppVersionTests {
     func `A version that doesn't start with X.Y.Z is an error`(text: String) {
         #expect(
             throws: BundlerError(
-                "the version, \(text), doesn't start with X.Y.Z, three numbers separated by full stops"
+                "the version, \(text), doesn't start with X.Y.Z, three numbers separated by periods"
             )
         ) {
             try AppVersion(text)

@@ -22,7 +22,7 @@ public extension SDLogger {
         /// Diagnostic information useful during development.
         case debug
 
-        /// Routine operational messages about application behaviour.
+        /// Routine operational messages about application behavior.
         case info
 
         /// Normal but notable events, such as configuration changes.

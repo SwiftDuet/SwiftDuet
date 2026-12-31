@@ -415,7 +415,7 @@ private struct Snapshot: Equatable {
 
         /// Creates an idle inotify instance forwarding events to `handler`.
         ///
-        /// - Returns: `nil` if inotify cannot be initialised.
+        /// - Returns: `nil` if inotify cannot be initialized.
         init?(handler: @escaping @MainActor ([FileEvent]) -> Void) {
             let descriptor = inotify_init1(Int32(IN_NONBLOCK | IN_CLOEXEC))
             guard descriptor >= 0 else {

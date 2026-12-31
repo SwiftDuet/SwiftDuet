@@ -101,7 +101,7 @@ enum NavigationPolicy {
 @MainActor
 extension NavigationPolicy.Decision {
     /// Executes the decision on a navigation to `url` in `window`'s webview: opens it externally, logs why it's
-    /// ignored, or forwards the callback. Allowing or cancelling the navigation itself is the webview's part.
+    /// ignored, or forwards the callback. Allowing or canceling the navigation itself is the webview's part.
     ///
     /// - Parameters:
     ///   - url: Where the navigation goes.

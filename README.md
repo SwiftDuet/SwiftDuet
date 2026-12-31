@@ -7,7 +7,7 @@
 
 ### How it works
 
-SwiftDuet is an object-oriented, main-actor-isolated runtime that pairs each native window (the sole owner of its state) with a document in an out-of-process web engine. They communicate over a strictly typed, asynchronous JSON message-passing bridge whose dispatch tables are synthesised by macros at compile time using just three primitives:
+SwiftDuet is an object-oriented, main-actor-isolated runtime that pairs each native window (the sole owner of its state) with a document in an out-of-process web engine. They communicate over a strictly typed, asynchronous JSON message-passing bridge whose dispatch tables are synthesized by macros at compile time using just three primitives:
 
 | Primitive | Direction | Role |
 |---|---|---|
@@ -143,12 +143,12 @@ Contributions are welcome—see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 To learn how SwiftDuet works inside, start with the [Architecture Summary](Documentation/ArchitectureSummary.md), then read [Architecture and Design](Documentation/ArchitectureDesign.md) and the [design decisions](Documentation/Decisions.md) behind it.
 
-## Licence
+## License
 
-SwiftDuet is released under the [MIT License](LICENSE). You may use, change and distribute it as long as you keep its copyright notice and the text of the licence.
+SwiftDuet is released under the [MIT License](LICENSE). You may use, change and distribute it as long as you keep its copyright notice and the text of the license.
 
 ### Use in closed-source applications
 
 You can use SwiftDuet in closed-source applications, commercial ones included, without paying, asking for permission or publishing your code.
 
-You only need to include the relevant licence files with your application: SwiftDuet's own licence, and those of the third-party code SwiftDuet brings with it. `sd-cli bundle` copies the ones your application needs automatically; if you distribute your application another way, take them from the [`Licenses`](Licenses/README.md) directory, which has the files for each platform.
+You only need to include the relevant license files with your application: SwiftDuet's own license, and those of the third-party code SwiftDuet brings with it. `sd-cli bundle` copies the ones your application needs automatically; if you distribute your application another way, take them from the [`Licenses`](Licenses/README.md) directory, which has the files for each platform.

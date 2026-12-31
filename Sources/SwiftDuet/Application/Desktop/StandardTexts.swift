@@ -1,8 +1,8 @@
 // MARK: - StandardTexts
 
-/// Localisable strings used by SwiftDuet for standard menus, menu items, and default modal dialog chrome.
+/// Localizable strings used by SwiftDuet for standard menus, menu items, and default modal dialog chrome.
 ///
-/// Initialised with platform-appropriate English defaults. Customise any strings and assign to
+/// Initialized with platform-appropriate English defaults. Customize any strings and assign to
 /// ``Desktop/standardTexts`` before calling ``Desktop/run(prewarmsWebView:)``:
 ///
 /// ```swift
@@ -19,7 +19,7 @@
 ///
 /// Updates automatically apply to ``MenuItem/copy``, ``Menu/edit``, ``MenuBar/standard``,
 /// ``ModalDialog/binaryOption(title:message:beforeAnyAction:secondaryTitle:secondaryAction:primaryTitle:primaryAction:)``,
-/// and related factory APIs. Explicit titles passed to ``MenuItem/title(_:)``, ``Menu/title``, or dialog initialisers
+/// and related factory APIs. Explicit titles passed to ``MenuItem/title(_:)``, ``Menu/title``, or dialog initializers
 /// override these defaults.
 ///
 /// All properties exist across every platform (platform-specific ones such as ``hide`` are ignored where unused).
@@ -194,6 +194,6 @@ public struct StandardTexts: Sendable, Hashable {
     }
 
     /// Active texts backing ``Desktop/standardTexts``, stored here so standard menus and dialogs can read them without
-    /// initialising ``Desktop/shared``.
+    /// initializing ``Desktop/shared``.
     @MainActor static var inUse = StandardTexts()
 }

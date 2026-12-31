@@ -31,11 +31,11 @@ struct WLWebView {
     bool drawsBackground;
     /// Whether WebView2's background is `backgroundColor` instead of white (when `drawsBackground` is `true`).
     bool hasBackgroundColor;
-    /// Colour of WebView2's background, as `0xRRGGBB`.
+    /// Color of WebView2's background, as `0xRRGGBB`.
     uint32_t backgroundColor;
     /// Whether the user can open the developer tools.
     bool isInspectable;
-    /// Whether the parent window is shown and not minimised.
+    /// Whether the parent window is shown and not minimized.
     bool isVisible;
     /// Whether the webview is hidden by ``WLWebViewSetHidden``, whatever the parent window's visibility.
     bool isHidden;
@@ -464,7 +464,7 @@ void WLWebViewPerformEdit(WLWebView *view, WLEditCommand command) {
 /// Shows the webview only while its parent window is visible and the webview isn't hidden.
 static void applyVisibility(WLWebView *view) {
     if (view->controller) {
-        // Allows Chromium to throttle rendering work when the window is hidden or minimised.
+        // Allows Chromium to throttle rendering work when the window is hidden or minimized.
         ICoreWebView2Controller_put_IsVisible(view->controller, view->isVisible && !view->isHidden);
     }
 }
@@ -486,7 +486,7 @@ void WLWebViewSetHidden(WLWebView *view, bool isHidden) {
 
 // WebView2 events
 
-/// Handles `NavigationStarting` (synchronously checking `allowsNavigation` and cancelling if disallowed).
+/// Handles `NavigationStarting` (synchronously checking `allowsNavigation` and canceling if disallowed).
 static void navigationStarting(WLHandler *handler, HRESULT status, void *argument) {
     (void)status;
     ICoreWebView2NavigationStartingEventArgs *arguments = argument;
@@ -761,7 +761,7 @@ static void listenToKeys(WLWebView *view) {
 /// - Returns: `false` if there's none to take.
 static bool takeSpare(WLWebView *view);
 
-/// Shared WebView2 browser environment, or `NULL` before initialisation completes.
+/// Shared WebView2 browser environment, or `NULL` before initialization completes.
 static ICoreWebView2Environment *environment;
 /// Failure `HRESULT` if shared environment creation failed.
 static HRESULT environmentResult = S_OK;
@@ -818,7 +818,7 @@ static void applySettings(ICoreWebView2 *core, bool isInspectable) {
     ICoreWebView2Settings_Release(settings);
 }
 
-/// Sets the WebView2 default background colour to transparent so the parent window shows through.
+/// Sets the WebView2 default background color to transparent so the parent window shows through.
 static void stopDrawingBackground(ICoreWebView2Controller *controller) {
     ICoreWebView2Controller2 *newer = NULL;
     HRESULT result = ICoreWebView2Controller_QueryInterface(
@@ -836,7 +836,7 @@ static void stopDrawingBackground(ICoreWebView2Controller *controller) {
     }
 }
 
-/// Sets the WebView2 default background colour to `color` (`0xRRGGBB`), shown until the page paints and wherever it
+/// Sets the WebView2 default background color to `color` (`0xRRGGBB`), shown until the page paints and wherever it
 /// doesn't.
 static void drawBackground(ICoreWebView2Controller *controller, uint32_t color) {
     ICoreWebView2Controller2 *newer = NULL;
@@ -845,7 +845,7 @@ static void drawBackground(ICoreWebView2Controller *controller, uint32_t color) 
         &IID_ICoreWebView2Controller2,
         (void **)&newer
     );
-    if (WLCheck(result, L"Asking WebView2 for a background colour")) {
+    if (WLCheck(result, L"Asking WebView2 for a background color")) {
         COREWEBVIEW2_COLOR background = {
             .A = 255,
             .R = (BYTE)((color >> 16) & 0xFF),

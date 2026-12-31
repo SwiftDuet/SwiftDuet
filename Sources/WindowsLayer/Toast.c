@@ -51,7 +51,7 @@ static HRESULT getNotifier(HSTRING appID, ToastNotifier **notifier) {
     return result;
 }
 
-/// Gets the object that removes toasts from the notification centre.
+/// Gets the object that removes toasts from the notification center.
 static HRESULT getHistory(ToastHistory **history) {
     ToastManager2 *manager = NULL;
     HRESULT result = WLGetFactory(

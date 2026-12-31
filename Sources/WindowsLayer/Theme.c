@@ -26,10 +26,10 @@ bool WLIsAppThemeDark(void) {
     return status == ERROR_SUCCESS && value == 0;
 }
 
-/// Window procedure of the theme window; calls the handler when the system announces a change of its colours.
+/// Window procedure of the theme window; calls the handler when the system announces a change of its colors.
 static LRESULT CALLBACK themeProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     // The system broadcasts `"ImmersiveColorSet"` when the user switches between light and dark mode, and when the
-    // accent colour changes.
+    // accent color changes.
     if (message == WM_SETTINGCHANGE && lParam && wcscmp((const wchar_t *)lParam, L"ImmersiveColorSet") == 0) {
         WLDarkMenusThemeChanged();
         WLAppThemeHandler _Nullable handler = themeHandler;

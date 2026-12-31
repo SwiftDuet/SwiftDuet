@@ -35,9 +35,9 @@ struct Scope {
 
 /// Resolves Swift types into generated ``ScriptType`` values and collects referenced ``ScriptDeclaration`` definitions.
 final class TypeResolver {
-    /// Standard Swift/Apple modules whose module-qualified types (e.g. `Foundation.Date`) are recognised.
+    /// Standard Swift/Apple modules whose module-qualified types (e.g. `Foundation.Date`) are recognized.
     private static let standardModules: Set<String> = ["Swift", "Foundation", "CoreFoundation", "CoreGraphics"]
-    /// Standard types serialised as JSON strings.
+    /// Standard types serialized as JSON strings.
     private static let stringTypes: Set<String> = ["String", "Character", "Substring", "Date", "URL", "UUID", "Data"]
     /// Standard integer types usable as enum raw values and dictionary keys.
     static let integerTypes: Set<String> = [
@@ -52,7 +52,7 @@ final class TypeResolver {
         "UInt32",
         "UInt64",
     ]
-    /// Standard types serialised as JSON numbers.
+    /// Standard types serialized as JSON numbers.
     private static let numberTypes = integerTypes.union([
         "Float",
         "Float16",
@@ -62,7 +62,7 @@ final class TypeResolver {
         "CGFloat",
         "Decimal",
     ])
-    /// Standard collection types serialised as JSON arrays.
+    /// Standard collection types serialized as JSON arrays.
     private static let arrayTypes: Set<String> = ["Array", "Set", "ContiguousArray", "ArraySlice"]
     /// Reserved names in generated bindings that user-defined types cannot collide with.
     private static let reservedNames: Set<String> = ["Promise"]
@@ -138,13 +138,13 @@ final class TypeResolver {
         throw ResolutionError(file: file, node: node, message: unsupported(type.trimmedDescription))
     }
 
-    /// Infers the ``ScriptType`` of an initialiser `expression` when a property lacks an explicit type annotation.
+    /// Infers the ``ScriptType`` of an initializer `expression` when a property lacks an explicit type annotation.
     ///
     /// Supports literals and constructor calls such as `Model()`, `Model.init()`, and `[Item]()`; any other expression
     /// requires an explicit type annotation.
     ///
     /// - Parameters:
-    ///   - expression: Initialiser expression.
+    ///   - expression: Initializer expression.
     ///   - scope: Enclosing lexical scope.
     ///   - file: Source file containing the property.
     ///   - subject: Property description used in diagnostics, such as `"the @Tell property 'count'"`.
@@ -247,7 +247,7 @@ final class TypeResolver {
         name.count == 1 || (name.count == 2 && standardModules.contains(name[0]))
     }
 
-    /// Validates that dictionary keys are `String` or `Int` (the only key types `JSONEncoder` serialises as JSON object
+    /// Validates that dictionary keys are `String` or `Int` (the only key types `JSONEncoder` serializes as JSON object
     /// keys rather than arrays of alternating keys and values).
     private func checkKey(_ key: TypeSyntax, file: SourceFile, node: Syntax) throws(ResolutionError) {
         let name = index.typeNameComponents(key)
@@ -314,7 +314,7 @@ final class TypeResolver {
         )
     }
 
-    /// Resolves a built-in Swift or Foundation type, or returns `nil` if unrecognised.
+    /// Resolves a built-in Swift or Foundation type, or returns `nil` if unrecognized.
     private func resolveStandard(
         _ name: String,
         arguments: [ScriptType],

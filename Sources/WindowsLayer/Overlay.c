@@ -1,7 +1,7 @@
 // Native overlay host windows layered in front of a window's webview.
 //
 // Each overlay host `HWND` lives on the windows thread alongside its parent window (cross-thread parent/child windows
-// would implicitly synchronise message queues and risk deadlocks). When detached from a window, the host is reparented
+// would implicitly synchronize message queues and risk deadlocks). When detached from a window, the host is reparented
 // to the hidden hub window so its child controls stay alive and can be reattached later.
 
 #include "Internal.h"

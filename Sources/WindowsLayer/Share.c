@@ -426,16 +426,16 @@ static void finishShared(void *payload) {
 }
 
 /// Ends `payload` (`WLShareSheet *`) because the user, or the application, gave up.
-static void finishCancelled(void *payload) {
+static void finishCanceled(void *payload) {
     end(payload, WL_CANCELLED);
     release(payload);
 }
 
 void WLShareSheetCancel(WLShareSheet *sheet) {
-    // Mark cancelled immediately in case the files are still being opened.
+    // Mark canceled immediately in case the files are still being opened.
     InterlockedExchange(&sheet->isCancelled, TRUE);
     retain(sheet);
-    WLPost(finishCancelled, sheet);
+    WLPost(finishCanceled, sheet);
 }
 
 // Events
@@ -532,10 +532,10 @@ static void noteShared(WLShareSheet *sheet, void *arguments) {
 }
 
 /// Notes that the user dismissed the share window.
-static void noteCancelled(WLShareSheet *sheet, void *arguments) {
+static void noteCanceled(WLShareSheet *sheet, void *arguments) {
     (void)arguments;
     retain(sheet);
-    WLPost(finishCancelled, sheet);
+    WLPost(finishCanceled, sheet);
 }
 
 // The files
@@ -544,7 +544,7 @@ static void noteCancelled(WLShareSheet *sheet, void *arguments) {
 #define ASYNC_STARTED 0
 #define ASYNC_COMPLETED 1
 
-/// Waits for `operation`, unless `sheet` is cancelled. Not for the windows thread.
+/// Waits for `operation`, unless `sheet` is canceled. Not for the windows thread.
 static HRESULT waitForFile(StorageFileOperation *operation, const WLShareSheet *sheet) {
     IAsyncInfo *info = NULL;
     HRESULT result = operation->lpVtbl->QueryInterface(operation, &asyncInfoID, (void **)&info);
@@ -714,7 +714,7 @@ static HRESULT makePackage(WLShareSheet *sheet) {
         result = package->lpVtbl->QueryInterface(package, &dataPackage4ID, (void **)&sheet->canceledPackage);
     }
     if (SUCCEEDED(result)) {
-        EventHandler *handler = makeHandler(sheet, &shareCanceledID, noteCancelled);
+        EventHandler *handler = makeHandler(sheet, &shareCanceledID, noteCanceled);
         result = sheet->canceledPackage->lpVtbl->add_ShareCanceled(
             sheet->canceledPackage,
             (void *)handler,

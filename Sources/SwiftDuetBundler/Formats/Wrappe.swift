@@ -75,7 +75,7 @@ enum Wrappe {
     ///   - version: Application version.
     ///   - buildNumber: Optional build number.
     ///   - digest: Hex-encoded SHA-256 digest of the folder.
-    /// - Returns: Sanitised version string.
+    /// - Returns: Sanitized version string.
     static func unpackVersion(version: AppVersion, buildNumber: Int?, digest: String) -> String {
         let parts = [version.text] + (buildNumber.map { [String($0)] } ?? []) + [String(digest.prefix(8))]
         return .init(parts.joined(separator: "-").map { #"<>:"/\|?*"#.contains($0) ? "-" : $0 })

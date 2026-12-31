@@ -7,7 +7,7 @@ import Testing
 @MainActor
 private final class FakeShareSheet: PlatformShareSheet {
     private(set) var window: NativeWindow?
-    private(set) var wasCancelled = false
+    private(set) var wasCanceled = false
     private var completion: (@MainActor (ShareOutcome) -> Void)?
 
     func run(on window: NativeWindow, completion: @escaping @MainActor (ShareOutcome) -> Void) {
@@ -16,7 +16,7 @@ private final class FakeShareSheet: PlatformShareSheet {
     }
 
     func cancel() {
-        wasCancelled = true
+        wasCanceled = true
         end(.cancelled)
     }
 
@@ -132,11 +132,11 @@ struct ShareSheetPresentationTests {
         async let outcome = share(from: window)
         let sheet = try await sheets.sheet()
         window.close()
-        #expect(sheet.wasCancelled)
+        #expect(sheet.wasCanceled)
         #expect(try await outcome == .cancelled)
     }
 
-    @Test func cancellingTheTaskDismissesTheSheet() async throws {
+    @Test func cancelingTheTaskDismissesTheSheet() async throws {
         let window = attachedWindow()
         defer { window.close() }
         let sheets = FakeShareSheets(replacingThoseOf: window.dialogs)
@@ -144,7 +144,7 @@ struct ShareSheetPresentationTests {
         let sheet = try await sheets.sheet()
         task.cancel()
         #expect(try await task.value == .cancelled)
-        #expect(sheet.wasCancelled)
+        #expect(sheet.wasCanceled)
     }
 
     // MARK: The picker

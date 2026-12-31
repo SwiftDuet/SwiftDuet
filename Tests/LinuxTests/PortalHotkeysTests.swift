@@ -44,9 +44,9 @@ struct PortalHotkeysTests {
         defer { g_variant_unref(bound) }
         #expect(PortalAnswer(bound) == .success(.init(shortcuts: ["a", "b"])))
 
-        let cancelled = try value("(uint32 1, @a{sv} {})")
-        defer { g_variant_unref(cancelled) }
-        #expect(PortalAnswer(cancelled) == .cancelled)
+        let canceled = try value("(uint32 1, @a{sv} {})")
+        defer { g_variant_unref(canceled) }
+        #expect(PortalAnswer(canceled) == .cancelled)
 
         for text in ["(uint32 2, @a{sv} {})", "('no', 1)"] {
             let other = try value(text)

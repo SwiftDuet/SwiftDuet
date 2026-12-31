@@ -19,7 +19,7 @@ final class Bridge {
 
     /// Pending `ask` question awaiting dispatch or reply.
     private struct Question {
-        /// Serialised `ask` JSON message.
+        /// Serialized `ask` JSON message.
         let message: String
         /// Whether the question has been dispatched to the current page; unsent questions are flushed on the next
         /// `hello`.
@@ -34,7 +34,7 @@ final class Bridge {
     private weak var window: Window?
     /// Window exposure metadata (`@Tell` properties and `@Invocable` methods).
     private let exposure: Exposure
-    /// Sends a serialised message to the page in FIFO order.
+    /// Sends a serialized message to the page in FIFO order.
     private let send: (String) -> Void
     /// JSON encoder for outgoing messages.
     private let encoder = JSON.makeEncoder()
@@ -86,7 +86,7 @@ final class Bridge {
         }
     }
 
-    /// Tears down the bridge when the window closes or changes pages, cancelling all pending questions.
+    /// Tears down the bridge when the window closes or changes pages, canceling all pending questions.
     func close() {
         isReady = false
         pendingDrops = [:]
@@ -772,7 +772,7 @@ enum ErrorText {
             }
             return inArguments ? "argument '\(text)': " : "'\(text)': "
         }
-        /// Strips a trailing full stop from `text` so it can be embedded mid-sentence.
+        /// Strips a trailing period from `text` so it can be embedded mid-sentence.
         func sentence(_ text: String) -> String {
             text.hasSuffix(".") ? String(text.dropLast()) : text
         }

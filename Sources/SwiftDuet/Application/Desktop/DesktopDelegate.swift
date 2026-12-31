@@ -35,18 +35,18 @@ public protocol DesktopDelegate: AnyObject {
     /// - Returns: `true` to allow termination, or `false` to cancel it. Defaults to `true`.
     func shouldTerminate() async -> Bool
 
-    /// Called immediately before the process terminates, when termination can no longer be cancelled (the final
+    /// Called immediately before the process terminates, when termination can no longer be canceled (the final
     /// opportunity to save state).
     func willTerminate()
 
     /// Queries whether the application should reopen when the user activates its Dock icon (or launches a second
     /// instance without arguments when ``isSingleInstance`` is `true` on Windows or Linux).
     ///
-    /// Default system behaviour restores minimised windows on macOS or activates the first visible non-status-item
+    /// Default system behavior restores minimized windows on macOS or activates the first visible non-status-item
     /// window on Windows and Linux. Return `false` if you attach or show windows yourself.
     ///
     /// - Parameter hasVisibleWindows: Whether any window is currently visible.
-    /// - Returns: `true` to perform default system reopen behaviour, or `false` if handled manually. Defaults to
+    /// - Returns: `true` to perform default system reopen behavior, or `false` if handled manually. Defaults to
     /// `true`.
     func shouldReopen(hasVisibleWindows: Bool) -> Bool
 
@@ -196,7 +196,7 @@ public extension DesktopDelegate {
     func willTerminate() {
     }
 
-    /// Default implementation returning `true` for standard system reopen behaviour.
+    /// Default implementation returning `true` for standard system reopen behavior.
     func shouldReopen(hasVisibleWindows: Bool) -> Bool {
         true
     }

@@ -59,7 +59,7 @@ struct DistributionTests {
         #expect(bundle.warnings.isEmpty)
     }
 
-    @Test func `Internal warns about notarisation and installer packages, which are for the other channels`() throws {
+    @Test func `Internal warns about notarization and installer packages, which are for the other channels`() throws {
         let bundle = try bundle("""
         Signature: { Identity: "Developer ID Application: Example (ABCDE12345)" }
         Notarization: { KeychainProfile: Example }
@@ -72,7 +72,7 @@ struct DistributionTests {
 
     // MARK: DeveloperID
 
-    @Test func `DeveloperID needs a Developer ID Application certificate, and warns without notarisation`() throws {
+    @Test func `DeveloperID needs a Developer ID Application certificate, and warns without notarization`() throws {
         #expect(error("Distribution: DeveloperID") == """
         Mac.MacOSAppBundle.Distribution: DeveloperID needs Signature with a Developer ID Application certificate
         """)
@@ -127,7 +127,7 @@ struct DistributionTests {
             .contains("needs Category") == true)
     }
 
-    @Test func `AppStore refuses notarisation, disk images, Sandbox false and an unsigned package`() {
+    @Test func `AppStore refuses notarization, disk images, Sandbox false and an unsigned package`() {
         #expect(error(Self.store + "\nNotarization: { KeychainProfile: Example }")?
             .contains("Notarization is for Distribution: DeveloperID") == true)
         #expect(error(

@@ -62,7 +62,7 @@ final class GTKStatusItem: @unchecked Sendable {
     private static let itemPath = "/StatusNotifierItem"
     /// D-Bus object path for the exported menu interface.
     fileprivate static let menuPath = "/MenuBar"
-    /// Sentinel object path indicating the absence of a menu, recognised by KDE and GNOME's AppIndicator extension.
+    /// Sentinel object path indicating the absence of a menu, recognized by KDE and GNOME's AppIndicator extension.
     private static let noMenuPath = "/NO_DBUSMENU"
     private static let itemInterface = "org.kde.StatusNotifierItem"
     private static let menuInterface = "com.canonical.dbusmenu"

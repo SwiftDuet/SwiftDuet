@@ -1,6 +1,6 @@
 # sd-cli bundle — Apple compliance
 
-This annex to the [user manual of sd-cli bundle](BundlerManual.md) is about what Apple requires of a macOS application, and the keys of `MacOSAppBundle` with which `sd-cli bundle` meets it: the channel the application reaches its users by, the entitlements and the usage descriptions, the privacy manifest, the signature, the provisioning profile, notarisation, the disk image, the installer package for the App Store, and the check of the bundle before it's signed. The other keys of `MacOSAppBundle`, the icon, the architectures, `Info.plist` and the zip, are in section 4.1 of the manual.
+This annex to the [user manual of sd-cli bundle](BundlerManual.md) is about what Apple requires of a macOS application, and the keys of `MacOSAppBundle` with which `sd-cli bundle` meets it: the channel the application reaches its users by, the entitlements and the usage descriptions, the privacy manifest, the signature, the provisioning profile, notarization, the disk image, the installer package for the App Store, and the check of the bundle before it's signed. The other keys of `MacOSAppBundle`, the icon, the architectures, `Info.plist` and the zip, are in section 4.1 of the manual.
 
 ## 1. The channels
 
@@ -9,13 +9,13 @@ This annex to the [user manual of sd-cli bundle](BundlerManual.md) is about what
 | `Distribution` | For | What it needs | What it makes |
 |---|---|---|---|
 | `Internal`, the default | The developer's own Mac | Nothing: a profile without `Distribution` makes the bundle as it always has. | The `.app`, signed if `Signature` says so. |
-| `DeveloperID` | Other Macs, from the developer's site | `Signature` with a `Developer ID Application` certificate, and `Notarization`, without which it warns. | The `.app`, signed, notarised and stapled, in a `DiskImage` or a `ZipArchive` if you ask. |
+| `DeveloperID` | Other Macs, from the developer's site | `Signature` with a `Developer ID Application` certificate, and `Notarization`, without which it warns. | The `.app`, signed, notarized and stapled, in a `DiskImage` or a `ZipArchive` if you ask. |
 | `AppStore` | The Mac App Store | `Signature` with an `Apple Distribution` certificate, `Signature.ProvisioningProfile`, `Category`, the App Sandbox, and an `InstallerPackage`, without which it warns. | An installer package, signed for App Store Connect. |
 
 The bundle goes through a chain, of which the output directory gets the last link:
 
 ```text
-Example.app → signed → notarised and stapled (Notarization) → Example.dmg (DiskImage), signed, notarised and stapled → Example.zip (ZipArchive)
+Example.app → signed → notarized and stapled (Notarization) → Example.dmg (DiskImage), signed, notarized and stapled → Example.zip (ZipArchive)
 Example.app → signed for the App Store → Example.pkg (InstallerPackage) → Example.zip (ZipArchive)
 ```
 
@@ -67,7 +67,7 @@ With `AppStore`:
 
 ## 2. `Capabilities`
 
-The App Sandbox keeps an application from the network, the user's files and devices unless its entitlements say it needs them; the hardened runtime, which notarisation requires, does the same for the cameras, the microphones and personal information. And the system asks the user before giving an application their camera, their location or their contacts, showing a text that the application gives in its `Info.plist`, its usage description; without it, macOS ends the application when it asks.
+The App Sandbox keeps an application from the network, the user's files and devices unless its entitlements say it needs them; the hardened runtime, which notarization requires, does the same for the cameras, the microphones and personal information. And the system asks the user before giving an application their camera, their location or their contacts, showing a text that the application gives in its `Info.plist`, its usage description; without it, macOS ends the application when it asks.
 
 `Capabilities` says what the application needs, and sd-cli bundle writes the entitlements and the usage descriptions:
 
@@ -154,7 +154,7 @@ Without `Signature`, the bundle isn't signed, which is enough to run it on the M
 | `Identity` | required | `-` for an ad-hoc signature, with no certificate; or the name or hash of a certificate in the keychain, such as `Developer ID Application: Example (TEAMID)`, which sd-cli bundle checks with `security find-identity` before building. |
 | `Entitlements` | | An `.entitlements` file, whose keys go over those of `Capabilities`, key by key. |
 | `ProvisioningProfile` | | A provisioning profile, a `.provisionprofile` file, which the bundle carries as `Contents/embedded.provisionprofile` (section 4.1). |
-| `HardenedRuntime` | `true` with a certificate, `false` ad hoc | Whether to sign with the hardened runtime, `--options runtime`, which notarisation requires. |
+| `HardenedRuntime` | `true` with a certificate, `false` ad hoc | Whether to sign with the hardened runtime, `--options runtime`, which notarization requires. |
 | `Timestamp` | `true` with a certificate, `false` ad hoc | Whether to ask Apple's server for a secure timestamp. An ad-hoc signature can't have one. |
 
 ```yaml
@@ -184,7 +184,7 @@ A provisioning profile needs a certificate: with `Identity: -`, it's an error.
 
 ## 5. `Notarization`
 
-With `Notarization`, sd-cli bundle notarises the signed bundle: it zips it with `ditto`, sends it to Apple's notary service with `notarytool`, waits for the answer, and staples the ticket to the bundle with `stapler`, so that Gatekeeper opens it on other Macs without asking Apple's server. With a `DiskImage`, it then does the same with the image, which it sends as it is. Notarisation needs a signature that Apple accepts: a `Developer ID Application` certificate, which sd-cli bundle requires with `DeveloperID`, and warns about otherwise, with the hardened runtime and a secure timestamp, which are the defaults with a certificate; an ad-hoc signature, `HardenedRuntime: false` or `Timestamp: false` are errors.
+With `Notarization`, sd-cli bundle notarizes the signed bundle: it zips it with `ditto`, sends it to Apple's notary service with `notarytool`, waits for the answer, and staples the ticket to the bundle with `stapler`, so that Gatekeeper opens it on other Macs without asking Apple's server. With a `DiskImage`, it then does the same with the image, which it sends as it is. Notarization needs a signature that Apple accepts: a `Developer ID Application` certificate, which sd-cli bundle requires with `DeveloperID`, and warns about otherwise, with the hardened runtime and a secure timestamp, which are the defaults with a certificate; an ad-hoc signature, `HardenedRuntime: false` or `Timestamp: false` are errors.
 
 The credentials never go in the file. They're a profile of the keychain, which you make once on each Mac with `xcrun notarytool store-credentials`, or an App Store Connect API key, whose `.p8` file stays out of the repository, as on a CI machine, which writes it from a secret before running sd-cli bundle. sd-cli bundle checks them with `notarytool history` before building.
 
@@ -222,7 +222,7 @@ When the service doesn't accept the bundle, sd-cli bundle stops with the issues 
 
 ## 6. `DiskImage`
 
-A disk image is how an application outside the App Store usually reaches its users: they open it, and drag the application onto the link to `/Applications` beside it. With `DiskImage`, sd-cli bundle copies the finished bundle, signed, notarised and stapled, with `ditto`, which keeps its signature, into a folder with that link, and makes a compressed, read-only APFS image of it, `ULFO`, with `diskutil image create from`, which needs a macOS whose `diskutil` has the `image` command, outside a sandbox; sd-cli bundle checks it before building. With a certificate in `Signature`, it signs the image with it, and with `Notarization`, it notarises the image and staples its ticket to it, as it did the bundle.
+A disk image is how an application outside the App Store usually reaches its users: they open it, and drag the application onto the link to `/Applications` beside it. With `DiskImage`, sd-cli bundle copies the finished bundle, signed, notarized and stapled, with `ditto`, which keeps its signature, into a folder with that link, and makes a compressed, read-only APFS image of it, `ULFO`, with `diskutil image create from`, which needs a macOS whose `diskutil` has the `image` command, outside a sandbox; sd-cli bundle checks it before building. With a certificate in `Signature`, it signs the image with it, and with `Notarization`, it notarizes the image and staples its ticket to it, as it did the bundle.
 
 | Key | Default | Meaning |
 |---|---|---|

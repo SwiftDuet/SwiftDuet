@@ -16,7 +16,7 @@ package enum LZ4 {
     /// Decompresses `block`, which has `length` bytes decompressed, or only its first `end` bytes, into a `Data` buffer
     /// of exactly that size using `dictionary`, or returns `nil` on corruption.
     ///
-    /// Allocates uninitialised output memory directly (since LZ4 overwrites every byte) and adopts it without copying.
+    /// Allocates uninitialized output memory directly (since LZ4 overwrites every byte) and adopts it without copying.
     package static func decompress(
         _ block: UnsafeRawBufferPointer,
         length: Int,

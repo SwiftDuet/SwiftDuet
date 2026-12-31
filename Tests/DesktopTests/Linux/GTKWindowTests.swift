@@ -143,7 +143,7 @@ extension ScreenTests {
                 })
                 #expect(isEdge(1, 100, of: native))
 
-                // A maximised window has no edges.
+                // A maximized window has no edges.
                 window.maximize()
                 #expect(await wait { !isEdge(1, 100, of: native) })
                 window.restore()
@@ -217,7 +217,7 @@ extension ScreenTests {
             }
         }
 
-        @Test func waylandIsRecognised() {
+        @Test func waylandIsRecognized() {
             Session.prepare()
             let environment = ProcessInfo.processInfo.environment
             let expectsWayland = environment["WAYLAND_DISPLAY"] != nil && environment["GDK_BACKEND"] != "x11"

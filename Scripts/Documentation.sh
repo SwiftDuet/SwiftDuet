@@ -74,7 +74,7 @@ xcrun docc merge $archives/${^publicModules}.doccarchive \
     --synthesized-landing-page-name "SwiftDuet $version" \
     --output-path $site
 
-# DocC sorts the synthesised landing page's topics alphabetically; group them, and SwiftDuet first.
+# DocC sorts the synthesized landing page's topics alphabetically; group them, and SwiftDuet first.
 python3 - $site/data/documentation.json << 'EOF'
 import json
 import sys

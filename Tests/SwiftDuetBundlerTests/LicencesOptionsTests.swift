@@ -41,7 +41,7 @@ struct LicencesOptionsTests {
 
     // MARK: Reading
 
-    @Test func `Without Licenses, SwiftDuet's licences go and nothing is copied`() throws {
+    @Test func `Without Licenses, SwiftDuet's licenses go and nothing is copied`() throws {
         var warnings: [String] = []
         #expect(try profile("", warnings: &warnings).licences == LicencesOptions(swiftDuetLicences: true, copy: []))
         #expect(warnings.isEmpty)
@@ -50,8 +50,8 @@ struct LicencesOptionsTests {
     @Test(arguments: [true, false])
     func `A Boolean stands for SwiftDuetLicenses`(flag: Bool) throws {
         var warnings: [String] = []
-        let licences = try profile("  Licenses: \(flag)", warnings: &warnings).licences
-        #expect(licences == LicencesOptions(swiftDuetLicences: flag, copy: []))
+        let licenses = try profile("  Licenses: \(flag)", warnings: &warnings).licences
+        #expect(licenses == LicencesOptions(swiftDuetLicences: flag, copy: []))
         #expect(warnings.isEmpty)
     }
 
@@ -82,9 +82,9 @@ struct LicencesOptionsTests {
             Copy: [B.txt]
         """
         var warnings: [String] = []
-        let licences = try ProfileDocument(ConfigMapping.parsing(yaml: yaml, file: "Distribute.yaml"))
+        let licenses = try ProfileDocument(ConfigMapping.parsing(yaml: yaml, file: "Distribute.yaml"))
             .profile(named: "Mac", warnings: &warnings).licences
-        #expect(licences == LicencesOptions(swiftDuetLicences: false, copy: ["B.txt"]))
+        #expect(licenses == LicencesOptions(swiftDuetLicences: false, copy: ["B.txt"]))
     }
 
     @Test func `Git's macros are replaced in Copy`() throws {
@@ -107,9 +107,9 @@ struct LicencesOptionsTests {
           Licenses:
             Copy: [Notices-#GitTag]
         """
-        let licences = try ProfileDocument(ConfigMapping.parsing(yaml: yaml, file: "Distribute.yaml"))
+        let licenses = try ProfileDocument(ConfigMapping.parsing(yaml: yaml, file: "Distribute.yaml"))
             .profile(named: "Mac", warnings: &warnings, git: Repository()).licences
-        #expect(licences.copy == ["Notices-3.5.2"])
+        #expect(licenses.copy == ["Notices-3.5.2"])
     }
 
     @Test(arguments: [
@@ -128,7 +128,7 @@ struct LicencesOptionsTests {
         #expect(message == expected)
     }
 
-    @Test func `A misspelt key of Licenses is a warning with the closest key`() throws {
+    @Test func `A misspelled key of Licenses is a warning with the closest key`() throws {
         var warnings: [String] = []
         _ = try profile("  Licenses:\n    Copi: [A.txt]", warnings: &warnings)
         #expect(warnings ==
@@ -171,7 +171,7 @@ struct LicencesOptionsTests {
         #expect(error { () throws(BundlerError) in
             try Licences.checkNoClash([("SwiftDuet.txt", "/x/SwiftDuet.txt")], reserved: ["SwiftDuet.txt"], key: key)
         } == "Mac.Licenses.Copy would write SwiftDuet.txt from /x/SwiftDuet.txt, and SwiftDuet.txt from "
-            + "SwiftDuet's licence SwiftDuet.txt, into the same place: rename one")
+            + "SwiftDuet's license SwiftDuet.txt, into the same place: rename one")
     }
 
     // MARK: Copying
@@ -218,7 +218,7 @@ struct LicencesOptionsTests {
         }
     }
 
-    @Test func `The licences of SwiftDuet and what Copy names go into one directory`() throws {
+    @Test func `The licenses of SwiftDuet and what Copy names go into one directory`() throws {
         let root = try FileSystem.temporaryDirectory()
         defer { try? FileSystem.remove(root) }
         try write(["SwiftDuet/Licenses/macOS/SwiftDuet.txt", "Notice.txt", "Third/A/LICENSE", "Third/B.txt"], in: root)
@@ -226,17 +226,17 @@ struct LicencesOptionsTests {
         let context = try context(swiftDuet: root.appendingPathComponent("SwiftDuet"), messages: messages)
         let directory = root.appendingPathComponent("Out/Licenses")
 
-        try context.copyLicences(
+        try context.copyLicenses(
             for: .macOS,
             to: directory,
-            licences: LicencesOptions(copy: ["Notice.txt", "Third"]),
+            licenses: LicencesOptions(copy: ["Notice.txt", "Third"]),
             copying: [root.appendingPathComponent("Notice.txt"), root.appendingPathComponent("Third")],
             key: "Mac.Licenses.Copy"
         )
         #expect(try FileSystem.files(below: directory) == ["A/LICENSE", "B.txt", "Notice.txt", "SwiftDuet.txt"])
         #expect(try String(decoding: FileSystem.read(directory.appendingPathComponent("A/LICENSE")), as: UTF8.self)
             == "Third/A/LICENSE")
-        #expect(messages.texts.first == "Copied the licences: SwiftDuet.txt")
+        #expect(messages.texts.first == "Copied the licenses: SwiftDuet.txt")
         #expect(messages.texts.count == 3)
     }
 
@@ -247,37 +247,37 @@ struct LicencesOptionsTests {
         let context = try context(swiftDuet: root.appendingPathComponent("SwiftDuet"), messages: Messages())
 
         let only = root.appendingPathComponent("Only")
-        try context.copyLicences(
+        try context.copyLicenses(
             for: .macOS,
             to: only,
-            licences: LicencesOptions(swiftDuetLicences: false, copy: ["Notice.txt"]),
+            licenses: LicencesOptions(swiftDuetLicences: false, copy: ["Notice.txt"]),
             copying: [root.appendingPathComponent("Notice.txt")],
             key: "Mac.Licenses.Copy"
         )
         #expect(try FileSystem.files(below: only) == ["Notice.txt"])
 
         let none = root.appendingPathComponent("None")
-        try context.copyLicences(
+        try context.copyLicenses(
             for: .macOS,
             to: none,
-            licences: LicencesOptions(swiftDuetLicences: false),
+            licenses: LicencesOptions(swiftDuetLicences: false),
             copying: [],
             key: "Mac.Licenses.Copy"
         )
         #expect(!FileSystem.exists(none))
     }
 
-    @Test func `A file of Copy that SwiftDuet's licence would overwrite is an error`() throws {
+    @Test func `A file of Copy that SwiftDuet's license would overwrite is an error`() throws {
         let root = try FileSystem.temporaryDirectory()
         defer { try? FileSystem.remove(root) }
         try write(["SwiftDuet/Licenses/macOS/SwiftDuet.txt", "Mine/SwiftDuet.txt"], in: root)
         let context = try context(swiftDuet: root.appendingPathComponent("SwiftDuet"), messages: Messages())
         let directory = root.appendingPathComponent("Out")
         let message = error { () throws(BundlerError) in
-            try context.copyLicences(
+            try context.copyLicenses(
                 for: .macOS,
                 to: directory,
-                licences: LicencesOptions(copy: ["Mine"]),
+                licenses: LicencesOptions(copy: ["Mine"]),
                 copying: [root.appendingPathComponent("Mine")],
                 key: "Mac.Licenses.Copy"
             )
@@ -293,10 +293,10 @@ struct LicencesOptionsTests {
         let messages = Messages()
         let context = try context(swiftDuet: nil, messages: messages)
         let directory = root.appendingPathComponent("Out")
-        try context.copyLicences(
+        try context.copyLicenses(
             for: .macOS,
             to: directory,
-            licences: LicencesOptions(copy: ["Notice.txt"]),
+            licenses: LicencesOptions(copy: ["Notice.txt"]),
             copying: [root.appendingPathComponent("Notice.txt")],
             key: "Mac.Licenses.Copy"
         )

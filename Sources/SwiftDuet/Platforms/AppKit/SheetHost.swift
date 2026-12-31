@@ -12,7 +12,7 @@ import AppKit
 @MainActor
 enum SheetHost {
     /// Returns the window that the sheet of a dialog of `window` goes to: `window` itself, after restoring it if it's
-    /// minimised, or a host if it isn't on the screen.
+    /// minimized, or a host if it isn't on the screen.
     ///
     /// - Returns: The window for the sheet, and the host again if one was made, which the caller closes when the sheet
     /// ends.

@@ -56,7 +56,7 @@ final class GTKResizeEdges: @unchecked Sendable {
         controllers += [motion, click]
     }
 
-    /// Shows or hides the strips; a maximised or full-screen window has no edges to resize it by.
+    /// Shows or hides the strips; a maximized or full-screen window has no edges to resize it by.
     func setVisible(_ isVisible: Bool) {
         for strip in strips {
             gtk_widget_set_visible(strip, isVisible ? 1 : 0)
