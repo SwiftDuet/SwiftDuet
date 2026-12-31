@@ -34,10 +34,10 @@ struct MakeCommand: ParsableCommand {
         gets the later file's parents and keys over it. A profile with a format (such as \
         MacOSAppBundle) produces a distributable; profiles without one are virtual and only inherited from. \
         The bundler builds the product in .bundlerBuild (separate from normal builds), then copies the executable, \
-        resource bundles, icon, and SwiftDuet licences into the distributable. Required system tools are checked \
+        resource bundles, icon, and SwiftDuet licenses into the distributable. Required system tools are checked \
         before building. Only the current host platform's distributables can be built until Swift supports \
         cross-compilation; on Windows, those of both x86_64 and ARM64. See Documentation/BundlerManual.md for profile \
-        configuration keys, and Documentation/BundlerManual-AppleCompliance.md for signing, notarisation, the App \
+        configuration keys, and Documentation/BundlerManual-AppleCompliance.md for signing, notarization, the App \
         Store, disk images and the compliance check on macOS, Documentation/BundlerManual-MicrosoftCompliance.md for \
         signing, MSIX packages and the Microsoft Store on Windows, and Documentation/BundlerManual-Flatpak.md for \
         Flatpaks on Linux.

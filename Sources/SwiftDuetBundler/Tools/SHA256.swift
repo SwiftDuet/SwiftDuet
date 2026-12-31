@@ -7,7 +7,7 @@ import PathWorks
 // MARK: - SHA256
 
 /// Incremental SHA-256 hasher backed by Windows CryptoAPI (`CryptCreateHash` with `CALG_SHA_256`), used on Windows so
-/// unoptimised `swift run` debug builds do not spend excessive time in pure-Swift hashing.
+/// unoptimized `swift run` debug builds do not spend excessive time in pure-Swift hashing.
 ///
 /// ```swift
 /// var hash = try SHA256()
@@ -22,9 +22,9 @@ struct SHA256: ~Copyable {
         private let hash: HCRYPTHASH
     #endif
 
-    /// Initialises a SHA-256 hasher (throws off Windows or if CryptoAPI fails).
+    /// Initializes a SHA-256 hasher (throws off Windows or if CryptoAPI fails).
     ///
-    /// - Throws: ``BundlerError`` if initialisation fails or when called outside Windows.
+    /// - Throws: ``BundlerError`` if initialization fails or when called outside Windows.
     init() throws(BundlerError) {
         #if os(Windows)
             var provider: HCRYPTPROV = 0

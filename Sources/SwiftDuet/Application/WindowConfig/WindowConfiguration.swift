@@ -2,14 +2,14 @@ import Foundation
 
 // MARK: - WindowConfiguration
 
-/// Platform-specific appearance and behaviour settings for a ``Window``.
+/// Platform-specific appearance and behavior settings for a ``Window``.
 ///
 /// Because windowing behaves differently across platforms, `WindowConfiguration` stores one settings struct per
 /// platform—``appKit`` for macOS, ``win32`` for Windows, and ``gtk`` for Linux—named after that platform's native API.
 /// Only the current platform's settings are applied at runtime, while the single configuration compiles everywhere.
 ///
 /// Start from a preset such as ``normal``, ``tool``, or ``tool(owner:hud:)`` and refine it with modifiers. Each
-/// modifier returns an updated copy affecting every platform that supports the behaviour:
+/// modifier returns an updated copy affecting every platform that supports the behavior:
 ///
 /// ```swift
 /// final class InspectorWindow: Window {
@@ -28,7 +28,7 @@ import Foundation
 /// let configuration = WindowConfiguration.normal.appKit { $0.hidesOnDeactivate = true }
 /// ```
 ///
-/// A window reads its configuration at initialisation and retains it for its lifetime.
+/// A window reads its configuration at initialization and retains it for its lifetime.
 public struct WindowConfiguration: Sendable {
     /// The settings used on macOS.
     public var appKit: AppKitWindowConfiguration
@@ -61,13 +61,13 @@ public struct WindowConfiguration: Sendable {
 
     /// An ordinary window, such as a main or document window.
     ///
-    /// Has a title bar with close, minimise, and maximise buttons, is user-resizable, and has no size limits. Used as
+    /// Has a title bar with close, minimize, and maximize buttons, is user-resizable, and has no size limits. Used as
     /// the default configuration for ``Window``.
     public static let normal = WindowConfiguration()
 
     /// A shared application-wide tool window, such as a palette used across documents.
     ///
-    /// Tool windows stay above ordinary windows and cannot be minimised. Because this preset belongs to the application
+    /// Tool windows stay above ordinary windows and cannot be minimized. Because this preset belongs to the application
     /// rather than a specific window, it remains open until explicitly closed or until the application terminates. Tool
     /// windows do not keep the application alive when ``Desktop/terminatesAfterLastWindowClosed`` is `true`—they close
     /// automatically when the last non-tool window closes. Use ``tool(owner:hud:)`` for a tool window owned by a
@@ -125,7 +125,7 @@ public struct WindowConfiguration: Sendable {
     /// error.
     ///
     /// On macOS, this uses the same panel style as ``tool`` (or ``tool(hud:)`` when `hud` is `true`). On Windows, it
-    /// stays above `owner` and hides while `owner` is minimised. On Linux, `owner` becomes its transient parent.
+    /// stays above `owner` and hides while `owner` is minimized. On Linux, `owner` becomes its transient parent.
     ///
     /// ```swift
     /// let inspector = InspectorWindow(configuration: .tool(owner: documentWindow).closable(false))
@@ -192,13 +192,13 @@ public struct WindowConfiguration: Sendable {
             .gtk { $0.isResizable = isResizable }
     }
 
-    /// Returns a copy setting whether the window has a minimise button.
+    /// Returns a copy setting whether the window has a minimize button.
     ///
     /// Toggles ``AppKitWindowConfiguration/StyleMask/miniaturizable`` on macOS and
     /// ``Win32WindowConfiguration/Style/minimizeBox`` on Windows. Has no effect on Linux because GTK 4 does not allow
-    /// omitting the minimise button.
+    /// omitting the minimize button.
     ///
-    /// - Parameter isMinimizable: Whether the user can minimise the window.
+    /// - Parameter isMinimizable: Whether the user can minimize the window.
     /// - Returns: The updated configuration.
     public func minimizable(_ isMinimizable: Bool) -> WindowConfiguration {
         appKit { $0.styleMask.set(.miniaturizable, isMinimizable) }.win32 { $0.style.set(.minimizeBox, isMinimizable) }
@@ -241,7 +241,7 @@ public struct WindowConfiguration: Sendable {
     /// configuration: .normal.frameless(true).transparent(true)
     /// ```
     ///
-    /// Removes any colour set by ``backgroundColor(_:)`` and any material set by ``systemBackdrop(_:)``, whether
+    /// Removes any color set by ``backgroundColor(_:)`` and any material set by ``systemBackdrop(_:)``, whether
     /// `isTransparent` is `true` or `false`.
     ///
     /// Updates ``AppKitWindowConfiguration/webViewDrawsBackground``, ``AppKitWindowConfiguration/isOpaque``, and
@@ -279,9 +279,9 @@ public struct WindowConfiguration: Sendable {
         }
     }
 
-    /// Returns a copy setting the colour shown until the page paints, instead of the webview's white.
+    /// Returns a copy setting the color shown until the page paints, instead of the webview's white.
     ///
-    /// Avoids the white flash while a window opens: pick the background colour of the page's `body`, so the window
+    /// Avoids the white flash while a window opens: pick the background color of the page's `body`, so the window
     /// looks the same before and after the page paints. The alpha channel is ignored.
     ///
     /// ```swift
@@ -290,12 +290,12 @@ public struct WindowConfiguration: Sendable {
     ///
     /// Sets ``AppKitWindowConfiguration/backgroundColor`` to ``AppKitWindowConfiguration/BackgroundColor/color(_:)`` on
     /// macOS, where the webview stays invisible until WebKit has drawn its first page in the shown window, showing the
-    /// window's background instead (without a colour, AppKit's default background shows there); and
+    /// window's background instead (without a color, AppKit's default background shows there); and
     /// ``Win32WindowConfiguration/backgroundColor`` on Windows and ``GTK4WindowConfiguration/backgroundColor`` on
-    /// Linux, where the colour paints both the window and the webview, so it also shows wherever a loaded page's CSS
+    /// Linux, where the color paints both the window and the webview, so it also shows wherever a loaded page's CSS
     /// does not paint. Has no effect on a ``transparent(_:)`` window, and ``transparent(_:)`` replaces it.
     ///
-    /// - Parameter color: The colour, or `nil` for each system's default.
+    /// - Parameter color: The color, or `nil` for each system's default.
     /// - Returns: The updated configuration.
     public func backgroundColor(_ color: Color?) -> WindowConfiguration {
         appKit { $0.backgroundColor = color.map { .color($0) } ?? .standard }
@@ -313,7 +313,7 @@ public struct WindowConfiguration: Sendable {
     ///
     /// Sets both ``Win32WindowConfiguration/systemBackdrop`` and ``Win32WindowConfiguration/webViewDrawsBackground`` on
     /// Windows, where it requires Windows 11 version 22H2; on earlier versions the window looks as it would without the
-    /// material, in the colour set by ``backgroundColor(_:)`` if there is one. ``transparent(_:)`` replaces it.
+    /// material, in the color set by ``backgroundColor(_:)`` if there is one. ``transparent(_:)`` replaces it.
     ///
     /// Has no effect on macOS, whose materials are set with ``AppKitWindowConfiguration/visualEffect``, nor on Linux,
     /// which has none. There, a page without a background of its own shows the webview's.

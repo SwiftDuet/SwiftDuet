@@ -70,10 +70,10 @@ struct WindowsError: Error, Sendable, Equatable, CustomStringConvertible {
         result == Int32(bitPattern: 0x8007_0002)
     }
 
-    /// Error representing an aborted operation (`E_ABORT`), such as a request cancelled when a page closes.
+    /// Error representing an aborted operation (`E_ABORT`), such as a request canceled when a page closes.
     static let aborted = WindowsError(result: Int32(bitPattern: 0x8000_4004))
 
-    /// Whether the user cancelled the operation (`HRESULT_FROM_WIN32(ERROR_CANCELLED)`).
+    /// Whether the user canceled the operation (`HRESULT_FROM_WIN32(ERROR_CANCELLED)`).
     var isCancelled: Bool {
         result == Int32(bitPattern: 0x8007_04C7)
     }
@@ -168,7 +168,7 @@ final class LayerMemory {
 
 // MARK: - Main-actor bridging
 
-/// One-shot callback wrapper marshalling a result from a WindowsLayer C callback back onto the main actor.
+/// One-shot callback wrapper marshaling a result from a WindowsLayer C callback back onto the main actor.
 final class Completion<Value: Sendable>: Sendable {
     /// Main-actor closure invoked with the result.
     private let body: @MainActor @Sendable (Value) -> Void
@@ -248,10 +248,10 @@ extension Rect {
     }
 }
 
-// MARK: - Colour conversions
+// MARK: - Color conversions
 
 extension Color {
-    /// The colour as `0xRRGGBB` for `WindowsLayer`, without its alpha channel.
+    /// The color as `0xRRGGBB` for `WindowsLayer`, without its alpha channel.
     var rgb: UInt32 {
         argb & 0x00FF_FFFF
     }

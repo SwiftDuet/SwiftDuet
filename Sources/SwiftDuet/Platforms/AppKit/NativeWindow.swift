@@ -30,7 +30,7 @@ final class NativeWindow: NSObject {
     /// The window's own menu bar, shown while it's the main window, or `nil` if it has none.
     private(set) var menuBar: MenuBarRenderer?
     /// The identifier of the window's last request for the user's attention, which AppKit may have ended since, or
-    /// `nil` if it was cancelled.
+    /// `nil` if it was canceled.
     private var attentionRequest: Int?
     /// The view that holds the page: the window's content view, or the popover's.
     private let contentView: NSView
@@ -50,7 +50,7 @@ final class NativeWindow: NSObject {
     private var isEnteringFullScreen = false
     /// Whether the window is leaving full screen.
     private var isExitingFullScreen = false
-    /// Whether the window must be in full screen once the current transition or deminiaturisation ends, or `nil` if
+    /// Whether the window must be in full screen once the current transition or deminiaturization ends, or `nil` if
     /// nothing was asked meanwhile. AppKit ignores `toggleFullScreen(_:)` during them.
     private var pendingFullScreen: Bool?
 
@@ -156,7 +156,7 @@ final class NativeWindow: NSObject {
             self?.updateMouse(isInside: false)
         }
         window.delegate = self
-        // Tracking area stays synchronised with the content view bounds and fires in inactive windows too.
+        // Tracking area stays synchronized with the content view bounds and fires in inactive windows too.
         contentView.addTrackingArea(NSTrackingArea(
             rect: .zero,
             options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
@@ -378,7 +378,7 @@ final class NativeWindow: NSObject {
         popoverFocusObservers = []
     }
 
-    /// Shows and deminiaturises the window, makes it key, and requests application activation.
+    /// Shows and deminiaturizes the window, makes it key, and requests application activation.
     func activate() {
         guard popover == nil else {
             show()
@@ -402,7 +402,7 @@ final class NativeWindow: NSObject {
         window.orderOut(nil)
     }
 
-    /// Minimises the window into the Dock if miniaturisable (no-op for popovers).
+    /// Minimizes the window into the Dock if miniaturizable (no-op for popovers).
     func minimize() {
         guard popover == nil, window.styleMask.contains(.miniaturizable), !window.isMiniaturized else {
             return
@@ -410,8 +410,8 @@ final class NativeWindow: NSObject {
         window.miniaturize(nil)
     }
 
-    /// Zooms the window to fill the available screen (up to its maximum content size), deminiaturising first if needed.
-    /// Does nothing if already maximised or non-resizable.
+    /// Zooms the window to fill the available screen (up to its maximum content size), deminiaturizing first if needed.
+    /// Does nothing if already maximized or non-resizable.
     func maximize() {
         guard popover == nil, window.styleMask.contains(.resizable) else {
             return
@@ -424,7 +424,7 @@ final class NativeWindow: NSObject {
         }
     }
 
-    /// Deminiaturises, exits full screen, or unzooms a maximised window back to its normal frame.
+    /// Deminiaturizes, exits full screen, or unzooms a maximized window back to its normal frame.
     func restore() {
         guard popover == nil else {
             return
@@ -445,7 +445,7 @@ final class NativeWindow: NSObject {
         isEnteringFullScreen || isExitingFullScreen || window.styleMask.contains(.fullScreen)
     }
 
-    /// Takes the window into full screen, deminiaturising it first if needed. Does nothing if non-resizable.
+    /// Takes the window into full screen, deminiaturizing it first if needed. Does nothing if non-resizable.
     func enterFullScreen() {
         guard popover == nil, window.styleMask.contains(.resizable) else {
             return
@@ -461,7 +461,7 @@ final class NativeWindow: NSObject {
         setFullScreen(false)
     }
 
-    /// Takes the window into or out of full screen, now or when the transition or the deminiaturisation under way ends.
+    /// Takes the window into or out of full screen, now or when the transition or the deminiaturization under way ends.
     private func setFullScreen(_ isFullScreen: Bool) {
         if isEnteringFullScreen || isExitingFullScreen {
             pendingFullScreen = isFullScreen
@@ -483,7 +483,7 @@ final class NativeWindow: NSObject {
         window.toggleFullScreen(nil)
     }
 
-    /// Does what was asked of full screen during the transition or deminiaturisation that ended.
+    /// Does what was asked of full screen during the transition or deminiaturization that ended.
     private func applyPendingFullScreen() {
         guard let isFullScreen = pendingFullScreen else {
             return
@@ -695,7 +695,7 @@ final class NativeWindow: NSObject {
 
     // MARK: Display state
 
-    /// Whether the window counts as maximised (either full screen or covering more than 90% of the visible screen
+    /// Whether the window counts as maximized (either full screen or covering more than 90% of the visible screen
     /// area).
     private var isMaximized: Bool {
         if window.styleMask.contains(.fullScreen) {
@@ -708,7 +708,7 @@ final class NativeWindow: NSObject {
         return window.frame.width * window.frame.height > 0.9 * available.width * available.height
     }
 
-    /// Emits display-state transitions between `.normal` and `.maximized` when not minimised.
+    /// Emits display-state transitions between `.normal` and `.maximized` when not minimized.
     private func updateMaximized() {
         guard displayState != .minimized else {
             return
@@ -750,7 +750,7 @@ extension NativeWindow: NSWindowDelegate {
         return false
     }
 
-    /// Reapplies the window shape mask, notifies the owner of size changes, and updates maximised state outside live
+    /// Reapplies the window shape mask, notifies the owner of size changes, and updates maximized state outside live
     /// resizes.
     func windowDidResize(_ notification: Notification) {
         updateShapeIfShapeable()
@@ -764,7 +764,7 @@ extension NativeWindow: NSWindowDelegate {
         }
     }
 
-    /// Updates maximised state after an interactive resize ends.
+    /// Updates maximized state after an interactive resize ends.
     func windowDidEndLiveResize(_ notification: Notification) {
         updateMaximized()
     }
@@ -778,7 +778,7 @@ extension NativeWindow: NSWindowDelegate {
         }
     }
 
-    /// Re-evaluates maximised state when the window moves to a different screen.
+    /// Re-evaluates maximized state when the window moves to a different screen.
     func windowDidChangeScreen(_ notification: Notification) {
         updateMaximized()
     }
@@ -796,7 +796,7 @@ extension NativeWindow: NSWindowDelegate {
         updateShapeIfShapeable()
     }
 
-    /// Re-evaluates shape and maximised state upon entering full screen, and notifies the owner.
+    /// Re-evaluates shape and maximized state upon entering full screen, and notifies the owner.
     func windowDidEnterFullScreen(_ notification: Notification) {
         isEnteringFullScreen = false
         updateShapeIfShapeable()
@@ -816,7 +816,7 @@ extension NativeWindow: NSWindowDelegate {
         pendingFullScreen = nil
     }
 
-    /// Restores the window shape, updates maximised state after exiting full screen, and notifies the owner.
+    /// Restores the window shape, updates maximized state after exiting full screen, and notifies the owner.
     func windowDidExitFullScreen(_ notification: Notification) {
         isExitingFullScreen = false
         updateShapeIfShapeable()
@@ -825,13 +825,13 @@ extension NativeWindow: NSWindowDelegate {
         applyPendingFullScreen()
     }
 
-    /// Notifies the owner that the window was minimised.
+    /// Notifies the owner that the window was minimized.
     func windowDidMiniaturize(_ notification: Notification) {
         displayState = .minimized
         owner?.displayStateDidChange(to: .minimized)
     }
 
-    /// Notifies the owner when the window returns from the Dock as maximised or normal.
+    /// Notifies the owner when the window returns from the Dock as maximized or normal.
     func windowDidDeminiaturize(_ notification: Notification) {
         displayState = isMaximized ? .maximized : .normal
         owner?.displayStateDidChange(to: displayState)

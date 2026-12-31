@@ -146,7 +146,7 @@ extension ScreenTests {
             #expect(found == (chosenFile == nil ? forThePage : forThePage.merging(forThePrinter) { $1 }))
         }
 
-        @Test func cancellingTheDialogEndsIt() async throws {
+        @Test func cancelingTheDialogEndsIt() async throws {
             try await withWindow { window in
                 window.show()
                 let native = try #require(window.native)

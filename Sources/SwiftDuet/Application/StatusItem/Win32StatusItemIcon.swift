@@ -6,7 +6,7 @@ import Foundation
 ///
 /// Because Windows does not auto-tint notification area icons, supply separate light/dark variants if needed; SwiftDuet
 /// switches automatically when the taskbar theme changes and rescales across DPI levels (typically 16–32 px).
-/// ``StatusItemIcon`` presets and modifiers populate these properties automatically; customise them directly for `.ico`
+/// ``StatusItemIcon`` presets and modifiers populate these properties automatically; customize them directly for `.ico`
 /// assets.
 public struct Win32StatusItemIcon: Sendable, Hashable {
     /// Icon image source.

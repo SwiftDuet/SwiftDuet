@@ -5,7 +5,7 @@
 public enum MacOSDistribution: String, CaseIterable, Sendable {
     /// Only on the developer's own Mac, the default: nothing is required, and the checks give only warnings.
     case `internal` = "Internal"
-    /// Outside the App Store, signed with a Developer ID Application certificate and notarised.
+    /// Outside the App Store, signed with a Developer ID Application certificate and notarized.
     case developerID = "DeveloperID"
     /// On the Mac App Store, in the App Sandbox, with a provisioning profile, in an installer package.
     case appStore = "AppStore"

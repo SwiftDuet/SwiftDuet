@@ -4,13 +4,13 @@ import Foundation
 
 /// macOS configuration options for a print dialog, mirroring AppKit's `NSPrintOperation` and `NSPrintInfo`.
 ///
-/// ``PrintDialog`` modifiers populate these properties automatically; customise them directly for macOS-only options:
+/// ``PrintDialog`` modifiers populate these properties automatically; customize them directly for macOS-only options:
 ///
 /// ```swift
 /// await present(.print(.pdf(data)).appKit { $0.pdfScaling = .none })
 /// ```
 public struct AppKitPrintConfiguration: Sendable {
-    /// Page scaling behaviour when printing PDF documents (matching PDFKit's `PDFPrintScalingMode`).
+    /// Page scaling behavior when printing PDF documents (matching PDFKit's `PDFPrintScalingMode`).
     public enum PDFScaling: Sendable, Hashable {
         /// Print at actual size without scaling (content larger than the paper clips).
         case none

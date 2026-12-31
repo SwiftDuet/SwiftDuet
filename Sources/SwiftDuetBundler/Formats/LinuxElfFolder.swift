@@ -96,7 +96,7 @@ struct LinuxElfFolder: DistributableFormat {
 
     /// Profile-referenced input files that must exist before building (`Icon` only when sizes are made from it).
     var namedFiles: [(key: String, path: String)] {
-        icons.flatMap(\.namedFiles) + licenceFiles
+        icons.flatMap(\.namedFiles) + licenseFiles
             + (options.flatpak?.metaInfo.map { [("\(FormatKey.linuxElfFolder.rawValue).Flatpak.MetaInfo", $0)] } ?? [])
     }
 
@@ -199,15 +199,15 @@ struct LinuxElfFolder: DistributableFormat {
         let share: String
         /// The directory of the `.desktop` file.
         let desktopEntries: String
-        /// The directory of the licences.
-        let licences: String
+        /// The directory of the licenses.
+        let licenses: String
 
-        /// Everything directly in `folder`, except the licences, in `Licenses`.
+        /// Everything directly in `folder`, except the licenses, in `Licenses`.
         init(folder: String) {
             program = folder
             share = folder
             desktopEntries = folder
-            licences = folder.appendingPathComponent("Licenses")
+            licenses = folder.appendingPathComponent("Licenses")
         }
 
         /// The tree of `/app`, the application's directory in its sandbox, at `root`.
@@ -218,7 +218,7 @@ struct LinuxElfFolder: DistributableFormat {
             program = root.appendingPathComponents(["lib", appID])
             share = root.appendingPathComponent("share")
             desktopEntries = root.appendingPathComponents(["share", "applications"])
-            licences = root.appendingPathComponents(["share", "licenses", appID])
+            licenses = root.appendingPathComponents(["share", "licenses", appID])
         }
     }
 
@@ -285,7 +285,7 @@ struct LinuxElfFolder: DistributableFormat {
 
         try installIcons(in: layout.share, context: context)
         try writeMIMETypes(in: layout.share, context: context)
-        try copyLicences(for: .linux, to: layout.licences, context: context, packsWithWrappe: isPacked)
+        try copyLicenses(for: .linux, to: layout.licenses, context: context, packsWithWrappe: isPacked)
 
         let entry = Self.desktopEntry(
             profile: profile,

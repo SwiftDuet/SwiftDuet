@@ -84,7 +84,7 @@ static IMFMediaEngineNotifyVtbl listenerMethods = {
 
 /// Creates an `IMFMediaEngine` configured to render into `window`, or returns `NULL` on failure.
 static IMFMediaEngine *makeEngine(HWND window) {
-    // Media Foundation tracks startup reference counts internally and stays initialised until process exit.
+    // Media Foundation tracks startup reference counts internally and stays initialized until process exit.
     Listener *listener = calloc(1, sizeof(Listener));
     if (!listener || FAILED(MFStartup(MF_VERSION, MFSTARTUP_FULL))) {
         free(listener);

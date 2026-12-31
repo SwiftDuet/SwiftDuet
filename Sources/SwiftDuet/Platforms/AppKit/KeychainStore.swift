@@ -18,7 +18,7 @@ extension Secrets {
 /// provisioning profile or keychain access group entitlement (unlike the Data Protection keychain under `swift run` or
 /// `sd-cli bundle`).
 ///
-/// Operations run on ``Secrets``'s serial queue because Security calls may present an interactive authorisation prompt.
+/// Operations run on ``Secrets``'s serial queue because Security calls may present an interactive authorization prompt.
 /// Each secret is stored as a `kSecClassGenericPassword` item keyed by `kSecAttrService` (`service`) and
 /// `kSecAttrAccount` (`key`). Updates use `SecItemUpdate` when an item already exists so user-granted application ACLs
 /// are preserved.

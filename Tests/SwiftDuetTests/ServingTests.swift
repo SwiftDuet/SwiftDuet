@@ -321,7 +321,7 @@ struct ServingTests {
         }
     }
 
-    /// Answers only after a minute, unless it's cancelled.
+    /// Answers only after a minute, unless it's canceled.
     private struct SlowPage: Page {
         /// Waits a minute, and answers 404.
         func response(to request: PageRequest) async throws -> PageResponse {
@@ -590,7 +590,7 @@ struct ServingTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func providersAreNotAnsweredOnceCancelled() async throws {
+    func providersAreNotAnsweredOnceCanceled() async throws {
         let answer = SchemeResponse.answer(
             url: URL(string: "\(Origin.app)/"),
             method: "GET",

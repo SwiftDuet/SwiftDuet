@@ -28,7 +28,7 @@ import Foundation
 /// }
 /// ```
 ///
-/// Values are loaded once at initialisation and served from memory: reads avoid disk I/O, and external writes (such as
+/// Values are loaded once at initialization and served from memory: reads avoid disk I/O, and external writes (such as
 /// from another process) are not observed while running. Writes flush immediately on macOS and Windows; on Linux,
 /// changes made during an event-loop turn are batched and written together afterwards, with any remaining changes
 /// flushed before exit.

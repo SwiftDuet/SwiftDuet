@@ -43,7 +43,7 @@ indirect enum ScriptType: Hashable {
         }
     }
 
-    /// TypeScript type spelling parenthesised when needed inside higher-precedence operators such as `[]`.
+    /// TypeScript type spelling parenthesized when needed inside higher-precedence operators such as `[]`.
     var renderedAsOperand: String {
         switch self {
         case .optional, .array: "(" + rendered + ")"

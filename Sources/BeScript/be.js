@@ -26,7 +26,7 @@
  * Sends a JSON-encoded message to Swift. Declared by the platform channel snippet prepended at runtime.
  *
  * @callback PostMessage
- * @param {string} text - Serialised JSON message.
+ * @param {string} text - Serialized JSON message.
  * @returns {void}
  */
 
@@ -47,7 +47,7 @@
  * `fileDrop` messages instead, and in a window that doesn't accept file drops.
  *
  * @callback PostFiles
- * @param {string} text - Serialised JSON `drop` message.
+ * @param {string} text - Serialized JSON `drop` message.
  * @param {File[]} files - The dropped files.
  * @returns {void}
  */
@@ -143,9 +143,9 @@
  */
 
 /**
- * Serialises and sends a message to Swift.
+ * Serializes and sends a message to Swift.
  *
- * @param {object} message - JSON-serialisable message object.
+ * @param {object} message - JSON-serializable message object.
  * @returns {void}
  */
 const send = message => postMessage(JSON.stringify(message));
@@ -335,7 +335,7 @@ const errorFields = error => {
 /**
  * Answers a question from Swift with the handler registered for it, and sends the `answer` message: the value that
  * the handler returned or fulfilled its promise with (`null` for `undefined`), or the error. A question that no
- * handler answers gets the error `NoAnswer`. A value that can't be serialised to JSON, such as a function, a symbol,
+ * handler answers gets the error `NoAnswer`. A value that can't be serialized to JSON, such as a function, a symbol,
  * a circular structure or a `BigInt`, makes an error too, so every question gets a well-formed answer.
  *
  * @param {AskMessage} message - Incoming question from Swift.
@@ -351,7 +351,7 @@ const answerQuestion = async ({ id, name, args }) => {
   try {
     const value = await entry.handler(args);
     const ok = JSON.stringify(value === undefined ? null : value);
-    if (ok === undefined) throw new TypeError(`the answer to "${name}" can't be serialised to JSON`);
+    if (ok === undefined) throw new TypeError(`the answer to "${name}" can't be serialized to JSON`);
     text = `{"t":"answer","id":${JSON.stringify(id)},"ok":${ok}}`;
   } catch (error) {
     text = JSON.stringify({ t: "answer", id, error: errorFields(error) });
@@ -468,10 +468,10 @@ const be = Object.freeze({
    * Calls an `@Invocable` method on the Swift window.
    *
    * @param {string} name - Method name.
-   * @param {Record<string, unknown>} [args={}] - Arguments object keyed by parameter label (must be JSON-serialisable).
+   * @param {Record<string, unknown>} [args={}] - Arguments object keyed by parameter label (must be JSON-serializable).
    * @returns {Promise<unknown>} Resolves with the Swift return value (`null` for `Void`). Rejects with {@link BeError}
    *   on Swift errors or invocation failures, `TypeError` for invalid arguments, or a `JSON.stringify` error if `args`
-   *   cannot be serialised.
+   *   cannot be serialized.
    * @example
    * const total = await be.invoke("add", { amount: 2 });
    */
@@ -492,8 +492,8 @@ const be = Object.freeze({
    * Registers a handler to answer `@Ask` questions from Swift (one handler per question name).
    *
    * @param {string} name - Question name.
-   * @param {(args: Record<string, unknown>) => unknown} handler - Invoked with labelled arguments; returns a
-   *   JSON-serialisable answer or promise (`undefined` becomes `null`). Errors reject the Swift question using the
+   * @param {(args: Record<string, unknown>) => unknown} handler - Invoked with labeled arguments; returns a
+   *   JSON-serializable answer or promise (`undefined` becomes `null`). Errors reject the Swift question using the
    *   error name as type.
    * @returns {() => void} Idempotent unregister function. Questions without a handler fail with `NoAnswer`.
    * @throws {TypeError} If `name` is not a string, `handler` is not a function, or a handler is already registered.
@@ -526,7 +526,7 @@ const controls = "a[href], button, input, select, textarea, label, summary, "
   + "[contenteditable]:not([contenteditable='false'])";
 
 /**
- * Enables window dragging and title-bar double-click behaviour on elements marked with `data-be-drag` (unless inside an
+ * Enables window dragging and title-bar double-click behavior on elements marked with `data-be-drag` (unless inside an
  * interactive control or a descendant marked `data-be-drag="false"`). Uses a capture listener to intercept clicks
  * before page handlers.
  */

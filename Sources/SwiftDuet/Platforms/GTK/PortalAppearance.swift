@@ -3,7 +3,7 @@ import Foundation
 
 // MARK: - PortalAppearance
 
-/// Reads the desktop's colour scheme from the XDG desktop portal's settings, and listens to its changes.
+/// Reads the desktop's color scheme from the XDG desktop portal's settings, and listens to its changes.
 ///
 /// The portal gives it as `color-scheme` in the `org.freedesktop.appearance` namespace: 0 for no preference, 1 for
 /// dark and 2 for light. Without a session bus or a portal, there is none, and the application is light.
@@ -12,10 +12,10 @@ enum PortalAppearance {
     static let interface = "org.freedesktop.portal.Settings"
     /// The namespace of the appearance settings.
     static let namespace = "org.freedesktop.appearance"
-    /// The key of the colour scheme in ``namespace``.
+    /// The key of the color scheme in ``namespace``.
     static let key = "color-scheme"
 
-    /// Reads the desktop's colour scheme from the portal, starting the portal if it isn't running, or returns `nil` if
+    /// Reads the desktop's color scheme from the portal, starting the portal if it isn't running, or returns `nil` if
     /// there is no session bus, no portal, or no such setting.
     ///
     /// Asks with `ReadOne`, which portals since version 2 have, and else with the older `Read`, which wraps the value
@@ -45,14 +45,14 @@ enum PortalAppearance {
                 continue
             }
             defer { g_variant_unref(reply) }
-            if let scheme = DBusValue.child(of: reply, at: 0, colourScheme(in:)) {
+            if let scheme = DBusValue.child(of: reply, at: 0, colorScheme(in:)) {
                 return Appearance(portalColorScheme: scheme)
             }
         }
         return nil
     }
 
-    /// Calls `sink` on the GTK thread with the new appearance whenever the portal tells of a change of the colour
+    /// Calls `sink` on the GTK thread with the new appearance whenever the portal tells of a change of the color
     /// scheme. Does nothing without a session bus.
     ///
     /// The subscription is made on the GTK thread, whose main context GLib runs, so that GDBus calls the handler there;
@@ -79,13 +79,13 @@ enum PortalAppearance {
         }
     }
 
-    /// The `u` colour scheme in `value`, unwrapping any variants around it, or `nil` if it holds no `u`.
-    static func colourScheme(in value: OpaquePointer) -> UInt32? {
+    /// The `u` color scheme in `value`, unwrapping any variants around it, or `nil` if it holds no `u`.
+    static func colorScheme(in value: OpaquePointer) -> UInt32? {
         let type = String(cString: g_variant_get_type_string(value))
         if type == "v" {
             let inner = g_variant_get_variant(value)!
             defer { g_variant_unref(inner) }
-            return colourScheme(in: inner)
+            return colorScheme(in: inner)
         }
         return type == "u" ? g_variant_get_uint32(value) : nil
     }
@@ -115,7 +115,7 @@ private final class AppearanceSink: Sendable {
 }
 
 /// The `GDBusSignalCallback` of the portal's `SettingChanged` signal in the appearance namespace, whose data is the
-/// retained ``AppearanceSink``; passes on a change of the colour scheme, and ignores the other keys.
+/// retained ``AppearanceSink``; passes on a change of the color scheme, and ignores the other keys.
 private func settingChanged(
     _ connection: OpaquePointer?,
     _ sender: UnsafePointer<gchar>?,
@@ -129,7 +129,7 @@ private func settingChanged(
     guard let parameters, let data, DBusValue.count(of: parameters) == 3,
           DBusValue.string(in: parameters, at: 0) == PortalAppearance.namespace,
           DBusValue.string(in: parameters, at: 1) == PortalAppearance.key,
-          let scheme = DBusValue.child(of: parameters, at: 2, PortalAppearance.colourScheme(in:)) else {
+          let scheme = DBusValue.child(of: parameters, at: 2, PortalAppearance.colorScheme(in:)) else {
         return
     }
     Unmanaged<AppearanceSink>.fromOpaque(data).takeUnretainedValue().send(Appearance(portalColorScheme: scheme))

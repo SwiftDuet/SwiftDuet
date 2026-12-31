@@ -66,7 +66,7 @@ struct LocalDirectory: Hashable {
 
     /// Resolves the symbolic links in `url`, which is under ``root`` and has no `.` or `..`.
     ///
-    /// Such a URL is already standardised, so standardising it again, as `platformResolvingSymlinksInPath` does outside
+    /// Such a URL is already standardized, so standardizing it again, as `platformResolvingSymlinksInPath` does outside
     /// Windows, would only take longer.
     private static func resolvingLinks(in url: URL) -> URL {
         #if os(Windows)

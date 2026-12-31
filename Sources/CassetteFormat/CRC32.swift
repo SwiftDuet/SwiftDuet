@@ -35,7 +35,7 @@ package struct CRC32: Sendable {
     /// Inverted running CRC state.
     private var state: UInt32 = 0xFFFF_FFFF
 
-    /// Creates a CRC-32 accumulator initialised to zero bytes.
+    /// Creates a CRC-32 accumulator initialized to zero bytes.
     package init() {
     }
 

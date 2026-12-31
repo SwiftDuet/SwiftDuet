@@ -116,7 +116,7 @@ final class NativePrintDialog: NSObject, PlatformPrintDialog {
         run(operation, on: window)
     }
 
-    /// Runs `operation` as a sheet of `window`, after restoring it if it's minimised, or of a ``SheetHost`` if it isn't
+    /// Runs `operation` as a sheet of `window`, after restoring it if it's minimized, or of a ``SheetHost`` if it isn't
     /// on the screen, as a status item's window, in a popover, never is.
     private func run(_ operation: NSPrintOperation, on window: NativeWindow) {
         guard completion != nil else {

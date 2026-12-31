@@ -28,9 +28,9 @@ public enum Platform: String, Sendable {
 
 /// Build configuration passed to `swift build`.
 public enum BuildConfiguration: String, CaseIterable, Sendable {
-    /// Optimised release build (default).
+    /// Optimized release build (default).
     case release
-    /// Unoptimised debug build with assertions enabled.
+    /// Unoptimized debug build with assertions enabled.
     case debug
 }
 
@@ -103,7 +103,7 @@ public struct Profile: Equatable, Sendable {
     public var urlSchemes: [String] = []
     /// Types of the documents that the application opens.
     public var documentTypes: [DocumentType] = []
-    /// Which licence files go in the distributable: SwiftDuet's, and the files and directories to copy.
+    /// Which license files go in the distributable: SwiftDuet's, and the files and directories to copy.
     public var licences: LicencesOptions
     /// Format-specific packaging configuration.
     public var format: Format
@@ -224,7 +224,7 @@ public struct MacOSAppBundleOptions: Equatable, Sendable {
     public var privacyManifest: PrivacyManifestSource?
     /// Code-signing configuration, or `nil` to skip signing.
     public var signature: Signature?
-    /// Notarisation configuration, or `nil` to skip notarisation.
+    /// Notarization configuration, or `nil` to skip notarization.
     public var notarization: Notarization?
     /// Installer package that holds the bundle, or `nil`.
     public var installerPackage: InstallerPackage?
@@ -268,7 +268,7 @@ public struct MacOSAppBundleOptions: Equatable, Sendable {
         public var identity: String
         /// Entitlements plist path (relative to the configuration file), or `nil`.
         public var entitlements: String?
-        /// Whether to enable the hardened runtime (required for notarisation).
+        /// Whether to enable the hardened runtime (required for notarization).
         public var hardenedRuntime: Bool
         /// Whether to embed a secure timestamp from Apple's timestamp server.
         public var timestamp: Bool
@@ -297,16 +297,16 @@ public struct MacOSAppBundleOptions: Equatable, Sendable {
         }
     }
 
-    /// Notarisation and stapling settings for `notarytool` and `stapler`.
+    /// Notarization and stapling settings for `notarytool` and `stapler`.
     ///
     /// Credentials are stored out-of-band (via a `notarytool store-credentials` keychain profile or an App Store
     /// Connect `.p8` key file) rather than inside `Distribute.yaml`.
     public struct Notarization: Equatable, Sendable {
         /// Authentication credentials passed to `notarytool`.
         public var credentials: Credentials
-        /// Maximum time to wait for notarisation (such as `30m`), or `nil` for `notarytool`'s default.
+        /// Maximum time to wait for notarization (such as `30m`), or `nil` for `notarytool`'s default.
         public var timeout: String?
-        /// Whether to staple the notarisation ticket to the bundle so Gatekeeper validates offline.
+        /// Whether to staple the notarization ticket to the bundle so Gatekeeper validates offline.
         public var staples: Bool
 
         /// Credentials for Apple's notary service.
@@ -795,7 +795,7 @@ extension MacOSAppBundleOptions.Notarization {
     ///   - signature: Configured bundle signature, or `nil`.
     ///   - path: Dot-separated configuration path for diagnostics (such as `Mac.MacOSAppBundle.Notarization`).
     /// - Throws: ``BundlerError`` if credentials are missing/ambiguous, timeout syntax is invalid, or signature cannot
-    /// be notarised.
+    /// be notarized.
     init(
         _ values: ConfigMapping,
         signature: MacOSAppBundleOptions.Signature?,
@@ -842,7 +842,7 @@ extension MacOSAppBundleOptions.Notarization {
 
         guard let signature, !signature.isAdHoc else {
             throw BundlerError("""
-            \(path) needs Signature with a Developer ID Application certificate: Apple doesn't notarise what isn't \
+            \(path) needs Signature with a Developer ID Application certificate: Apple doesn't notarize what isn't \
             signed with one
             """)
         }

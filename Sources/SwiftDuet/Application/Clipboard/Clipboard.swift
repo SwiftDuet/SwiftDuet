@@ -213,7 +213,7 @@ public final class Clipboard {
 
 // MARK: - ClipboardContent
 
-/// Normalised clipboard payload exchanged between ``Clipboard`` and platform backends.
+/// Normalized clipboard payload exchanged between ``Clipboard`` and platform backends.
 enum ClipboardContent: Sendable, Equatable {
     /// Plain UTF-8 text.
     case text(String)

@@ -4,10 +4,10 @@ import SwiftDuetCLI
 import SwiftDuetGenerator
 import Testing
 
-/// Tests for `sd-cli`'s clang-inspired terminal formatting, colour resolution, source diagnostics, and CLI options.
+/// Tests for `sd-cli`'s clang-inspired terminal formatting, color resolution, source diagnostics, and CLI options.
 @Suite("ConsoleStyle")
 struct ConsoleStyleTests {
-    // MARK: - Colour Resolution
+    // MARK: - Color Resolution
 
     @Test func `Explicit --color always and never override environment and TTY`() {
         #expect(ConsoleStyle.resolveColorSupport(
@@ -32,7 +32,7 @@ struct ConsoleStyleTests {
         ) == .ansi256)
     }
 
-    @Test func `Auto mode honours NO_COLOR, CLICOLOR_FORCE, CLICOLOR, TERM and TTY`() {
+    @Test func `Auto mode honors NO_COLOR, CLICOLOR_FORCE, CLICOLOR, TERM and TTY`() {
         // Non-TTY defaults to plain text.
         #expect(ConsoleStyle.resolveColorSupport(
             mode: .auto,
@@ -41,7 +41,7 @@ struct ConsoleStyleTests {
             supportsTrueColor: true
         ) == .none)
 
-        // TTY enables true colour or 256-colour.
+        // TTY enables true color or 256-color.
         #expect(ConsoleStyle.resolveColorSupport(
             mode: .auto,
             environment: [:],
@@ -56,7 +56,7 @@ struct ConsoleStyleTests {
             supportsTrueColor: false
         ) == .ansi256)
 
-        // NO_COLOR disables colour even on a TTY or with CLICOLOR_FORCE.
+        // NO_COLOR disables color even on a TTY or with CLICOLOR_FORCE.
         #expect(ConsoleStyle.resolveColorSupport(
             mode: .auto,
             environment: ["NO_COLOR": "1", "CLICOLOR_FORCE": "1"],
@@ -72,7 +72,7 @@ struct ConsoleStyleTests {
             supportsTrueColor: true
         ) == .trueColor)
 
-        // CLICOLOR_FORCE enables colour when piped.
+        // CLICOLOR_FORCE enables color when piped.
         #expect(ConsoleStyle.resolveColorSupport(
             mode: .auto,
             environment: ["CLICOLOR_FORCE": "1"],
@@ -80,7 +80,7 @@ struct ConsoleStyleTests {
             supportsTrueColor: true
         ) == .trueColor)
 
-        // CLICOLOR_FORCE=0 does not force colour.
+        // CLICOLOR_FORCE=0 does not force color.
         #expect(ConsoleStyle.resolveColorSupport(
             mode: .auto,
             environment: ["CLICOLOR_FORCE": "0"],
@@ -88,7 +88,7 @@ struct ConsoleStyleTests {
             supportsTrueColor: true
         ) == .none)
 
-        // CLICOLOR=0 and TERM=dumb disable colour on a TTY.
+        // CLICOLOR=0 and TERM=dumb disable color on a TTY.
         #expect(ConsoleStyle.resolveColorSupport(
             mode: .auto,
             environment: ["CLICOLOR": "0"],
@@ -131,7 +131,7 @@ struct ConsoleStyleTests {
         #expect(lines.allSatisfy { $0.hasPrefix("sd-cli:") })
     }
 
-    @Test func `True colour uses bold default prefix, teal message, no background, and clang severities`() {
+    @Test func `True color uses bold default prefix, teal message, no background, and clang severities`() {
         let info = ConsoleStyle.format("Wrote Main.ts", support: .trueColor)
         #expect(info == "\u{1B}[1msd-cli:\u{1B}[0m \u{1B}[38;2;92;202;191mWrote Main.ts\u{1B}[0m")
         #expect(!info.contains("48;"))
@@ -155,13 +155,13 @@ struct ConsoleStyleTests {
         )
     }
 
-    @Test func `256-colour mode uses palette index 79 without background`() {
+    @Test func `256-color mode uses palette index 79 without background`() {
         let line = ConsoleStyle.format("Made App.app", support: .ansi256)
         #expect(line == "\u{1B}[1msd-cli:\u{1B}[0m \u{1B}[38;5;79mMade App.app\u{1B}[0m")
         #expect(!line.contains("48;"))
     }
 
-    @Test func `Watch timestamps are dimmed in colour mode`() {
+    @Test func `Watch timestamps are dimmed in color mode`() {
         let line = ConsoleStyle.format("Up to date", timestamp: "[14:03:12]", support: .trueColor)
         #expect(
             line
@@ -216,7 +216,7 @@ struct ConsoleStyleTests {
         #expect(formatted == "sd-cli: Missing.swift: error: no such file or directory")
     }
 
-    @Test func `Coloured diagnostic highlights location, error, gutter, source, and green caret`() {
+    @Test func `Colored diagnostic highlights location, error, gutter, source, and green caret`() {
         let formatted = ConsoleStyle.formatDiagnostic(
             path: "App.swift",
             line: 4,

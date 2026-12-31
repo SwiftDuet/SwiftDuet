@@ -78,7 +78,7 @@ final class ShareWindow: LogWindow {
 
     /// Cancels the task that awaits the sheet after a while, so that it can be seen going away.
     @Invocable func cancelSoon() {
-        log("The sheet will be cancelled in 3 seconds")
+        log("The sheet will be canceled in 3 seconds")
         Task {
             try? await Task.sleep(nanoseconds: 3_000_000_000)
             sharing?.cancel()

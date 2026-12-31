@@ -28,7 +28,7 @@ import MIMETypes
 ///   ``PageResponse/part(_:at:of:mimeType:)`` (starting at the range's lower bound and capped at a reasonable chunk
 ///   size such as 1 MiB) or ``PageResponse/rangeNotSatisfiable(length:)`` for invalid ranges.
 ///
-/// Conformances must be `Hashable` (synthesised automatically for structs with hashable properties).
+/// Conformances must be `Hashable` (synthesized automatically for structs with hashable properties).
 ///
 /// ```swift
 /// /// Serves in-memory files, such as an archive extracted at launch.

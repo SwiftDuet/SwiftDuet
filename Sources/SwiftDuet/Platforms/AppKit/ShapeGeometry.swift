@@ -132,9 +132,9 @@ enum RoundedRectOutline {
             let arcStart = at(length - a - b - c, d)
             path.addCurve(to: arcStart, control1: at(length - a, 0), control2: at(length - a - b, 0))
             let arcEnd = at(d, length - a - b - c)
-            let centre = at(radius, radius)
-            let start = atan2(arcStart.y - centre.y, arcStart.x - centre.x)
-            var sweep = atan2(arcEnd.y - centre.y, arcEnd.x - centre.x) - start
+            let center = at(radius, radius)
+            let start = atan2(arcStart.y - center.y, arcStart.x - center.x)
+            var sweep = atan2(arcEnd.y - center.y, arcEnd.x - center.x) - start
             if sweep > .pi {
                 sweep -= 2 * .pi
             }
@@ -142,7 +142,7 @@ enum RoundedRectOutline {
                 sweep += 2 * .pi
             }
             path.addArc(
-                center: centre,
+                center: center,
                 radius: radius,
                 startAngle: start,
                 endAngle: start + sweep,
@@ -160,7 +160,7 @@ enum NineSlice {
     /// Returns the source image coordinate (in points from top-left) drawn at `point` within a window of `size`.
     ///
     /// Edge insets stay unstretched unless the window is narrower/shorter than their sum, in which case they shrink
-    /// proportionally while the centre stretches otherwise.
+    /// proportionally while the center stretches otherwise.
     static func imagePoint(of point: Point, in size: Size, image: Size, insets: EdgeInsets) -> Point {
         .init(
             x: map(point.x, across: size.width, image: image.width, start: insets.left, end: insets.right),

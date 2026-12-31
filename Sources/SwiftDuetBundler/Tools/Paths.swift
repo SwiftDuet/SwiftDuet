@@ -3,23 +3,23 @@ import PathWorks
 
 // MARK: - Paths
 
-/// Normalised path helpers using `/` separators across all platforms.
+/// Normalized path helpers using `/` separators across all platforms.
 ///
 /// String path operations (`.` and `..` resolution) are handled in memory via `PathWorks`; filesystem queries go
 /// through Foundation, ``FileSystem``, or ``Subprocess``. POSIX paths apply on macOS and Linux; Windows paths begin
 /// with a drive letter (such as `C:/Users`), which Foundation and Windows CLI tools accept directly.
 enum Paths {
-    /// Current working directory in normalised form.
+    /// Current working directory in normalized form.
     static var currentDirectory: String {
         text(FileManager.default.currentDirectoryPath)
     }
 
-    /// Resolves `path` against `directory` (or ``currentDirectory`` if `nil`) and lexically normalises `.` and `..`.
+    /// Resolves `path` against `directory` (or ``currentDirectory`` if `nil`) and lexically normalizes `.` and `..`.
     ///
     /// - Parameters:
     ///   - path: Relative or absolute path string.
     ///   - directory: Base directory for relative paths (`nil` defaults to current working directory).
-    /// - Returns: Normalised absolute path without a trailing `/`.
+    /// - Returns: Normalized absolute path without a trailing `/`.
     static func absolute(_ path: String, from directory: String? = nil) -> String {
         let path = text(path)
         #if os(Windows)
@@ -39,7 +39,7 @@ enum Paths {
         return (path.hasPrefix("/") ? "/" : base).appendingPathComponent(path)
     }
 
-    /// Normalises path separators (`\` → `/` on Windows) and strips Foundation's leading `/` before Windows drive
+    /// Normalizes path separators (`\` → `/` on Windows) and strips Foundation's leading `/` before Windows drive
     /// letters (e.g. `/C:/Users` → `C:/Users`).
     private static func text(_ path: String) -> String {
         #if os(Windows)
@@ -70,7 +70,7 @@ enum Paths {
         }
     #endif
 
-    /// Converts a normalised absolute path string into a Foundation file URL.
+    /// Converts a normalized absolute path string into a Foundation file URL.
     static func url(_ path: String) -> URL {
         URL(fileURLWithPath: path)
     }

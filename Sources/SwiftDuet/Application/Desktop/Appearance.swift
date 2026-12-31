@@ -24,9 +24,9 @@
 ///
 /// - On macOS: the application's effective appearance, Aqua or Dark Aqua; the high-contrast variants are light or dark
 /// as well.
-/// - On Windows: the colour mode of the applications, in Settings, Personalisation, Colours, which can differ from the
-/// colour of the taskbar.
-/// - On Linux: the colour scheme that the desktop gives through the XDG desktop portal; light when there is no portal,
+/// - On Windows: the color mode of the applications, in Settings, Personalization, Colors, which can differ from the
+/// color of the taskbar.
+/// - On Linux: the color scheme that the desktop gives through the XDG desktop portal; light when there is no portal,
 /// or when the desktop has no preference.
 @nonexhaustive
 public enum Appearance: Sendable, Hashable {

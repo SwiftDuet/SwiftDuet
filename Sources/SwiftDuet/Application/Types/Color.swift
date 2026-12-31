@@ -1,7 +1,7 @@
-/// A colour stored as four 8-bit channels in ARGB order.
+/// A color stored as four 8-bit channels in ARGB order.
 ///
 /// `Color` packs its alpha, red, green and blue channels into a single 32-bit unsigned integer (`0xAARRGGBB`), and
-/// converts between 8-bit RGB, normalised floating-point RGB, normalised HSB and hexadecimal CSS notation.
+/// converts between 8-bit RGB, normalized floating-point RGB, normalized HSB and hexadecimal CSS notation.
 ///
 /// ```swift
 /// let coral = Color(red: 255, green: 127, blue: 80)
@@ -17,7 +17,7 @@ public struct Color: Sendable, Hashable, Codable, CustomStringConvertible {
     public static let black = Color(argb: 0xFF00_0000)
     /// Silver (`#C0C0C0FF`).
     public static let silver = Color(argb: 0xFFC0_C0C0)
-    /// Medium grey (`#808080FF`).
+    /// Medium gray (`#808080FF`).
     public static let gray = Color(argb: 0xFF80_8080)
     /// White (`#FFFFFFFF`).
     public static let white = Color(argb: 0xFFFF_FFFF)
@@ -51,7 +51,7 @@ public struct Color: Sendable, Hashable, Codable, CustomStringConvertible {
     /// Bits 24 to 31 hold alpha, bits 16 to 23 hold red, bits 8 to 15 hold green, and bits 0 to 7 hold blue.
     public let argb: UInt32
 
-    /// The colour in eight-digit hexadecimal CSS notation (`#RRGGBBAA`), including the alpha channel.
+    /// The color in eight-digit hexadecimal CSS notation (`#RRGGBBAA`), including the alpha channel.
     ///
     /// Digits are always upper-case and prefixed with `#`, such as `"#FF8000FF"` for opaque orange or `"#FF800080"`
     /// for translucent orange. Use ``hexWithoutAlpha`` when you want six-digit `#RRGGBB` notation without alpha.
@@ -60,7 +60,7 @@ public struct Color: Sendable, Hashable, Codable, CustomStringConvertible {
         return "#" + c.red.hexPair + c.green.hexPair + c.blue.hexPair + c.alpha.hexPair
     }
 
-    /// The colour in six-digit hexadecimal CSS notation (`#RRGGBB`), omitting the alpha channel.
+    /// The color in six-digit hexadecimal CSS notation (`#RRGGBB`), omitting the alpha channel.
     ///
     /// Digits are always upper-case and prefixed with `#`, such as `"#FF8000"`.
     public var hexWithoutAlpha: String {
@@ -78,15 +78,15 @@ public struct Color: Sendable, Hashable, Codable, CustomStringConvertible {
         )
     }
 
-    /// The alpha, red, green and blue channels normalised to `0.0 ... 1.0`.
+    /// The alpha, red, green and blue channels normalized to `0.0 ... 1.0`.
     public var channelsDouble: (alpha: Double, red: Double, green: Double, blue: Double) {
         let c = channels8
         return (alpha: c.alpha.dbl, red: c.red.dbl, green: c.green.dbl, blue: c.blue.dbl)
     }
 
-    /// The alpha, hue, saturation and brightness channels normalised to `0.0 ... 1.0`.
+    /// The alpha, hue, saturation and brightness channels normalized to `0.0 ... 1.0`.
     ///
-    /// For achromatic colours (where red, green and blue are equal), `hue` is `0.0`. For black, both `hue` and
+    /// For achromatic colors (where red, green and blue are equal), `hue` is `0.0`. For black, both `hue` and
     /// `saturation` are `0.0`.
     public var channelsHSB: (alpha: Double, hue: Double, saturation: Double, brightness: Double) {
         let c = channelsDouble
@@ -118,12 +118,12 @@ public struct Color: Sendable, Hashable, Codable, CustomStringConvertible {
         return (alpha: c.alpha, hue: hue, saturation: saturation, brightness: brightness)
     }
 
-    /// The colour formatted as its eight-digit hexadecimal CSS string (``hex``).
+    /// The color formatted as its eight-digit hexadecimal CSS string (``hex``).
     public var description: String {
         hex
     }
 
-    /// Creates a colour from a packed 32-bit ARGB value (`0xAARRGGBB`).
+    /// Creates a color from a packed 32-bit ARGB value (`0xAARRGGBB`).
     ///
     /// ```swift
     /// let opaqueRed = Color(argb: 0xFFFF_0000)
@@ -135,7 +135,7 @@ public struct Color: Sendable, Hashable, Codable, CustomStringConvertible {
         self.argb = argb
     }
 
-    /// Creates a colour from 8-bit alpha, red, green and blue channels.
+    /// Creates a color from 8-bit alpha, red, green and blue channels.
     ///
     /// - Parameters:
     ///   - alpha: The opacity channel, in `0 ... 255`. Defaults to `255` (fully opaque).
@@ -146,7 +146,7 @@ public struct Color: Sendable, Hashable, Codable, CustomStringConvertible {
         argb = alpha.uint32 << 24 | red.uint32 << 16 | green.uint32 << 8 | blue.uint32
     }
 
-    /// Creates a colour from normalised alpha, red, green and blue channels.
+    /// Creates a color from normalized alpha, red, green and blue channels.
     ///
     /// Values below `0.0` (or non-normal floating-point values) clamp to `0`, and values above `1.0` clamp to `255`.
     ///
@@ -160,7 +160,7 @@ public struct Color: Sendable, Hashable, Codable, CustomStringConvertible {
         self.init(alpha: alpha.uint8, red: red.uint8, green: green.uint8, blue: blue.uint8)
     }
 
-    /// Creates a colour from normalised alpha, hue, saturation and brightness channels.
+    /// Creates a color from normalized alpha, hue, saturation and brightness channels.
     ///
     /// `hue` wraps around `0.0 ..< 1.0` (so `1.0` is equivalent to `0.0`, and `-0.25` is equivalent to `0.75`);
     /// non-finite hues are treated as `0.0`. `alpha`, `saturation` and `brightness` are clamped to `0.0 ... 1.0`.
@@ -171,9 +171,9 @@ public struct Color: Sendable, Hashable, Codable, CustomStringConvertible {
     ///
     /// - Parameters:
     ///   - alpha: The opacity channel, in `0.0 ... 1.0`. Defaults to `1.0` (fully opaque).
-    ///   - hue: The hue angle around the colour wheel, normalised to `0.0 ... 1.0`.
-    ///   - saturation: The colour purity, in `0.0 ... 1.0`.
-    ///   - brightness: The colour value (luminance), in `0.0 ... 1.0`.
+    ///   - hue: The hue angle around the color wheel, normalized to `0.0 ... 1.0`.
+    ///   - saturation: The color purity, in `0.0 ... 1.0`.
+    ///   - brightness: The color value (luminance), in `0.0 ... 1.0`.
     public init(alpha: Double = 1.0, hue: Double, saturation: Double, brightness: Double) {
         let s = saturation.clampedUnit
         let v = brightness.clampedUnit
@@ -209,7 +209,7 @@ public struct Color: Sendable, Hashable, Codable, CustomStringConvertible {
         self.init(alpha: alpha, red: red, green: green, blue: blue)
     }
 
-    /// Creates a colour from a three-, four-, six- or eight-digit hexadecimal CSS string.
+    /// Creates a color from a three-, four-, six- or eight-digit hexadecimal CSS string.
     ///
     /// Accepts `#RGB`, `RGB`, `#RGBA`, `RGBA`, `#RRGGBB`, `RRGGBB`, `#RRGGBBAA` and `RRGGBBAA` in either upper or
     /// lower case. Three- and four-digit strings expand each nibble to a full byte (for example, `"#0AF8"` is
@@ -225,7 +225,7 @@ public struct Color: Sendable, Hashable, Codable, CustomStringConvertible {
     /// - Parameters:
     ///   - alpha: An optional opacity channel in `0 ... 255` that overrides the alpha in `hex`. When `nil`, uses the
     ///     alpha encoded in `hex`, or `255` if `hex` has no alpha channel.
-    ///   - hex: A three-, four-, six- or eight-digit hexadecimal CSS colour string, with or without a leading `#`.
+    ///   - hex: A three-, four-, six- or eight-digit hexadecimal CSS color string, with or without a leading `#`.
     public init?(alpha: UInt8? = nil, hex: String) {
         var digits = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
         guard digits.allSatisfy({ $0.isASCII && $0.isHexDigit }) else {
@@ -248,10 +248,10 @@ public struct Color: Sendable, Hashable, Codable, CustomStringConvertible {
         )
     }
 
-    /// Decodes a colour from a hexadecimal CSS string in a single-value container.
+    /// Decodes a color from a hexadecimal CSS string in a single-value container.
     ///
     /// Accepts any format supported by ``init(alpha:hex:)``. Throws `DecodingError.dataCorruptedError` if the string
-    /// is not a valid hexadecimal colour.
+    /// is not a valid hexadecimal color.
     ///
     /// - Parameter decoder: The decoder to read data from.
     public init(from decoder: any Decoder) throws {
@@ -260,13 +260,13 @@ public struct Color: Sendable, Hashable, Codable, CustomStringConvertible {
         guard let color = Color(hex: raw) else {
             throw DecodingError.dataCorruptedError(
                 in: container,
-                debugDescription: "Invalid hexadecimal colour string: \(raw)"
+                debugDescription: "Invalid hexadecimal color string: \(raw)"
             )
         }
         self = color
     }
 
-    /// Encodes the colour as its eight-digit hexadecimal CSS string (``hex``) in a single-value container.
+    /// Encodes the color as its eight-digit hexadecimal CSS string (``hex``) in a single-value container.
     ///
     /// - Parameter encoder: The encoder to write data to.
     public func encode(to encoder: any Encoder) throws {
@@ -274,19 +274,19 @@ public struct Color: Sendable, Hashable, Codable, CustomStringConvertible {
         try container.encode(hex)
     }
 
-    /// Returns a copy of this colour with its alpha channel replaced by the given 8-bit value.
+    /// Returns a copy of this color with its alpha channel replaced by the given 8-bit value.
     ///
     /// ```swift
     /// let translucentRed = Color.red.modifyAlpha(128)
     /// ```
     ///
     /// - Parameter alpha: The new opacity channel, in `0 ... 255`.
-    /// - Returns: A colour with the same red, green and blue channels and the new alpha channel.
+    /// - Returns: A color with the same red, green and blue channels and the new alpha channel.
     public func modifyAlpha(_ alpha: UInt8) -> Color {
         Color(argb: (argb & 0x00FF_FFFF) | (alpha.uint32 << 24))
     }
 
-    /// Returns a copy of this colour with its alpha channel replaced by the given normalised value.
+    /// Returns a copy of this color with its alpha channel replaced by the given normalized value.
     ///
     /// Values below `0.0` (or non-normal floating-point values) clamp to `0`, and values above `1.0` clamp to `255`.
     ///
@@ -295,13 +295,13 @@ public struct Color: Sendable, Hashable, Codable, CustomStringConvertible {
     /// ```
     ///
     /// - Parameter alpha: The new opacity channel, in `0.0 ... 1.0`.
-    /// - Returns: A colour with the same red, green and blue channels and the new alpha channel.
+    /// - Returns: A color with the same red, green and blue channels and the new alpha channel.
     @_disfavoredOverload
     public func modifyAlpha(_ alpha: Double) -> Color {
         modifyAlpha(alpha.uint8)
     }
 
-    /// Returns a copy of this colour with its hue replaced by the given normalised value.
+    /// Returns a copy of this color with its hue replaced by the given normalized value.
     ///
     /// `hue` wraps around `0.0 ..< 1.0`, matching ``init(alpha:hue:saturation:brightness:)``.
     ///
@@ -309,14 +309,14 @@ public struct Color: Sendable, Hashable, Codable, CustomStringConvertible {
     /// let green = Color.red.modifyHue(1.0 / 3.0)
     /// ```
     ///
-    /// - Parameter hue: The new hue angle around the colour wheel, normalised to `0.0 ... 1.0`.
-    /// - Returns: A colour with the same alpha, saturation and brightness and the new hue.
+    /// - Parameter hue: The new hue angle around the color wheel, normalized to `0.0 ... 1.0`.
+    /// - Returns: A color with the same alpha, saturation and brightness and the new hue.
     public func modifyHue(_ hue: Double) -> Color {
         let c = channelsHSB
         return Color(alpha: c.alpha, hue: hue, saturation: c.saturation, brightness: c.brightness)
     }
 
-    /// Returns a copy of this colour with its saturation replaced by the given normalised value.
+    /// Returns a copy of this color with its saturation replaced by the given normalized value.
     ///
     /// Values below `0.0` (or non-normal floating-point values) clamp to `0.0`, and values above `1.0` clamp to `1.0`.
     ///
@@ -324,14 +324,14 @@ public struct Color: Sendable, Hashable, Codable, CustomStringConvertible {
     /// let muted = Color.red.modifySaturation(0.5)
     /// ```
     ///
-    /// - Parameter saturation: The new colour purity, in `0.0 ... 1.0`.
-    /// - Returns: A colour with the same alpha, hue and brightness and the new saturation.
+    /// - Parameter saturation: The new color purity, in `0.0 ... 1.0`.
+    /// - Returns: A color with the same alpha, hue and brightness and the new saturation.
     public func modifySaturation(_ saturation: Double) -> Color {
         let c = channelsHSB
         return Color(alpha: c.alpha, hue: c.hue, saturation: saturation, brightness: c.brightness)
     }
 
-    /// Returns a copy of this colour with its brightness replaced by the given normalised value.
+    /// Returns a copy of this color with its brightness replaced by the given normalized value.
     ///
     /// Values below `0.0` (or non-normal floating-point values) clamp to `0.0`, and values above `1.0` clamp to `1.0`.
     ///
@@ -339,8 +339,8 @@ public struct Color: Sendable, Hashable, Codable, CustomStringConvertible {
     /// let darker = Color.red.modifyBrightness(0.5)
     /// ```
     ///
-    /// - Parameter brightness: The new colour value (luminance), in `0.0 ... 1.0`.
-    /// - Returns: A colour with the same alpha, hue and saturation and the new brightness.
+    /// - Parameter brightness: The new color value (luminance), in `0.0 ... 1.0`.
+    /// - Returns: A color with the same alpha, hue and saturation and the new brightness.
     public func modifyBrightness(_ brightness: Double) -> Color {
         let c = channelsHSB
         return Color(alpha: c.alpha, hue: c.hue, saturation: c.saturation, brightness: brightness)
@@ -350,7 +350,7 @@ public struct Color: Sendable, Hashable, Codable, CustomStringConvertible {
 // MARK: - ExpressibleByStringLiteral
 
 extension Color: ExpressibleByStringLiteral {
-    /// Creates a colour from a hexadecimal CSS string literal.
+    /// Creates a color from a hexadecimal CSS string literal.
     ///
     /// Accepts any format supported by ``init(alpha:hex:)``, so a literal can stand wherever a `Color` or a `Color?` is
     /// expected:
@@ -361,14 +361,14 @@ extension Color: ExpressibleByStringLiteral {
     /// configuration: .normal.backgroundColor("#1E1E1E")
     /// ```
     ///
-    /// A literal that isn't a hexadecimal colour is a programming error, after which the colour is ``black``. Use
+    /// A literal that isn't a hexadecimal color is a programming error, after which the color is ``black``. Use
     /// ``init(alpha:hex:)`` for strings that aren't literals, which returns `nil` instead.
     ///
-    /// - Parameter value: A three-, four-, six- or eight-digit hexadecimal CSS colour string, with or without a leading
+    /// - Parameter value: A three-, four-, six- or eight-digit hexadecimal CSS color string, with or without a leading
     ///   `#`.
     public init(stringLiteral value: String) {
         guard let color = Color(hex: value) else {
-            programmingError("\"\(value)\" isn't a hexadecimal colour, so the colour is black")
+            programmingError("\"\(value)\" isn't a hexadecimal color, so the color is black")
             self = .black
             return
         }
@@ -382,7 +382,7 @@ private extension UInt8 {
         UInt32(self)
     }
 
-    /// Normalises the byte to `0.0 ... 1.0`, preserving exact `0.0` and `1.0` endpoints.
+    /// Normalizes the byte to `0.0 ... 1.0`, preserving exact `0.0` and `1.0` endpoints.
     var dbl: Double {
         guard self > 0 else {
             return 0
@@ -403,7 +403,7 @@ private extension UInt8 {
 }
 
 private extension Double {
-    /// Clamps a normalised channel value to `0.0 ... 1.0`, mapping non-normal values to `0.0`.
+    /// Clamps a normalized channel value to `0.0 ... 1.0`, mapping non-normal values to `0.0`.
     var clampedUnit: Double {
         guard isNormal, self >= 0.0 else {
             return 0.0
@@ -412,7 +412,7 @@ private extension Double {
         return min(self, 1.0)
     }
 
-    /// Quantises a normalised channel value in `0.0 ... 1.0` to an 8-bit unsigned integer.
+    /// Quantizes a normalized channel value in `0.0 ... 1.0` to an 8-bit unsigned integer.
     var uint8: UInt8 {
         guard isNormal, self >= 0.0 else {
             return 0

@@ -5,7 +5,7 @@ import Foundation
 /// Windows configuration options for a print dialog, mirroring Win32 `PrintDlgEx` and WebView2
 /// `ICoreWebView2PrintSettings`.
 ///
-/// ``PrintDialog`` modifiers populate these properties automatically; customise them directly for Windows-only options:
+/// ``PrintDialog`` modifiers populate these properties automatically; customize them directly for Windows-only options:
 ///
 /// ```swift
 /// await present(.print(.page(LiteralPage(html: html))).win32 { $0.scaleFactor = 0.9 })

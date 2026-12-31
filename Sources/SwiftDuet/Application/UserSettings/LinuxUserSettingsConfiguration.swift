@@ -5,8 +5,8 @@ import Foundation
 /// Linux user settings location backed by a JSON file at `$XDG_CONFIG_HOME/<directory>/settings.json` (falling back to
 /// `~/.config` when `XDG_CONFIG_HOME` is unset or relative per the XDG Base Directory Specification).
 ///
-/// Settings serialise as native JSON booleans, numbers, strings, or string arrays, with binary data encoded as
-/// `{"data": "<base64>"}`. Whole-valued `Double` entries serialise without fractional parts and decode back as
+/// Settings serialize as native JSON booleans, numbers, strings, or string arrays, with binary data encoded as
+/// `{"data": "<base64>"}`. Whole-valued `Double` entries serialize without fractional parts and decode back as
 /// ``UserSetting/int(_:)``, which ``UserSetting/double`` handles transparently.
 ///
 /// ```json
@@ -22,7 +22,7 @@ import Foundation
 /// }
 /// ```
 ///
-/// SwiftDuet owns the entire JSON file: unrecognised fields are skipped with a warning on load and omitted on
+/// SwiftDuet owns the entire JSON file: unrecognized fields are skipped with a warning on load and omitted on
 /// subsequent writes. Corrupt non-object JSON logs an error and resets to empty. Unreadable existing files (e.g.
 /// permission errors) log an error and keep edits in memory without overwriting the file on disk. Symbolic links are
 /// preserved by writing through to their link target.

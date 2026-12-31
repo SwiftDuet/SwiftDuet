@@ -2,7 +2,7 @@
 
 Contributions are welcome: a bug report, an idea, a clearer explanation in the documentation, or code. This guide explains how we work.
 
-Before you send code, read [Rights and licence](#rights-and-licence): the rights to your code pass to Rui Nelson Carneiro, who holds SwiftDuet's copyright.
+Before you send code, read [Rights and license](#rights-and-license): the rights to your code pass to Rui Nelson Carneiro, who holds SwiftDuet's copyright.
 
 ## Bugs and ideas
 
@@ -53,7 +53,7 @@ Swift builds SwiftDuet only for the platform that you're on, but you don't need 
 
 - **Format the files that you change** with [SwiftFormat](https://github.com/nicklockwood/SwiftFormat): `swiftformat <files>`. It finds the project's options in `.swiftformat`.
 - **Write tests**, with Swift Testing. Tests that need a screen, or that use `Desktop.shared`, go in `DesktopTests`. Tests for one platform only go in `MacTests`, `WindowsTests` or `LinuxTests`. The others go with the tests of the part that you change, such as `SwiftDuetTests`.
-- **Write documentation**, in British English. Every public declaration needs a full explanation, with examples where they help. Every other function needs at least one `///` line.
+- **Write documentation**, in American English. Every public declaration needs a full explanation, with examples where they help. Every other function needs at least one `///` line.
 - **Keep each platform's code apart.** Only the directories in `Sources/SwiftDuet/Platforms` can use AppKit, WebKit, GTK, WebKitGTK or our layer over Windows. A feature for all the platforms needs code in the directories of each one.
 - **Use only public APIs.** Code that needs Apple's private APIs goes behind the `ApplePrivateAPIs` trait, which is off by default, because the App Store doesn't allow them. On Windows, code that needs undocumented functions goes behind the `WindowsUndocumentedAPIs` trait, which is on by default, and SwiftDuet must also work without it.
 - **Report mistakes in the application's code with `programmingError()`.** For SwiftDuet's own messages, use `SDLogger.swiftDuet`, never `print`.
@@ -73,15 +73,15 @@ feat(macos): support macOS 13
 
 - **The type** is `feat`, `fix`, `docs`, `refactor`, `perf`, `test`, `build`, `ci`, `style`, `chore` or `revert`.
 - **The scope** is optional, and names the part that changes: `sd-cli`, `generate`, `cassette`, `bundle`, `bridge`, `macos`, `windows` or `linux`.
-- **The summary** is in English and in the imperative, starts in lower case, and has no full stop.
+- **The summary** is in English and in the imperative, starts in lower case, and has no period.
 - **A change that breaks the public API** takes a `!` before the colon, and a `BREAKING CHANGE:` footer that says what applications must change.
 
 We usually squash a pull request into a single commit, with its title as the message. Don't change SwiftDuet's version: that's part of making a release.
 
-## Rights and licence
+## Rights and license
 
-When you contribute code to SwiftDuet, you transfer all the rights to that code, including copyright and patents, to Rui Nelson Carneiro, who holds SwiftDuet's [copyright](LICENSE). If the law doesn't allow one of these rights to be transferred in this way, you give Rui Nelson Carneiro a permanent, worldwide and free licence to use it in any way, and to license it to others.
+When you contribute code to SwiftDuet, you transfer all the rights to that code, including copyright and patents, to Rui Nelson Carneiro, who holds SwiftDuet's [copyright](LICENSE). If the law doesn't allow one of these rights to be transferred in this way, you give Rui Nelson Carneiro a permanent, worldwide and free license to use it in any way, and to license it to others.
 
-SwiftDuet publishes your code under the same licence as the rest, the [MIT License](LICENSE), so you can still use it, as anyone can.
+SwiftDuet publishes your code under the same license as the rest, the [MIT License](LICENSE), so you can still use it, as anyone can.
 
 Send only code whose rights are yours to transfer. If you wrote it at work, for example, they may belong to your employer.

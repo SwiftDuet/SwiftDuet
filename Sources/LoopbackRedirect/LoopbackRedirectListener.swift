@@ -43,7 +43,7 @@ import Foundation
 public struct LoopbackRedirectListener: ~Copyable, Sendable {
     /// The full redirect URL (`http://127.0.0.1:<port><path>`) to register with the provider.
     ///
-    /// Supply this exact URL in both the authorisation request and the subsequent token exchange request.
+    /// Supply this exact URL in both the authorization request and the subsequent token exchange request.
     public let redirectURI: URL
 
     /// The expected request path for the redirect.
@@ -71,7 +71,7 @@ public struct LoopbackRedirectListener: ~Copyable, Sendable {
     /// the wait, while other requests receive an error response and listening continues. The HTML `page` is displayed
     /// in the browser tab once the redirect has been captured (typically telling the user they may close the tab).
     ///
-    /// The wait stops with `CancellationError` if the task is cancelled, or ``LoopbackRedirectError/timedOut`` if the
+    /// The wait stops with `CancellationError` if the task is canceled, or ``LoopbackRedirectError/timedOut`` if the
     /// timeout elapses. Consuming the listener closes its socket regardless of outcome so it cannot be reused.
     /// Non-blocking polling with short sleeps keeps the wait off Swift's cooperative thread pool and safe to run on the
     /// main actor.
@@ -81,7 +81,7 @@ public struct LoopbackRedirectListener: ~Copyable, Sendable {
     ///   - timeout: Maximum wait duration in seconds.
     /// - Returns: The requested URL combining ``redirectURI``'s scheme, host, and port with the request's path and
     /// query, such as `http://127.0.0.1:49152/?code=4/0Ab…&state=af0ifjsldkj`.
-    /// - Throws: ``LoopbackRedirectError/timedOut`` on timeout, or `CancellationError` if cancelled.
+    /// - Throws: ``LoopbackRedirectError/timedOut`` on timeout, or `CancellationError` if canceled.
     public consuming func waitForRedirect(respondingWith page: String, timeout: TimeInterval) async throws -> URL {
         let deadline = Self.now + timeout
         while true {
@@ -135,7 +135,7 @@ public struct LoopbackRedirectListener: ~Copyable, Sendable {
     ///   - timeout: Maximum time to wait for the redirect.
     /// - Returns: The requested URL combining ``redirectURI``'s scheme, host, and port with the request's path and
     /// query.
-    /// - Throws: ``LoopbackRedirectError/timedOut`` on timeout, or `CancellationError` if cancelled.
+    /// - Throws: ``LoopbackRedirectError/timedOut`` on timeout, or `CancellationError` if canceled.
     @available(macOS 13, *)
     public consuming func waitForRedirect(respondingWith page: String, timeout: Duration) async throws -> URL {
         let (seconds, attoseconds) = timeout.components
@@ -164,7 +164,7 @@ public struct LoopbackRedirectListener: ~Copyable, Sendable {
     ///   - connection: The accepted client socket.
     ///   - deadline: Stop timestamp measured on the same clock as ``now``.
     /// - Returns: The request head, or `nil` if the peer closed or timed out before completing it.
-    /// - Throws: `CancellationError` if the task is cancelled.
+    /// - Throws: `CancellationError` if the task is canceled.
     private static func readHead(
         of connection: borrowing Socket,
         until deadline: TimeInterval
@@ -191,12 +191,12 @@ public struct LoopbackRedirectListener: ~Copyable, Sendable {
 
     /// Polls `condition` at short intervals until it evaluates to `true` or `deadline` is reached.
     ///
-    /// Sleeping between checks keeps the wait cooperative so the task can be cancelled without blocking Swift threads.
+    /// Sleeping between checks keeps the wait cooperative so the task can be canceled without blocking Swift threads.
     ///
     /// - Parameters:
     ///   - deadline: Stop timestamp measured on the same clock as ``now``.
     ///   - condition: The readiness predicate to poll.
-    /// - Throws: ``LoopbackRedirectError/timedOut`` once `deadline` passes, or `CancellationError` if cancelled.
+    /// - Throws: ``LoopbackRedirectError/timedOut`` once `deadline` passes, or `CancellationError` if canceled.
     private static func wait(until deadline: TimeInterval, for condition: () -> Bool) async throws {
         while !condition() {
             guard now < deadline else {

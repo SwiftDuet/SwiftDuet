@@ -33,7 +33,7 @@ import Foundation
 /// Every operation queries the underlying OS store directly without caching secrets in memory: secrets live in process
 /// memory only as long as the caller holds them, and external modifications (including from another process) take
 /// effect immediately. Operations run serially on a dedicated background queue so they never block the main actor, even
-/// when the OS prompts the user to unlock a keyring or approve access. Cancelling an awaiting `Task` does not abort an
+/// when the OS prompts the user to unlock a keyring or approve access. Canceling an awaiting `Task` does not abort an
 /// in-flight OS store request.
 ///
 /// Key validation rules are uniform across platforms so apps behave identically everywhere. Keys must contain only
@@ -246,7 +246,7 @@ public final class Secrets {
 
     // MARK: Queue
 
-    /// Serial queue serialising all calls to the secret store.
+    /// Serial queue serializing all calls to the secret store.
     private nonisolated static let queue = DispatchQueue(label: "org.swiftduet.Secrets")
 
     /// Executes `work` with the store, asynchronously on the serial secrets queue without blocking the main actor,
@@ -305,7 +305,7 @@ enum CredentialName {
     }
 
     /// Extracts the key suffix from a credential `target` name if it matches `service` (case-insensitively, matching
-    /// Windows Credential Manager behaviour), or `nil` otherwise.
+    /// Windows Credential Manager behavior), or `nil` otherwise.
     static func key(in target: String, service: String) -> String? {
         let prefix = "\(service)/"
         guard target.count > prefix.count, target.prefix(prefix.count).lowercased() == prefix.lowercased() else {

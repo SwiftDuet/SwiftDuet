@@ -11,7 +11,7 @@ struct NavigationTests {
         NavigationPolicy.decide(URL(string: url)!, target: target, appOrigin: origin)
     }
 
-    @Test func originsAreNormalised() {
+    @Test func originsAreNormalized() {
         #expect(Origin(URL(string: "HTTP://LocalHost:80/a")!) == Origin(scheme: "http", host: "localhost", port: nil))
         #expect(Origin(URL(string: "http://[::1]:5173/")!)?.host == "::1")
         #expect(Origin(URL(string: "mailto:a@example.com")!) == nil)

@@ -136,7 +136,7 @@ static HICON makeIcon(const Image *image, UINT dpi, HRESULT *failure) {
     return icon;
 }
 
-/// Synchronises `item`'s icon and tooltip with the Windows notification area (adding, updating, or removing it).
+/// Synchronizes `item`'s icon and tooltip with the Windows notification area (adding, updating, or removing it).
 static void sync(WLStatusItem *item) {
     NOTIFYICONDATAW data = {.cbSize = sizeof(NOTIFYICONDATAW), .hWnd = item->handle, .uID = ICON_IDENTIFIER};
     if (!item->icon) {
@@ -596,31 +596,31 @@ static void placeWindow(void *payload) {
     LONG width = frame.right - frame.left;
     LONG height = frame.bottom - frame.top;
     LONG margin = MulDiv(WINDOW_MARGIN, (int)GetDpiForWindow(handle), USER_DEFAULT_SCREEN_DPI);
-    LONG centreX = (icon.left + icon.right) / 2 - width / 2;
-    LONG centreY = (icon.top + icon.bottom) / 2 - height / 2;
+    LONG centerX = (icon.left + icon.right) / 2 - width / 2;
+    LONG centerY = (icon.top + icon.bottom) / 2 - height / 2;
     LONG x;
     LONG y;
     if (icon.top >= work.bottom) {
         // The taskbar is at the bottom.
-        x = centreX;
+        x = centerX;
         y = work.bottom - height - margin;
     }
     else if (icon.bottom <= work.top) {
-        x = centreX;
+        x = centerX;
         y = work.top + margin;
     }
     else if (icon.right <= work.left) {
         x = work.left + margin;
-        y = centreY;
+        y = centerY;
     }
     else if (icon.left >= work.right) {
         x = work.right - width - margin;
-        y = centreY;
+        y = centerY;
     }
     else {
         // Icon sits inside the work area (for example, in the overflow flyout): place above it, or below if too close
         // to the top.
-        x = centreX;
+        x = centerX;
         y = icon.top - height - margin;
         if (y < work.top + margin) {
             y = icon.bottom + margin;

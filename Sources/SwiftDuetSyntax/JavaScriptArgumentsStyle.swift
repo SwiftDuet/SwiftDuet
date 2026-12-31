@@ -16,7 +16,7 @@ package enum JavaScriptArgumentsStyle: String {
     ///   - problems: Diagnostics array populated if the argument is not `.positional` or `.object`.
     /// - Returns: Parsed style, or `nil` if invalid.
     package static func read(from attribute: AttributeSyntax, problems: inout [SyntaxProblem]) -> Self? {
-        guard let argument = attribute.argument(labelled: "arguments") else {
+        guard let argument = attribute.argument(labeled: "arguments") else {
             return .positional
         }
         guard let member = argument.expression.as(MemberAccessExprSyntax.self),

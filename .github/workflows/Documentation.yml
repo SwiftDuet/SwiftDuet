@@ -116,7 +116,7 @@ jobs:
             --synthesized-landing-page-name "SwiftDuet $VERSION" \
             --output-path "$RUNNER_TEMP/site"
 
-          # DocC sorts the synthesised landing page's topics alphabetically; group and highlight SwiftDuet first.
+          # DocC sorts the synthesized landing page's topics alphabetically; group and highlight SwiftDuet first.
           python3 - "$RUNNER_TEMP/site/data/documentation.json" << 'EOF'
           import json
           import sys

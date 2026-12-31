@@ -13,10 +13,10 @@
 
 // Memory
 
-/// Allocates zero-initialised memory, aborting the process on allocation failure.
+/// Allocates zero-initialized memory, aborting the process on allocation failure.
 void *WLAllocate(size_t size);
 
-/// Allocates a zero-initialised instance of `Type` (caller must `free` it).
+/// Allocates a zero-initialized instance of `Type` (caller must `free` it).
 #define WLNew(Type) ((Type *)WLAllocate(sizeof(Type)))
 
 /// Returns a heap-allocated copy of `text` (caller must `free` it), or `NULL` if `text` is `NULL`.
@@ -126,7 +126,7 @@ struct WLWindow {
     bool isOpaque;
     /// Whether the system draws a material behind the content.
     bool hasBackdrop;
-    /// Brush painting an opaque window's content area, owned by the window, or `NULL` for the system window colour.
+    /// Brush painting an opaque window's content area, owned by the window, or `NULL` for the system window color.
     HBRUSH background;
     /// Path to the `.ico` file, or `NULL` if none.
     wchar_t *iconPath;
@@ -153,7 +153,7 @@ struct WLWindow {
     bool hasFocus;
     /// Whether the window is currently shown.
     bool isShown;
-    /// Whether the window was hidden because its dynamic owner was minimised, and has not yet been shown again.
+    /// Whether the window was hidden because its dynamic owner was minimized, and has not yet been shown again.
     bool isHiddenWithOwner;
     /// Whether this is a tool window (excluded from active-window tracking).
     bool isToolWindow;
@@ -265,7 +265,7 @@ void WLHotkeyPressed(WPARAM identifier);
 
 // Dialogs
 
-/// Result returned when a file or print dialog is cancelled by the user or programmatically.
+/// Result returned when a file or print dialog is canceled by the user or programmatically.
 #define WL_CANCELLED HRESULT_FROM_WIN32(ERROR_CANCELLED)
 
 // Modal dialogs
@@ -321,7 +321,7 @@ void WLOverlayEndAll(void);
 HWND WLEdgesCreate(HWND parent);
 
 /// Updates the resize-border window's hollow region and places it above the webview and overlays (hidden when
-/// maximised).
+/// maximized).
 void WLEdgesUpdate(HWND edges);
 
 // Mouse tracking

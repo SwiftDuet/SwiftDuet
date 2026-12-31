@@ -7,13 +7,13 @@ import SwiftDuetGenerator
 
 // MARK: - ColorMode
 
-/// When `sd-cli` emits ANSI colour escape sequences.
+/// When `sd-cli` emits ANSI color escape sequences.
 package enum ColorMode: String, CaseIterable, ExpressibleByArgument, Sendable {
-    /// Emit colours only when writing to a terminal (honouring `NO_COLOR`, `CLICOLOR_FORCE`, `CLICOLOR` and `TERM`).
+    /// Emit colors only when writing to a terminal (honoring `NO_COLOR`, `CLICOLOR_FORCE`, `CLICOLOR` and `TERM`).
     case auto
-    /// Always emit ANSI colours, even when redirected or piped.
+    /// Always emit ANSI colors, even when redirected or piped.
     case always
-    /// Never emit ANSI colours.
+    /// Never emit ANSI colors.
     case never
 }
 
@@ -21,10 +21,10 @@ package enum ColorMode: String, CaseIterable, ExpressibleByArgument, Sendable {
 
 /// Shared output options available across `sd-cli` subcommands (`--color`, `--quiet`, `--json`).
 package struct OutputOptions: ParsableArguments, Sendable {
-    /// When to colour human-readable messages.
+    /// When to color human-readable messages.
     @Option(
         name: .long,
-        help: "When to colour messages: auto, always, or never."
+        help: "When to color messages: auto, always, or never."
     )
     package var color: ColorMode = .auto
 
@@ -57,12 +57,12 @@ package struct OutputOptions: ParsableArguments, Sendable {
 /// Formats and prints `sd-cli`'s own messages with a clang-inspired look and script-friendly structure.
 ///
 /// Every human-readable line starts with `sd-cli:` in bold default foreground (white on dark terminals, dark on light
-/// terminals), followed by optional clang-coloured severity labels (`error:` in bold red, `warning:` in bold magenta,
-/// `note:` in bold cyan) and the message text in SwiftDuet's teal (`#5CCABF`, or 256-colour `#5FD7AF` when the terminal
-/// doesn't report 24-bit colour). Multi-line messages repeat `sd-cli:` on every line so scripts can filter `sd-cli`'s
+/// terminals), followed by optional clang-colored severity labels (`error:` in bold red, `warning:` in bold magenta,
+/// `note:` in bold cyan) and the message text in SwiftDuet's teal (`#5CCABF`, or 256-color `#5FD7AF` when the terminal
+/// doesn't report 24-bit color). Multi-line messages repeat `sd-cli:` on every line so scripts can filter `sd-cli`'s
 /// output from external build tools with `grep '^sd-cli:'`.
 ///
-/// Colours are used only when the target stream is a terminal (unless overridden by `--color` or `CLICOLOR_FORCE`),
+/// Colors are used only when the target stream is a terminal (unless overridden by `--color` or `CLICOLOR_FORCE`),
 /// and disabled when `NO_COLOR` is set, `CLICOLOR=0`, or `TERM=dumb`.
 package struct ConsoleStyle: Sendable {
     /// A stream that `sd-cli` writes to.
@@ -85,17 +85,17 @@ package struct ConsoleStyle: Sendable {
         case error
     }
 
-    /// Colour capability resolved for a stream.
+    /// Color capability resolved for a stream.
     package enum ColorSupport: Equatable, Sendable {
         /// Plain text without ANSI escapes.
         case none
-        /// 256-colour ANSI palette (`#5FD7AF` teal).
+        /// 256-color ANSI palette (`#5FD7AF` teal).
         case ansi256
-        /// 24-bit true colour (`#5CCABF` teal).
+        /// 24-bit true color (`#5CCABF` teal).
         case trueColor
     }
 
-    /// The configured colour mode (`auto`, `always`, or `never`).
+    /// The configured color mode (`auto`, `always`, or `never`).
     package let colorMode: ColorMode
     /// Whether routine progress messages are suppressed.
     package let isQuiet: Bool
@@ -171,7 +171,7 @@ package struct ConsoleStyle: Sendable {
 
     // MARK: - Formatting
 
-    /// Formats `text` with `sd-cli:` on every line, optional `timestamp`, severity label, and ANSI colours for
+    /// Formats `text` with `sd-cli:` on every line, optional `timestamp`, severity label, and ANSI colors for
     /// `support`.
     package static func format(
         _ text: String,
@@ -297,9 +297,9 @@ package struct ConsoleStyle: Sendable {
         return nil
     }
 
-    // MARK: - Colour Resolution
+    // MARK: - Color Resolution
 
-    /// Resolves colour capability from `--color`, environment variables, and terminal capabilities.
+    /// Resolves color capability from `--color`, environment variables, and terminal capabilities.
     package static func resolveColorSupport(
         mode: ColorMode,
         environment: [String: String],
@@ -329,7 +329,7 @@ package struct ConsoleStyle: Sendable {
         }
     }
 
-    /// Resolves colour capability for `stream` in the current process environment.
+    /// Resolves color capability for `stream` in the current process environment.
     package static func terminalSupport(for stream: Stream, mode: ColorMode) -> ColorSupport {
         let environment = ProcessInfo.processInfo.environment
         #if os(Windows)
@@ -367,12 +367,12 @@ package struct ConsoleStyle: Sendable {
     private static let boldCyan = "\u{1B}[1;36m"
     /// ANSI bold green for source diagnostic carets `^` (matching clang).
     private static let boldGreen = "\u{1B}[1;32m"
-    /// 24-bit true colour for SwiftDuet's teal (`#5CCABF`).
+    /// 24-bit true color for SwiftDuet's teal (`#5CCABF`).
     private static let tealTrueColor = "\u{1B}[38;2;92;202;191m"
-    /// 256-colour fallback for SwiftDuet's teal (index 79, `#5FD7AF`).
+    /// 256-color fallback for SwiftDuet's teal (index 79, `#5FD7AF`).
     private static let teal256 = "\u{1B}[38;5;79m"
 
-    /// Resolves colour capability for `stream` using this style's ``colorMode``.
+    /// Resolves color capability for `stream` using this style's ``colorMode``.
     private func support(for stream: Stream) -> ColorSupport {
         Self.terminalSupport(for: stream, mode: colorMode)
     }
@@ -416,24 +416,24 @@ package struct ConsoleStyle: Sendable {
     /// Returns the styled severity keyword, or `nil` for `.info`.
     private static func styledSeverity(_ severity: Severity, support: ColorSupport) -> String? {
         let label: String
-        let colour: String
+        let color: String
         switch severity {
         case .info:
             return nil
         case .note:
             label = "note:"
-            colour = boldCyan
+            color = boldCyan
         case .warning:
             label = "warning:"
-            colour = boldMagenta
+            color = boldMagenta
         case .error:
             label = "error:"
-            colour = boldRed
+            color = boldRed
         }
-        return support == .none ? label : "\(colour)\(label)\(reset)"
+        return support == .none ? label : "\(color)\(label)\(reset)"
     }
 
-    /// Returns `text` coloured in SwiftDuet's teal when `support` allows colour.
+    /// Returns `text` colored in SwiftDuet's teal when `support` allows color.
     private static func styledMessage(_ text: String, support: ColorSupport) -> String {
         switch support {
         case .none:

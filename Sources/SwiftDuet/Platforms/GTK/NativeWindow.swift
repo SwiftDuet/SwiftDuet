@@ -233,7 +233,7 @@ final class NativeWindow {
         present { $0.present() }
     }
 
-    /// Shows and unminimises the window, attempting to activate it.
+    /// Shows and unminimizes the window, attempting to activate it.
     func activate() {
         present { $0.activate() }
     }
@@ -260,17 +260,17 @@ final class NativeWindow {
         GTKThread.post(to: window) { $0.hide() }
     }
 
-    /// Requests that the desktop environment minimise the window.
+    /// Requests that the desktop environment minimize the window.
     func minimize() {
         GTKThread.post(to: window) { $0.minimize() }
     }
 
-    /// Requests that the desktop environment maximise the window (if resizable).
+    /// Requests that the desktop environment maximize the window (if resizable).
     func maximize() {
         GTKThread.post(to: window) { $0.maximize() }
     }
 
-    /// Unminimises or unmaximises the window back to its normal state.
+    /// Unminimizes or unmaximizes the window back to its normal state.
     func restore() {
         GTKThread.post(to: window) { $0.restore() }
     }

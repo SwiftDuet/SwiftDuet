@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - ProgrammingErrors
 
-/// Captures programming errors instead of trapping so tests can verify release-build fallback behaviour.
+/// Captures programming errors instead of trapping so tests can verify release-build fallback behavior.
 package final class ProgrammingErrorRecorder: @unchecked Sendable {
     private let lock = NSLock()
     private var recorded: [String] = []
@@ -22,7 +22,7 @@ package final class ProgrammingErrorRecorder: @unchecked Sendable {
 }
 
 package enum ProgrammingErrors {
-    /// When set, programming errors are captured into this recorder and handled using release-build fallback behaviour.
+    /// When set, programming errors are captured into this recorder and handled using release-build fallback behavior.
     @TaskLocal package static var recorder: ProgrammingErrorRecorder?
 
     #if DEBUG

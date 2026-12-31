@@ -152,7 +152,7 @@ public struct PrivacyManifest: Equatable, Sendable {
         ]
     }
 
-    /// Serialises the manifest as an XML property list.
+    /// Serializes the manifest as an XML property list.
     ///
     /// - Throws: ``BundlerError`` if the property list can't be written.
     func data() throws(BundlerError) -> Data {

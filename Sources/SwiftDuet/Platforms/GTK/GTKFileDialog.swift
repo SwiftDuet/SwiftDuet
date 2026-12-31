@@ -97,7 +97,7 @@ final class GTKFileDialog: @unchecked Sendable {
     }
 
     /// Displays the dialog (transient for `window` if non-`nil`) and calls `completion` with the selected URLs, an
-    /// empty array if cancelled, or a failure.
+    /// empty array if canceled, or a failure.
     func show(over window: GTKWindow?, completion: @escaping @Sendable (Result<[URL], DialogFailure>) -> Void) {
         let kind = kind
         let dialog = dialog
@@ -153,7 +153,7 @@ struct DialogFailure: Error, CustomStringConvertible {
     let message: String
 
     /// Reads and frees the error that a GTK dialog's operation ended with, returning `nil` if there's none, or if it
-    /// only says that the dialog was cancelled or dismissed.
+    /// only says that the dialog was canceled or dismissed.
     init?(_ error: UnsafeMutablePointer<GError>?) {
         guard let error else {
             return nil

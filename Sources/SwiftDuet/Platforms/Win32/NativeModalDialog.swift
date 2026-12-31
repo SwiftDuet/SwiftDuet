@@ -60,7 +60,7 @@ final class NativeModalDialog: PlatformModalDialog {
 
     // MARK: Display
 
-    /// Displays the dialog over `window` (restoring `window` first if minimised).
+    /// Displays the dialog over `window` (restoring `window` first if minimized).
     func run(on window: NativeWindow, completion: @escaping @MainActor (ModalDialogAnswer) -> Void) {
         self.completion = completion
         let answer = Completion<ModalDialogAnswer> { [weak self] answer in

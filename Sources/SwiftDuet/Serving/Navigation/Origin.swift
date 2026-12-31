@@ -9,7 +9,7 @@ struct Origin: Hashable, CustomStringConvertible {
     /// `nil` for the scheme's default port.
     let port: Int?
 
-    /// Creates an origin, normalising case, IPv6 brackets and the default port.
+    /// Creates an origin, normalizing case, IPv6 brackets and the default port.
     init(scheme: String, host: String, port: Int?) {
         self.scheme = scheme.lowercased()
         var host = host.lowercased()

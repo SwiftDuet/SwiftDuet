@@ -208,7 +208,7 @@ final class NativeWindow {
     /// Creates a standalone hidden `WLWindow` without an owning ``Window`` (used for off-screen tasks such as
     /// ``PrintWebView2``). Caller is responsible for calling `WLWindowDestroy`.
     ///
-    /// - Parameter change: Closure to customise the default `WLWindowOptions`.
+    /// - Parameter change: Closure to customize the default `WLWindowOptions`.
     /// - Throws: ``WindowsError`` if window creation fails.
     static func createLayerWindow(_ change: (inout WLWindowOptions) -> Void = { _ in }) throws(WindowsError)
         -> OpaquePointer {
@@ -316,7 +316,7 @@ final class NativeWindow {
         frame.origin
     }
 
-    /// Outer window frame (including title bar and borders, or the restored frame if minimised) in points.
+    /// Outer window frame (including title bar and borders, or the restored frame if minimized) in points.
     var frame: Rect {
         Rect(geometry.frame)
     }
@@ -363,7 +363,7 @@ final class NativeWindow {
         }
     }
 
-    /// Restores (if minimised), shows, and activates the window, bringing the app to the foreground if allowed.
+    /// Restores (if minimized), shows, and activates the window, bringing the app to the foreground if allowed.
     func activate() {
         isShown = true
         if let statusItem = owner?.statusItem {
@@ -403,21 +403,21 @@ final class NativeWindow {
         }
     }
 
-    /// Minimises the window if it has a minimise button.
+    /// Minimizes the window if it has a minimize button.
     func minimize() {
         if let layerWindow {
             WLWindowMinimize(layerWindow)
         }
     }
 
-    /// Maximises the window if it has a maximise button (which requires a resizable frame).
+    /// Maximizes the window if it has a maximize button (which requires a resizable frame).
     func maximize() {
         if let layerWindow {
             WLWindowMaximize(layerWindow)
         }
     }
 
-    /// Restores a minimised, full-screen or maximised window to its previous state.
+    /// Restores a minimized, full-screen or maximized window to its previous state.
     func restore() {
         if let layerWindow {
             WLWindowRestore(layerWindow)

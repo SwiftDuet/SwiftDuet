@@ -49,7 +49,7 @@ final class NativeStatusItem: NSObject {
         statusItem.button
     }
 
-    /// Updates the status item's icon, tooltip, menu, and click behaviour; regenerates the image only if the icon
+    /// Updates the status item's icon, tooltip, menu, and click behavior; regenerates the image only if the icon
     /// configuration changed and hides the item when no image is set.
     func update(_ item: ResolvedStatusItem) {
         self.item = item

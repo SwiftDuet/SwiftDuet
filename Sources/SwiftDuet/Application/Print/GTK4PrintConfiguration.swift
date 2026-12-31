@@ -5,7 +5,7 @@ import Foundation
 /// Linux configuration options for a print dialog, mirroring GTK 4's `GtkPrintDialog`, `GtkPageSetup`, and WebKitGTK
 /// settings.
 ///
-/// ``PrintDialog`` modifiers populate these properties automatically; customise them directly for Linux-only options:
+/// ``PrintDialog`` modifiers populate these properties automatically; customize them directly for Linux-only options:
 ///
 /// ```swift
 /// await present(.print(.pdf(data)).gtk { $0.title = "Print the invoice" })

@@ -260,7 +260,7 @@ public final class Desktop {
     ///
     /// Windows have priority. When the user presses a global hotkey, the window that had the focus last, among the
     /// attached windows with the same shortcut in their ``Window/hotkeys``, responds with its own action, even while
-    /// it's hidden or minimised; the action given here runs only if there's no such window. Holding the keys down runs
+    /// it's hidden or minimized; the action given here runs only if there's no such window. Holding the keys down runs
     /// it once.
     ///
     /// The system may refuse a hotkey, for example because another application has the shortcut:
@@ -343,7 +343,7 @@ public final class Desktop {
     ///
     /// ```swift
     /// let palettes = Desktop.shared.makeWebProcessGroup()
-    /// Desktop.shared.attach(ColoursWindow(), in: palettes)
+    /// Desktop.shared.attach(ColorsWindow(), in: palettes)
     /// Desktop.shared.attach(BrushesWindow(), in: palettes)
     /// ```
     ///
@@ -482,11 +482,11 @@ public final class Desktop {
     /// ```
     ///
     /// Call only after launching completes. Only one standalone dialog may be active at a time (a concurrent call logs
-    /// a warning and returns an empty/cancelled answer); cancelling the awaiting Task dismisses the dialog as
-    /// cancelled. Window-owned dialogs do not conflict with standalone dialogs.
+    /// a warning and returns an empty/canceled answer); canceling the awaiting Task dismisses the dialog as
+    /// canceled. Window-owned dialogs do not conflict with standalone dialogs.
     ///
     /// - Parameter dialog: The file dialog to present, such as ``FileDialog/openFile``.
-    /// - Returns: Selected URLs, or `nil` / an empty array if cancelled.
+    /// - Returns: Selected URLs, or `nil` / an empty array if canceled.
     public func present<Answer>(_ dialog: FileDialog<Answer>) async -> Answer {
         await dialog.answer(dialogs.present(dialog.request, on: nil, owner: "Desktop"))
     }
@@ -666,7 +666,7 @@ public final class Desktop {
     /// one they were last told.
     ///
     /// The platforms call it when the system announces a change, which on Windows also happens when only the accent
-    /// colour changes, so an unchanged appearance tells no one. The first call, which the platform makes when it starts
+    /// color changes, so an unchanged appearance tells no one. The first call, which the platform makes when it starts
     /// observing, only records it.
     ///
     /// - Parameter appearance: The system's appearance now.

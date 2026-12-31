@@ -4,7 +4,7 @@ import Foundation
 
 /// macOS configuration options for a file dialog, mirroring AppKit panel properties.
 ///
-/// ``FileDialog`` presets and cross-platform modifiers populate these properties automatically; customise them directly
+/// ``FileDialog`` presets and cross-platform modifiers populate these properties automatically; customize them directly
 /// for macOS-only capabilities:
 ///
 /// ```swift

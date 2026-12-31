@@ -9,7 +9,7 @@ import SwiftDuet
 ///
 /// The overlay displays a native calendar (`NSDatePicker` on macOS, month calendar control on Windows, `GtkCalendar` on
 /// Linux) that cannot be rendered as a standard web element. The window reports the calendar's preferred size to the
-/// page, which reserves and centres a matching placeholder element and notifies the window whenever the element moves
+/// page, which reserves and centers a matching placeholder element and notifies the window whenever the element moves
 /// or resizes so the native view tracks it. Selecting a date updates the page, and a checkbox lets the user toggle
 /// attaching and detaching the calendar overlay.
 ///

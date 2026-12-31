@@ -8,7 +8,7 @@
 ///
 /// ```swift
 /// let palettes = Desktop.shared.makeWebProcessGroup()
-/// Desktop.shared.attach(ColoursWindow(), in: palettes)
+/// Desktop.shared.attach(ColorsWindow(), in: palettes)
 /// Desktop.shared.attach(BrushesWindow(), in: palettes)
 /// ```
 ///
@@ -21,7 +21,7 @@
 /// palettes) and keep heavy windows isolated. Cross-site pages such as ``ExternalPage`` still receive separate
 /// processes from WebKit regardless of grouping.
 ///
-/// Platform behaviour:
+/// Platform behavior:
 /// - **Linux**: Shares a WebKitGTK process via `related-view` (~47 MB per standalone page vs ~2 MB per grouped page).
 /// - **macOS**: Requires the `ApplePrivateAPIs` package trait (same as ``WindowConfiguration/transparent(_:)``) because
 /// public WebKit does not expose process sharing (~15 MB per standalone palette vs ~20 MB combined for three); without

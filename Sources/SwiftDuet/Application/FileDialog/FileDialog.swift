@@ -12,7 +12,7 @@ import Foundation
 ///     Task {
 ///         let images = FileType("Images", extensions: ["png", "jpg", "jpeg"])
 ///         guard let url = await present(.openFile.types([images])) else {
-///             return    // user cancelled
+///             return    // user canceled
 ///         }
 ///         image = try? Data(contentsOf: url)
 ///     }
@@ -52,7 +52,7 @@ public struct FileDialog<Answer: Sendable>: Sendable {
     /// Dialog mode (open file/files/directory/directories or save file).
     private let kind: FileDialogKind
 
-    /// Maps selected URLs (or `[]` when cancelled) into the typed return value.
+    /// Maps selected URLs (or `[]` when canceled) into the typed return value.
     let answer: @Sendable ([URL]) -> Answer
 
     /// Type-erased request passed to the platform presenter.
@@ -122,7 +122,7 @@ public struct FileDialog<Answer: Sendable>: Sendable {
     ///   system's preferred extension such as `.jpeg` for `jpg`).
     /// - **Windows**: Sets ``Win32FileDialogConfiguration/fileTypes`` with a format dropdown (prepending a combined
     /// filter for multi-type open dialogs).
-    /// - **Linux**: Sets ``GTK4FileDialogConfiguration/filters`` using the same filter dropdown behaviour.
+    /// - **Linux**: Sets ``GTK4FileDialogConfiguration/filters`` using the same filter dropdown behavior.
     ///
     /// - Parameter types: Allowed file types, or `[]` to allow any file type.
     /// - Returns: Updated dialog copy.
@@ -171,17 +171,17 @@ public struct FileDialog<Answer: Sendable>: Sendable {
 // MARK: - Presets that answer one URL
 
 public extension FileDialog where Answer == URL? {
-    /// File chooser selecting a single file (returns `nil` if cancelled).
+    /// File chooser selecting a single file (returns `nil` if canceled).
     static var openFile: FileDialog {
         .init(.openFile) { $0.first }
     }
 
-    /// Directory chooser selecting a single folder (returns `nil` if cancelled).
+    /// Directory chooser selecting a single folder (returns `nil` if canceled).
     static var openDirectory: FileDialog {
         FileDialog(.openDirectory) { $0.first }.choosingDirectories()
     }
 
-    /// Save file chooser selecting a destination URL (returns `nil` if cancelled).
+    /// Save file chooser selecting a destination URL (returns `nil` if canceled).
     ///
     /// Prompts before overwriting existing files and does not create the file itself, so you can write directly to the
     /// returned URL.
@@ -212,12 +212,12 @@ public extension FileDialog where Answer == URL? {
 // MARK: - Presets that answer several URLs
 
 public extension FileDialog where Answer == [URL] {
-    /// File chooser selecting one or more files (returns `[]` if cancelled).
+    /// File chooser selecting one or more files (returns `[]` if canceled).
     static var openFiles: FileDialog {
         .init(.openFiles) { $0 }
     }
 
-    /// Directory chooser selecting one or more folders (returns `[]` if cancelled).
+    /// Directory chooser selecting one or more folders (returns `[]` if canceled).
     static var openDirectories: FileDialog {
         FileDialog(.openDirectories) { $0 }.choosingDirectories()
     }

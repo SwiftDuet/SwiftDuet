@@ -217,7 +217,7 @@ struct AskTests {
         }
     }
 
-    @Test func cancellingTheTaskCancelsTheQuestion() async {
+    @Test func cancelingTheTaskCancelsTheQuestion() async {
         let connection = readyConnection()
         let task = ask(connection, "slow", as: Bool.self)
         await waitUntil { connection.messages.count == 1 }

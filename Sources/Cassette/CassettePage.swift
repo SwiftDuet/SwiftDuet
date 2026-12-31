@@ -110,7 +110,7 @@ public struct CassettePage: Page {
 
     /// Creates a page of `cassette` that starts at `index` with `queryItems`, without checking that it's there.
     ///
-    /// `index` is normalised to form C first, as the cassette's paths are, so that an index file written in another
+    /// `index` is normalized to form C first, as the cassette's paths are, so that an index file written in another
     /// form is the same one.
     private init(
         cassette: Cassette?,

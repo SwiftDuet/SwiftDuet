@@ -170,7 +170,7 @@ final class PortalNotifications: UserNotificationBackend {
             entries.append(("sound", DBusValue.string(notification.gtk.playsSound ? "default" : "silent")))
         }
         if let image {
-            // A `GBytesIcon`, as GLib serialises it.
+            // A `GBytesIcon`, as GLib serializes it.
             let icon = DBusValue.tuple([DBusValue.string("bytes"), DBusValue.variant(DBusValue.bytes(image))])
             entries.append(("icon", icon))
         }

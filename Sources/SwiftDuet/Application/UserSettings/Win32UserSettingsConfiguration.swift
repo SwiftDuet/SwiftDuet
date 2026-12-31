@@ -21,7 +21,7 @@
 /// back as ``UserSetting/string(_:)``—use ``UserSetting/double`` to parse both numeric and text forms seamlessly.
 /// Strings truncate at any embedded null character, `REG_DWORD` values outside `0...1` decode as integers,
 /// `REG_EXPAND_SZ` values read unexpanded, and unsupported registry types are ignored. ``UserSettings/removeAll()``
-/// deletes only recognised values while preserving the key, subkeys, and unrecognised entries.
+/// deletes only recognized values while preserving the key, subkeys, and unrecognized entries.
 ///
 /// ```swift
 /// let win32 = Win32UserSettingsConfiguration(company: "Example", application: "Clicker")

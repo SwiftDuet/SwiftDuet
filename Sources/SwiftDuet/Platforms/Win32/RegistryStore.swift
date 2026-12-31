@@ -26,7 +26,7 @@ final class RegistryStore: UserSettingsStore {
         self.key = key
     }
 
-    /// Reads all recognised settings from the registry key, logging an error and returning `[:]` on failure.
+    /// Reads all recognized settings from the registry key, logging an error and returning `[:]` on failure.
     func load() -> [String: UserSetting] {
         do {
             return try key.values().compactMapValues(Self.setting)

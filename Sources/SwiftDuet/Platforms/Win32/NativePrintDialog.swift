@@ -209,9 +209,9 @@ struct PrintSettings: Sendable, Equatable {
         case shortEdge
     }
 
-    /// Colour mode.
+    /// Color mode.
     enum Color: Sendable, Equatable {
-        /// Printer's default colour mode.
+        /// Printer's default color mode.
         case `default`
         case color
         case grayscale
@@ -229,7 +229,7 @@ struct PrintSettings: Sendable, Equatable {
     var orientation = Orientation.default
     /// Duplex mode.
     var duplex = Duplex.default
-    /// Colour mode.
+    /// Color mode.
     var color = Color.default
     /// Paper dimensions in inches (portrait orientation), or `0` for the printer's default.
     var paperWidth = 0.0

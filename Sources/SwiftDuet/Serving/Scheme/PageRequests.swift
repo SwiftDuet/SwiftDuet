@@ -21,7 +21,7 @@ protocol AnswerableRequest: AnyObject, Sendable {
 // MARK: - PageRequests
 
 /// Answers a page's requests to SwiftDuet's own origin on Windows and Linux, tracking those that wait for a custom
-/// provider so they can be cancelled if the page changes or closes.
+/// provider so they can be canceled if the page changes or closes.
 ///
 /// WebKit on Apple platforms also stops single requests, and fails the ones without a response, so `SchemeHandler`
 /// tracks its own.
@@ -58,7 +58,7 @@ final class PageRequests {
             let id = ObjectIdentifier(request)
             let task = Task {
                 let response = await pending.response(windowName: windowName)
-                // Request was already cancelled and removed while waiting for the provider.
+                // Request was already canceled and removed while waiting for the provider.
                 guard waiting.removeValue(forKey: id) != nil, let response else {
                     return
                 }
@@ -70,9 +70,9 @@ final class PageRequests {
 
     /// Cancels all pending provider tasks and requests because the page is navigating away or tearing down.
     func cancelAll() {
-        let cancelled = waiting.values
+        let canceled = waiting.values
         waiting.removeAll()
-        for (request, task) in cancelled {
+        for (request, task) in canceled {
             task.cancel()
             request.abandon()
         }

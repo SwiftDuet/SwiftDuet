@@ -361,7 +361,7 @@ struct WebViewTests {
         #expect(window.loads == 1)
     }
 
-    /// Answers only after an hour, unless it's cancelled.
+    /// Answers only after an hour, unless it's canceled.
     private struct SilentPage: Page {
         /// Waits an hour, and answers 404.
         func response(to request: PageRequest) async throws -> PageResponse {
@@ -674,7 +674,7 @@ struct WebViewTests {
     /// Waits until the webview of `native`, whose window was shown, is revealed at `alpha`.
     ///
     /// WebKit draws nothing in a window that can't be seen, such as one on a locked screen, so there the webview stays
-    /// concealed, which is checked, and the test is cancelled.
+    /// concealed, which is checked, and the test is canceled.
     private func waitForReveal(of native: NativeWindow, at alpha: CGFloat) async throws {
         let webView = native.webView.webView
         let deadline = Date.now.addingTimeInterval(10)
@@ -1088,9 +1088,9 @@ struct WebViewTests {
             Issue.record("expected .failed, got \(error)")
         }
 
-        // Answers that can't be serialised, and errors that can't be described as they are, still answer.
+        // Answers that can't be serialized, and errors that can't be described as they are, still answer.
         let failures: [(String, String, String?)] = [
-            ("closure", "TypeError", #"the answer to "closure" can't be serialised to JSON"#),
+            ("closure", "TypeError", #"the answer to "closure" can't be serialized to JSON"#),
             ("circular", "TypeError", nil),
             ("bare", "Error", "a value that can't be converted to text"),
             ("nameless", "Error", "7"),
@@ -1667,7 +1667,7 @@ struct WebViewTests {
         #expect(!window.isVisible)
     }
 
-    @Test func minimisingMaximisingOrRestoringADetachedWindowIsAProgrammingError() {
+    @Test func minimizingMaximizingOrRestoringADetachedWindowIsAProgrammingError() {
         let window = DisplayStateWindow()
         let messages = recording {
             window.minimize()
@@ -1683,7 +1683,7 @@ struct WebViewTests {
         #expect(!window.isFullScreen)
     }
 
-    @Test func aHiddenWindowIsNeitherMinimisedNorMaximised() throws {
+    @Test func aHiddenWindowIsNeitherMinimizedNorMaximized() throws {
         Desktop.shared.terminatesAfterLastWindowClosed = false
         let window = DisplayStateWindow()
         Desktop.shared.attach(window)
@@ -2011,7 +2011,7 @@ final class MouseWindow: Window {
     }
 }
 
-/// A window that stays hidden and records when it's minimised, maximised, restored, and in and out of full screen.
+/// A window that stays hidden and records when it's minimized, maximized, restored, and in and out of full screen.
 final class DisplayStateWindow: Window {
     private(set) var events: [String] = []
 

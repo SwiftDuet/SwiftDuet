@@ -140,7 +140,7 @@ final class LogPrinter: @unchecked Sendable {
         write(entries.map { Self.line(for: $0, timeZone: timeZone) }.joined())
     }
 
-    /// Builds a warning entry summarising dropped entries and resets the drop counters, or returns `nil` if none were
+    /// Builds a warning entry summarizing dropped entries and resets the drop counters, or returns `nil` if none were
     /// dropped. Must be called with `lock` held.
     private func takeDropNotice() -> Entry? {
         guard dropped > 0 else {

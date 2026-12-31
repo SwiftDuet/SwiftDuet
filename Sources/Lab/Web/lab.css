@@ -84,7 +84,7 @@ body.shapes {
 /* Launcher window: button for each demo window. */
 .start button { padding: 6px 12px; text-align: left; }
 
-/* Native overlay window: centred calendar placeholder and adjacent video placeholder. Outlines sit outside the boxes so
+/* Native overlay window: centered calendar placeholder and adjacent video placeholder. Outlines sit outside the boxes so
    they remain visible around the native overlays. */
 body.overlay {
   height: 100vh;

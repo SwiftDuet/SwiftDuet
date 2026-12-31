@@ -3,15 +3,15 @@ import PathWorks
 
 // MARK: - OptimizationLevel
 
-/// Compiler optimisation mode passed to Swift, C and C++ compilations (`Optimization`).
+/// Compiler optimization mode passed to Swift, C and C++ compilations (`Optimization`).
 public enum OptimizationLevel: String, CaseIterable, Sendable {
-    /// Disable optimisation (`-Onone`, `-O0`).
+    /// Disable optimization (`-Onone`, `-O0`).
     case none
-    /// Optimise for runtime speed (`-O`, `-O2`).
+    /// Optimize for runtime speed (`-O`, `-O2`).
     case speed
-    /// Optimise for smaller binaries (`-Osize`, `-Os`).
+    /// Optimize for smaller binaries (`-Osize`, `-Os`).
     case size
-    /// Optimise aggressively and disable Swift runtime safety checks (`-Ounchecked`, `-O3`).
+    /// Optimize aggressively and disable Swift runtime safety checks (`-Ounchecked`, `-O3`).
     case unchecked
 
     /// Compiler flags emitted for Swift, C and C++ targets.
@@ -31,9 +31,9 @@ public enum OptimizationLevel: String, CaseIterable, Sendable {
 
 // MARK: - LTOMode
 
-/// Link-time optimisation mode (`LTO`).
+/// Link-time optimization mode (`LTO`).
 public enum LTOMode: String, CaseIterable, Sendable {
-    /// No link-time optimisation (default).
+    /// No link-time optimization (default).
     case none
     /// Thin LTO (`--experimental-lto-mode=thin`), balancing link time and binary size.
     case thin
@@ -65,7 +65,7 @@ public enum DebugSymbolsMode: String, CaseIterable, Sendable {
 
 // MARK: - Sanitizer
 
-/// Runtime sanitiser enabled via `swift build --sanitize` (`Sanitizers`).
+/// Runtime sanitizer enabled via `swift build --sanitize` (`Sanitizers`).
 public enum Sanitizer: String, CaseIterable, Sendable {
     /// AddressSanitizer (memory safety errors).
     case address
@@ -182,8 +182,8 @@ public struct PassThroughFlags: Equatable, Sendable {
             }
         }
         if let optimization {
-            let optimisationFlags: Set = ["-O", "-Onone", "-Osize", "-Ounchecked"]
-            if let conflicting = swiftFlags.first(where: optimisationFlags.contains) {
+            let optimizationFlags: Set = ["-O", "-Onone", "-Osize", "-Ounchecked"]
+            if let conflicting = swiftFlags.first(where: optimizationFlags.contains) {
                 warnings.append("""
                 \(path).SwiftFlags has \(conflicting) while Optimization is \(optimization.rawValue): remove it from \
                 SwiftFlags to avoid overriding Optimization
@@ -251,22 +251,22 @@ public struct PassThroughFlags: Equatable, Sendable {
 
 /// Cross-platform compiler and linker options configured at the top level of a `Distribute.yaml` profile.
 public struct BuildOptions: Equatable, Sendable {
-    /// Explicit compiler optimisation level, or `nil` for SwiftPM's default (`speed` in release, `none` in debug).
+    /// Explicit compiler optimization level, or `nil` for SwiftPM's default (`speed` in release, `none` in debug).
     public var optimization: OptimizationLevel?
     /// Whether the linker strips dead code (`nil` defaults to `true` in release and `false` in debug).
     public var deadStrip: Bool?
-    /// Whether to enable Swift cross-module optimisation (`-cross-module-optimization`).
+    /// Whether to enable Swift cross-module optimization (`-cross-module-optimization`).
     public var crossModuleOptimization: Bool
-    /// Link-time optimisation mode (`none` by default).
+    /// Link-time optimization mode (`none` by default).
     public var lto: LTOMode
     /// Conditional compilation identifiers passed via `-D` to Swift, C and C++ compilers.
     public var defines: [String]
-    /// Debug symbol handling mode, or `nil` to keep SwiftPM's default behaviour without post-build symbol processing.
+    /// Debug symbol handling mode, or `nil` to keep SwiftPM's default behavior without post-build symbol processing.
     public var debugSymbols: DebugSymbolsMode?
     /// Whether to scrub local package source paths from compiled binaries (`nil` defaults to `true` in release and
     /// `false` in debug).
     public var scrubBuildPaths: Bool?
-    /// Runtime sanitisers enabled via `--sanitize`.
+    /// Runtime sanitizers enabled via `--sanitize`.
     public var sanitizers: [Sanitizer]
     /// Shared compiler and linker pass-through flags.
     public var flags: PassThroughFlags
@@ -334,12 +334,12 @@ public struct BuildOptions: Equatable, Sendable {
         deadStrip ?? (configuration == .release)
     }
 
-    /// Whether `configuration` compiles with optimisation (`true` in release, `false` in debug when omitted).
+    /// Whether `configuration` compiles with optimization (`true` in release, `false` in debug when omitted).
     ///
-    /// A `switch`, because Swift 6.4's optimiser stops with a failed assertion on Windows when the same decision is a
+    /// A `switch`, because Swift 6.4's optimizer stops with a failed assertion on Windows when the same decision is a
     /// chain of `||` and `&&` comparisons in ``Profile/buildWarnings``
     /// (https://github.com/swiftlang/swift/issues/92192).
-    func isOptimised(for configuration: BuildConfiguration) -> Bool {
+    func isOptimized(for configuration: BuildConfiguration) -> Bool {
         switch optimization {
         case .some(.none): false
         case .some: true
@@ -591,19 +591,19 @@ extension Profile {
             if configuration == .debug, optimization != .none {
                 warnings.append("""
                 \(name) has Configuration: debug with Optimization: \(optimization.rawValue): debug builds aren't \
-                usually optimised
+                usually optimized
                 """)
             }
             if configuration == .release, optimization == .none {
                 warnings.append("""
-                \(name) has Configuration: release with Optimization: none: the distributed binary won't be optimised
+                \(name) has Configuration: release with Optimization: none: the distributed binary won't be optimized
                 """)
             }
         }
-        if build.crossModuleOptimization, !build.isOptimised(for: configuration) {
+        if build.crossModuleOptimization, !build.isOptimized(for: configuration) {
             warnings.append("""
-            \(name).CrossModuleOptimization has no effect without optimisation: use Configuration: release or an \
-            optimising Optimization level
+            \(name).CrossModuleOptimization has no effect without optimization: use Configuration: release or an \
+            optimizing Optimization level
             """)
         }
         if build.lto != .none, configuration == .debug {
@@ -614,7 +614,7 @@ extension Profile {
         }
         if !build.sanitizers.isEmpty, configuration == .release {
             warnings.append("""
-            \(name).Sanitizers is enabled on a release build: sanitisers add runtime overhead and shouldn't be shipped \
+            \(name).Sanitizers is enabled on a release build: sanitizers add runtime overhead and shouldn't be shipped \
             to end users
             """)
         }

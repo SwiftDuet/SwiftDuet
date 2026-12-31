@@ -305,7 +305,7 @@ final class AppleWebView: NSObject {
         }
     }
 
-    /// Delivers a serialised bridge message to the page's `be.js` runtime.
+    /// Delivers a serialized bridge message to the page's `be.js` runtime.
     private func deliver(_ message: String) {
         webView.callAsyncJavaScript(
             "__swiftDuetReceive(message)",
@@ -374,7 +374,7 @@ extension AppleWebView: WKNavigationDelegate {
     }
 
     /// Re-enables the bridge on the previous page after a provisional load fails, revealing a concealed webview once
-    /// WebKit draws it and logging the error unless the load was cancelled.
+    /// WebKit draws it and logging the error unless the load was canceled.
     func webView(
         _ webView: WKWebView,
         didFailProvisionalNavigation navigation: WKNavigation?,

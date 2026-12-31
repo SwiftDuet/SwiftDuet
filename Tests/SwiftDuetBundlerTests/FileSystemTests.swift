@@ -18,22 +18,22 @@ struct FileSystemTests {
     @Test func `A copy of a read-only file can be written by its owner, and keeps its other permissions`() throws {
         let root = try FileSystem.temporaryDirectory()
         defer { try? FileSystem.remove(root) }
-        let licence = root.appendingPathComponent("Licence.txt")
-        try FileSystem.write(Data("MIT".utf8), to: licence)
-        try setPermissions(0o444, of: licence)
-        defer { try? setPermissions(0o644, of: licence) }
+        let license = root.appendingPathComponent("License.txt")
+        try FileSystem.write(Data("MIT".utf8), to: license)
+        try setPermissions(0o444, of: license)
+        defer { try? setPermissions(0o644, of: license) }
 
         let copy = root.appendingPathComponent("Copy.txt")
-        try FileSystem.copy(licence, to: copy)
+        try FileSystem.copy(license, to: copy)
         #expect(FileManager.default.isWritableFile(atPath: copy))
         #expect(try FileSystem.read(copy) == Array("MIT".utf8))
-        #expect(try permissions(licence) & 0o200 == 0)
+        #expect(try permissions(license) & 0o200 == 0)
         #if !os(Windows)
             #expect(try permissions(copy) == 0o644)
         #endif
 
         let kept = root.appendingPathComponent("Kept.txt")
-        try FileSystem.copy(licence, to: kept, keepingPermissions: true)
+        try FileSystem.copy(license, to: kept, keepingPermissions: true)
         defer { try? setPermissions(0o644, of: kept) }
         #expect(!FileManager.default.isWritableFile(atPath: kept))
     }

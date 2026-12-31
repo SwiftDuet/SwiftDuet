@@ -119,7 +119,7 @@ struct TestPageOutputTests {
             enum Mode: String, Codable { case selling, service }
         }
         
-        enum Catalogue {
+        enum Catalog {
             struct Item: Codable {}
         
             @Exposed
@@ -137,10 +137,10 @@ struct TestPageOutputTests {
         let result = generate(sandbox)
         #expect(result.messages.isEmpty)
         let contents = try #require(result.contents)
-        #expect(contents.contains("extension TestPage.State where W: Catalogue.Shop {"))
+        #expect(contents.contains("extension TestPage.State where W: Catalog.Shop {"))
         #expect(contents.contains("var mode: Base.Mode {"))
-        #expect(contents.contains("var display: Catalogue.Shop.Display {"))
-        #expect(contents.contains("var items: [Catalogue.Item] {"))
+        #expect(contents.contains("var display: Catalog.Shop.Display {"))
+        #expect(contents.contains("var items: [Catalog.Item] {"))
         #expect(contents.contains("var lastSale: Date? {"))
         #expect(contents.contains("func set(_ modes: [String: Base.Mode]) throws {"))
     }

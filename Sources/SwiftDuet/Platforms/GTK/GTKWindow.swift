@@ -16,7 +16,7 @@ final class GTKWindow: @unchecked Sendable {
         case resized(Size)
         case minimized
         case maximized
-        /// Window returned from minimised or maximised state to normal.
+        /// Window returned from minimized or maximized state to normal.
         case restored
         /// Window entered or left full screen.
         case fullScreenChanged(Bool)
@@ -53,7 +53,7 @@ final class GTKWindow: @unchecked Sendable {
         var isDecorated = true
         /// Whether the window background is opaque.
         var isOpaque = true
-        /// Colour of an opaque window's background, or `nil` for the theme's.
+        /// Color of an opaque window's background, or `nil` for the theme's.
         var backgroundColor: Color?
         /// PNG image data for the window icon, or `nil` to use the system default.
         var pngIcon: Data?
@@ -102,7 +102,7 @@ final class GTKWindow: @unchecked Sendable {
     private var hotkeyActions: UnsafeMutablePointer<GSimpleActionGroup>?
     /// Shortcut controller taking the window's hotkeys ahead of the web page, or `nil`.
     private var hotkeyShortcuts: OpaquePointer?
-    /// Realised GDK surface for the window (allocated eagerly at creation).
+    /// Realized GDK surface for the window (allocated eagerly at creation).
     private let surface: OpaquePointer
     /// Frame clock driving paint callbacks on ``surface``.
     private let frameClock: OpaquePointer
@@ -204,7 +204,7 @@ final class GTKWindow: @unchecked Sendable {
         else if followsActiveWindow, let parent = Self.lastActive {
             gtk_window_set_transient_for(window, parent.window)
         }
-        // Realise the widget upfront so the GDK surface, frame clock, and title bar exist before showing.
+        // Realize the widget upfront so the GDK surface, frame clock, and title bar exist before showing.
         gtk_widget_realize(widget)
         guard let surface = gtk_native_get_surface(gOpaque(widget)),
               let frameClock = gdk_surface_get_frame_clock(surface),
@@ -414,7 +414,7 @@ final class GTKWindow: @unchecked Sendable {
     /// GTK only applies default-size changes to a mapped window when its surface is re-presented with the updated
     /// layout, without altering activation. Because compositor configure events in flight can override the new size,
     /// this method retries every 100 ms (up to 2 seconds) until the size takes effect or gives up (for example on
-    /// maximised windows). Does nothing in full screen.
+    /// maximized windows). Does nothing in full screen.
     func setContentSize(_ size: Size) {
         guard !isDestroyed, gtk_window_is_fullscreen(window) == 0 else {
             return
@@ -474,7 +474,7 @@ final class GTKWindow: @unchecked Sendable {
         }
     }
 
-    /// Displays the window and attempts to activate it (unminimising if needed).
+    /// Displays the window and attempts to activate it (unminimizing if needed).
     func present() {
         gtk_window_present(window)
     }
@@ -487,7 +487,7 @@ final class GTKWindow: @unchecked Sendable {
         gtk_window_present(window)
     }
 
-    /// Displays and unminimises the window and attempts to focus it when permitted by the display server.
+    /// Displays and unminimizes the window and attempts to focus it when permitted by the display server.
     ///
     /// On Wayland, focus requires a valid activation token from user input in a currently focused window; GNOME treats
     /// unprompted focus requests (even between windows of the same app) as an attention-demanding notification. To
@@ -512,12 +512,12 @@ final class GTKWindow: @unchecked Sendable {
         gtk_window_present(window)
     }
 
-    /// Whether the window surface is currently minimised.
+    /// Whether the window surface is currently minimized.
     private var isMinimized: Bool {
         gdk_toplevel_get_state(surface).rawValue & GDK_TOPLEVEL_STATE_MINIMIZED.rawValue != 0
     }
 
-    /// Requests minimisation (compositors may ignore it, and Wayland does not report refusal).
+    /// Requests minimization (compositors may ignore it, and Wayland does not report refusal).
     func minimize() {
         guard !isDestroyed else {
             return
@@ -525,7 +525,7 @@ final class GTKWindow: @unchecked Sendable {
         gtk_window_minimize(window)
     }
 
-    /// Unminimises if needed and maximises the window when resizable.
+    /// Unminimizes if needed and maximizes the window when resizable.
     func maximize() {
         guard !isDestroyed, gtk_window_get_resizable(window) != 0 else {
             return
@@ -536,7 +536,7 @@ final class GTKWindow: @unchecked Sendable {
         gtk_window_maximize(window)
     }
 
-    /// Unminimises, exits full screen, or unmaximises the window back to its normal state.
+    /// Unminimizes, exits full screen, or unmaximizes the window back to its normal state.
     func restore() {
         guard !isDestroyed else {
             return
@@ -552,7 +552,7 @@ final class GTKWindow: @unchecked Sendable {
         }
     }
 
-    /// Unminimises if needed and requests full screen when resizable (compositors may ignore it).
+    /// Unminimizes if needed and requests full screen when resizable (compositors may ignore it).
     func enterFullScreen() {
         guard !isDestroyed, gtk_window_get_resizable(window) != 0 else {
             return
@@ -564,7 +564,7 @@ final class GTKWindow: @unchecked Sendable {
         gtk_window_fullscreen(window)
     }
 
-    /// Unminimises if needed and leaves full screen.
+    /// Unminimizes if needed and leaves full screen.
     func exitFullScreen() {
         guard !isDestroyed, hasAskedForFullScreen || gtk_window_is_fullscreen(window) != 0 else {
             return
@@ -852,7 +852,7 @@ final class GTKWindow: @unchecked Sendable {
 
     // MARK: Modal dialogs
 
-    /// Displays a modal dialog overlay above the menu bar and content (unminimising first if needed) and blocks input
+    /// Displays a modal dialog overlay above the menu bar and content (unminimizing first if needed) and blocks input
     /// and menu shortcuts until removed.
     ///
     /// - Parameters:
@@ -877,7 +877,7 @@ final class GTKWindow: @unchecked Sendable {
             block(host, true)
         }
         gtk_window_set_default_widget(window, defaultWidget)
-        // Unminimising re-presents the surface, which is unnecessary when the window is already visible.
+        // Unminimizing re-presents the surface, which is unnecessary when the window is already visible.
         if isMinimized {
             gtk_window_unminimize(window)
         }
@@ -1084,7 +1084,7 @@ final class GTKWindow: @unchecked Sendable {
     private static let isTransparencyPrepared =
         GTKStyle.add("window.\(transparentClass) { background: transparent; }")
 
-    /// Colours, as `RRGGBB`, whose window CSS rule is installed on the default display.
+    /// Colors, as `RRGGBB`, whose window CSS rule is installed on the default display.
     private nonisolated(unsafe) static var backgroundColors: Set<String> = []
 
     /// Returns the CSS class painting a window's background in `color` (ignoring its alpha channel), installing its
@@ -1144,7 +1144,7 @@ final class GTKWindow: @unchecked Sendable {
         }
     }
 
-    /// Executes the desktop's configured `gtk-titlebar-double-click` action (toggle maximise, minimise, lower, window
+    /// Executes the desktop's configured `gtk-titlebar-double-click` action (toggle maximize, minimize, lower, window
     /// menu, or nothing).
     private func doubleClickTitleBar(_ press: OpaquePointer) {
         var value = GValue()
@@ -1185,7 +1185,7 @@ final class GTKWindow: @unchecked Sendable {
         }
     }
 
-    /// Whether the window is free-sized (not maximised, full screen, or compositor-tiled).
+    /// Whether the window is free-sized (not maximized, full screen, or compositor-tiled).
     private var hasSizeOfItsOwn: Bool {
         let imposed = [
             GDK_TOPLEVEL_STATE_FULLSCREEN,
@@ -1228,7 +1228,7 @@ final class GTKWindow: @unchecked Sendable {
         }
     }
 
-    /// Broadcasts window active, minimised, maximised, restored, and full-screen state transitions.
+    /// Broadcasts window active, minimized, maximized, restored, and full-screen state transitions.
     fileprivate func stateChanged() {
         let isActive = gtk_window_is_active(window) != 0
         if isActive != self.isActive {
@@ -1528,7 +1528,7 @@ private final class DropReading {
         let data = g_bytes_get_data(bytes, &size).map { Data(bytes: $0, count: Int(size)) } ?? Data()
         let declared = offer.imageType == DropOffer.octetStream ? nil : offer.imageType
         guard !data.isEmpty, let type = declared ?? ImageSignature.mimeType(of: data) else {
-            SDLogger.swiftDuet.warning("What was dropped on a window isn't an image that SwiftDuet recognises")
+            SDLogger.swiftDuet.warning("What was dropped on a window isn't an image that SwiftDuet recognizes")
             return finish(nil)
         }
         finish(.image(data, type: type))

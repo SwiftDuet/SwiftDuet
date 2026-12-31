@@ -25,7 +25,7 @@ extension LayerWebViewOwner {
     /// - Parameters:
     ///   - window: Native `WLWindow` pointer.
     ///   - drawsBackground: Whether WebView2 paints an opaque background behind transparent page content.
-    ///   - backgroundColor: The colour of that background, or `nil` for WebView2's white.
+    ///   - backgroundColor: The color of that background, or `nil` for WebView2's white.
     ///   - isInspectable: Whether the user can open WebView2's developer tools.
     ///   - allowsNavigation: Synchronous predicate invoked on the windows thread; WebView2 blocks on it, so it must not
     /// hop to or wait on the main actor.
@@ -72,13 +72,13 @@ enum LayerWebViewEvent: Sendable {
     enum Message: Sendable, Equatable {
         /// Plain text message.
         case text(String)
-        /// Non-string value serialised as JSON.
+        /// Non-string value serialized as JSON.
         case json(String)
     }
 
     /// WebView2 creation failed.
     case failed(WindowsError)
-    /// Navigation from `current` to `url` is starting (cancelled synchronously if `isAllowed` is `false`).
+    /// Navigation from `current` to `url` is starting (canceled synchronously if `isAllowed` is `false`).
     case navigationStarting(navigation: UInt64, url: String, current: String?, isAllowed: Bool)
     /// A new document started loading in the main frame.
     case contentLoading(navigation: UInt64, isErrorPage: Bool)

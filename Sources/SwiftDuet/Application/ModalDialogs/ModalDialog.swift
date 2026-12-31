@@ -92,7 +92,7 @@ public struct ModalDialogAction: Sendable {
 
     /// Marks or unmarks this button as the dialog's cancel action.
     ///
-    /// Triggered by Escape and by dismissal without clicking a button (closing the window, cancelling the task, or
+    /// Triggered by Escape and by dismissal without clicking a button (closing the window, canceling the task, or
     /// being superseded by an active dialog). Without a cancel action, Escape is ignored and dismissal runs nothing.
     /// Marking multiple cancel actions logs a programming error (and disables cancel fallback in release builds).
     ///
@@ -174,7 +174,7 @@ public struct ModalDialog: Sendable {
         self.actions = actions
     }
 
-    /// Creates a single-button informational/acknowledgement alert.
+    /// Creates a single-button informational/acknowledgment alert.
     ///
     /// ```swift
     /// await present(.acknowledgement(title: "The album was shared", message: "Everyone in it can see it now."))

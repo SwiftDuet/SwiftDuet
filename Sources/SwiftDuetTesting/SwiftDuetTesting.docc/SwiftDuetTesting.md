@@ -9,7 +9,7 @@ Test a window's `@Tell` state, `@Invocable` methods and `@Ask` questions with `s
 
 ## Overview
 
-A ``TestPage`` stands in for a window's real web page. It connects to an unattached window and speaks the same JSON bridge protocol as `be.js`, so your tests exercise the same serialisation, error handling and message ordering that a real frontend sees.
+A ``TestPage`` stands in for a window's real web page. It connects to an unattached window and speaks the same JSON bridge protocol as `be.js`, so your tests exercise the same serialization, error handling and message ordering that a real frontend sees.
 
 Each window's `@Tell` properties, `@Invocable` methods and `@Ask` questions are exposed on ``TestPage`` using their Swift names, parameter labels and types:
 

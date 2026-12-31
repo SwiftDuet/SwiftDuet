@@ -58,7 +58,7 @@ extension ScreenTests {
             try await body(window, native)
         }
 
-        /// An overlay whose host is painted with a colour, as `0xBBGGRR`.
+        /// An overlay whose host is painted with a color, as `0xBBGGRR`.
         private func overlay(painted color: COLORREF) -> Win32Overlay {
             Win32Overlay { _ in
             } handleMessage: { host, message, wParam, _ in
@@ -111,7 +111,7 @@ extension ScreenTests {
             return pixel
         }
 
-        /// The colour of the screen at a point of a window's content area, in points, as `0xBBGGRR`.
+        /// The color of the screen at a point of a window's content area, in points, as `0xBBGGRR`.
         private func color(at point: Point, of native: NativeWindow) -> COLORREF {
             let pixel = pixel(at: point, of: native)
             let screen = GetDC(nil)

@@ -32,7 +32,7 @@ public struct MenuItem: Sendable {
 
     /// Displayed label (`&` marks keyboard mnemonics on Windows/Linux).
     ///
-    /// For submenus, initialised from the submenu's title.
+    /// For submenus, initialized from the submenu's title.
     public var title: String
 
     /// Keyboard shortcut triggering this item, or `nil` if none.
@@ -96,7 +96,7 @@ public struct MenuItem: Sendable {
         content = .submenu(submenu)
     }
 
-    /// Creates a standard menu item using its localised title from ``Desktop/standardTexts`` and platform shortcut.
+    /// Creates a standard menu item using its localized title from ``Desktop/standardTexts`` and platform shortcut.
     @MainActor
     init(standard: StandardMenuItem) {
         title = StandardTexts.inUse.title(of: standard)
@@ -260,7 +260,7 @@ public struct MenuItem: Sendable {
     // MARK: Modifiers
 
     /// Returns a copy with `title` (helpful for overriding a standard item title; use ``Desktop/standardTexts`` for
-    /// app-wide localisation).
+    /// app-wide localization).
     ///
     /// ```swift
     /// MenuItem.close.title("Close &Album")

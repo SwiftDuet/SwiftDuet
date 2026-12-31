@@ -104,7 +104,7 @@ open class Window {
     ///
     /// Before the window is first attached, this property is `nil`, unless the window was given a
     /// ``WindowPosition/point(_:)``: the window appears where its initial ``WindowPosition`` says. Setting a point
-    /// moves the window there; setting `nil` centres it. When the user moves the window, this property changes and
+    /// moves the window there; setting `nil` centers it. When the user moves the window, this property changes and
     /// ``didMove(to:)`` is called. A window attached again appears where it was.
     ///
     /// - Note: Some platforms don't let applications know or choose where their windows are. Code that uses the
@@ -205,12 +205,12 @@ open class Window {
         native != nil
     }
 
-    /// A Boolean value indicating whether the window is attached and visible (including when minimised).
+    /// A Boolean value indicating whether the window is attached and visible (including when minimized).
     public var isVisible: Bool {
         native?.isShown ?? false
     }
 
-    /// A Boolean value indicating whether the window is currently minimised.
+    /// A Boolean value indicating whether the window is currently minimized.
     ///
     /// Updates asynchronously when the OS notifies SwiftDuet (just before ``didMinimize()``, ``didMaximize()``, or
     /// ``didRestore()``), rather than synchronously inside ``minimize()``. Always `false` while detached.
@@ -218,13 +218,13 @@ open class Window {
         displayState == .minimized
     }
 
-    /// A Boolean value indicating whether the window is currently maximised.
+    /// A Boolean value indicating whether the window is currently maximized.
     ///
-    /// Always `false` while minimised (even if it will unminimise maximised) or detached. On macOS, a window counts as
-    /// maximised when full screen or covering more than 90% of its screen's visible frame; see ``didMaximize()``. Like
+    /// Always `false` while minimized (even if it will unminimize maximized) or detached. On macOS, a window counts as
+    /// maximized when full screen or covering more than 90% of its screen's visible frame; see ``didMaximize()``. Like
     /// ``isMinimized``, updates asynchronously when notified by the OS.
     ///
-    /// A full-screen window counts as maximised on every platform; ``isFullScreen`` tells the two apart.
+    /// A full-screen window counts as maximized on every platform; ``isFullScreen`` tells the two apart.
     public var isMaximized: Bool {
         displayState == .maximized
     }
@@ -234,7 +234,7 @@ open class Window {
     /// Updates asynchronously when the OS notifies SwiftDuet (just before ``didEnterFullScreen()`` or
     /// ``didExitFullScreen()``), rather than synchronously inside ``enterFullScreen()``, and also when the user enters
     /// or leaves full screen, such as with macOS's green button. ``isMaximized`` is `true` too, except while the window
-    /// is minimised, which doesn't take it out of full screen. Always `false` while detached.
+    /// is minimized, which doesn't take it out of full screen. Always `false` while detached.
     public private(set) var isFullScreen = false
 
     /// Stored content size used while detached.
@@ -371,14 +371,14 @@ open class Window {
     /// }
     /// ```
     ///
-    /// Hidden or minimised windows are shown first. Unlike ``show()``, this also asks the OS to activate the
+    /// Hidden or minimized windows are shown first. Unlike ``show()``, this also asks the OS to activate the
     /// application if another application is currently frontmost (the OS may ignore this if the app lacks recent user
     /// interaction, deferring focus until the user activates the app).
     ///
     /// On Linux Wayland, focus requires a compositor activation token from recent user input; GNOME converts
     /// unsolicited activation requests into "Window is ready" notifications. To avoid unwanted notifications,
     /// already-visible windows on Wayland are not re-presented (X11 skips re-presenting only when active or when no
-    /// window of the app is focused). Hidden and minimised windows are still presented.
+    /// window of the app is focused). Hidden and minimized windows are still presented.
     ///
     /// Calls ``didGainFocus()`` once keyboard focus arrives. The window must be attached. Like ``show()``, reloads the
     /// page if its web process died while hidden.
@@ -407,7 +407,7 @@ open class Window {
     ///
     /// Automatically cancels when the user activates the app (macOS) or window (Windows), or when calling
     /// ``cancelAttentionRequest()``, hiding, or closing the window. Replaces any prior request, and is ignored while
-    /// the window is hidden or already active/frontmost. Minimised windows can still request attention.
+    /// the window is hidden or already active/frontmost. Minimized windows can still request attention.
     ///
     /// The window must be attached.
     ///
@@ -442,7 +442,7 @@ open class Window {
         statusItem?.windowDidHide(self)
     }
 
-    /// Minimises the window, as its minimise button does.
+    /// Minimizes the window, as its minimize button does.
     ///
     /// Use it, with ``maximize()`` and ``restore()``, when the page draws the window's buttons itself, as a window
     /// without a frame must:
@@ -462,11 +462,11 @@ open class Window {
     /// }
     /// ```
     ///
-    /// Minimises the window into the Dock (macOS), taskbar (Windows), or desktop panel (Linux, where the compositor may
-    /// ignore requests). When minimised, ``isMinimized`` becomes `true` and ``didMinimize()`` runs asynchronously.
+    /// Minimizes the window into the Dock (macOS), taskbar (Windows), or desktop panel (Linux, where the compositor may
+    /// ignore requests). When minimized, ``isMinimized`` becomes `true` and ``didMinimize()`` runs asynchronously.
     ///
-    /// Has no effect if already minimised, hidden, attached to a ``StatusItem``, or configured with
-    /// ``WindowConfiguration/minimizable(_:)`` set to `false` (borderless windows keep minimisation enabled). The
+    /// Has no effect if already minimized, hidden, attached to a ``StatusItem``, or configured with
+    /// ``WindowConfiguration/minimizable(_:)`` set to `false` (borderless windows keep minimization enabled). The
     /// window must be attached.
     public func minimize() {
         guard let native = attachedNative(), native.isShown, statusItem == nil else {
@@ -475,17 +475,17 @@ open class Window {
         native.minimize()
     }
 
-    /// Maximises the window to fill the available screen work area (excluding the menu bar, Dock, taskbar, or panels),
+    /// Maximizes the window to fill the available screen work area (excluding the menu bar, Dock, taskbar, or panels),
     /// subject to its maximum size constraints.
     ///
-    /// Unminimises a minimised window first. Updates ``isMaximized`` to `true` and calls ``didMaximize()``
+    /// Unminimizes a minimized window first. Updates ``isMaximized`` to `true` and calls ``didMaximize()``
     /// asynchronously. Calling ``restore()`` returns the window to its prior bounds.
     ///
     /// On macOS, this zooms the window (matching a title bar double-click) rather than entering full screen, and counts
-    /// as maximised only if it then covers over 90% of the screen's visible frame (so small maximum-size windows stay
-    /// unmaximised). Linux compositors may ignore the request.
+    /// as maximized only if it then covers over 90% of the screen's visible frame (so small maximum-size windows stay
+    /// unmaximized). Linux compositors may ignore the request.
     ///
-    /// Has no effect if already maximised, hidden, attached to a ``StatusItem``, or configured with
+    /// Has no effect if already maximized, hidden, attached to a ``StatusItem``, or configured with
     /// ``WindowConfiguration/resizable(_:)`` set to `false`. The window must be attached.
     public func maximize() {
         guard let native = attachedNative(), native.isShown, statusItem == nil else {
@@ -494,18 +494,18 @@ open class Window {
         native.maximize()
     }
 
-    /// Unminimises a minimised window, takes a window out of full screen, or restores a maximised window to its
+    /// Unminimizes a minimized window, takes a window out of full screen, or restores a maximized window to its
     /// previous size and position.
     ///
-    /// Minimised windows return to their pre-minimised state (normal, maximised or full screen) and may be activated by
-    /// the OS. Full-screen windows return to the state they were in before, as with ``exitFullScreen()``, and maximised
+    /// Minimized windows return to their pre-minimized state (normal, maximized or full screen) and may be activated by
+    /// the OS. Full-screen windows return to the state they were in before, as with ``exitFullScreen()``, and maximized
     /// windows to their prior normal bounds. Updates ``isMinimized`` / ``isMaximized`` and calls ``didRestore()`` (or
-    /// ``didMaximize()`` if unminimised directly into maximised state) asynchronously.
+    /// ``didMaximize()`` if unminimized directly into maximized state) asynchronously.
     ///
     /// On macOS, windows manually dragged to fill the screen without zooming have no prior zoomed frame and stay
     /// unchanged. Linux compositors may ignore the request.
     ///
-    /// Has no effect if not minimised, maximised or in full screen, hidden, or attached to a ``StatusItem``. The window
+    /// Has no effect if not minimized, maximized or in full screen, hidden, or attached to a ``StatusItem``. The window
     /// must be
     /// attached.
     public func restore() {
@@ -517,7 +517,7 @@ open class Window {
 
     /// Makes the window cover the whole of its screen, without its title bar and borders.
     ///
-    /// Unminimises a minimised window first. Updates ``isFullScreen`` to `true` and calls ``didEnterFullScreen()``
+    /// Unminimizes a minimized window first. Updates ``isFullScreen`` to `true` and calls ``didEnterFullScreen()``
     /// asynchronously, after the system's animation if it has one. ``exitFullScreen()`` returns the window to its
     /// previous bounds. No key leaves full screen by itself on every platform, so give the user a way out, such as a
     /// button in the page or a ``Hotkey``:
@@ -546,9 +546,9 @@ open class Window {
         native.enterFullScreen()
     }
 
-    /// Takes the window out of full screen, back to the state it was in before, normal or maximised.
+    /// Takes the window out of full screen, back to the state it was in before, normal or maximized.
     ///
-    /// Unminimises a minimised window first. Updates ``isFullScreen`` to `false` and calls ``didExitFullScreen()``
+    /// Unminimizes a minimized window first. Updates ``isFullScreen`` to `false` and calls ``didExitFullScreen()``
     /// asynchronously. Linux compositors may ignore the request.
     ///
     /// Has no effect if not in full screen, hidden, or attached to a ``StatusItem``. The window must be attached.
@@ -583,17 +583,17 @@ open class Window {
     /// ```
     ///
     /// The dialog is modal to this window while shown (presented as a sheet on macOS); if the window is hidden or
-    /// minimised, the dialog opens standalone.
+    /// minimized, the dialog opens standalone.
     ///
     /// Only one dialog (file, print, share, or modal) may be shown per window at a time; concurrent presentations log a
-    /// warning and resolve as cancelled. Closing the window or cancelling the awaiting task dismisses the dialog as
-    /// cancelled.
+    /// warning and resolve as canceled. Closing the window or canceling the awaiting task dismisses the dialog as
+    /// canceled.
     ///
-    /// The window must be attached (unattached calls log a programming error and resolve as cancelled). For dialogs
+    /// The window must be attached (unattached calls log a programming error and resolve as canceled). For dialogs
     /// without a parent window, use ``Desktop/present(_:)``.
     ///
     /// - Parameter dialog: The dialog to present, such as ``FileDialog/openFile``.
-    /// - Returns: Selected URLs, or `nil` / an empty array if cancelled.
+    /// - Returns: Selected URLs, or `nil` / an empty array if canceled.
     public func present<Answer>(_ dialog: FileDialog<Answer>) async -> Answer {
         guard let native else {
             programmingError("\(type(of: self)) can't present a file dialog: the window is not attached")
@@ -624,15 +624,15 @@ open class Window {
     ///
     /// Only one dialog (file, print, share, or modal) may be shown per window at a time; concurrent calls log a warning
     /// and
-    /// return ``PrintOutcome/cancelled``. Closing the window or cancelling the awaiting task aborts printing and
+    /// return ``PrintOutcome/cancelled``. Closing the window or canceling the awaiting task aborts printing and
     /// returns
     /// ``PrintOutcome/cancelled``.
     ///
-    /// The window must be attached and visible (minimised windows are restored first); otherwise a programming error is
+    /// The window must be attached and visible (minimized windows are restored first); otherwise a programming error is
     /// logged and ``PrintOutcome/cancelled`` is returned.
     ///
     /// - Parameter dialog: The print dialog to present, such as `.print(.pdf(data))`.
-    /// - Returns: Whether printing succeeded, was cancelled, or failed.
+    /// - Returns: Whether printing succeeded, was canceled, or failed.
     @discardableResult
     public func present(_ dialog: PrintDialog) async -> PrintOutcome {
         guard let native = shownNative(to: "print") else {
@@ -661,12 +661,12 @@ open class Window {
     /// and returns ``ShareOutcome/unavailable``. Check ``ShareSheet/isAvailable`` to leave the button out of the page.
     ///
     /// Only one dialog (file, print, share, or modal) may be shown per window at a time; concurrent calls log a warning
-    /// and return ``ShareOutcome/cancelled``. Closing the window or cancelling the awaiting task dismisses the sheet
+    /// and return ``ShareOutcome/cancelled``. Closing the window or canceling the awaiting task dismisses the sheet
     /// and
     /// returns ``ShareOutcome/cancelled``; on Windows, and on macOS 12, the system keeps the sheet on the screen until
     /// the user dismisses it.
     ///
-    /// The window must be attached and visible (minimised windows are restored first); otherwise a programming error is
+    /// The window must be attached and visible (minimized windows are restored first); otherwise a programming error is
     /// logged and ``ShareOutcome/cancelled`` is returned.
     ///
     /// - Parameter sheet: The share sheet to present, such as `.share(.file(url))`.
@@ -710,7 +710,7 @@ open class Window {
     /// unattached/hidden window (which logs a programming error), any designated ``ModalDialogAction/cancel(_:)``
     /// handler still runs with the latest field values (or initial values if never presented).
     ///
-    /// The window must be attached and visible (minimised windows are restored first).
+    /// The window must be attached and visible (minimized windows are restored first).
     ///
     /// - Parameter dialog: The modal dialog to present, such as
     /// ``ModalDialog/acknowledgement(title:message:okButtonTitle:)``.
@@ -874,7 +874,7 @@ open class Window {
     ///
     /// They work while the window has the focus, and take the keys before the page sees them. Holding the keys down
     /// repeats them, as it does a menu item's shortcut. A hotkey whose shortcut is also in ``Desktop/globalHotkeys``
-    /// works from any application too, even while the window is hidden or minimised.
+    /// works from any application too, even while the window is hidden or minimized.
     ///
     /// Actions may capture `self` freely because SwiftDuet retains them only while the window remains attached.
     ///
@@ -994,22 +994,22 @@ open class Window {
     open func didMove(to position: Point) {
     }
 
-    /// Called after the window is minimised (``isMinimized`` is already `true`). Default implementation does nothing.
+    /// Called after the window is minimized (``isMinimized`` is already `true`). Default implementation does nothing.
     open func didMinimize() {
     }
 
-    /// Called after the window enters maximised state (``isMaximized`` is already `true`).
+    /// Called after the window enters maximized state (``isMaximized`` is already `true`).
     ///
-    /// On macOS, a window counts as maximised when full screen or covering over 90% of its screen's visible frame
+    /// On macOS, a window counts as maximized when full screen or covering over 90% of its screen's visible frame
     /// (evaluated at resize end and screen changes, and fired only on transitions). Default implementation does
     /// nothing.
     ///
-    /// A full-screen window counts as maximised on every platform, so this is also called when a window that wasn't
-    /// maximised enters full screen, before ``didEnterFullScreen()``.
+    /// A full-screen window counts as maximized on every platform, so this is also called when a window that wasn't
+    /// maximized enters full screen, before ``didEnterFullScreen()``.
     open func didMaximize() {
     }
 
-    /// Called when the window returns from minimised or maximised state to normal (``isMinimized`` and ``isMaximized``
+    /// Called when the window returns from minimized or maximized state to normal (``isMinimized`` and ``isMaximized``
     /// are both `false`). Default implementation does nothing.
     open func didRestore() {
     }
@@ -1017,14 +1017,14 @@ open class Window {
     /// Called after the window enters full screen (``isFullScreen`` is already `true`), by ``enterFullScreen()`` or by
     /// the user. Default implementation does nothing.
     ///
-    /// ``didMaximize()`` is called first if the window wasn't maximised.
+    /// ``didMaximize()`` is called first if the window wasn't maximized.
     open func didEnterFullScreen() {
     }
 
     /// Called after the window leaves full screen (``isFullScreen`` is already `false`), by ``exitFullScreen()``,
     /// ``restore()`` or the user. Default implementation does nothing.
     ///
-    /// ``didRestore()`` is called first if the window returns to its normal state rather than to maximised.
+    /// ``didRestore()`` is called first if the window returns to its normal state rather than to maximized.
     open func didExitFullScreen() {
     }
 
@@ -1043,7 +1043,7 @@ open class Window {
     }
 
     /// Called when the pointer leaves the content area (paired with ``mouseDidEnter()``, including when hidden,
-    /// minimised, or covered, though not when closed—see ``didClose()``). Default implementation does nothing.
+    /// minimized, or covered, though not when closed—see ``didClose()``). Default implementation does nothing.
     open func mouseDidLeave() {
     }
 
@@ -1080,7 +1080,7 @@ open class Window {
 
     /// Tells the window that its ``WebSitePage`` went to the page's callback.
     ///
-    /// The navigation was cancelled before anything was loaded, so the URL, with the token or the code that the site
+    /// The navigation was canceled before anything was loaded, so the URL, with the token or the code that the site
     /// gives in it, never left the application, and the page stays where it was. Read what the site gives from the URL,
     /// then close the window, or show another page:
     ///
@@ -1149,11 +1149,11 @@ open class Window {
     /// }
     /// ```
     ///
-    /// Platform behaviour:
+    /// Platform behavior:
     /// - **macOS:** selects the drag's first image type (such as WebP or TIFF from Safari).
     /// - **Windows:** reads the bytes from the pathless `File` object in the page.
     /// - **Linux:** selects the first `image/` format offered by the drag, or infers the format of Chromium's
-    ///   `application/octet-stream` from its leading bytes (PNG, JPEG, GIF, WebP or BMP); unrecognised data is ignored.
+    ///   `application/octet-stream` from its leading bytes (PNG, JPEG, GIF, WebP or BMP); unrecognized data is ignored.
     ///
     /// The default implementation does nothing.
     ///
@@ -1350,7 +1350,7 @@ open class Window {
         }
         if case let .beside(other, _, _) = placement.kind, let other = other.window {
             programmingError(
-                "\(type(of: self)) was placed beside \(type(of: other)), which is not attached; it is centred instead"
+                "\(type(of: self)) was placed beside \(type(of: other)), which is not attached; it is centered instead"
             )
         }
         placement = .center
@@ -1512,7 +1512,7 @@ open class Window {
                 "\(type(of: self)): the page isn't loaded again, because the process that showed it ended more than "
                     + "\(ContentProcessRestarts.limit) times in \(Int(ContentProcessRestarts.period)) seconds"
             )
-            // No page will say hello to it: the questions waiting, and those asked until a page loads, are cancelled.
+            // No page will say hello to it: the questions waiting, and those asked until a page loads, are canceled.
             bridge = nil
             return
         }
@@ -1672,7 +1672,7 @@ open class Window {
 
     /// Presents a file/directory picker for an `<input type="file">` element and returns the selected URLs.
     ///
-    /// - Returns: Selected URLs, or an empty array if cancelled, blocked by another dialog, or the window closed.
+    /// - Returns: Selected URLs, or an empty array if canceled, blocked by another dialog, or the window closed.
     func chooseFilesForPage(allowsMultiple: Bool, allowsDirectories: Bool) async -> [URL] {
         guard let native else {
             return []

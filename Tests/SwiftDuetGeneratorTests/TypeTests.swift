@@ -69,7 +69,7 @@ struct TypeTests {
                 case dispensing(Soda)
                 case jammed(reason: String, code: Int?)
                 case mixed(Int, x: String, Bool)
-                case unlabelled(_ name: String)
+                case unlabeled(_ name: String)
             }
             enum Soda: String, Codable { case cola, lemon }
             """
@@ -84,7 +84,7 @@ struct TypeTests {
           | { readonly dispensing: { readonly _0: Soda } }
           | { readonly jammed: { readonly reason: string; readonly code?: number } }
           | { readonly mixed: { readonly _0: number; readonly x: string; readonly _2: boolean } }
-          | { readonly unlabelled: { readonly _0: string } }
+          | { readonly unlabeled: { readonly _0: string } }
         """))
         #expect(code.contains(#"export type Soda = "cola" | "lemon""#))
     }

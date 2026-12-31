@@ -180,7 +180,7 @@ static void runItems(void) {
         HANDLE done = item->done;
         item->work(item->payload);
         if (done) {
-            // Signalling `done` unblocks the caller, which immediately invalidates the stack-allocated `item`.
+            // Signaling `done` unblocks the caller, which immediately invalidates the stack-allocated `item`.
             SetEvent(done);
         }
         else {
@@ -270,7 +270,7 @@ typedef struct {
 /// Entry point for the windows thread; pumps messages until ``WLStop`` posts quit.
 static unsigned __stdcall threadMain(void *argument) {
     Start *start = argument;
-    // WebView2 and Win32 shell/file dialogs require STA COM initialisation.
+    // WebView2 and Win32 shell/file dialogs require STA COM initialization.
     HRESULT result = CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
     bool isInitialized = SUCCEEDED(result);
     if (isInitialized) {

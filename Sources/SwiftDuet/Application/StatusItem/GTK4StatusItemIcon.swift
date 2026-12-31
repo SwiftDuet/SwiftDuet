@@ -5,8 +5,8 @@ import Foundation
 /// Linux desktop panel configuration for a ``StatusItem`` icon (freedesktop icon theme name, PNG fallback, or both).
 ///
 /// The desktop panel looks up ``themeName`` in the active icon theme (`-symbolic` names follow panel foreground
-/// colours) and falls back to ``png`` when absent or uninstalled. ``StatusItemIcon`` presets and modifiers populate
-/// these properties automatically; customise them directly for Linux-specific icon names.
+/// colors) and falls back to ``png`` when absent or uninstalled. ``StatusItemIcon`` presets and modifiers populate
+/// these properties automatically; customize them directly for Linux-specific icon names.
 ///
 /// Panels typically scale PNG icons to 16–24 px (or larger on HiDPI displays); 32×32 or 64×64 works well across
 /// environments.

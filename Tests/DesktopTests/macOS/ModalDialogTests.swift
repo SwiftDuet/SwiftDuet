@@ -8,7 +8,7 @@ import Testing
 final class FakeModalDialog: PlatformModalDialog {
     let request: ModalDialogRequest
     private(set) var window: NativeWindow?
-    private(set) var wasCancelled = false
+    private(set) var wasCanceled = false
     /// The texts of the fields, which the user may change.
     var texts: [String]
     private var completion: (@MainActor (ModalDialogAnswer) -> Void)?
@@ -24,7 +24,7 @@ final class FakeModalDialog: PlatformModalDialog {
     }
 
     func cancel() {
-        wasCancelled = true
+        wasCanceled = true
         end(ModalDialogAnswer(button: nil, texts: texts))
     }
 
@@ -236,7 +236,7 @@ struct ModalDialogTests {
         let shown = try await dialogs.dialog()
         window.close()
         try await presented
-        #expect(shown.wasCancelled)
+        #expect(shown.wasCanceled)
         #expect(log.entries == ["before", "Keep []"])
     }
 
@@ -253,7 +253,7 @@ struct ModalDialogTests {
         #expect(log.entries.isEmpty)
     }
 
-    @Test func cancellingTheTaskDismissesTheDialog() async throws {
+    @Test func cancelingTheTaskDismissesTheDialog() async throws {
         let window = attachedWindow()
         defer { window.close() }
         let dialogs = FakeModalDialogs(replacingThoseOf: window.dialogs)
@@ -265,7 +265,7 @@ struct ModalDialogTests {
         let shown = try await dialogs.dialog()
         task.cancel()
         await task.value
-        #expect(shown.wasCancelled)
+        #expect(shown.wasCanceled)
         #expect(log.entries == ["before", "Keep []"])
     }
 

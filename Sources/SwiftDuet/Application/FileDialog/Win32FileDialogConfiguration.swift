@@ -4,7 +4,7 @@ import Foundation
 
 /// Windows configuration options for a file dialog, mirroring Win32 `IFileDialog`.
 ///
-/// ``FileDialog`` presets and modifiers populate these properties automatically; customise them directly for
+/// ``FileDialog`` presets and modifiers populate these properties automatically; customize them directly for
 /// Windows-only options:
 ///
 /// ```swift

@@ -40,7 +40,7 @@ Look for:
 - Changed or removed `public` and `open` declarations: `git diff <last>..origin/main -- Sources Package.swift | grep -E '^[-+].*\b(public|open) '` finds the lines to look at; read the diff around them, since a declaration can span several lines. Ignore `swiftDuetVersion`, which every release changes, and `Lab`, which is a test app.
 - Changes in what an app's web page calls (`Sources/BeScript/be.js`), in `sd-cli`'s commands and options, in `Distribute.yaml`, in the cassette format's version, in `Package.swift`'s products, traits or minimum platforms.
 
-A change of behaviour that only makes SwiftDuet correct or stricter, with no API change, is a fix, not a breaking change: the user decided so for 1.0.1, where cassette packing started refusing some file names and recording MIME types differently. List such a fix under Fixed with a short note on what an app might now see, such as "use `--mime` for it". When you can't tell whether something is breaking, ask the user rather than guess.
+A change of behavior that only makes SwiftDuet correct or stricter, with no API change, is a fix, not a breaking change: the user decided so for 1.0.1, where cassette packing started refusing some file names and recording MIME types differently. List such a fix under Fixed with a short note on what an app might now see, such as "use `--mime` for it". When you can't tell whether something is breaking, ask the user rather than guess.
 
 The version follows SemVer: a breaking change means a new major version, a new feature a new minor one, only fixes a new patch. If the version the user gives doesn't match, say so.
 
@@ -54,7 +54,7 @@ Ask, in one message, only what you can't settle yourself:
 
 ### Write them
 
-Title: `X.Y.Z - Version Title`, with the first letter of the title capitalised, such as `1.0.1 - Audit Fixes`.
+Title: `X.Y.Z - Version Title`, with the first letter of the title capitalized, such as `1.0.1 - Audit Fixes`.
 
 The body has these sections, in this order, each a `##` heading with a bullet list. **Leave out a section that would be empty**, heading included.
 
@@ -103,7 +103,7 @@ Write the body to a file in the scratchpad, then:
 gh release create X.Y.Z -R SwiftDuet/SwiftDuet --draft --target main --title "X.Y.Z - Version Title" --notes-file <file>
 ```
 
-If a draft for this version exists already, update it with `gh release edit X.Y.Z -R SwiftDuet/SwiftDuet --title ... --notes-file <file>`. Until it's published, the draft's URL has `untagged-...` in it; that's normal. Give the user the link, and a short summary of the sections and of any judgement calls you made.
+If a draft for this version exists already, update it with `gh release edit X.Y.Z -R SwiftDuet/SwiftDuet --title ... --notes-file <file>`. Until it's published, the draft's URL has `untagged-...` in it; that's normal. Give the user the link, and a short summary of the sections and of any judgment calls you made.
 
 ## Part 2: The launch
 

@@ -1,6 +1,6 @@
 // MARK: - BundlerError
 
-/// An error that stops `sd-cli bundle`, formatted for CLI output without a tool prefix or trailing full stop (printed
+/// An error that stops `sd-cli bundle`, formatted for CLI output without a tool prefix or trailing period (printed
 /// as `sd-cli bundle: <message>`):
 ///
 /// ```swift

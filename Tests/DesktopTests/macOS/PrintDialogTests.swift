@@ -9,7 +9,7 @@ import Testing
 final class FakePrintDialog: PlatformPrintDialog {
     let dialog: PrintDialog
     private(set) var window: NativeWindow?
-    private(set) var wasCancelled = false
+    private(set) var wasCanceled = false
     private var completion: (@MainActor (PrintOutcome) -> Void)?
 
     init(_ dialog: PrintDialog) {
@@ -22,7 +22,7 @@ final class FakePrintDialog: PlatformPrintDialog {
     }
 
     func cancel() {
-        wasCancelled = true
+        wasCanceled = true
         end(.cancelled)
     }
 
@@ -191,11 +191,11 @@ struct PrintDialogTests {
         async let outcome = present(.print(.pdf(Data())), over: window)
         let dialog = try await dialogs.dialog()
         window.close()
-        #expect(dialog.wasCancelled)
+        #expect(dialog.wasCanceled)
         #expect(try await outcome == .cancelled)
     }
 
-    @Test func cancellingTheTaskDismissesTheDialog() async throws {
+    @Test func cancelingTheTaskDismissesTheDialog() async throws {
         let window = attachedWindow()
         defer { window.close() }
         let dialogs = FakePrintDialogs(replacingThoseOf: window.dialogs)
@@ -205,7 +205,7 @@ struct PrintDialogTests {
         let dialog = try await dialogs.dialog()
         task.cancel()
         #expect(await task.value == .cancelled)
-        #expect(dialog.wasCancelled)
+        #expect(dialog.wasCanceled)
     }
 
     // MARK: Printing to a file

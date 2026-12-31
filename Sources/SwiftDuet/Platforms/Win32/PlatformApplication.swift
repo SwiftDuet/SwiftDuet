@@ -182,7 +182,7 @@ private func appThemeAppearance() -> Appearance {
     WLIsAppThemeDark() ? .dark : .light
 }
 
-/// C callback invoked on the windows thread when the system announces a change of its colours, passing the
+/// C callback invoked on the windows thread when the system announces a change of its colors, passing the
 /// applications' theme on to the main actor.
 private func announceAppTheme() {
     let appearance = appThemeAppearance()

@@ -43,7 +43,7 @@ struct SchemeResponse {
         let request: Request
 
         /// Awaits the page's response for `windowName`. Converts thrown errors and invalid responses to HTTP 500, and
-        /// returns `nil` if the task is cancelled so nothing is sent.
+        /// returns `nil` if the task is canceled so nothing is sent.
         func response(windowName: String) async -> SchemeResponse? {
             let url = request.url
             let answer: PageResponse

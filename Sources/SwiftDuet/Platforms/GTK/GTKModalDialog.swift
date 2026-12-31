@@ -7,8 +7,8 @@ import CGTK
 ///
 /// Because `GtkAlertDialog` lacks text fields and `GtkMessageDialog` is deprecated, this dialog is built directly from
 /// standard GTK widgets in the style of libadwaita's `AdwAlertDialog`: a slightly darkened backdrop overlay that blocks
-/// pointer events across both the content and menu bar, containing a centred, theme-styled panel with a bold centred
-/// title, message, labelled text fields, and an action button row ending with the primary button styled as a suggested
+/// pointer events across both the content and menu bar, containing a centered, theme-styled panel with a bold centered
+/// title, message, labeled text fields, and an action button row ending with the primary button styled as a suggested
 /// action.
 ///
 /// Rendering directly inside the window avoids allocating a separate GTK surface; under GTK's OpenGL renderer, creating
@@ -19,7 +19,7 @@ import CGTK
 /// there are no fields; otherwise the first field receives focus. Pressing Escape activates the cancel action button,
 /// or does nothing if no cancel action exists.
 final class GTKModalDialog: @unchecked Sendable {
-    /// The retained backdrop overlay widget that covers the window content and hosts the centred panel.
+    /// The retained backdrop overlay widget that covers the window content and hosts the centered panel.
     private let layer: UnsafeMutablePointer<GtkWidget>
     /// The text input fields in request order.
     private let entries: [UnsafeMutablePointer<GtkWidget>]
@@ -69,7 +69,7 @@ final class GTKModalDialog: @unchecked Sendable {
         gtk_widget_set_hexpand(layer, 1)
         gtk_widget_set_vexpand(layer, 1)
 
-        // The theme's colours of a window, in a panel in the layer's centre.
+        // The theme's colors of a window, in a panel in the layer's center.
         gtk_widget_add_css_class(panel, "background")
         gtk_widget_add_css_class(panel, Self.panelClass)
         gtk_widget_set_halign(panel, GTK_ALIGN_CENTER)
@@ -91,7 +91,7 @@ final class GTKModalDialog: @unchecked Sendable {
             gtk_widget_set_halign(label, GTK_ALIGN_CENTER)
             gtk_box_append(gObject(panel), label)
         }
-        Self.emphasise(gOpaque(title))
+        Self.emphasize(gOpaque(title))
         gtk_widget_set_visible(message, request.message.isEmpty ? 0 : 1)
 
         fieldTitles = request.fields.map(\.title)
@@ -150,7 +150,7 @@ final class GTKModalDialog: @unchecked Sendable {
     }
 
     /// Enlarges and bolds the title label regardless of the active GTK theme.
-    private static func emphasise(_ label: OpaquePointer) {
+    private static func emphasize(_ label: OpaquePointer) {
         guard let attributes = pango_attr_list_new() else {
             return
         }
@@ -247,7 +247,7 @@ final class GTKModalDialog: @unchecked Sendable {
 
     // MARK: Showing
 
-    /// Presents the dialog over `parent` (restoring the window first if minimised) and invokes `completion` when the
+    /// Presents the dialog over `parent` (restoring the window first if minimized) and invokes `completion` when the
     /// user selects a button. If the window has been destroyed or is already showing a dialog, the dialog closes
     /// immediately with no button selected. Subsequent calls after dismissal are ignored.
     func show(over parent: GTKWindow, completion: @escaping @Sendable (ModalDialogAnswer) -> Void) {

@@ -66,7 +66,7 @@ final class NativeShareSheet: NSObject, PlatformShareSheet, NSSharingServicePick
 
     // MARK: Showing
 
-    /// Shows the picker over `window`'s page, after restoring the window if it's minimised.
+    /// Shows the picker over `window`'s page, after restoring the window if it's minimized.
     func run(on window: NativeWindow, completion: @escaping @MainActor (ShareOutcome) -> Void) {
         self.completion = completion
         if window.window.isMiniaturized {

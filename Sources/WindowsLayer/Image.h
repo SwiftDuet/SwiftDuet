@@ -18,7 +18,7 @@ typedef struct {
 HRESULT WLImagingFactoryCreate(IWICImagingFactory **factory);
 
 /// Opens the first frame of the encoded image in `bytes`, which aren't copied, so they must outlive `image`. `image`
-/// must be zero-initialised, and closed even if opening fails.
+/// must be zero-initialized, and closed even if opening fails.
 ///
 /// - Parameters:
 ///   - vendor: Preferred vendor of the decoder, or `NULL` for any.

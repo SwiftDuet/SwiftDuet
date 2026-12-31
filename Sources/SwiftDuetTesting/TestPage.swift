@@ -53,7 +53,7 @@
     ///
     /// Once a `TestPage` is created, SwiftDuet programming errors (such as asking an `@Ask` question while no page is
     /// connected) are recorded as test failures via `Issue.record` instead of trapping the process, and SwiftDuet
-    /// continues using its release-build fallback behaviour.
+    /// continues using its release-build fallback behavior.
     ///
     /// > Note: `SwiftDuetTesting` is available only in debug builds (the default for `swift test`).
     @MainActor
@@ -269,7 +269,7 @@
         public struct PendingQuestion: Hashable, Sendable {
             /// The question's JavaScript name (for example, `wantsReceipt`).
             public let name: String
-            /// The question's arguments serialised as a JSON object with sorted keys (for example, `{"soda":"cola"}`).
+            /// The question's arguments serialized as a JSON object with sorted keys (for example, `{"soda":"cola"}`).
             public let arguments: String
 
             /// Creates a pending-question descriptor for comparison with ``TestPage/pendingQuestions``.

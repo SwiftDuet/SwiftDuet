@@ -76,7 +76,7 @@ struct ProfileReportTests {
         "W
         """))
         #expect(report.errors.map(\.message) == [
-            "the version, 1.0, doesn't start with X.Y.Z, three numbers separated by full stops",
+            "the version, 1.0, doesn't start with X.Y.Z, three numbers separated by periods",
             "Mac.MacOSAppBundle.Icns names \(directory)/Missing.icns, which doesn't exist",
             "Mac.MacOSAppBundle.Signature.Entitlements names \(directory)/App.entitlements, which doesn't exist",
         ])

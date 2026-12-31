@@ -23,19 +23,19 @@ final class PlatformApplication {
     private let launchActivationToken: String?
     /// Relays URLs opened by secondary instances to the delegate on the primary instance.
     private let instanceRelay = EventRelay<[URL]>()
-    /// Relays the portal's changes of the colour scheme to ``Desktop``.
+    /// Relays the portal's changes of the color scheme to ``Desktop``.
     private let appearanceRelay = EventRelay<Appearance>()
 
     /// Whether ``run()`` makes a webview before a window needs it.
     private var prewarmsWebView = false
 
-    /// The desktop's colour scheme, read from the XDG desktop portal when first asked for, and kept up to date from
+    /// The desktop's color scheme, read from the XDG desktop portal when first asked for, and kept up to date from
     /// ``run()``; light without a portal.
     private(set) lazy var appearance: Appearance = PortalAppearance.read() ?? .light
 
-    /// Starts the GTK thread and initialises GTK early so windows can be created before ``run()``.
+    /// Starts the GTK thread and initializes GTK early so windows can be created before ``run()``.
     init() {
-        // GTK consumes these environment variables during initialisation.
+        // GTK consumes these environment variables during initialization.
         let environment = ProcessInfo.processInfo.environment
         launchActivationToken = [environment["XDG_ACTIVATION_TOKEN"], environment["DESKTOP_STARTUP_ID"]]
             .compactMap(\.self)
@@ -86,7 +86,7 @@ final class PlatformApplication {
         }
     }
 
-    /// Reports the current appearance to ``Desktop``, and each change of the portal's colour scheme after it.
+    /// Reports the current appearance to ``Desktop``, and each change of the portal's color scheme after it.
     private func observeAppearance() {
         Desktop.shared.platformAppearanceDidChange(to: appearance)
         appearanceRelay.handle = { [unowned self] appearance in

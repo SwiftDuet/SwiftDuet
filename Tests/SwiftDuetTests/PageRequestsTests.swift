@@ -24,7 +24,7 @@ private final class RecordedRequest: AnswerableRequest {
     }
 }
 
-/// Answers `/now` at once, and anything else only after a minute, unless it's cancelled.
+/// Answers `/now` at once, and anything else only after a minute, unless it's canceled.
 private struct PatientPage: Page {
     func response(to request: PageRequest) async throws -> PageResponse {
         if request.path != "/now" {
@@ -75,7 +75,7 @@ struct PageRequestsTests {
         #expect(request.abandonments == 0)
     }
 
-    @Test func cancellingAbandonsOnlyTheRequestsThatWait() async throws {
+    @Test func cancelingAbandonsOnlyTheRequestsThatWait() async throws {
         let waiting = [RecordedRequest("/a"), RecordedRequest("/b")]
         for request in waiting {
             answer(request, content: .page(PatientPage()))
@@ -83,7 +83,7 @@ struct PageRequestsTests {
         requests.cancelAll()
         #expect(waiting.map(\.abandonments) == [1, 1])
 
-        // Those that come afterwards, as the next page's, are answered, and the cancelled ones never are.
+        // Those that come afterwards, as the next page's, are answered, and the canceled ones never are.
         let next = RecordedRequest("/now")
         answer(next, content: .page(PatientPage()))
         try await waitForAnswer(to: next)

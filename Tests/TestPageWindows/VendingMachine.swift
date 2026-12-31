@@ -150,7 +150,7 @@ private func describe(_ error: any Error) -> String {
     switch error {
     case .noAnswer: return "No answer"
     case .timeout: return "Timeout"
-    case .cancelled: return "Cancelled"
+    case .cancelled: return "Canceled"
     case let .failed(type, message): return "Failed: \(type): \(message)"
     case .protocolError, nil: return "Protocol error"
     }

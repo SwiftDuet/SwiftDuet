@@ -89,6 +89,6 @@ package struct AskDeclaration {
         self.parameters = parameters
         self.style = style
         self.answerType = answerType
-        timeout = attribute.argument(labelled: "timeout")?.expression.trimmed
+        timeout = attribute.argument(labeled: "timeout")?.expression.trimmed
     }
 }

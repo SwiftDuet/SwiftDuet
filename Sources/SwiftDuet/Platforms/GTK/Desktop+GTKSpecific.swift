@@ -15,7 +15,7 @@ public extension Desktop {
         /// webview has many such areas, and can take tens of megabytes more than it uses. The policy is in
         /// `/sys/kernel/mm/transparent_hugepage/enabled`; where it's `never`, this method changes nothing.
         ///
-        /// Call it at the application's entry point, before the first use of ``Desktop/shared``, which initialises
+        /// Call it at the application's entry point, before the first use of ``Desktop/shared``, which initializes
         /// GTK: huge pages that the application already has aren't given back.
         ///
         /// ```swift

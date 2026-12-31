@@ -24,7 +24,7 @@ final class WebView2: LayerWebViewOwner {
     }
 
     /// Thread-safe navigation policy cache consulted synchronously on the windows thread. WebView2 blocks on
-    /// `NavigationStarting` and cannot wait for the main actor, so disallowed navigations are cancelled there and
+    /// `NavigationStarting` and cannot wait for the main actor, so disallowed navigations are canceled there and
     /// handled asynchronously on the main actor afterwards.
     private final class Gate: Sendable {
         /// Current page's navigation rules, or `nil` when no page is loaded.
@@ -146,7 +146,7 @@ final class WebView2: LayerWebViewOwner {
         }
     }
 
-    /// Logs WebView2 initialisation failure and, if the app is running, prompts the user once and terminates.
+    /// Logs WebView2 initialization failure and, if the app is running, prompts the user once and terminates.
     private func fail(_ error: WindowsError) {
         let problem: String
         var help: URL?
@@ -305,7 +305,7 @@ final class WebView2: LayerWebViewOwner {
 
     // MARK: Navigation
 
-    /// Processes `NavigationStarting`; disallowed navigations were already cancelled synchronously on the windows
+    /// Processes `NavigationStarting`; disallowed navigations were already canceled synchronously on the windows
     /// thread, and the rest of their ``NavigationPolicy/Decision`` is applied here.
     private func navigationStarting(_ id: UInt64, to text: String, from current: String?, isAllowed: Bool) {
         guard let source, let url = URL(string: text) else {
@@ -340,7 +340,7 @@ final class WebView2: LayerWebViewOwner {
     /// Notifies the window when the page finishes loading, or restores the bridge if navigation failed without
     /// replacing the document.
     private func navigationCompleted(_ id: UInt64, isExpected: Bool, code: Int) {
-        // Ignore stale or cancelled navigations that never became the active one.
+        // Ignore stale or canceled navigations that never became the active one.
         guard let navigation, navigation.id == id else {
             return
         }

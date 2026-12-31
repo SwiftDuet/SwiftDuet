@@ -5,9 +5,9 @@ import Foundation
 /// Window settings for Linux, named after GTK 4's API.
 ///
 /// These settings mirror GTK 4 window properties and default to an ordinary window. ``WindowConfiguration`` presets and
-/// modifiers update them automatically; adjust them directly for Linux-specific behaviour.
+/// modifiers update them automatically; adjust them directly for Linux-specific behavior.
 ///
-/// GTK 4 has no option to omit the minimise button or float above all other windows, so
+/// GTK 4 has no option to omit the minimize button or float above all other windows, so
 /// ``WindowConfiguration/minimizable(_:)`` and ``WindowConfiguration/floating(_:)`` have no effect on Linux.
 public struct GTK4WindowConfiguration: Sendable {
     /// A Boolean value indicating whether the user can resize the window, matching GTK's `resizable`. Defaults to
@@ -38,7 +38,7 @@ public struct GTK4WindowConfiguration: Sendable {
     public var isOpaque = true
 
     /// A Boolean value indicating whether the webview draws a background behind the page, unlike a WebKitGTK webview
-    /// with a transparent background colour. Defaults to `true`.
+    /// with a transparent background color. Defaults to `true`.
     ///
     /// When `false`, the window background shows through wherever the page's CSS does not paint; the page's `html` and
     /// `body` elements must have transparent backgrounds.
@@ -59,9 +59,9 @@ public struct GTK4WindowConfiguration: Sendable {
     /// events for intercepted drags. Other drags—such as text or elements of the page—behave as before.
     public var webViewAcceptsFileDrops = false
 
-    /// The colour shown until the page paints, instead of white, or `nil` for the system default. Defaults to `nil`.
+    /// The color shown until the page paints, instead of white, or `nil` for the system default. Defaults to `nil`.
     ///
-    /// Paints the window behind the webview, and becomes the webview's background colour, which also shows wherever a
+    /// Paints the window behind the webview, and becomes the webview's background color, which also shows wherever a
     /// loaded page's CSS does not paint. The alpha channel is ignored. Has no effect on a window that isn't opaque
     /// (``isOpaque``), nor on the webview when ``webViewDrawsBackground`` is `false`. Set by
     /// ``WindowConfiguration/backgroundColor(_:)``.

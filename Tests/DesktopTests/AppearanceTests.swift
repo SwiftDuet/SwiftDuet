@@ -75,7 +75,7 @@ extension ScreenTests {
                 Desktop.shared.platformAppearanceDidChange(to: .dark)
                 record.events.removeAll()
 
-                // As on Windows, when only the accent colour changes.
+                // As on Windows, when only the accent color changes.
                 Desktop.shared.platformAppearanceDidChange(to: .dark)
                 #expect(record.events.isEmpty)
             }

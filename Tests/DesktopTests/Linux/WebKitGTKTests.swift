@@ -244,7 +244,7 @@ extension ScreenTests {
             #expect(await wait { window.loads == 1 })
         }
 
-        /// Answers only after an hour, unless it's cancelled.
+        /// Answers only after an hour, unless it's canceled.
         private struct SilentPage: Page {
             /// Waits an hour, and answers 404.
             func response(to request: PageRequest) async throws -> PageResponse {

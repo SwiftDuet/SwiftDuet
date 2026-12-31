@@ -3,9 +3,9 @@ import SwiftDuet
 
 /// Ordinary window whose webview opacity ``OpacityWindow``'s slider sets.
 ///
-/// Its page has a coloured background, so that the window's own background shows where the webview fades.
+/// Its page has a colored background, so that the window's own background shows where the webview fades.
 final class FadedWindow: Window {
-    /// HTML page with a coloured background.
+    /// HTML page with a colored background.
     override var page: any Page {
         LocalPage(lab: "faded")
     }

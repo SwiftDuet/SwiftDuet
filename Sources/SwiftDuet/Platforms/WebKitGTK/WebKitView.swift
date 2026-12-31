@@ -38,7 +38,7 @@ final class WebKitView: @unchecked Sendable {
         case terminated(page: Int)
         /// Main-frame URL changed.
         case location(page: Int, URL?)
-        /// Navigation hit the page's callback URL and was cancelled.
+        /// Navigation hit the page's callback URL and was canceled.
         case callback(page: Int, URL)
     }
 
@@ -46,7 +46,7 @@ final class WebKitView: @unchecked Sendable {
     enum Message: Sendable {
         /// Valid JSON string from `be.js`.
         case text(String)
-        /// Non-string value serialised as JSON.
+        /// Non-string value serialized as JSON.
         case other(String)
     }
 
@@ -553,7 +553,7 @@ final class WebKitView: @unchecked Sendable {
         }
     }
 
-    /// Sends that a load failed, and why, unless it was cancelled. A load that fails before it commits, after it
+    /// Sends that a load failed, and why, unless it was canceled. A load that fails before it commits, after it
     /// started or was redirected, is provisional: the last document is still there.
     fileprivate func loadFailed(_ event: WebKitLoadEvent, error: UnsafeMutablePointer<GError>?) {
         hasFailed = true

@@ -6,14 +6,14 @@ import Foundation
 ///
 /// These settings mirror Win32 window styles using SwiftDuet types so a configuration compiles on every platform. They
 /// default to an ordinary window. ``WindowConfiguration`` presets and modifiers update them automatically; adjust them
-/// directly for Windows-specific behaviour.
+/// directly for Windows-specific behavior.
 public struct Win32WindowConfiguration: Sendable {
     /// Window frame elements corresponding to Win32 `WS_*` styles.
     public struct Style: OptionSet, Sendable, Hashable {
-        /// Includes a minimise button, matching `WS_MINIMIZEBOX`.
+        /// Includes a minimize button, matching `WS_MINIMIZEBOX`.
         public static let minimizeBox = Style(rawValue: 1 << 0)
 
-        /// Includes a maximise button, matching `WS_MAXIMIZEBOX`. Requires ``thickFrame`` to be effective.
+        /// Includes a maximize button, matching `WS_MAXIMIZEBOX`. Requires ``thickFrame`` to be effective.
         public static let maximizeBox = Style(rawValue: 1 << 1)
 
         /// Allows the user to resize the window, matching `WS_THICKFRAME`.
@@ -23,7 +23,7 @@ public struct Win32WindowConfiguration: Sendable {
         ///
         /// Without it, the window is frameless: the page fills the entire window, the user moves the window by dragging
         /// elements marked with `data-be-drag`, and if ``thickFrame`` is set, the window resizes by its edges (where
-        /// the page does not receive mouse events). It can still be minimised, maximised, and closed.
+        /// the page does not receive mouse events). It can still be minimized, maximized, and closed.
         public static let caption = Style(rawValue: 1 << 3)
 
         /// SwiftDuet's internal bitmask value (not Win32's raw bitmask).
@@ -37,7 +37,7 @@ public struct Win32WindowConfiguration: Sendable {
         }
     }
 
-    /// Extended window behaviours corresponding to Win32 `WS_EX_*` styles.
+    /// Extended window behaviors corresponding to Win32 `WS_EX_*` styles.
     public struct ExtendedStyle: OptionSet, Sendable, Hashable {
         /// Gives the window a compact tool title bar and omits it from the taskbar, matching `WS_EX_TOOLWINDOW`.
         public static let toolWindow = ExtendedStyle(rawValue: 1 << 0)
@@ -58,7 +58,7 @@ public struct Win32WindowConfiguration: Sendable {
 
     /// A material that Windows draws behind the whole window, matching Win32's `DWM_SYSTEMBACKDROP_TYPE`.
     ///
-    /// Each material follows the system's light or dark mode, and Windows draws a plain colour in its place where the
+    /// Each material follows the system's light or dark mode, and Windows draws a plain color in its place where the
     /// user or the system turns transparency off.
     public enum SystemBackdrop: Sendable, Hashable {
         /// Mica, tinted with the user's wallpaper: the material of an application's main windows, matching
@@ -124,7 +124,7 @@ public struct Win32WindowConfiguration: Sendable {
     /// ``Window/didDropImage(_:type:on:)``.
     public var webViewAcceptsFileDrops = false
 
-    /// The colour shown until the page paints, instead of white, or `nil` for the system default. Defaults to `nil`.
+    /// The color shown until the page paints, instead of white, or `nil` for the system default. Defaults to `nil`.
     ///
     /// Paints the window before WebView2 is ready, and becomes WebView2's `DefaultBackgroundColor`, which also shows
     /// wherever a loaded page's CSS does not paint. The alpha channel is ignored. Has no effect on a window that isn't
@@ -134,7 +134,7 @@ public struct Win32WindowConfiguration: Sendable {
 
     /// A Boolean value indicating whether the user can close the window. Defaults to `true`.
     ///
-    /// When `false`, both the close button and Alt+F4 are disabled. If minimise and maximise are also disabled, all
+    /// When `false`, both the close button and Alt+F4 are disabled. If minimize and maximize are also disabled, all
     /// title bar buttons are hidden.
     public var isCloseEnabled = true
 
@@ -152,7 +152,7 @@ public struct Win32WindowConfiguration: Sendable {
 
     /// The window that owns this window, or `nil` for none. Defaults to `nil`.
     ///
-    /// An owned window stays above its owner, hides while its owner is minimised, and closes before its owner closes
+    /// An owned window stays above its owner, hides while its owner is minimized, and closes before its owner closes
     /// (without consulting ``Window/shouldClose()``). Attach the owner before attaching this window. Held weakly.
     public weak var owner: Window?
 
@@ -160,7 +160,7 @@ public struct Win32WindowConfiguration: Sendable {
     /// to
     /// `false`; set by ``WindowConfiguration/tool``.
     ///
-    /// When enabled, this keeps shared tool windows above the active window and hides them while it is minimised. It
+    /// When enabled, this keeps shared tool windows above the active window and hides them while it is minimized. It
     /// follows attached windows that lack ``ExtendedStyle/toolWindow`` and has no owner until one is active or after
     /// all of them close. Unlike a fixed ``owner``, followed windows do not close this window when they close.
     ///
@@ -178,7 +178,7 @@ public struct Win32WindowConfiguration: Sendable {
     /// Raw PNG data for the window's icon, or `nil` for the system default. Defaults to `nil`.
     ///
     /// Rendered to the display's required icon sizes on attach and DPI changes, so a square image of at least 256 × 256
-    /// pixels covers every screen cleanly. Non-square images are fitted and centred with transparent margins. Takes
+    /// pixels covers every screen cleanly. Non-square images are fitted and centered with transparent margins. Takes
     /// precedence over ``icon`` if both are set; prefer ``icon`` when you need distinct artwork per icon size. Invalid
     /// PNG data logs a warning and keeps the current icon.
     public var pngIcon: Data?

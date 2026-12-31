@@ -146,7 +146,7 @@ struct MacOSAppBundle: DistributableFormat {
         default:
             break
         }
-        return files + licenceFiles
+        return files + licenseFiles
     }
 
     /// Verifies that the signing identities are present in the keychain, that Apple's notary service accepts configured
@@ -154,7 +154,7 @@ struct MacOSAppBundle: DistributableFormat {
     /// and the entitlements' file, so that a mistake in them stops the bundler before it builds.
     ///
     /// - Parameters:
-    ///   - toolbox: Resolved CLI tools (including `security`, plus `notarytool` when notarising).
+    ///   - toolbox: Resolved CLI tools (including `security`, plus `notarytool` when notarizing).
     ///   - version: Application version (unused by this format's pre-build check).
     /// - Throws: ``BundlerError`` if an identity is missing, notary credentials are rejected, the provisioning profile
     /// doesn't match, or a file can't be read.
@@ -291,7 +291,7 @@ struct MacOSAppBundle: DistributableFormat {
     /// - Parameters:
     ///   - context: Build outputs and package metadata.
     ///   - destination: Empty output path for the bundle.
-    /// - Throws: ``BundlerError`` if copying, signing, notarising, or tool invocation fails.
+    /// - Throws: ``BundlerError`` if copying, signing, notarizing, or tool invocation fails.
     func assemble(_ context: AssemblyContext, at destination: String) throws(BundlerError) {
         let contents = destination.appendingPathComponent("Contents")
         let macOS = contents.appendingPathComponent("MacOS")
@@ -338,7 +338,7 @@ struct MacOSAppBundle: DistributableFormat {
             context: context
         )
 
-        try copyLicences(for: .macOS, to: resources.appendingPathComponent("Licenses"), context: context)
+        try copyLicenses(for: .macOS, to: resources.appendingPathComponent("Licenses"), context: context)
 
         var plists: [String] = []
         let (manifest, modules) = try context.privacyManifest(own: ownPrivacyManifest())
@@ -513,7 +513,7 @@ struct MacOSAppBundle: DistributableFormat {
     ///   - executableName: Executable file name inside `Contents/MacOS`.
     ///   - minimumSystemVersion: Resolved `LSMinimumSystemVersion`.
     ///   - iconKeys: Icon entries such as `CFBundleIconFile`.
-    /// - Returns: Serialisable property list dictionary.
+    /// - Returns: Serializable property list dictionary.
     /// - Throws: ``BundlerError`` if `InfoPlist` contains values unsupported in a property list.
     static func infoPlist(
         profile: Profile,
@@ -649,7 +649,7 @@ struct MacOSAppBundle: DistributableFormat {
     ///
     /// - Parameters:
     ///   - resources: The bundle's `Resources`.
-    ///   - documentImages: The catalogue that ``makeDocumentIcons(in:context:)`` made, or `nil`.
+    ///   - documentImages: The catalog that ``makeDocumentIcons(in:context:)`` made, or `nil`.
     ///   - minimumSystemVersion: The oldest macOS to compile for.
     ///   - context: Assembly context providing tools.
     private func makeIcon(
@@ -712,14 +712,14 @@ struct MacOSAppBundle: DistributableFormat {
     }
 
     /// Makes the icons of the profile's `DocumentTypes`: the whole ones in `resources`, as `.icns` files, and the
-    /// images of those that macOS composes in an asset catalogue.
+    /// images of those that macOS composes in an asset catalog.
     ///
     /// - Parameters:
     ///   - resources: The bundle's `Resources`.
     ///   - context: Assembly context providing tools and the temporary directory.
-    /// - Returns: The path of the catalogue, for `actool`, or `nil` if there are no images.
+    /// - Returns: The path of the catalog, for `actool`, or `nil` if there are no images.
     private func makeDocumentIcons(in resources: String, context: AssemblyContext) throws(BundlerError) -> String? {
-        let catalogue = context.temporaryDirectory.appendingPathComponent("Documents.xcassets")
+        let catalog = context.temporaryDirectory.appendingPathComponent("Documents.xcassets")
         var hasImages = false
         for type in profile.documentTypes {
             if let file = type.icons.macOSFile, let name = type.icnsName {
@@ -736,7 +736,7 @@ struct MacOSAppBundle: DistributableFormat {
                 try makeIconSet(
                     from: resolve(image.path),
                     sizes: image.sizes,
-                    at: catalogue.appendingPathComponent(type.assetName(image.key) + ".iconset"),
+                    at: catalog.appendingPathComponent(type.assetName(image.key) + ".iconset"),
                     context: context
                 )
                 hasImages = true
@@ -746,8 +746,8 @@ struct MacOSAppBundle: DistributableFormat {
             return nil
         }
         let contents = Data(#"{"info":{"author":"xcode","version":1}}"#.utf8)
-        try FileSystem.write(contents, to: catalogue.appendingPathComponent("Contents.json"))
-        return catalogue
+        try FileSystem.write(contents, to: catalog.appendingPathComponent("Contents.json"))
+        return catalog
     }
 
     /// Generates an `.icns` file from a PNG using `sips` and `iconutil` across all standard macOS icon sizes.
@@ -889,7 +889,7 @@ struct MacOSAppBundle: DistributableFormat {
         try Subprocess.run(codesign, ["--verify", "--strict", bundle])
     }
 
-    // MARK: Notarisation
+    // MARK: Notarization
 
     /// JSON output emitted by `notarytool submit` and `notarytool wait` under `--output-format json`.
     private struct Submission: Decodable {
@@ -917,7 +917,7 @@ struct MacOSAppBundle: DistributableFormat {
         let issues: [Issue]?
     }
 
-    /// Submits the signed bundle or disk image for notarisation (`notarytool`, after zipping a bundle with `ditto`),
+    /// Submits the signed bundle or disk image for notarization (`notarytool`, after zipping a bundle with `ditto`),
     /// awaits the result, and staples the ticket via `stapler` unless `Staple` is `false`.
     ///
     /// - Throws: ``BundlerError`` if submission fails, the service rejects the bundle (including log issues), or the
@@ -956,7 +956,7 @@ struct MacOSAppBundle: DistributableFormat {
         )
         switch Self.submission(in: waited.output)?.status {
         case "Accepted":
-            context.report(.progress("Notarised \(name): the submission \(id) was accepted"))
+            context.report(.progress("Notarized \(name): the submission \(id) was accepted"))
         case "In Progress":
             throw BundlerError("""
             the notary service hadn't answered about the submission \(id) when the Timeout of Notarization ran out; \
@@ -989,7 +989,7 @@ struct MacOSAppBundle: DistributableFormat {
     /// Formats `notarytool log` JSON issues as bulleted error lines, or returns raw output if unparseable.
     ///
     /// - Parameter log: JSON log string from `notarytool log`.
-    /// - Returns: Formatted suffix appended to the notarisation error message.
+    /// - Returns: Formatted suffix appended to the notarization error message.
     static func issues(inLog log: String) -> String {
         guard let notaryLog = try? JSONDecoder().decode(NotaryLog.self, from: Data(log.utf8)) else {
             return ":\n" + log.trimmingWhitespace()

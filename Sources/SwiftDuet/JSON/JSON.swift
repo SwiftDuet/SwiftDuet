@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - JSON
 
-/// JSON serialisation helpers for the JavaScript bridge (section 6 of the design).
+/// JSON serialization helpers for the JavaScript bridge (section 6 of the design).
 ///
 /// Configures `JSONEncoder` and `JSONDecoder` with SwiftDuet's conventions:
 ///

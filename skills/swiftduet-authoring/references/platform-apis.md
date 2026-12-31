@@ -54,7 +54,7 @@ Subclass `@MainActor open class StatusItem`, attach with `Desktop.shared.attach(
 - `ShareItem`: `.text(String)`, `.link(URL)` (`http`/`https` only), `.file(URL)` (existing file, not a directory). An empty list, another link scheme, or a non-file URL in `.file` is a programming error. `.share(_:)` takes variadic items or an array.
 - `ShareOutcome`: `.shared` (user chose a destination; NOT proof of delivery) | `.cancelled` | `.failed` | `.unavailable`.
 - `.title(_:)`: handed over with the content on Windows, whose share window may not show it (default: first file's name, then window title); subject of the chosen service on macOS.
-- `.anchor(_:)`: macOS only; page area from `getBoundingClientRect()` that the popover opens from (default: pointer, then page centre).
+- `.anchor(_:)`: macOS only; page area from `getBoundingClientRect()` that the popover opens from (default: pointer, then page center).
 - Windows takes one text and one link: texts are joined by newlines, and several links are added to the text.
 
 ## 6. Linux Process Memory Tuning

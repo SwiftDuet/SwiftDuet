@@ -100,7 +100,7 @@ public struct PrintDialog: Sendable {
         appKit { $0.showsPrintPanel = shows }.win32 { $0.showsDialog = shows }.gtk { $0.showsDialog = shows }
     }
 
-    /// Returns a copy controlling whether web page CSS backgrounds (colours and images) are printed (PDF documents are
+    /// Returns a copy controlling whether web page CSS backgrounds (colors and images) are printed (PDF documents are
     /// always printed intact).
     ///
     /// - Parameter prints: `true` to print backgrounds (default), or `false` to omit them.
@@ -220,7 +220,7 @@ public enum PrintOutcome: Sendable, Hashable {
     /// Sent to the printer or saved to the user's chosen destination (such as a PDF file).
     case printed
 
-    /// User cancelled, dialog was dismissed, or dialog was suppressed because another dialog was open.
+    /// User canceled, dialog was dismissed, or dialog was suppressed because another dialog was open.
     case cancelled
 
     /// Document could not be loaded or printed (details are logged).

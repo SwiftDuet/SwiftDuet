@@ -44,8 +44,8 @@ final class DialogsWindow: LogWindow {
     ///   - buttons: Button titles in order; the last button is the primary action.
     ///   - cancelIndex: Index of the cancel action button, or `nil` for none.
     ///   - runsBeforeAnyAction: Whether to attach a `beforeAnyAction` callback that logs when invoked.
-    ///   - presentAfter: Delay in seconds before presenting, allowing the window to be hidden or minimised beforehand.
-    ///   - dismissAfter: Delay in seconds after which the presenting task is cancelled, or `nil` to keep it open.
+    ///   - presentAfter: Delay in seconds before presenting, allowing the window to be hidden or minimized beforehand.
+    ///   - dismissAfter: Delay in seconds after which the presenting task is canceled, or `nil` to keep it open.
     ///   - presentsTwice: Whether to attempt presenting a second dialog while the first is active (which should be
     /// ignored).
     @Invocable(arguments: .object)
@@ -162,7 +162,7 @@ final class DialogsWindow: LogWindow {
         return texts
     }
 
-    /// Presents `dialog` after `delay` seconds, optionally cancelling the presenting task after `dismissAfter` seconds,
+    /// Presents `dialog` after `delay` seconds, optionally canceling the presenting task after `dismissAfter` seconds,
     /// logging lifecycle events under `name`.
     private func present(_ dialog: ModalDialog, named name: String, after delay: Double, dismissAfter: Double?) {
         let name = name.isEmpty ? "(no title)" : name
@@ -178,7 +178,7 @@ final class DialogsWindow: LogWindow {
         if let dismissAfter {
             Task {
                 try? await Task.sleep(nanoseconds: UInt64(max(0, delay + dismissAfter) * 1e9))
-                log("Cancelling the task of “\(name)”")
+                log("Canceling the task of “\(name)”")
                 task.cancel()
             }
         }

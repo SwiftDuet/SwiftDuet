@@ -120,7 +120,7 @@ enum VisualStudio {
 
 // MARK: - ExecutionAlias
 
-/// Recognises Windows's app execution aliases, such as the `pwsh.exe` of PowerShell 7 installed as a package.
+/// Recognizes Windows's app execution aliases, such as the `pwsh.exe` of PowerShell 7 installed as a package.
 enum ExecutionAlias {
     /// Whether the file at `path` is an app execution alias: an empty file that only starting a process follows, which
     /// `FileManager` takes for one that can't be run. Always `false` outside Windows.

@@ -18,7 +18,7 @@ package enum CassetteCSource {
     /// - Returns: The C source.
     /// - Throws: ``CassetteFormatError`` when the file name has a quotation mark, an apostrophe, a backslash, `//`,
     /// `/*` or a control character, which a C `#embed` can't name: C23's header names make the first five undefined
-    /// behaviour (section 6.4.7).
+    /// behavior (section 6.4.7).
     package static func text(name: String, cassetteFileName: String) throws -> String {
         guard !cassetteFileName.unicodeScalars.contains(where: {
             $0 == "\"" || $0 == "'" || $0 == "\\" || $0.properties.generalCategory == .control

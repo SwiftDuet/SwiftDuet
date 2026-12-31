@@ -3,7 +3,7 @@
 /// Initial screen placement for a window upon attachment: cascaded from the last window, aligned to a screen corner or
 /// edge, positioned beside another window, or placed at an explicit point.
 ///
-/// Pass a position to the window initialiser; defaults to cascading so new windows do not stack directly on top of one
+/// Pass a position to the window initializer; defaults to cascading so new windows do not stack directly on top of one
 /// another:
 ///
 /// ```swift
@@ -23,30 +23,30 @@
 public struct WindowPosition: Sendable {
     /// Edge and alignment for positioning one window beside another.
     ///
-    /// Left/right placements align top, middle, or bottom edges; above/below placements align left, centre, or right
+    /// Left/right placements align top, middle, or bottom edges; above/below placements align left, center, or right
     /// edges.
     public enum Side: Sendable, Hashable {
         /// Left of the reference window, aligned along the top edges.
         case leftTop
-        /// Left of the reference window, vertically centred.
+        /// Left of the reference window, vertically centered.
         case leftMiddle
         /// Left of the reference window, aligned along the bottom edges.
         case leftBottom
         /// Right of the reference window, aligned along the top edges.
         case rightTop
-        /// Right of the reference window, vertically centred.
+        /// Right of the reference window, vertically centered.
         case rightMiddle
         /// Right of the reference window, aligned along the bottom edges.
         case rightBottom
         /// Above the reference window, aligned along the left edges.
         case aboveLeft
-        /// Above the reference window, horizontally centred.
+        /// Above the reference window, horizontally centered.
         case aboveCenter
         /// Above the reference window, aligned along the right edges.
         case aboveRight
         /// Below the reference window, aligned along the left edges.
         case belowLeft
-        /// Below the reference window, horizontally centred.
+        /// Below the reference window, horizontally centered.
         case belowCenter
         /// Below the reference window, aligned along the right edges.
         case belowRight
@@ -56,7 +56,7 @@ public struct WindowPosition: Sendable {
     enum Alignment: Hashable {
         /// Flush with the leading/top edge (plus margin).
         case start
-        /// Centred along the axis.
+        /// Centered along the axis.
         case center
         /// Flush with the trailing/bottom edge (minus margin).
         case end
@@ -64,7 +64,7 @@ public struct WindowPosition: Sendable {
 
     /// Backing placement strategy.
     enum Kind {
-        /// Offset down and right from the previously attached window, or centred if none exists.
+        /// Offset down and right from the previously attached window, or centered if none exists.
         case cascade
         /// Aligned within the screen's visible work area inset by `margin`.
         case screen(horizontal: Alignment, vertical: Alignment, margin: Double)
@@ -91,32 +91,32 @@ public struct WindowPosition: Sendable {
 
     /// Offsets down and right from the most recently attached window so windows do not overlap (the default).
     ///
-    /// The first window centres on screen, and cascading wraps back to the top-left corner if a window would extend
+    /// The first window centers on screen, and cascading wraps back to the top-left corner if a window would extend
     /// past the visible work area.
     public static let cascade = WindowPosition(kind: .cascade)
 
-    /// Centred within the screen's visible work area.
+    /// Centered within the screen's visible work area.
     public static let center = WindowPosition(kind: .screen(horizontal: .center, vertical: .center, margin: 0))
 
     /// Top-left corner of the screen's visible work area, inset by 20 points.
     public static let topLeft = topLeft(margin: defaultMargin)
 
-    /// Top-centre edge of the screen's visible work area, inset by 20 points.
+    /// Top-center edge of the screen's visible work area, inset by 20 points.
     public static let top = top(margin: defaultMargin)
 
     /// Top-right corner of the screen's visible work area, inset by 20 points.
     public static let topRight = topRight(margin: defaultMargin)
 
-    /// Left-centre edge of the screen's visible work area, inset by 20 points.
+    /// Left-center edge of the screen's visible work area, inset by 20 points.
     public static let left = left(margin: defaultMargin)
 
-    /// Right-centre edge of the screen's visible work area, inset by 20 points.
+    /// Right-center edge of the screen's visible work area, inset by 20 points.
     public static let right = right(margin: defaultMargin)
 
     /// Bottom-left corner of the screen's visible work area, inset by 20 points.
     public static let bottomLeft = bottomLeft(margin: defaultMargin)
 
-    /// Bottom-centre edge of the screen's visible work area, inset by 20 points.
+    /// Bottom-center edge of the screen's visible work area, inset by 20 points.
     public static let bottom = bottom(margin: defaultMargin)
 
     /// Bottom-right corner of the screen's visible work area, inset by 20 points.
@@ -148,7 +148,7 @@ public struct WindowPosition: Sendable {
         .init(kind: .screen(horizontal: .start, vertical: .start, margin: margin))
     }
 
-    /// Top-centre edge of the screen's visible work area with a custom margin.
+    /// Top-center edge of the screen's visible work area with a custom margin.
     ///
     /// - Parameter margin: Distance in points from the top edge of the visible work area.
     /// - Returns: The computed position.
@@ -164,7 +164,7 @@ public struct WindowPosition: Sendable {
         .init(kind: .screen(horizontal: .end, vertical: .start, margin: margin))
     }
 
-    /// Left-centre edge of the screen's visible work area with a custom margin.
+    /// Left-center edge of the screen's visible work area with a custom margin.
     ///
     /// - Parameter margin: Distance in points from the left edge of the visible work area.
     /// - Returns: The computed position.
@@ -172,7 +172,7 @@ public struct WindowPosition: Sendable {
         .init(kind: .screen(horizontal: .start, vertical: .center, margin: margin))
     }
 
-    /// Right-centre edge of the screen's visible work area with a custom margin.
+    /// Right-center edge of the screen's visible work area with a custom margin.
     ///
     /// - Parameter margin: Distance in points from the right edge of the visible work area.
     /// - Returns: The computed position.
@@ -188,7 +188,7 @@ public struct WindowPosition: Sendable {
         .init(kind: .screen(horizontal: .start, vertical: .end, margin: margin))
     }
 
-    /// Bottom-centre edge of the screen's visible work area with a custom margin.
+    /// Bottom-center edge of the screen's visible work area with a custom margin.
     ///
     /// - Parameter margin: Distance in points from the bottom edge of the visible work area.
     /// - Returns: The computed position.
@@ -207,7 +207,7 @@ public struct WindowPosition: Sendable {
     /// Positions the window beside `window` along `side`.
     ///
     /// The other window must be attached first; placing a window beside one that isn't attached is a programming error,
-    /// after which the window is centred. The position is worked out from the other window's frame at that moment, and
+    /// after which the window is centered. The position is worked out from the other window's frame at that moment, and
     /// the window doesn't follow it afterwards. The position doesn't keep the other window alive: if it's released
     /// before the window is attached, the window is cascaded, as it is without a position.
     ///
@@ -242,7 +242,7 @@ public struct WindowPosition: Sendable {
     ///   - size: Total window frame dimensions.
     ///   - screen: Visible work area of the target screen.
     ///   - reference: Frame of the anchor window (for `.beside`) or previous window (for `.cascade`), or `nil` to
-    /// centre.
+    /// center.
     func origin(of size: Size, in screen: Rect, reference: Rect?) -> Point {
         switch kind {
         case .cascade:
@@ -298,7 +298,7 @@ public struct WindowPosition: Sendable {
         let middle = reference.origin.y + (reference.size.height - size.height) / 2
         let bottom = reference.maxY - size.height
         let leftEdge = reference.origin.x
-        let centre = reference.origin.x + (reference.size.width - size.width) / 2
+        let center = reference.origin.x + (reference.size.width - size.width) / 2
         let rightEdge = reference.maxX - size.width
         return switch side {
         case .leftTop: Point(x: left, y: top)
@@ -308,10 +308,10 @@ public struct WindowPosition: Sendable {
         case .rightMiddle: Point(x: right, y: middle)
         case .rightBottom: Point(x: right, y: bottom)
         case .aboveLeft: Point(x: leftEdge, y: above)
-        case .aboveCenter: Point(x: centre, y: above)
+        case .aboveCenter: Point(x: center, y: above)
         case .aboveRight: Point(x: rightEdge, y: above)
         case .belowLeft: Point(x: leftEdge, y: below)
-        case .belowCenter: Point(x: centre, y: below)
+        case .belowCenter: Point(x: center, y: below)
         case .belowRight: Point(x: rightEdge, y: below)
         }
     }

@@ -24,7 +24,7 @@ enum Session {
     /// Whether the dialog for opening files is Windows's own, whose window the tests find and close.
     ///
     /// Applications that replace it register a library of their own for its class, for the user only, which the process
-    /// takes in place of the system's. A replacement may not close when the dialog is cancelled, and its call then
+    /// takes in place of the system's. A replacement may not close when the dialog is canceled, and its call then
     /// never returns, which stops the windows' thread from handling the menus' shortcuts.
     static var hasSystemFileDialog: Bool {
         // CLSID_FileOpenDialog's library, as the process sees it, with the user's classes over the system's.

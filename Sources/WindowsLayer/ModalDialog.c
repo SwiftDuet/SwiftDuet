@@ -39,7 +39,7 @@ struct WLModalDialog {
     HWND *fieldLabels;
     HWND *fields;
     HWND *buttonWindows;
-    /// Y coordinate (in client pixels) where the grey button footer strip begins.
+    /// Y coordinate (in client pixels) where the gray button footer strip begins.
     int footerTop;
     /// Next dialog in the thread's `shownDialogs` list.
     struct WLModalDialog *next;
@@ -262,7 +262,7 @@ static SIZE layOut(WLModalDialog *dialog) {
     return (SIZE){.cx = width + 2 * margin, .cy = buttonTop + buttonHeight + footerPadding};
 }
 
-/// Computes the window frame rectangle for `client` centred over `dialog->owner` and clamped to its monitor's work area.
+/// Computes the window frame rectangle for `client` centered over `dialog->owner` and clamped to its monitor's work area.
 static RECT frameFor(const WLModalDialog *dialog, SIZE client) {
     UINT dpi = GetDpiForWindow(dialog->handle);
     RECT frame = {0, 0, client.cx, client.cy};
@@ -404,9 +404,9 @@ static INT_PTR CALLBACK dialogProcedure(HWND handle, UINT message, WPARAM wParam
         // Move over the owner first so `GetDpiForWindow` reflects the owner's monitor DPI.
         RECT owner = {0};
         GetWindowRect(dialog->owner->handle, &owner);
-        int centreX = owner.left + (owner.right - owner.left) / 2;
-        int centreY = owner.top + (owner.bottom - owner.top) / 2;
-        SetWindowPos(handle, NULL, centreX, centreY, 1, 1, SWP_NOZORDER | SWP_NOACTIVATE);
+        int centerX = owner.left + (owner.right - owner.left) / 2;
+        int centerY = owner.top + (owner.bottom - owner.top) / 2;
+        SetWindowPos(handle, NULL, centerX, centerY, 1, 1, SWP_NOZORDER | SWP_NOACTIVATE);
         makeFonts(dialog, GetDpiForWindow(handle));
         makeControls(dialog);
         SIZE client = layOut(dialog);
@@ -455,7 +455,7 @@ static INT_PTR CALLBACK dialogProcedure(HWND handle, UINT message, WPARAM wParam
         return TRUE;
     }
     case WM_ERASEBKGND: {
-        // Paint the body with the window background colour and the button footer with the standard dialog bar colour.
+        // Paint the body with the window background color and the button footer with the standard dialog bar color.
         HDC context = (HDC)wParam;
         RECT client = {0};
         GetClientRect(handle, &client);
@@ -618,7 +618,7 @@ static void dismiss(void *payload) {
 }
 
 void WLModalDialogDismiss(WLModalDialog *dialog, WLModalDialogTextsReceiver receive, void *context) {
-    // Mark cancelled immediately in case `show` has not run yet.
+    // Mark canceled immediately in case `show` has not run yet.
     InterlockedExchange(&dialog->isCancelled, TRUE);
     Dismissal dismissal = {.dialog = dialog, .receive = receive, .context = context};
     WLRun(dismiss, &dismissal);

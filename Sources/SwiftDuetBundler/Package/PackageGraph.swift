@@ -280,7 +280,7 @@ public struct PackageGraph: Sendable {
         uses(["Cassette", "CassettePacking"], in: product)
     }
 
-    /// Whether `product` depends on SwiftDuet's `SwiftDuetBundler` product (requiring the licences of Yams,
+    /// Whether `product` depends on SwiftDuet's `SwiftDuetBundler` product (requiring the licenses of Yams,
     /// LibYAML and PathWorks).
     public func usesBundler(_ product: Product) -> Bool {
         uses(["SwiftDuetBundler"], in: product)
@@ -301,8 +301,8 @@ public struct PackageGraph: Sendable {
             guard let path = targets[targetName]?.path else {
                 continue
             }
-            let normalised = path.replacingOccurrences(of: "\\", with: "/")
-            guard let first = normalised.split(separator: "/").first.map(String.init),
+            let normalized = path.replacingOccurrences(of: "\\", with: "/")
+            guard let first = normalized.split(separator: "/").first.map(String.init),
                   !first.isEmpty, first != ".", first != "..",
                   first != ".build", first != ".bundlerBuild" else {
                 continue
@@ -455,7 +455,7 @@ private struct AnyKey: CodingKey {
         self.stringValue = stringValue
     }
 
-    /// Unused integer key initialiser (always returns `nil`).
+    /// Unused integer key initializer (always returns `nil`).
     init?(intValue _: Int) {
         nil
     }

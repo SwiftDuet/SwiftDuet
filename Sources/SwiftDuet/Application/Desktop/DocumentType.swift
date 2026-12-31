@@ -91,7 +91,7 @@ enum ProgID {
     /// The identifier of the document type whose first extension is `fileExtension`.
     ///
     /// It's the application's identifier followed by the extension, such as `org.example.Editor.vending`. Windows
-    /// allows only 39 characters, letters, digits and full stops, so a longer one, or one with other characters, is a
+    /// allows only 39 characters, letters, digits and periods, so a longer one, or one with other characters, is a
     /// digest of it instead. It's always the same for the same application and extension, because it stays in the
     /// registry between runs.
     ///

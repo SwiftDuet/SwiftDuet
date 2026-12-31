@@ -4,7 +4,7 @@
 
 ## 1. What it does
 
-Without the generator, a page talks to its window through the global `be` object, which is untyped: a misspelt name or an argument of the wrong type only fails when the page runs.
+Without the generator, a page talks to its window through the global `be` object, which is untyped: a misspelled name or an argument of the wrong type only fails when the page runs.
 
 ```js
 be.listen("cuont", count => …)        // never called: there's no "cuont"
@@ -30,7 +30,7 @@ await Clicker.click("up")
 Clicker.answer("canClose", () => Clicker.state.count === 0)
 ```
 
-The generated code is a thin layer over `be`: it adds types, not state or behaviour, and the page can still use `be` directly.
+The generated code is a thin layer over `be`: it adds types, not state or behavior, and the page can still use `be` directly.
 
 For unit testing, the generator can also emit Swift extensions for `SwiftDuetTesting`'s `TestPage`, exposing each window's state, methods and questions with their Swift types (section 6.5).
 
@@ -451,7 +451,7 @@ sd-cli generate <inputs>... [-e|--emit ts|js|swift] [-r|--emit-root <directory>]
 | `--module` | Required with `--emit swift`: the Swift module declaring the windows; also sets the output file name (`<module>TestPages.swift`). |
 | `--testable` | With `--emit swift`: emits `@testable import <module>` so a test target can access `internal` windows and types. |
 | `-w`, `--watch` | Keeps running, and generates the files again whenever the inputs change (section 6.4). |
-| `--color` | `auto` (the default), `always` or `never`: controls ANSI colours. In `auto` mode, colours are enabled on terminals unless `NO_COLOR`, `CLICOLOR=0` or `TERM=dumb` is set, and forced by `CLICOLOR_FORCE`. |
+| `--color` | `auto` (the default), `always` or `never`: controls ANSI colors. In `auto` mode, colors are enabled on terminals unless `NO_COLOR`, `CLICOLOR=0` or `TERM=dumb` is set, and forced by `CLICOLOR_FORCE`. |
 | `-q`, `--quiet` | Suppresses progress lines while still reporting errors. |
 | `--json` | Writes machine-readable JSON to standard output (newline-delimited JSON events with `--watch`). |
 | `-h`, `--help` | Shows the options. |
@@ -581,7 +581,7 @@ How `--emit swift` works:
 - **Included windows:** Every `@Exposed` window is included—with or without an explicit output path—unless it (or an enclosing type) is `private`, `fileprivate` or generic.
 - **Generated namespaces:** For each window, `TestPage.State` and `TestPage.History` receive its `@Tell` properties, `TestPage.Invocations` receives its `@Invocable` methods, and `TestPage.Answers` and `TestPage.Questions` receive its `@Ask` questions. Members keep their Swift names (for example, `@Tell("total") var sum` becomes `page.state.sum`). Because each extension is constrained to the window class (`extension TestPage.State where W: EditorWindow`), subclasses inherit their superclasses' generated members automatically.
 - **Type spelling:** Types nested in a window, superclass or other scanned type are qualified with their enclosing types (such as `EditorWindow.Mode`). Types declared outside the scanned files (such as `Date` or types from other modules) are written as declared alongside the window file's imports. Unlike TypeScript emission, `--emit swift` does not require types to be JavaScript-representable at generation time; `TestPage` reports a `TestPageError` at runtime if a test reads or writes a non-`Codable` value.
-- **Type inference:** A `@Tell` property without an explicit type annotation uses the same literal inference rules as section 5.5, mapped to Swift types: `Int`, `Double`, `String`, `Bool`, `[T]`, `[String: T]`, `[Int: T]`, or the type constructed by an initialiser call.
+- **Type inference:** A `@Tell` property without an explicit type annotation uses the same literal inference rules as section 5.5, mapped to Swift types: `Int`, `Double`, `String`, `Bool`, `[T]`, `[String: T]`, `[Int: T]`, or the type constructed by an initializer call.
 - **Access control:** Referencing a `private` or `fileprivate` type in an exposed member fails generation with an error because the test target cannot name it.
 
 You can also invoke this mode directly from the command line:

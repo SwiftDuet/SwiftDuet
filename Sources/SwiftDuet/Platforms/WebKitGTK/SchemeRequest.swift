@@ -8,7 +8,7 @@ import Synchronization
 /// completed back on GTK's thread.
 ///
 /// Constructed on GTK's thread while capturing request metadata and retaining the `WebKitURISchemeRequest`. If
-/// deallocated unanswered, it automatically finishes the request as cancelled so WebKit does not hang waiting for a
+/// deallocated unanswered, it automatically finishes the request as canceled so WebKit does not hang waiting for a
 /// response.
 final class SchemeRequest: @unchecked Sendable {
     /// Requested URL, or `nil` if unparseable.
@@ -91,7 +91,7 @@ final class SchemeRequest: @unchecked Sendable {
 
     /// Finishes `request` with a `G_IO_ERROR_CANCELLED` error.
     private static func cancel(_ request: OpaquePointer) {
-        let error = g_error_new_literal(g_io_error_quark(), Int32(G_IO_ERROR_CANCELLED.rawValue), "cancelled")
+        let error = g_error_new_literal(g_io_error_quark(), Int32(G_IO_ERROR_CANCELLED.rawValue), "canceled")
         webkit_uri_scheme_request_finish_error(request, error)
         g_error_free(error)
     }

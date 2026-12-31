@@ -48,7 +48,7 @@ private func readClipboard(_ kind: ClipboardContent.Kind, completion: @escaping 
     guard let clipboard = defaultClipboard() else {
         return completion(nil)
     }
-    // Include both deserialisable GTypes for offered formats (e.g. file lists from text/uri-list) and native types
+    // Include both deserializable GTypes for offered formats (e.g. file lists from text/uri-list) and native types
     // placed on the clipboard by this process.
     let formats = gdk_content_formats_ref(gdk_clipboard_get_formats(clipboard))
     let types = gdk_content_formats_union_deserialize_gtypes(formats)

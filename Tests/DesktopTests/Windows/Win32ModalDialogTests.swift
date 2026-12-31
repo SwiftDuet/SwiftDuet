@@ -264,7 +264,7 @@ extension ScreenTests {
             #expect(!IsWindow(dialog))
         }
 
-        @Test func cancellingTheTaskDismissesTheDialog() async throws {
+        @Test func cancelingTheTaskDismissesTheDialog() async throws {
             try await withWindow { window, record in
                 let task = Task { await window.present(dialog(record)) }
                 let dialog = try await shownDialog(of: record)
@@ -291,7 +291,7 @@ extension ScreenTests {
             }
         }
 
-        @Test func aMinimisedWindowIsRestoredFirst() async throws {
+        @Test func aMinimizedWindowIsRestoredFirst() async throws {
             try await withWindow { window, record in
                 let owner = try #require(window.native?.handle)
                 ShowWindow(owner, SW_MINIMIZE)

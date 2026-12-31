@@ -122,20 +122,20 @@ struct ColorTests {
         #expect(Color(hue: 0.25, saturation: -0.5, brightness: 1.5) == Color(red: 255, green: 255, blue: 255))
         #expect(Color(hue: 0.25, saturation: 2.0, brightness: -1.0) == Color(red: 0, green: 0, blue: 0))
 
-        // Achromatic colours produce hue 0.0.
+        // Achromatic colors produce hue 0.0.
         let black = Color(red: 0, green: 0, blue: 0).channelsHSB
         #expect(black == (alpha: 1.0, hue: 0.0, saturation: 0.0, brightness: 0.0))
 
         let white = Color(red: 255, green: 255, blue: 255).channelsHSB
         #expect(white == (alpha: 1.0, hue: 0.0, saturation: 0.0, brightness: 1.0))
 
-        let grey = Color(alpha: 128, red: 128, green: 128, blue: 128).channelsHSB
-        #expect(abs(grey.alpha - (128.0 / 255.0)) < 1e-12)
-        #expect(grey.hue == 0.0)
-        #expect(grey.saturation == 0.0)
-        #expect(abs(grey.brightness - (128.0 / 255.0)) < 1e-12)
+        let gray = Color(alpha: 128, red: 128, green: 128, blue: 128).channelsHSB
+        #expect(abs(gray.alpha - (128.0 / 255.0)) < 1e-12)
+        #expect(gray.hue == 0.0)
+        #expect(gray.saturation == 0.0)
+        #expect(abs(gray.brightness - (128.0 / 255.0)) < 1e-12)
 
-        // Arbitrary colour round-trips through HSB.
+        // Arbitrary color round-trips through HSB.
         let teal = Color(alpha: 200, red: 92, green: 202, blue: 191)
         let hsb = teal.channelsHSB
         #expect(Color(alpha: hsb.alpha, hue: hsb.hue, saturation: hsb.saturation, brightness: hsb.brightness) == teal)
@@ -188,7 +188,7 @@ struct ColorTests {
             "#12345G"
         }
         #expect(color == .black)
-        #expect(errors.messages == ["\"#12345G\" isn't a hexadecimal colour, so the colour is black"])
+        #expect(errors.messages == ["\"#12345G\" isn't a hexadecimal color, so the color is black"])
     }
 
     @Test func modifyAlpha() {
